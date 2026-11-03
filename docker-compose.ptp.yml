@@ -14,6 +14,12 @@
 services:
   ntp-gui:
     build: .
+    # Version festhalten statt „:latest“: „:1.5“ bleibt auf 1.5.x (nur
+    # Fehlerbehebungen), „:1.5.1“ bleibt fest auf genau dieser Version.
+    # Gilt für das geladene Image – mit „build: .“ (docker compose build bzw.
+    # up --build) baust du stattdessen den lokalen Stand unter diesem Namen.
+    # Umgezogen: Die frühere Registry-Adresse ist veraltet – dort kommen
+    # keine neuen Versionen mehr, bitte auf ghcr.io/mgc20/ntp-gui umstellen.
     image: ghcr.io/mgc20/ntp-gui:latest
     container_name: ntp-gui-ptp
     restart: unless-stopped
