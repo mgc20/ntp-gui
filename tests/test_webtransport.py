@@ -790,7 +790,7 @@ class ComposeTemplateTest(unittest.TestCase):
                 if any(line.strip() == "build: ." for line in lines):
                     self.assertIn("lokalen Stand", hint)  # Version im Tag gilt nur fürs geladene Image
                 self.assertIn("„:1.12“", hint)
-                self.assertIn("„:1.12.0“", hint)
+                self.assertIn("„:1.12.1“", hint)
                 self.assertIn("Die frühere Registry-Adresse", hint)
                 # Erklärung, nie eine einkommentierbare Zeile („#  “ nach der Einrückung)
                 self.assertNotRegex(hint, r"(?m)^ +#  ")

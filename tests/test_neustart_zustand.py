@@ -171,6 +171,59 @@ class RouterImportTest(unittest.TestCase):
         out = router.tick()
         self.assertIn("besteht seit 0 s", out[0]["title"])
 
+    def _restored(self, now):
+        """Betreff vor dem Neustart offen und gemeldet; neuer Router mit verstellbarer Uhr."""
+        before = notify.ChannelRouter(self.CHANNEL, clock=lambda: 10.0, wall=lambda: 1000.0)
+        out = before.offer({"id": 1, "t": 1000.0, "kind": "service", "level": "warn",
+                            "title": "chronyd nicht erreichbar", "data": {"subject": "chronyd"}})
+        self.assertEqual(len(out), 1)
+        router = notify.ChannelRouter(self.CHANNEL, clock=lambda: now[0], wall=lambda: 1000.0 + now[0])
+        router.import_state(before.export_state())
+        return router
+
+    def outage(self, eid):
+        return {"id": eid, "t": 1000.0 + eid, "kind": "service", "level": "warn",
+                "title": "chronyd nicht erreichbar", "data": {"subject": "chronyd"}}
+
+    def test_restored_subject_without_new_problem_reports_later_outage(self):
+        """Nach dem Neustart meldet die Quelle ihren Ausgangszustand nicht: Nach der Frist geht nichts still
+        hinaus, ein späterer Ausfall gilt aber nicht mehr als „schon gemeldet“."""
+        now = [100.0]
+        router = self._restored(now)
+        self.assertEqual(router.tick(), [])
+        now[0] += notify.ROUTER_RESTORE_GRACE + 1
+        self.assertEqual(router.tick(), [])                           # still: kein „behoben“
+        now[0] += 600
+        out = router.offer(self.outage(5))
+        self.assertEqual([m["title"] for m in out], ["chronyd nicht erreichbar"])
+        self.assertEqual(router.offer(self.outage(6)), [])            # jetzt wieder „schon gemeldet“
+
+    def test_restored_subject_still_open_reports_resolved_after_grace(self):
+        """Besteht das Problem über den Neustart hinaus und meldet die Quelle es nicht erneut, kommt das
+        spätere „behoben“ auch nach der Frist hinaus."""
+        now = [100.0]
+        router = self._restored(now)
+        now[0] += notify.ROUTER_RESTORE_GRACE + 1
+        self.assertEqual(router.tick(), [])
+        now[0] += 600
+        out = router.offer({"id": 7, "t": 1000.0 + now[0], "kind": "service", "level": "info",
+                            "title": "chronyd wieder erreichbar", "data": {"service": "chronyd"}})
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0]["resolved"])
+        self.assertIn("chronyd wieder erreichbar – Dauer", out[0]["title"])
+        self.assertNotIn("service:chronyd", [k for k, s in router.state.items() if s["open_since"]])
+
+    def test_restored_subject_reported_again_stays_open(self):
+        """Meldet die Quelle das Problem innerhalb der Frist erneut, bleibt es offen – ohne doppelte Meldung."""
+        now = [100.0]
+        router = self._restored(now)
+        self.assertEqual(router.offer(self.outage(2)), [])
+        now[0] += notify.ROUTER_RESTORE_GRACE + 1
+        self.assertEqual(router.tick(), [])
+        self.assertIsNotNone(router.state["service:chronyd"]["open_since"])
+        self.assertEqual(router.offer(self.outage(3)), [])            # weiter „schon gemeldet“
+        self.assertNotIn("restored_until", router.export_state()["service:chronyd"])
+
 
 def ev_wait(notifier, count, captured, timeout=10.0):
     end = time.monotonic() + timeout
@@ -232,6 +285,50 @@ class NotifierRestartTest(_Data):
         self.fixed()
         self.assertTrue(ev_wait(second, 2, self.captured))
         self.assertIn("Dauer", self.captured[1]["title"])
+
+    def _chronyd(self, watch, reachable, times=statewatch.CONFIRM):
+        for _ in range(times):
+            watch.sample({"stratum": 1, "offset": 0.0} if reachable else {})
+
+    def test_outage_lasting_over_restart_reports_resolved(self):
+        """chronyd fällt aus, bleibt über den Neustart gestört (die Quelle übernimmt den Zustand ohne
+        Ereignis) und kommt erst nach der Frist wieder: „behoben“ geht trotzdem hinaus."""
+        first = self.boot()
+        watch = statewatch.StateWatcher(events.emit)
+        self._chronyd(watch, True)
+        self._chronyd(watch, False)
+        self.assertTrue(ev_wait(first, 1, self.captured))
+        second = self.restart()
+        with mock.patch.object(notify, "ROUTER_RESTORE_GRACE", 0.0):
+            watch = statewatch.StateWatcher(events.emit)
+            self._chronyd(watch, False)                   # Ausgangszustand: gestört, kein Ereignis
+            second.process()
+            second.process()                              # Frist abgelaufen
+            self.assertEqual(len(self.captured), 1)
+            self._chronyd(watch, True)
+            self.assertTrue(ev_wait(second, 2, self.captured))
+        self.assertIn("Dauer", self.captured[1]["title"])
+
+    def test_outage_resolved_while_down_reports_next_outage(self):
+        """chronyd war vor dem Neustart gestört, läuft nach dem Start wieder (kein „behoben“): Ein späterer
+        Ausfall geht nach der Frist wieder hinaus."""
+        first = self.boot()
+        watch = statewatch.StateWatcher(events.emit)
+        self._chronyd(watch, True)
+        self._chronyd(watch, False)
+        self.assertTrue(ev_wait(first, 1, self.captured))
+        second = self.restart()
+        with mock.patch.object(notify, "ROUTER_RESTORE_GRACE", 0.0):
+            watch = statewatch.StateWatcher(events.emit)
+            self._chronyd(watch, True)                    # Ausgangszustand: gesund, kein Ereignis
+            second.process()
+            router = second.routers[self.cid]             # Frist hier 0: Sperrzeit seit der ersten Meldung aus
+            router.configure(dict(router.channel, debounce_min=0))
+            second.process()
+            self.assertEqual(len(self.captured), 1)
+            self._chronyd(watch, False)
+            self.assertTrue(ev_wait(second, 2, self.captured))
+        self.assertEqual(self.captured[1]["title"], "chronyd nicht erreichbar")
 
     def test_very_old_state_is_dropped(self):
         first = self.boot()
@@ -499,7 +596,10 @@ class HeartbeatRestartTest(_Data):
         self.fail_until_alarm(self.make())
         raw = notify.meta_get(heartbeat.STATE_KEY)
         self.assertNotIn("hc.example.org", raw)
-        self.assertNotIn("abc", raw.replace('"alarmed"', ""))
+        self.assertNotIn("/ping/abc", raw)
+        state = dict(json.loads(raw)["state"])
+        state.pop("target")                           # Kennung: HMAC in Hex, darf zufällig „abc“ enthalten
+        self.assertNotIn("abc", json.dumps(state).replace('"alarmed"', ""))
 
     def test_unknown_key_counts_as_other_target(self):
         """Fehlt der lokale Schlüssel (oder ist er ein anderer), gilt das Ziel als „anders“: still schließen."""

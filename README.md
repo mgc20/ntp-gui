@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.12.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.12.1-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -1158,9 +1158,11 @@ ntp-gui erkennt, wenn das GPS gestört (Jamming) oder gefälscht (Spoofing) wird
 | Alle Satelliten fast gleich stark | schwach |
 | chrony hält das GPS für falsch | schwach (5 min lang bei ≥ 2 NTS-Quellen: stark; mit genutztem PPS und NMEA unter 0,5 s daneben: schwach) |
 | GPS-Zeit weicht vom Median von ≥ 2 NTS-Quellen ab | stark |
-| Position springt um > 100 m – nur verlässliche Fixe (3D, ≥ 5 Satelliten, HDOP ≤ 4), ≥ 50 s anhaltend (ab 1.5.4) | stark |
+| Position springt um > 100 m – nur verlässliche Fixe (3D, ≥ 5 Satelliten, HDOP ≤ 4), ≥ 50 s anhaltend (ab 1.5.4); bei schwachem Empfang zählen für den Sprung nur ≥ 6 Satelliten, HDOP ≤ 2, ≥ 120 s (ab 1.12.1) | stark |
 
 Ein schwacher Befund ist ein „Hinweis“, zwei zugleich eine „Warnung“, ein starker eine „Störung“. Zeit und Position werden gegen einen langsam nachgeführten Anker geprüft (höchstens 10 ms bzw. 20 m pro Stunde) – auch ein Spoofer, der die Zeit langsam wegzieht, fällt so auf. Insgesamt darf der Zeitanker höchstens 30 ms von seinem Startwert (Start bzw. letzte Änderung der GPS-Einstellungen) wegwandern, danach wird es „Störung“ – so fällt auch ein Spoofer auf, der so langsam zieht, dass chrony das GPS nie verwirft. Benachrichtigt wird standardmäßig nur bei „Störung“. Die Position verlässt das Gerät nie: Es wird nur die Abweichung in Metern genannt.
+
+**Schwacher Empfang (ab 1.12.1):** Ohne freie Himmelssicht (meist wenige genutzte Satelliten, HDOP über 2) liegt die Position durch Mehrwegeempfang auch in kurzen besseren Phasen oft 150–230 m daneben. Die Erkennung stuft den Empfang darum über die letzten 3 Stunden ein (Median der genutzten Satelliten und des HDOP – nur im Arbeitsspeicher): „schwach“ bei meist weniger als 7 Satelliten oder HDOP über 2. Fix-Verluste zählen dafür bewusst nicht, weil sie sich mit kurzem Jamming erzeugen lassen. Bei „schwach“ zählen für einen Sprung nur Fixe mit ≥ 6 Satelliten und HDOP ≤ 2, und er muss ≥ 120 s anhalten. Die Referenzposition lernt weiter mit ≥ 5 Satelliten und HDOP ≤ 4 (Median aus rund 5 Minuten solcher Fixe innerhalb einer Stunde) – so bekommt auch ein schwacher Empfänger eine Referenz, und ein sauberer Spoofer wird nicht selbst zur Referenz. Ein guter Empfänger behält die bisherigen Werte. War er seit dem Start schon einmal „normal“ und wird später „schwach“, bleibt es bei 5 Satelliten / HDOP 4, nur muss der Sprung 120 s statt 50 s anhalten; dasselbe gilt in den ersten 20 Minuten nach dem Start. Von „normal“ auf „schwach“ geht es erst, wenn die Einstufung der letzten 3 Stunden 1 Stunde am Stück schwach ist, zurück auf „normal“, wenn sie 30 Minuten am Stück nicht mehr schwach ist – weil die Mediane über 3 Stunden gebildet werden, dauert das nach einer langen schwachen Phase entsprechend länger. Während eines Positionsbefunds, eines starken Signals oder eines C/N0-Einbruchs ist die Einstufung eingefroren, und beide Fristen beginnen danach von vorn – ein Spoofer, der den schwachen Empfang durch ein sauberes Signal ersetzt, fällt so nach rund 2 Minuten auf. Die GPS-Seite und `/api/gnss` (`position.reception`, `position.strict`, `position.strict_geometry`) zeigen nur die Einstufung.
 
 **Vermutlicher Kalibrierfehler statt Störung (ab 1.5.1):** Liegt das GPS seit dem Start bzw. seit einer Änderung der GPS-Einstellungen gleichbleibend neben dem Netz – typisch nach „Offset zurücksetzen“ ohne PPS, z. B. dauerhaft rund +51 ms – und verwirft chrony es deshalb als Falseticker, ist das kein Angriff, sondern ein falscher `gps_offset`. Dann bleibt es beim „Hinweis“ mit dem Rat „Offset kalibrieren“: keine Benachrichtigung, keine Sperre; im Modus „automatisch“ korrigiert die [automatische Kalibrierung](#gps-automatisch-kalibrieren) das selbst. Die Ausnahme gilt nur ohne PPS, mit NTS-Vergleich und nur, solange das GPS seit Start bzw. Änderung noch nie 15 Minuten brauchbar war. Wandert die GPS-Zeit um ≥ 20 ms von diesem Abstand weg oder liegt sie mehr als 1 s daneben, wird es wieder „Störung“. Ein Neustart macht aus einer erkannten Störung nie einen Kalibrierfehler.
 
@@ -2577,7 +2579,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.12.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.12.1 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository

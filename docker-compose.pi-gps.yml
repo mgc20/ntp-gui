@@ -21,7 +21,7 @@
 services:
   ntp-gui:
     # Version festhalten statt „:latest“: „:1.12“ bleibt auf 1.12.x (nur
-    # Fehlerbehebungen), „:1.12.0“ bleibt fest auf genau dieser Version.
+    # Fehlerbehebungen), „:1.12.1“ bleibt fest auf genau dieser Version.
     # Umgezogen: Die frühere Registry-Adresse ist veraltet – dort kommen
     # keine neuen Versionen mehr, bitte auf ghcr.io/mgc20/ntp-gui umstellen.
     image: ghcr.io/mgc20/ntp-gui:latest   # arm64-Image

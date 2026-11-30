@@ -10,9 +10,10 @@ Objekt prüfen und handeln.
                             Links, Pipes und andere Dateiarten ergeben eine leere Ausgabe.
   list <datei>              gibt höchstens LIST_MAX Bytes einer gewöhnlichen Datei aus (noselect.list);
                             sonst eine leere Ausgabe wie bei hold.
-  chown <verzeichnis> <benutzer>
+  chown <verzeichnis> <benutzer> [name …]
                             übergibt Verzeichnisse und Dateien mit genau einem Namen an den
-                            Benutzer. Dateien mit weiteren Namen (Hardlinks) bleiben unverändert,
+                            Benutzer; die angegebenen Namen direkt im Verzeichnis bleiben samt
+                            Inhalt unberührt. Dateien mit weiteren Namen (Hardlinks) bleiben unverändert,
                             sie könnten auf Dateien außerhalb des Verzeichnisses zeigen, und
                             werden ausgegeben. Links, Pipes und Sockets bleiben ebenfalls, wie sie sind.
 
@@ -70,9 +71,11 @@ def _chown_entry(dir_fd: int, name: str, uid: int, gid: int, chown=os.chown) -> 
         os.close(fd)
 
 
-def chown_tree(top: str, uid: int, gid: int, chown=os.chown) -> list[str]:
-    """Verzeichnisbaum übergeben (fwalk: folgt keinen Links). Gibt die übersprungenen Pfade zurück."""
+def chown_tree(top: str, uid: int, gid: int, chown=os.chown, exclude=()) -> list[str]:
+    """Verzeichnisbaum übergeben (fwalk: folgt keinen Links). Gibt die übersprungenen Pfade zurück.
+    exclude: Namen direkt unter top, die samt Inhalt unverändert bleiben."""
     skipped: list[str] = []
+    exclude = frozenset(exclude)
     try:
         top_fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
@@ -88,6 +91,9 @@ def chown_tree(top: str, uid: int, gid: int, chown=os.chown) -> list[str]:
     finally:
         os.close(top_fd)
     for dirpath, dirnames, filenames, dir_fd in os.fwalk(top, follow_symlinks=False):
+        if exclude and dirpath == top:
+            dirnames[:] = [name for name in dirnames if name not in exclude]
+            filenames = [name for name in filenames if name not in exclude]
         for name in dirnames + filenames:
             result = _chown_entry(dir_fd, name, uid, gid, chown)
             if result == "skip-links":
@@ -102,13 +108,13 @@ def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "list":
         sys.stdout.write(read_hold(argv[1], LIST_MAX))
         return 0
-    if len(argv) == 3 and argv[0] == "chown":
+    if len(argv) >= 3 and argv[0] == "chown":
         import pwd
         entry = pwd.getpwnam(argv[2])
-        for path in chown_tree(argv[1], entry.pw_uid, entry.pw_gid):
+        for path in chown_tree(argv[1], entry.pw_uid, entry.pw_gid, exclude=argv[3:]):
             print(path)
         return 0
-    print("Aufruf: rootsafe.py hold <datei> | list <datei> | chown <verzeichnis> <benutzer>", file=sys.stderr)
+    print("Aufruf: rootsafe.py hold <datei> | list <datei> | chown <verzeichnis> <benutzer> [name …]", file=sys.stderr)
     return 2
 
 

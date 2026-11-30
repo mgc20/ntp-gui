@@ -6,6 +6,43 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.12.1] – 2026-11-30
+
+Schwerpunkt: weniger Fehlalarme der GNSS-Erkennung bei schwachem Empfang. Ohne freie Himmelssicht meldete
+die Positionsprüfung gelegentlich „Position gesprungen“, obwohl nur Mehrwegeempfang die Position verschob.
+Gute Empfänger behalten die bisherige Empfindlichkeit.
+
+### Behoben
+- **GNSS-Erkennung: strengere Positionsprüfung bei schwachem Empfang.** Ohne freie Himmelssicht lösten kurze
+  Mehrwege-Phasen (5 Satelliten, HDOP 3–4, Position 150–230 m daneben) Fehlalarme „Position gesprungen“
+  aus. Die Erkennung stuft den Empfang jetzt über die letzten 3 Stunden ein (nur im Arbeitsspeicher). Bei
+  schwachem Empfang zählen nur Fixe mit mindestens 6 Satelliten und HDOP höchstens 2, und ein Sprung muss
+  mindestens 120 s anhalten. Ein guter Empfänger behält die bisherigen Werte. Die Einstufung hat eine
+  Hysterese und bleibt während eines Positionsbefunds eingefroren: Ein Spoofer mit sauberem Signal fällt
+  nach etwa 2 Minuten auf. Die Einstufung steht auf der GPS-Seite und in `/api/gnss`
+  (`position.reception`, `position.strict`).
+  - Die Empfangsgüte wird nur über den Median der genutzten Satelliten (< 7) und den Median-HDOP (> 2) der
+    letzten 3 h eingestuft. Fix-Verluste und 3D-Anteil zählen nicht, weil sie sich durch Jamming erzeugen
+    lassen.
+  - Die Referenzposition lernt weiter mit 5 Satelliten / HDOP 4. Ein Empfänger, der seit dem Start schon
+    „normal“ war, behält nach einer Herabstufung die Geometrie 5 / 4 (nur 120 s statt 50 s).
+  - Die Hysterese ist symmetrisch: auf „schwach“ nach 1 h am Stück, zurück nach 30 min am Stück nicht
+    schwach. Bei einem Positionsbefund, einem starken Signal oder einem C/N0-Einbruch ist die Einstufung
+    eingefroren.
+  - Neu in `/api/gnss`: `position.strict_geometry` (Boolean).
+- **Benachrichtigungen nach einem Neustart.** Ein Problem, das vor dem Neustart offen und gemeldet war und
+  sich bis zum Start erledigt hatte, blieb in den Kanälen offen, weil die Quelle für einen gesunden
+  Ausgangszustand kein „behoben“ meldet. Ein späterer Ausfall desselben Betreffs galt dann als „schon
+  gemeldet“ und ging nicht hinaus. Meldet die Quelle ein übernommenes offenes Problem binnen einer Stunde
+  erneut, bleibt es ohne doppelte Meldung offen. Sonst gilt es danach nicht mehr als gemeldet: Ein späterer
+  Ausfall geht wieder hinaus. Der Betreff bleibt aber offen, sodass ein „behoben“ für ein über den Neustart
+  fortbestehendes Problem (z. B. „chronyd wieder erreichbar“) weiterhin zugestellt wird.
+- **Rechte beim Start.** Das Laufzeitverzeichnis von chronyd wird beim Start geleert (ein Link oder eine
+  Datei an seiner Stelle wird durch ein Verzeichnis ersetzt); nur das Verzeichnis selbst geht an den
+  Benutzer von chronyd (0770). Protokoll- und Datenverzeichnis von
+  chronyd übernimmt der Supervisor wie das Datenverzeichnis des Dashboards über `rootsafe.py`: ohne Links zu
+  folgen, Dateien mit mehreren Namen (Hardlinks) bleiben unverändert und werden im Protokoll genannt.
+
 ## [1.12.0] – 2026-11-24
 
 Schwerpunkt: Zuverlässigkeit. Automatische Neustarts von chronyd gehen jetzt über einen gemeinsamen
@@ -2172,6 +2209,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.12.1]: https://github.com/mgc20/ntp-gui/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/mgc20/ntp-gui/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/mgc20/ntp-gui/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/mgc20/ntp-gui/compare/v1.9.0...v1.10.0
