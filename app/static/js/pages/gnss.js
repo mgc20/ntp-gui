@@ -71,8 +71,10 @@ export function gnssCard(ctx) {
   const refs = t.ref_kind === "nts" ? `${fmtNumber(t.references, 0)} NTS-Quellen` : t.ref_kind === "ntp" ? `${fmtNumber(t.references, 0)} Netzquellen` : null;
   const timeQuiet = !refs ? "kein Abgleich – weniger als 2 NTS- bzw. 3 Netzquellen erreichbar"
     : `${ms(t.deviation_ms)} gegen ${refs} (Schwelle ± ${ms(t.threshold_ms)}${t.baseline ? "" : ", Grundlinie wird noch gelernt"})`;
-  const posQuiet = pos.learned ? `${fmtNumber(pos.deviation_m, 0)} m von der gelernten Position (Schwelle 100 m)`
-    : "wird noch gelernt (einige Minuten 3D-Fix)";
+  const posCheck = pos.reception === "schwach" ? "; Empfang schwach – strengere Prüfung"
+    : pos.reception === "unbekannt" ? "; Empfang wird noch eingestuft – strengere Prüfung" : "";
+  const posQuiet = (pos.learned ? `${fmtNumber(pos.deviation_m, 0)} m von der gelernten Position (Schwelle 100 m)`
+    : "wird noch gelernt (einige Minuten 3D-Fix)") + posCheck;
   const cn0Quiet = isNum(cn0.drop_db) ? `Änderung in 60 s: ${fmtNumber(-cn0.drop_db, 1)} dB (${fmtNumber(cn0.satellites, 0)} Satelliten)`
     : "noch zu wenige starke Satelliten zum Vergleichen";
   return card("Störungserkennung", { ...head, badge: badge(label, tone) },
