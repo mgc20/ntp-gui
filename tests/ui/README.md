@@ -95,6 +95,15 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   im Text, aria-label mit Hinweiszahl, bei beiden Breiten gleich); die Holdover-Vorprüfung mit Zeitüberschreitung
   bei laufendem chronyd sagt nicht „chronyd antwortet nicht“. Mit `TOUR_SHOTS` Fotos von Zeitquellen,
   Uhrqualität und Kopfzeile,
+- mehr Kontrast und Kontrastmodus (1.13, `contrastChecks`, einzeln mit `TOUR_CONTRAST_ONLY=1`, in der CI Variante
+  `kontrast`) bei 390 und 1440 px, je mit emuliertem `prefers-contrast: more` (hell und dunkel) und mit
+  `forced-colors: active`: acht Routen ohne Überbreite, Bedienelemente mit mindestens 24 px Tippfläche (ⓘ über
+  `infoHitCheck`), unter „mehr Kontrast“ jede sichtbare Schrift mindestens 7:1 auf ihrer tatsächlichen Fläche
+  (ausgenommen gesperrte Bedienelemente und Text auf Mustern). Auf der Übersicht ein erfundenes Band mit allen
+  Zuständen: im Band und in der Legende synchron flach, Warnung, Fehler und Holdover mit drei verschiedenen Mustern;
+  in Graustufen (Filter am `body`, Bildpunkte der Abschnitte ausgewertet) ist synchron flach und jedes Muster von den
+  anderen unterscheidbar; der Tooltip zeigt Muster und Zustand als Wort. Mit `TOUR_SHOTS` Fotos der Übersicht je
+  Modus und das Graustufenbild der Zeitleiste (`kontrast-zeitleiste-grau-<modus>-<breite>.png`),
 - der Zustand im Browser-Tab (1.13, `tabStateChecks`, einzeln mit `TOUR_TABSTATE_ONLY=1`, in der CI in der Variante
   `seiten`) mit einem eigenen Testserver auf dem Port des Rundgangs + 1 (oder `TOUR_TABSTATE_PORT`), dessen
   erfundenes chronyc der Rundgang per Datei umschaltet: Die Zustände ok, warn, crit und „keine Verbindung“
@@ -132,7 +141,7 @@ Prüfsummen festgelegt; beim Anheben beide Dateien mit `npm install --package-lo
    `test_live_eingaben`, `test_ptp_gm`) mit `NTPGUI_WERKZEUGE_PFLICHT=1`: Fehlt ein Werkzeug, scheitern sie,
    statt übersprungen zu werden;
 2. `tests/ui/ci.sh` mit den Varianten `routen` (`TOUR_ROUTES_ONLY=1`: Assistent, Navigation, Einstellungen,
-   Clients und alle Routen in beiden Themen und Breiten), `seiten`, `zeitleiste`, `statusband`, `hilfe`,
+   Clients und alle Routen in beiden Themen und Breiten), `seiten`, `zeitleiste`, `kontrast`, `statusband`, `hilfe`,
    `korrekturen` (`TOUR_FIXES_ONLY=1`) und `uhr` (`TOUR_CLOCK_BASIC_ONLY=1`: jedes Design mit fester Serverzeit,
    Rotlicht, Kiosk, E-Ink und unzulässige Parameter). Jede Variante hat eine Höchstdauer (`TOUR_CI_LIMIT`,
    Standard 900 s): Danach endet sie mit Rückgabecode 124, ihr Testserver wird beendet und die nächste
@@ -180,6 +189,7 @@ TOUR_TIMER_ONLY=1 tests/ui/rundgang.sh        # nur Studiouhr C1: Eieruhr, Pomod
 TOUR_EXTRAS_ONLY=1 tests/ui/rundgang.sh       # nur Studiouhr C2: Binäruhr, Mondphase, Nerd-Zeile, Fortschrittsbalken
 TOUR_FUN_ONLY=1 tests/ui/rundgang.sh          # nur Studiouhr C3: Spiel „Tippe auf :00“, Zeitzeichen, Ostereier, Konfetti
 TOUR_CLOCK_ONLY=1 tests/ui/rundgang.sh        # nur die Uhr-Werkstatt /clock (Designs, Kiosk, E-Ink, Ruhe zwischen den Minuten, Leiste bei offenem Panel)
+TOUR_CONTRAST_ONLY=1 tests/ui/rundgang.sh     # nur mehr Kontrast und Kontrastmodus: Überbreite, Tippflächen, 7:1, Muster in Graustufen
 TOUR_TIMELINE_ONLY=1 tests/ui/rundgang.sh     # nur „Heute“-Zeitleiste: Band, Marker, Tagesbericht, Tastatur (erfundener Tag)
 TOUR_HERO_ONLY=1 tests/ui/rundgang.sh         # nur das Statusband der Übersicht (TOUR_HERO_SHOTS=<Ordner> für Fotos)
 ```

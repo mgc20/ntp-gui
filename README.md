@@ -90,6 +90,15 @@ der Tooltip nennt sie danach mit „–“. Der Verlauf merkt sich solche Punkte
 in verdichteten Zeiträumen (6 h und länger) nicht in den Mittelwert eingehen; ein Fenster ganz ohne Messung hat
 den Offset `null`. API und Prometheus-Metriken geben weiter aus, was chrony meldet.
 
+Zustände hängen nicht an der Farbe allein: In der „Heute“-Zeitleiste, ihrer Legende und ihrem Tooltip (dort
+mit dem Zustand als Wort), auf den Zustandschips und am Punkt der Statuspille ist **synchron flach**,
+**Warnung schraffiert**, **Fehler kariert** und **Holdover gepunktet**; ohne Daten bleibt es grau gestreift.
+Das bleibt in Graustufen und im Windows-Kontrastmodus (`forced-colors`) unterscheidbar. Wünscht das System
+**mehr Kontrast** (`prefers-contrast: more`), hat Schrift mindestens 7:1 auf jeder Fläche (auch Zähler und
+Symbole auf gefüllten Statuspunkten), Ränder sind kräftiger, getönte Flächen entfallen (Zustandschips
+bekommen einen Rand in ihrer Farbe) und Diagrammlinien sind mindestens 2 px stark. Knöpfe im Linkstil und
+aufklappbare Erklärungen haben mindestens 24 px Tippfläche.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sources-dark.png">
   <img alt="Zeitquellen-Seite: GPS mit Zustand „nicht kombiniert“ und Grund „Unsicherheit zu groß“, zwei Server ausgewählt bzw. kombiniert" src="docs/screenshots/sources-light.png">

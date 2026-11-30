@@ -169,6 +169,13 @@ function css(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+/** Linienstärke einer Datenlinie: mindestens --chart-line-width (unter „mehr Kontrast“ 2 px, sonst leer). */
+export function lineWidth(base) {
+  let min = NaN;
+  try { min = parseFloat(css("--chart-line-width")); } catch { /* ohne DOM (Tests): Grundwert */ }
+  return Number.isFinite(min) && min > base ? min : base;
+}
+
 // SVG-Attribute kennen kein var(--x): Variablen vorher auflösen.
 function resolve(color) {
   const match = /^var\((--[\w-]+)\)$/.exec(color || "");
@@ -853,7 +860,7 @@ export function lineChart(container, opts) {
       if (area) plot.append(svgEl("path", { d: area, fill: `url(#${id}-fill)`, class: "chart-area" }));
     }
     const d = segments.map((seg) => seg.map(([t, v], i) => `${i ? "L" : "M"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")).join(" ");
-    plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 2, class: "chart-line", "data-series": series.id,
+    plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": lineWidth(2), class: "chart-line", "data-series": series.id,
       "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": dash || null }));
     // Einzelpunkte (zwischen zwei Lücken) als Punkt, sonst wären sie unsichtbar.
     for (const seg of segments) {
@@ -903,7 +910,7 @@ export function lineChart(container, opts) {
     for (const end of marks) {
       // Veraltetes Ende: Ring statt Punkt, Text abgeschwächt – kein „aktueller Wert“ neben den anderen.
       svg.append(svgEl("circle", end.stale
-        ? { cx: width - pad.right + 7, cy: end.y, r: 2.5, fill: "none", stroke: end.color, "stroke-width": 1.5, class: "chart-end-stale" }
+        ? { cx: width - pad.right + 7, cy: end.y, r: 2.5, fill: "none", stroke: end.color, "stroke-width": lineWidth(1.5), class: "chart-end-stale" }
         : { cx: width - pad.right + 7, cy: end.y, r: 3, fill: end.color }));
       const text = svgEl("text", { x: width - pad.right + 13, y: end.y + 4,
         class: end.stale ? "chart-end-label is-stale" : "chart-end-label" });
@@ -1085,7 +1092,7 @@ export function sparkline(points, opts = {}) {
   defs.append(grad);
   svg.append(defs);
   svg.append(svgEl("path", { d: area, fill: `url(#${gid})` }));
-  svg.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 1.6, "vector-effect": "non-scaling-stroke",
+  svg.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": lineWidth(1.6), "vector-effect": "non-scaling-stroke",
     "stroke-linejoin": "round", "stroke-linecap": "round" }));
   return svg;
 }
@@ -1448,11 +1455,11 @@ export function logLogChart(container, opts) {
   for (const p of pts) {
     if (isNum(p.lo) && isNum(p.hi) && p.hi > p.lo) {
       plot.append(svgEl("line", { x1: X(p.x), x2: X(p.x), y1: Y(p.hi), y2: Y(Math.max(p.lo, 10 ** ly0)), stroke: color,
-        "stroke-width": 1.5, "stroke-opacity": p.muted ? 0.25 : 0.45, "stroke-linecap": "round" }));
+        "stroke-width": lineWidth(1.5), "stroke-opacity": p.muted ? 0.25 : 0.45, "stroke-linecap": "round" }));
     }
   }
   const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ");
-  plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 2, class: "chart-line",
+  plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": lineWidth(2), class: "chart-line",
     "stroke-linejoin": "round", "stroke-linecap": "round" }));
   for (const p of pts) {
     plot.append(svgEl("circle", { cx: X(p.x).toFixed(1), cy: Y(p.y).toFixed(1), r: 3.2, fill: color,

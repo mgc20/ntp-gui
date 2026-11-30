@@ -4505,6 +4505,250 @@ async function timelineChecks(browser) {
   return { found, lines };
 }
 
+// --- Mehr Kontrast und Kontrastmodus (1.13) -----------------------------------------------------------------
+// TOUR_CONTRAST_ONLY=1. Bei 390 und 1440 px je mit emuliertem prefers-contrast: more (hell und dunkel) und mit
+// forced-colors: active: ausgewählte Routen ohne Überbreite, Bedienelemente mit mindestens 24 px Tippfläche (ⓘ prüft
+// infoHitCheck), unter „mehr Kontrast“ jede sichtbare Schrift mindestens 7:1 auf ihrer tatsächlichen Fläche. Auf der
+// Übersicht ein erfundenes Band mit allen Zuständen: Muster je Zustand (synchron flach, Warnung schraffiert, Fehler
+// kariert, Holdover gepunktet) auch in Graustufen unterscheidbar (Pixelstatistik der Abschnitte), Tooltip mit Muster und
+// dem Zustand als Wort. TOUR_SHOTS: Bildschirmfotos und das Graustufenbild des Bands (kontrast-zeitleiste-grau-*.png).
+const CONTRAST_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/uhr/qualitaet", "/#/system/diagnose",
+  "/#/system/einstellungen", "/#/hilfe"];
+const CONTRAST_MODES = [
+  { name: "mehr-hell", theme: "light", contrast: "more", forcedColors: "none" },
+  { name: "mehr-dunkel", theme: "dark", contrast: "more", forcedColors: "none" },
+  { name: "kontrastmodus", theme: "light", contrast: "no-preference", forcedColors: "active" },
+];
+
+// Läuft im Browser: Überbreite, zu kleine Bedienelemente, Schrift unter dem Mindestkontrast.
+function contrastState(min) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1; canvas.height = 1;
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  // Jede CSS-Farbe (auch color-mix, oklab) über die Leinwand in RGBA wandeln.
+  const rgba = (color) => {
+    g.clearRect(0, 0, 1, 1);
+    g.fillStyle = "rgba(0,0,0,0)";
+    g.fillStyle = color;
+    g.fillRect(0, 0, 1, 1);
+    const [r, gg, b, a] = g.getImageData(0, 0, 1, 1).data;
+    return [r, gg, b, a / 255];
+  };
+  const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat(1);
+  const lum = ([r, gg, b]) => {
+    const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b);
+  };
+  const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // Fläche hinter einem Element: Hintergrundfarben der Vorfahren von unten nach oben übereinander.
+  const ground = (node) => {
+    const stack = [];
+    for (let n = node; n && n.nodeType === 1; n = n.parentElement) {
+      const style = getComputedStyle(n);
+      if (style.backgroundImage !== "none" && !/^(html|body)$/i.test(n.tagName)) return null;   // Muster/Verlauf: nicht messbar
+      const c = rgba(style.backgroundColor);
+      if (c[3] > 0) { stack.push(c); if (c[3] >= 1) break; }
+    }
+    let bg = [255, 255, 255, 1];
+    if (!stack.length || stack[stack.length - 1][3] < 1) bg = rgba(getComputedStyle(document.body).backgroundColor);
+    for (const c of stack.reverse()) bg = over(c, bg);
+    return bg;
+  };
+  const visible = (n) => {
+    const r = n.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const style = getComputedStyle(n);
+    return style.visibility !== "hidden" && parseFloat(style.opacity) > 0.05;
+  };
+  const low = [];
+  if (min) {
+    const seen = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      const node = t.parentElement;
+      if (!node || seen.has(node) || !t.textContent.trim()) continue;
+      seen.add(node);
+      if (!visible(node) || node.closest("[hidden], [aria-hidden='true'] .sr-only, .sr-only, .visually-hidden, script, style, noscript")) continue;
+      if (node.closest("button:disabled, input:disabled, select:disabled, [aria-disabled='true']")) continue;   // WCAG: ausgenommen
+      // Opazität der Vorfahren (abgeschwächte Zeilen) mit einrechnen.
+      let alpha = 1;
+      for (let n = node; n; n = n.parentElement) alpha *= parseFloat(getComputedStyle(n).opacity);
+      const style = getComputedStyle(node);
+      const svg = node instanceof SVGElement;
+      const fg = rgba(svg ? style.fill : style.color);
+      fg[3] *= alpha;
+      const bg = ground(svg ? node.ownerSVGElement || node : node);
+      if (!bg || fg[3] === 0) continue;
+      const value = ratio(over(fg, bg), bg);
+      if (value < min) low.push(`„${t.textContent.trim().slice(0, 28)}“ ${value.toFixed(2)}:1 (${node.tagName.toLowerCase()}.${String(node.className?.baseVal ?? node.className).split(" ")[0]})`);
+    }
+  }
+  const small = [];
+  const controls = "button:not(.info), a.button, .chip, select, input:not([type=hidden]), summary, [role=slider], [role=tab], "
+    + "nav a, #bottombar a, .tabs a, .help-toc a";
+  for (const node of document.querySelectorAll(controls)) {
+    if (!visible(node) || node.closest("[hidden], dialog:not([open])")) continue;
+    // Kästchen in einem <label>: Die Beschriftung ist Teil der Tippfläche.
+    const target = node.matches("input[type=checkbox], input[type=radio]") && node.closest("label") || node;
+    const r = target.getBoundingClientRect();
+    if (r.width < 24 || r.height < 24) {
+      small.push(`${node.tagName.toLowerCase()} „${(node.textContent || node.getAttribute("aria-label") || node.name || "").trim().slice(0, 24)}“ ${Math.round(r.width)}×${Math.round(r.height)}`);
+    }
+  }
+  return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, low, small,
+    media: { more: matchMedia("(prefers-contrast: more)").matches, forced: matchMedia("(forced-colors: active)").matches } };
+}
+
+async function contrastChecks(browser) {
+  const found = [];
+  const lines = [];
+  const now = Math.floor(Date.now() / 1000);
+  const end = (Math.floor(now / 300) + 1) * 300;
+  const start = end - 288 * 300;
+  // Je 48 Abschnitte (4 h): synchron, Warnung, Fehler, Holdover, keine Daten, synchron.
+  const order = ["g", "w", "c", "h", "n", "g"];
+  const states = order.map((s) => s.repeat(48)).join("");
+  const timeline = { now, start, end, bucket: 300, states, runs: [], markers: [],
+    report: { day: "2026-11-08", samples: 8640, covered_s: 86400, synced_pct: 99.84, worst_offset: 0.0012, devices: 12,
+      gps_hours: 21, pi_state: 0 } };
+  for (const width of [390, 1440]) {
+    for (const mode of CONTRAST_MODES) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: mode.theme,
+        contrast: mode.contrast, forcedColors: mode.forcedColors });
+      await ctx.addInitScript((t) => {
+        window.__csp = [];
+        try { localStorage.setItem("ntp-gui-theme", JSON.stringify(t)); } catch (e) { /* egal */ }
+        document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+      }, mode.theme);
+      const tag = `${width} ${mode.name}`;
+      for (const route of CONTRAST_ROUTES) {
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/api/timeline", (r) => r.fulfill({ json: timeline }));
+        await page.route("**/api/timeline/markers*", (r) => r.fulfill({ json: { markers: [] } }));
+        await page.goto(BASE + route, { waitUntil: "load" });
+        await page.waitForTimeout(2200);
+        const st = await page.evaluate(contrastState, mode.contrast === "more" ? 7 : 0);
+        const info = await page.evaluate(infoHitCheck);
+        const csp = await page.evaluate(() => window.__csp);
+        lines.push(`kontrast ${tag} ${route}: ovf=${st.overflow} klein=${st.small.length} schwach=${st.low.length} info=${info.hitOk}/${info.count}`);
+        if (!st.media.more && mode.contrast === "more") found.push(`${tag}: prefers-contrast: more nicht emuliert`);
+        if (!st.media.forced && mode.forcedColors === "active") found.push(`${tag}: forced-colors nicht emuliert`);
+        if (st.overflow > 0) found.push(`${tag} ${route}: Überbreite ${st.overflow}`);
+        if (st.small.length) found.push(`${tag} ${route}: Tippfläche < 24 px: ${[...new Set(st.small)].slice(0, 5).join(" | ")}`);
+        if (st.low.length) found.push(`${tag} ${route}: Schrift unter 7:1: ${[...new Set(st.low)].slice(0, 6).join(" | ")}`);
+        if (info.hitOk < info.count) found.push(`${tag} ${route}: ⓘ-Tippfläche ${info.hitOk}/${info.count}`);
+        if (csp.length) found.push(`${tag} ${route}: CSP ${csp.slice(0, 2).join(" | ")}`);
+        if (errors.length) found.push(`${tag} ${route}: ${errors.slice(0, 2).join(" | ")}`);
+        if (SHOTS && route === "/#/") await page.screenshot({ path: `${SHOTS}/kontrast-${mode.name}-${width}.png`, fullPage: true });
+        if (route === "/#/") await contrastBand(page, tag, mode, width, found, lines);
+        await page.close();
+      }
+      await ctx.close();
+    }
+  }
+  return { found, lines };
+}
+
+// Band „Heute“ mit allen Zuständen: Muster im Band, in der Legende und im Tooltip; Graustufenbild unterscheidbar.
+async function contrastBand(page, tag, mode, width, found, lines) {
+  const track = page.locator(".timeline-track");
+  if (!(await track.count())) { found.push(`${tag}: kein Band „Heute“`); return; }
+  // Die Übersicht zeichnet regelmäßig neu: nur per evaluate scrollen, Knoten nicht festhalten.
+  await page.evaluate(() => document.querySelector(".timeline-track").scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(150);
+  const looks = await page.evaluate(() => {
+    const look = (n) => { const s = getComputedStyle(n); return n ? `${s.backgroundImage}|${s.backgroundSize}` : null; };
+    const out = { seg: {}, swatch: {} };
+    for (const state of ["good", "warn", "crit", "holdover", "none"]) {
+      const seg = document.querySelector(`.timeline-seg[data-state="${state}"]`);
+      const sw = document.querySelector(`.timeline-legend .timeline-swatch[data-state="${state}"]`);
+      out.seg[state] = seg ? look(seg) : null;
+      out.swatch[state] = sw ? look(sw) : null;
+    }
+    return out;
+  });
+  for (const where of ["seg", "swatch"]) {
+    const v = looks[where];
+    if (!v.good || !v.warn || !v.crit || !v.holdover) { found.push(`${tag}: ${where} fehlt ${JSON.stringify(v)}`); continue; }
+    if (!v.good.startsWith("none")) found.push(`${tag}: ${where} synchron nicht flach`);
+    const patterned = [v.warn, v.crit, v.holdover];
+    if (patterned.some((x) => x.startsWith("none"))) found.push(`${tag}: ${where} ohne Muster ${JSON.stringify(patterned)}`);
+    if (new Set(patterned).size !== 3) found.push(`${tag}: ${where} Muster nicht verschieden`);
+  }
+  // Tooltip über dem Warnabschnitt (zweites Sechstel): Muster und Zustand als Wort.
+  const box = await page.evaluate(() => { const r = document.querySelector(".timeline-track").getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+  for (const [i, word, state] of [[1, "Warnung", "warn"], [2, "Fehler", "crit"], [3, "Holdover", "holdover"], [0, "synchron", "good"]]) {
+    await page.mouse.move(box.x + box.width * (i + 0.5) / 6, box.y + box.height / 2);
+    await page.waitForTimeout(80);
+    const tip = await page.evaluate(() => {
+      const t = document.querySelector(".timeline-tip:not([hidden])");
+      return t ? { text: t.textContent, swatch: t.querySelector(".timeline-swatch")?.dataset.state,
+        word: t.querySelector(".timeline-tip-state")?.textContent } : null;
+    });
+    if (!tip || tip.swatch !== state || !tip.word || !tip.word.includes(word)) {
+      found.push(`${tag}: Tooltip über „${word}“ ${JSON.stringify(tip)}`);
+    }
+  }
+  await page.mouse.move(0, 0);
+  // Graustufen: Karte mit Band und Legende als Bild (Filter am body – übersteht das Neuzeichnen der Übersicht),
+  // Abschnitte des Bands statistisch vergleichen (Mittel, Streuung, Anteil dunkler Bildpunkte).
+  await page.evaluate(() => { document.body.style.filter = "grayscale(1)"; });
+  await page.waitForTimeout(150);
+  const geo = await page.evaluate(() => {
+    const track = document.querySelector(".timeline-track").getBoundingClientRect();
+    const wrap = document.querySelector(".timeline-wrap");
+    const card = (wrap.closest(".card") || wrap.parentElement).getBoundingClientRect();
+    const r = (b) => ({ x: b.left, y: b.top, width: b.width, height: b.height });
+    return { track: r(track), card: r(card) };
+  });
+  const clip = { x: Math.max(0, geo.card.x), y: Math.max(0, geo.card.y), width: Math.min(geo.card.width, width),
+    height: Math.min(geo.card.height, 900 - Math.max(0, geo.card.y)) };
+  const shot = await page.screenshot({ clip });
+  if (SHOTS) await page.screenshot({ clip, path: `${SHOTS}/kontrast-zeitleiste-grau-${mode.name}-${width}.png` });
+  await page.evaluate(() => { document.body.style.filter = ""; });
+  const stats = await page.evaluate(async ({ data, geo, clip }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const scale = img.width / clip.width;
+    const y0 = Math.round((geo.track.y - clip.y) * scale) + 2;
+    const y1 = Math.round((geo.track.y + geo.track.height - clip.y) * scale) - 2;
+    const out = [];
+    for (let k = 0; k < 6; k += 1) {
+      const x0 = Math.round((geo.track.x - clip.x + geo.track.width * k / 6) * scale) + 4;
+      const x1 = Math.round((geo.track.x - clip.x + geo.track.width * (k + 1) / 6) * scale) - 4;
+      const px = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      const ys = [];
+      for (let i = 0; i < px.length; i += 4) ys.push(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+      const mean = ys.reduce((p, q) => p + q, 0) / ys.length;
+      const sd = Math.sqrt(ys.reduce((p, q) => p + (q - mean) ** 2, 0) / ys.length);
+      const dark = ys.filter((v) => v < mean).length / ys.length;
+      out.push({ mean: Math.round(mean), sd: Math.round(sd * 10) / 10, dark: Math.round(dark * 100) / 100 });
+    }
+    return out;
+  }, { data: shot.toString("base64"), geo, clip });
+  const names = ["synchron", "Warnung", "Fehler", "Holdover", "keine Daten"];
+  lines.push(`kontrast ${tag} grau: ${names.map((n, i) => `${n}=${JSON.stringify(stats[i])}`).join(" ")}`);
+  if (stats[0].sd > 4) found.push(`${tag} grau: synchron nicht flach (Streuung ${stats[0].sd})`);
+  for (const i of [1, 2, 3]) if (stats[i].sd < 12) found.push(`${tag} grau: ${names[i]} ohne erkennbares Muster (Streuung ${stats[i].sd})`);
+  // Je zwei Muster unterscheiden sich in mindestens einem Merkmal deutlich.
+  for (let a = 1; a <= 3; a += 1) {
+    for (let b = a + 1; b <= 3; b += 1) {
+      const p = stats[a]; const q = stats[b];
+      if (Math.abs(p.mean - q.mean) < 12 && Math.abs(p.sd - q.sd) < 8 && Math.abs(p.dark - q.dark) < 0.12) {
+        found.push(`${tag} grau: ${names[a]} und ${names[b]} kaum zu unterscheiden`);
+      }
+    }
+  }
+}
+
 // Sichtbare Wortzahl je Seite (1.6, T2 „Seiten entschlacken“): innerText des Inhalts bei 1440 px, helles Thema.
 // Geschlossene ⓘ-Popover stehen nicht im DOM, zugeklappte <details> zählt innerText nicht mit (nur die Zusammenfassung).
 // Wort = Folge ohne Leerraum mit mindestens einem Buchstaben oder einer Ziffer.
@@ -5613,7 +5857,7 @@ async function helpChecks(browser) {
       return;
     }
     const setupResult = process.env.TOUR_WORDS_ONLY || process.env.TOUR_PAGES_ONLY || process.env.TOUR_TIMELINE_ONLY
-      || process.env.TOUR_HERO_ONLY || process.env.TOUR_HONEST_ONLY || process.env.TOUR_TABSTATE_ONLY
+      || process.env.TOUR_CONTRAST_ONLY || process.env.TOUR_HERO_ONLY || process.env.TOUR_HONEST_ONLY || process.env.TOUR_TABSTATE_ONLY
       ? (await apiJson("/api/setup", { action: "done" }), { found: [], lines: [] }) : await setupChecks(browser);
     nav.found.push(...setupResult.found);
     nav.lines.push(...setupResult.lines);
@@ -5623,6 +5867,12 @@ async function helpChecks(browser) {
     }
     if (process.env.TOUR_TIMELINE_ONLY) {
       const result = await timelineChecks(browser);
+      console.log(JSON.stringify(result, null, 1));
+      process.exitCode = result.found.length ? 1 : 0;
+      return;
+    }
+    if (process.env.TOUR_CONTRAST_ONLY) {
+      const result = await contrastChecks(browser);
       console.log(JSON.stringify(result, null, 1));
       process.exitCode = result.found.length ? 1 : 0;
       return;

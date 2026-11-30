@@ -342,11 +342,11 @@
     "more": "Mehr dazu",
     "timeline": {
       "title": "Heute – letzte 24 Stunden",
-      "sub": "Eine Farbe je 5 Minuten. Tippe auf eine Stelle oder wähle sie mit den Pfeiltasten und Enter – dann siehst du, wie es dort aussah.",
+      "sub": "Eine Farbe und ein Muster je 5 Minuten. Tippe auf eine Stelle oder wähle sie mit den Pfeiltasten und Enter – dann siehst du, wie es dort aussah.",
       "what": "die Zeitleiste",
       "band_label": "Zustand der letzten 24 Stunden",
       "band_hint": "Pfeiltasten: 5 Minuten weiter, Bild auf/ab: eine Stunde, Pos1/Ende: Anfang/Ende, Enter: so sah es dort aus.",
-      "legend_label": "Farben im Band",
+      "legend_label": "Farben und Muster im Band",
       "now": "jetzt",
       "state": {
         "good": "synchron",

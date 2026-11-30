@@ -342,11 +342,11 @@
     "more": "More",
     "timeline": {
       "title": "Today – last 24 hours",
-      "sub": "One colour per 5 minutes. Tap a spot or pick it with the arrow keys and Enter to see what it looked like then.",
+      "sub": "One colour and pattern per 5 minutes. Tap a spot or pick it with the arrow keys and Enter to see what it looked like then.",
       "what": "the timeline",
       "band_label": "State of the last 24 hours",
       "band_hint": "Arrow keys: 5 minutes, Page up/down: one hour, Home/End: start/end, Enter: what it looked like then.",
-      "legend_label": "Colours in the band",
+      "legend_label": "Colours and patterns in the band",
       "now": "now",
       "state": {
         "good": "synchronised",

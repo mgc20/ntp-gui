@@ -72,10 +72,13 @@ export const HELP = {
   },
   timeline: {
     title: "Zeitleiste der letzten 24 Stunden",
-    text: "Das Band zeigt je **5 Minuten** eine Farbe: **grün** synchron, **gelb** Warnung (Abweichung ab 5 ms), "
-      + "**rot** Fehler (chronyd antwortet nicht oder Abweichung ab 50 ms), **blau** Holdover – chrony folgt "
-      + "keiner Quelle, die Uhr läuft mit der zuletzt gelernten Frequenz frei (z. B. während eines Holdover-Tests). "
-      + "Grau heißt: kein Verlauf. Ein Abschnitt bekommt die schlimmste Farbe, die mindestens ein Viertel seiner "
+    text: "Das Band zeigt je **5 Minuten** eine Farbe und ein Muster: **grün, flach** synchron, **gelb, schraffiert** "
+      + "Warnung (Abweichung ab 5 ms), **rot, kariert** Fehler (chronyd antwortet nicht oder Abweichung ab 50 ms), "
+      + "**blau, gepunktet** Holdover – chrony folgt keiner Quelle, die Uhr läuft mit der zuletzt gelernten Frequenz "
+      + "frei (z. B. während eines Holdover-Tests). Grau gestreift heißt: kein Verlauf. Die Muster stehen auch in der "
+      + "Legende, im Tooltip (dort mit dem Zustand als Wort) und auf den Zustandschips – so bleibt der Zustand ohne "
+      + "Farbe, in Graustufen und im Kontrastmodus des Systems erkennbar; wünscht das System **mehr Kontrast**, werden "
+      + "Schrift, Ränder und Diagrammlinien kräftiger. Ein Abschnitt bekommt die schlimmste Farbe, die mindestens ein Viertel seiner "
       + "Messpunkte ausmacht – ein einzelner Ausreißer färbt nicht 5 Minuten rot. Darüber stehen **Marker** für "
       + "Quellenwechsel (⇄), GPS-Ausfall (◎), Neustart (↻), Pi-Spannung (π) und übrige Warnungen (!); liegen "
       + "mehrere dicht beieinander, steht ihre Anzahl im Kreis. **Tippen** (oder Tab, Pfeiltasten und Enter) "
