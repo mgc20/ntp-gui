@@ -1138,5 +1138,21 @@
     "egg_dst_forward": "Today the clock goes forward by {min} minutes – less sleep.",
     "egg_dst_back": "Today the clock goes back by {min} minutes – time for free.",
     "egg_konami": "↑ ↑ ↓ ↓ ← → ← → B A – binary clock unlocked until you reload."
+  },
+  "update_note": {
+    "title_up": "What’s new in {to}",
+    "title_down": "Older version started: {to}",
+    "text_up": "ntp-gui now runs {to} (previously {from}).",
+    "text_unknown": "ntp-gui now runs {to}.",
+    "backup": "Before the update, ntp-gui saved settings and database: “{name}” in the “sicherungen” folder (the last {keep} are kept).",
+    "backup_failed": "The backup before the update failed ({error}); startup continued anyway. Best download a backup now.",
+    "backup_disabled": "The backup before an update is switched off (BACKUP_BEFORE_UPDATE=false).",
+    "down_text": "{to} is older than the version that ran last, {from}. The newer version may already have converted settings and database – some things may not work as expected.",
+    "down_restore": "“{name}” in the “sicherungen” folder holds the state of {to} before the update.",
+    "down_none": "There is no backup with the state of {to} before the update – better start the newer version again.",
+    "open": "What’s new →",
+    "open_down": "How to restore →",
+    "backups": "Backups",
+    "close": "Close the version change note"
   }
 }

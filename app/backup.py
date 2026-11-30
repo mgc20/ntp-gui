@@ -74,6 +74,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import threading
@@ -146,10 +147,15 @@ BACKUP_DIR = "sicherungen"               # unter DATA_DIR
 STAGING_DIR = ".wiederherstellen"        # unter DATA_DIR, privat (0700)
 AUTO_PREFIX = "vor-wiederherstellung-"
 NIGHTLY_PREFIX = "nacht-"
+UPDATE_PREFIX = "vor-update-"            # 1.13: Ordner mit Kopie von settings.json und ntp-gui.db vor einem Update
 KEEP_AUTO = 5
 KEEP_NIGHTLY = 7
+KEEP_UPDATE = 3
 NIGHTLY_HOUR = 3                         # Ortszeit des Servers
-_STORED_RE = re.compile(r"^(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?\.tar\.gz\Z")
+_UPDATE_VERSION = r"(?:[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:[-+][0-9A-Za-z.]{1,20})?|unbekannt)"
+_UPDATE_RE = re.compile(r"^vor-update-(?P<version>" + _UPDATE_VERSION + r")-(?P<stamp>\d{8}-\d{6})\Z")
+_STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?\.tar\.gz"
+                        r"|vor-update-" + _UPDATE_VERSION + r"-\d{8}-\d{6})\Z")
 
 # Einstellungen, die Geheimnisse enthalten können – nie sichern: DoH-Pfad, DoT-Name und feste Adressen
 # tragen bei NextDNS die persönliche Konto-Kennung (<id>.dns.nextdns.io). Beim Wiederherstellen bleibt
@@ -761,7 +767,8 @@ def save_local(prefix: str, keep: int, version: str = "", now: float | None = No
 
 
 def stored() -> list[dict]:
-    """Gespeicherte Sicherungen, neueste zuerst."""
+    """Gespeicherte Sicherungen, neueste zuerst. „update“ (1.13) ist ein Ordner vor-update-<alt>-<Zeit> mit den
+    rohen Dateien – nur im Datenverzeichnis, nicht zum Herunterladen (enthält Geheimnisse und Position)."""
     out = []
     try:
         names = os.listdir(backup_dir())
@@ -772,20 +779,152 @@ def stored() -> list[dict]:
             continue
         path = os.path.join(backup_dir(), name)
         try:
-            stat = os.stat(path)
+            info = os.lstat(path)
         except OSError:
             continue
-        out.append({"name": name, "size": stat.st_size, "t": stat.st_mtime,
-                    "kind": "nightly" if name.startswith(NIGHTLY_PREFIX) else "auto"})
+        match = _UPDATE_RE.match(name)
+        if match:
+            if not os.path.isdir(path) or os.path.islink(path):
+                continue
+            out.append({"name": name, "size": _folder_size(path), "t": info.st_mtime, "kind": "update",
+                        "from_version": match.group("version"), "download": False})
+            continue
+        out.append({"name": name, "size": info.st_size, "t": info.st_mtime,
+                    "kind": "nightly" if name.startswith(NIGHTLY_PREFIX) else "auto", "download": True})
     return sorted(out, key=lambda item: item["t"], reverse=True)
 
 
 def stored_path(name: str) -> str | None:
-    """Pfad einer gespeicherten Sicherung – nur Namen nach festem Muster, nie ein Pfad aus der Anfrage."""
-    if not isinstance(name, str) or not _STORED_RE.match(name):
+    """Pfad einer gespeicherten Sicherung – nur Namen nach festem Muster, nie ein Pfad aus der Anfrage.
+    Ordner vor einem Update gibt es hier nie: Sie enthalten die rohen Dateien samt Geheimnissen."""
+    if not isinstance(name, str) or not _STORED_RE.match(name) or _UPDATE_RE.match(name):
         return None
     path = os.path.join(backup_dir(), name)
     return path if os.path.isfile(path) and not os.path.islink(path) else None
+
+
+def _folder_size(path: str) -> int:
+    total = 0
+    with contextlib.suppress(OSError):
+        for entry in os.scandir(path):
+            with contextlib.suppress(OSError):
+                if entry.is_file(follow_symlinks=False):
+                    total += entry.stat(follow_symlinks=False).st_size
+    return total
+
+
+# ---------------------------------------------------------------------------
+# Sicherung vor einem Update (1.13): rohe Kopie, günstig, vor jeder Migration
+# ---------------------------------------------------------------------------
+# Beim Start mit einer anderen Version als beim letzten Lauf (versionwatch.py) – noch bevor Einstellungen
+# und Datenbank migriert werden. Kein gefilterter Abzug wie create(), sondern eine Kopie: settings.json
+# unverändert und ntp-gui.db über die Backup-API von SQLite (konsistent, samt WAL). Das ist schnell und
+# genau der Stand, den die alte Version zurück braucht. Weil die Kopie Geheimnisse (Passwort-Hash,
+# API-Schlüssel-Hashes, Kanal-Tokens) und die gespeicherte GPS-Position enthalten kann, bleibt sie im
+# Datenverzeichnis (0700/0600) und lässt sich nicht herunterladen; zurückspielen beschreibt die README.
+
+UPDATE_SETTINGS = "settings.json"
+UPDATE_TMP_PREFIX = ".vor-update-"
+
+
+def update_label(version: Any) -> str:
+    text = str(version or "")
+    return text if _VERSION_RE.fullmatch(text) else "unbekannt"
+
+
+def _copy_regular(source: str, dest: str) -> bool:
+    """Reguläre Datei kopieren, ohne einem Link zu folgen. False, wenn es sie nicht gibt."""
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return False
+    with os.fdopen(fd, "rb") as src:
+        if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "keine reguläre Datei")
+        out = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(out, "wb") as dst:
+            shutil.copyfileobj(src, dst, CHUNK)
+    return True
+
+
+def _copy_db(source: str, dest: str) -> bool:
+    """Datenbank über die Backup-API kopieren (liest nur). False, wenn es keine gibt."""
+    if not os.path.isfile(source):
+        return False
+    try:
+        src = sqlite3.connect(f"file:{urllib.parse.quote(source)}?mode=ro", uri=True, timeout=10.0)
+        src.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except sqlite3.Error:
+        # Ohne -shm und ohne Schreibrecht lässt sich eine WAL-Datenbank nicht nur lesend öffnen.
+        src = sqlite3.connect(source, timeout=10.0)
+    try:
+        dst = sqlite3.connect(dest)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    os.chmod(dest, 0o600)
+    return True
+
+
+def _rotate_update(keep: int) -> None:
+    try:
+        names = [n for n in os.listdir(backup_dir()) if _UPDATE_RE.match(n)]
+    except OSError:
+        return
+    names.sort(key=lambda n: (_UPDATE_RE.match(n).group("stamp"), n))
+    for name in names[:-keep] if keep > 0 else names:
+        path = os.path.join(backup_dir(), name)
+        with contextlib.suppress(OSError):
+            if os.path.islink(path) or not os.path.isdir(path):
+                os.unlink(path)
+            else:
+                shutil.rmtree(path)
+
+
+def _cleanup_update_tmp() -> None:
+    with contextlib.suppress(OSError):
+        for name in os.listdir(backup_dir()):
+            if name.startswith(UPDATE_TMP_PREFIX):
+                shutil.rmtree(os.path.join(backup_dir(), name), ignore_errors=True)
+
+
+def save_update(old_version: Any, now: float | None = None, keep: int = KEEP_UPDATE) -> str:
+    """Ordner sicherungen/vor-update-<alt>-<Zeit>/ mit settings.json und ntp-gui.db; ältere über keep hinaus
+    weg. Gibt den Namen zurück, wirft bei Fehlern (der Aufrufer protokolliert und zeigt einen Hinweis)."""
+    now = time.time() if now is None else now
+    folder = backup_dir()
+    if os.path.lexists(folder) and not os.path.isdir(folder):
+        raise NotADirectoryError(errno.ENOTDIR, "kein Ordner")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    _cleanup_update_tmp()
+    db = store.path()
+    need = 0
+    for path in (settings.SETTINGS_FILE, db, db + "-wal"):
+        with contextlib.suppress(OSError):
+            need += os.path.getsize(path)
+    if shutil.disk_usage(folder).free < need + DISK_RESERVE:
+        raise OSError(errno.ENOSPC, "zu wenig Platz")
+    label = update_label(old_version)
+    for step in range(60):
+        name = f"{UPDATE_PREFIX}{label}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(now + step))}"
+        if not os.path.lexists(os.path.join(folder, name)):
+            break
+    else:
+        raise OSError(errno.EEXIST, "Name schon vergeben")
+    work = tempfile.mkdtemp(prefix=UPDATE_TMP_PREFIX, dir=folder)
+    try:
+        os.chmod(work, 0o700)
+        _copy_regular(settings.SETTINGS_FILE, os.path.join(work, UPDATE_SETTINGS))
+        _copy_db(db, os.path.join(work, store.DB_NAME))
+        os.rename(work, os.path.join(folder, name))
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    _rotate_update(keep)
+    return name
 
 
 def nightly_due(enabled: bool, now: float | None = None) -> bool:
@@ -822,7 +961,7 @@ _ERRNO_TEXT = {
     errno.ENOSPC: "Datenträger voll", errno.EDQUOT: "Speicherkontingent erschöpft",
     errno.EROFS: "Datenträger schreibgeschützt", errno.EACCES: "keine Schreibrechte",
     errno.EPERM: "keine Schreibrechte", errno.EIO: "Ein-/Ausgabefehler des Datenträgers",
-    errno.ENOENT: "Ordner fehlt",
+    errno.ENOENT: "Ordner fehlt", errno.ENOTDIR: "Ordner für Sicherungen ist keiner",
 }
 
 

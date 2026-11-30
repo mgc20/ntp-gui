@@ -1656,6 +1656,19 @@ Datenträger wirklich voll, kann ntp-gui auch das Ereignis nicht speichern: Der 
 und `ntpgui_backup_nightly_failed` erscheinen sofort, die Benachrichtigung erst, wenn wieder Platz ist
 (startet der Container vorher neu, entfällt sie).
 
+**Sicherung vor einem Update** (seit 1.13, Standard an): Startet ntp-gui mit einer anderen Version als beim
+letzten Lauf, kopiert es noch **vor** jeder Umstellung `settings.json` und `ntp-gui.db` unverändert nach
+`sicherungen/vor-update-<alte Version>-<Datum>-<Uhrzeit>/`; die letzten 3 bleiben. Die Datenbank kopiert
+die Backup-Funktion von SQLite, also in sich stimmig. Das ist schnell (auf dem Testsystem mit 4 Kernen und
+SSD 0,2 s für 30 Tage Verlauf mit 73 MiB, rund 1 s für 396 MiB; auf einem Pi misst du es mit dem
+[Messblatt](docs/messblatt-pi.md#5-startverzögerung-durch-die-sicherung-vor-einem-update)) und genau der
+Stand, den die alte Version braucht, falls du zurück willst. Weil es eine rohe Kopie ist – mit
+Passwort-Hash, Schlüssel-Hashes, Tokens der Kanäle und gespeicherter Position –, steht sie unter
+„Gespeicherte Sicherungen“ nur als Name, lässt sich **nicht herunterladen** und bleibt im Datenverzeichnis
+(nur für den Dienst lesbar). Schlägt sie fehl (z. B. Datenträger voll), startet ntp-gui trotzdem; das Log
+und der Hinweis in der Übersicht nennen die Ursache. `BACKUP_BEFORE_UPDATE=false` schaltet sie ab.
+Zurückspielen: siehe [Von 1.12 auf 1.13](#von-112-auf-113).
+
 **Wiederherstellen in zwei Schritten:** „Wiederherstellen …“ → Datei wählen; ntp-gui prüft sie und zeigt
 eine Vorschau (Zeitraum, Geräte, Regeln, Kanäle, sicherheitsrelevante Einstellungen – Zugang,
 Erreichbarkeit, ausgehende Verbindungen und die ausgelieferte Zeit wie Port, Stratum und Quellen-Optionen –
@@ -1948,11 +1961,12 @@ PHC-Refclock dient ihm als Referenz für Stratum und Statistik.
 | `TRUSTED_PROXIES` | – (niemandem trauen) | Adressen deiner Reverse Proxys, siehe [HTTPS fürs Dashboard](#https-fürs-dashboard) |
 | `TEMP_SENSOR` | `auto` | Temperatursensor für die Seite [Uhrqualität](#uhrqualität-temperatur-schaltsekunden-vollbild-uhr) (`auto`, `off` oder Kennung aus dem Hardware-Check) |
 | `CLOCK_PUBLIC` | `false` | `true` = `/clock` und `/api/v1/time` ohne Anmeldung und über jeden Host-Namen (nur Zeit und Status; alle anderen Seiten bleiben gegen DNS-Rebinding geprüft). Nicht einschalten, wenn das Dashboard aus dem Internet erreichbar ist |
+| `BACKUP_BEFORE_UPDATE` | `true` | Beim ersten Start einer anderen Version `settings.json` und `ntp-gui.db` vorher nach `sicherungen/vor-update-…` kopieren (die letzten 3 bleiben), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `UPDATE_CHECK` | `false` | Einmal am Tag bei GitHub nach einer neuen Version fragen, siehe [Update-Hinweis](#update-hinweis-opt-in) |
 | `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
 
 Nur per Umgebung (sie betreffen den Start selbst oder sind Expertenwerte): `WEB_PORT`,
-`WEB_BIND`, `WEB_READONLY`, `WEB_USER`/`WEB_PASSWORD`/`WEB_PASSWORD_FILE`, `WEB_REQUIRE_AUTH`, `WEB_ALLOWED_HOSTS`, `WEB_ACCESS_LOG`, `WEB_MAX_CONNECTIONS`, `OUTBOUND_TARGETS`, `HISTORY_SIZE`,
+`WEB_BIND`, `WEB_READONLY`, `WEB_USER`/`WEB_PASSWORD`/`WEB_PASSWORD_FILE`, `WEB_REQUIRE_AUTH`, `WEB_ALLOWED_HOSTS`, `WEB_ACCESS_LOG`, `WEB_MAX_CONNECTIONS`, `OUTBOUND_TARGETS`, `HISTORY_SIZE`, `BACKUP_BEFORE_UPDATE`,
 `HISTORY_DAYS`, `NTPGUI_LOGTEE`, `NTPGUI_REPLAY`/`NTPGUI_REPLAY_SPEED`,
 `DISABLE_CLOCK_CONTROL`, `EXTRA_CHRONY_CONF`, `EXTRA_PTP4L_CONF`, `CHRONY_LOG`,
 `CLIENTLOGLIMIT`, `MAXUPDATESKEW`, `CUSTOM_CHRONY_CONF`, `CUSTOM_PTP4L_CONF`, `GPS_OPTIONS`,
@@ -2241,6 +2255,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/backup`, `/api/backup/list` | Sicherung als `.tar.gz` (ohne Position und Geheimnisse) bzw. die gespeicherten Sicherungen im Datenverzeichnis; nur mit Verwaltungsrecht, siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `/api/restore/preview`, `/apply`, `/cancel` | `POST` mit Verwaltungsrecht: Sicherung hochladen und prüfen (Vorschau, schreibt nichts), übernehmen bzw. verwerfen |
 | `/api/settings/notes` | Hinweise der Einstellungs-Migration; `POST /api/settings/notes/ack` markiert sie als gelesen |
+| `/api/version/notice` | `POST {"action": "close"}` mit Verwaltungsrecht: Hinweis „Was ist neu“ nach einem Versionswechsel schließen (steht in `/api/status` unter `ui.version_change`), siehe [Von 1.12 auf 1.13](#von-112-auf-113) |
 | `/api/auth` | `POST`: Dashboard-Passwort setzen oder entfernen |
 | `/api/reload` | Stand des letzten Dienst-Neustarts; `POST` löst einen aus |
 | `/api/devices` | Serielle/PPS-/PTP-Geräte, Netzwerkkarten, PTP-Voraussetzungen |
@@ -2425,6 +2440,37 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 - **Verlauf:** Ein vorhandenes `history.json.gz` (bis 1.2) wird beim ersten Start in
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
+
+### Von 1.12 auf 1.13
+
+Nichts musst du umbauen. Neu beim Update selbst:
+
+- **Sicherung vor dem Update:** Beim ersten Start von 1.13 kopiert ntp-gui `settings.json` und
+  `ntp-gui.db` vor jeder Umstellung nach `sicherungen/vor-update-1.12.1-<Zeit>/` (bei jedem weiteren
+  Versionswechsel ebenso, die letzten 3 bleiben; siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen)).
+  Die Version des letzten Laufs merkt sich ntp-gui ab jetzt in `versionswechsel.json` im Datenverzeichnis; beim
+  ersten Update auf 1.13 nimmt es sie aus dem letzten Start-Ereignis im Protokoll.
+- **Ereignis und Hinweis:** Im Ereignisprotokoll und als Marker in der Zeitleiste steht „Update von 1.12.1 auf
+  1.13.0“. Es geht an keinen Benachrichtigungskanal und hat einen eigenen Betreff – es ist kein „Neue Version
+  verfügbar“. Die Übersicht zeigt einmal den Hinweis „Was ist neu“ mit Verweis auf die Hilfe (Thema
+  Update-Hinweis); ✕ schließt ihn für alle. Der Hinweis fragt nirgends nach.
+- **Zurück auf eine ältere Version:** Startest du (ab 1.13) eine ältere Version als die zuletzt gelaufene, warnt
+  die Übersicht deutlich und nennt den Ordner mit dem Stand dieser Version vor dem Update. 1.12.x selbst kennt
+  das noch nicht und warnt nicht. Zurückspielen, hier zurück auf 1.12.1 (der Stand von damals; spätere
+  Änderungen fehlen danach):
+
+  ```sh
+  docker compose stop
+  docker compose run --rm --no-deps --entrypoint sh ntp-gui -c 'cd /var/lib/chrony/ntp-gui \
+    && cp sicherungen/vor-update-1.12.1-<Zeit>/settings.json . \
+    && cp sicherungen/vor-update-1.12.1-<Zeit>/ntp-gui.db . \
+    && rm -f ntp-gui.db-wal ntp-gui.db-shm'
+  docker compose up -d
+  ```
+
+  Vorher in der Compose-Datei das Image der älteren Version eintragen; Ordnernamen und Dienstnamen (`ntp-gui`)
+  wie bei dir einsetzen. `versionswechsel.json` bleibt liegen und schadet 1.12.x nicht; beim nächsten Update
+  erkennt 1.13 den Zwischenlauf am Start-Ereignis.
 
 ### Von 1.11 auf 1.12
 

@@ -2,7 +2,7 @@
 
 Einige Zusagen lassen sich nur auf echter Hardware prüfen. Die CI misst sie nicht, der Rundgang
 (`tests/ui/`) auch nicht: Er läuft auf einem schnellen Rechner mit erfundenem `chronyc`. Dieses
-Blatt beschreibt, wie du die vier Werte auf einem Pi 4 misst und wo du sie einträgst.
+Blatt beschreibt, wie du die fünf Werte auf einem Pi 4 misst und wo du sie einträgst.
 
 Trag nur Werte ein, die du selbst gemessen hast. Ein leeres Feld heißt „noch nicht gemessen“. Bei
 „bestanden?“ schreibst du **ja** oder **nein**. Eine Schätzung oder ein Wert von einem anderen Gerät
@@ -15,6 +15,7 @@ gehört nicht in die Tabelle.
 | Ton auf der Sekunde im Chromium-Kiosk | ±5 ms um die volle Sekunde (ohne Laufzeit des Lautsprechers) | [2](#2-ton-auf-der-sekunde) |
 | Sicherung mit 30 Tagen Verlauf | < 10 s, andere Anfragen laufen weiter | [3](#3-sicherung-mit-30-tagen-verlauf) |
 | Übersicht | < 500 ms Serverzeit | [4](#4-übersicht-serverzeit) |
+| Sicherung vor einem Update, 30 Tage Verlauf | < 2 s zusätzlich beim Start | [5](#5-startverzögerung-durch-die-sicherung-vor-einem-update) |
 
 ## Angaben zum Aufbau
 
@@ -235,6 +236,43 @@ Die Summe ist strenger als die Wirklichkeit, weil der Browser die Abrufe gleichz
 | langsamster Einzelabruf und sein Pfad | |
 | Grenze | Median der Summe < 500 ms |
 | bestanden? | |
+
+## 5. Startverzögerung durch die Sicherung vor einem Update
+
+**Grenze:** Beim ersten Start einer anderen Version kopiert ntp-gui `settings.json` und `ntp-gui.db`
+nach `sicherungen/vor-update-…` (seit 1.13). Mit 30 Tagen Verlauf verzögert das den Start um weniger
+als 2 s. Bedingung wie in Abschnitt 3: 30 Tage Verlauf vorhanden.
+
+Die Dauer der Kopie steht im Container-Log. Einen Versionswechsel stellst du nach, indem du die zuletzt
+gelaufene Version in `versionswechsel.json` zurücksetzt und den Container neu startest. Das legt eine
+weitere Sicherung und ein Ereignis „Update von 1.12.1 auf …“ an; den Hinweis in der Übersicht schließt du
+danach mit ✕.
+
+```sh
+docker exec ntp-gui ls -l /var/lib/chrony/ntp-gui/ntp-gui.db
+docker exec ntp-gui sed -i 's/"last_version": "[^"]*"/"last_version": "1.12.1"/' \
+  /var/lib/chrony/ntp-gui/versionswechsel.json
+docker restart ntp-gui
+sleep 30
+docker logs ntp-gui 2>&1 | grep 'Versionswechsel' | tail -1   # „… gesichert in … (0.8 s)“
+```
+
+Dreimal messen. Zwischen den Läufen jeweils `sed` und `docker restart` wiederholen.
+
+| Feld | Lauf 1 | Lauf 2 | Lauf 3 |
+|---|---|---|---|
+| Größe von `ntp-gui.db` | | | |
+| Dauer der Kopie laut Log (s) | | | |
+
+| Grenze | bestanden? |
+|---|---|
+| jede Kopie < 2 s | |
+
+Zum Vergleich (kein Pi-Wert, gehört nicht in die Tabelle): `tests/test_versionswechsel.py` misst mit
+`NTPGUI_STARTZEIT_MESSEN=1` den Start von `server.py` mit einer erzeugten Datenbank (30 Tage Verlauf im
+10-s-Takt, 259 200 Messpunkte, 73 MiB). Auf dem Entwicklungsrechner (4 Kerne, SSD) war der Start mit
+Versionswechsel 0,13 s langsamer als ohne (0,43 s statt 0,30 s), die Kopie selbst dauerte 0,2 s. Eine
+Datenbank mit 396 MiB kopierte er in rund 1 s.
 
 ## Ablage
 

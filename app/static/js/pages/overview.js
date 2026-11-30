@@ -612,6 +612,46 @@ export function setupCard(ctx, brief) {
     item.optional ? el("span", { class: "muted", text: ` (${tr("setup.checklist.optional")})` }) : null))));
 }
 
+// --- Versionswechsel (1.13) ------------------------------------------------------------
+// Einmal nach einem Update „Was ist neu“ mit Link in die Hilfe (lokal, keine Netzabfrage) und dem Namen der Sicherung
+// vor dem Update; nach einem Downgrade eine deutliche Warnung mit Verweis auf die passende Sicherung. ✕ quittiert.
+async function closeVersionNote(ctx) {
+  try {
+    await apiPost("/api/version/notice", { action: "close" });
+    document.getElementById("main")?.focus({ preventScroll: true });
+    ctx.refresh();
+  } catch (error) { toast(error.message, "crit"); }
+}
+
+export function versionNote(ctx, note) {
+  if (!note || ctx.readonly || !note.to) return null;
+  const down = note.direction === "down";
+  const warn = down || Boolean(note.backup_error);
+  const parts = [];
+  if (down) {
+    parts.push(tr("update_note.down_text", { from: note.from || "?", to: note.to }));
+    parts.push(note.previous_backup ? tr("update_note.down_restore", { to: note.to, name: note.previous_backup })
+      : tr("update_note.down_none", { to: note.to }));
+  } else {
+    parts.push(note.from ? tr("update_note.text_up", { from: note.from, to: note.to }) : tr("update_note.text_unknown", { to: note.to }));
+  }
+  if (note.backup_error) parts.push(tr("update_note.backup_failed", { error: note.backup_error }));
+  else if (note.backup_disabled) parts.push(tr("update_note.backup_disabled"));
+  else if (note.backup && !down) parts.push(tr("update_note.backup", { name: note.backup, keep: note.keep ?? 3 }));
+  const title = down ? tr("update_note.title_down", { to: note.to }) : tr("update_note.title_up", { to: note.to });
+  return el("section", { class: "card setup-note update-note", "data-level": warn ? "warn" : "info", "aria-label": title,
+    role: down ? "alert" : null },
+  el("p", { class: "setup-note-text" },
+    down ? el("span", { class: "update-note-mark", "aria-hidden": "true", text: "⚠ " }) : null,
+    el("strong", { text: title }), " ", el("span", { text: parts.join(" ") }), " ",
+    el("a", { href: down ? "#/hilfe/update/update_downgrade" : "#/hilfe/update/update_whatsnew",
+      text: tr(down ? "update_note.open_down" : "update_note.open") }),
+    note.backup || note.previous_backup || note.backup_error ? [" · ",
+      el("a", { href: route("settings", "", "s=sichern"), text: tr("update_note.backups") })] : null),
+  el("button", { type: "button", class: "icon-button", text: "✕", "aria-label": tr("update_note.close"),
+    onclick: () => closeVersionNote(ctx) }));
+}
+
 export function render(ctx) {
   const { status, history } = ctx;
   const t = status.tracking || {};
@@ -713,6 +753,7 @@ export function render(ctx) {
 
   return [
     hero,
+    versionNote(ctx, status.ui?.version_change),
     setupCard(ctx, status.ui?.setup),
     // 1.6 (T7): „Was war um 03:12?“ – Zustandsband der letzten 24 h mit Ereignismarkern, darunter der Tagesbericht.
     timelineCard(ctx),

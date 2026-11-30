@@ -514,14 +514,20 @@ function backupCard(ctx, readonly, rows = []) {
   body.push(el("h3", { class: "mini-head" }, "Gespeicherte Sicherungen ", infoButton("backup_stored", "Gespeicherte Sicherungen")));
   body.push(list.length
     ? el("ul", { class: "backup-list" }, list.map((item) => el("li", {},
-      el("a", { href: `/api/backup?name=${encodeURIComponent(item.name)}`, download: "", text: item.name }),
-      el("span", { class: "muted", text: ` · ${item.kind === "nightly" ? "nächtlich" : "vor einer Wiederherstellung"} · ${backupDate(ctx, item.t)} · ${fmtSize(item.size)}` }))))
+      // 1.13: Ordner „vor-update-…“ enthalten die rohen Dateien samt Geheimnissen – nur im Datenverzeichnis.
+      item.kind === "update" ? el("code", { text: item.name })
+        : el("a", { href: `/api/backup?name=${encodeURIComponent(item.name)}`, download: "", text: item.name }),
+      el("span", { class: "muted", text: ` · ${BACKUP_KIND[item.kind] || BACKUP_KIND.auto} · ${backupDate(ctx, item.t)} · ${fmtSize(item.size)}` }),
+      item.kind === "update" ? el("span", { class: "muted", text: " · nur im Datenverzeichnis " }) : null,
+      item.kind === "update" ? infoButton("backup_update", "Sicherung vor einem Update") : null)))
     : emptyState(stored?.nightly ? "Noch keine – die erste nächtliche Sicherung entsteht gegen 3 Uhr."
       : "Keine. Die nächtliche Sicherung schaltest du oben mit dem Schalter **Nächtliche Sicherung** ein."));
   return card("Sichern", { id: "s-backup", help: "backup",
     sub: "Alles außer Position und Geheimnissen in einer Datei – für eine neue SD-Karte oder einen neuen Container." }, body);
 }
 
+
+const BACKUP_KIND = { nightly: "nächtlich", auto: "vor einer Wiederherstellung", update: "vor einem Update" };
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }

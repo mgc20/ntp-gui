@@ -1138,5 +1138,21 @@
     "egg_dst_forward": "Heute wird die Uhr um {min} Minuten vorgestellt – weniger Schlaf.",
     "egg_dst_back": "Heute wird die Uhr um {min} Minuten zurückgestellt – geschenkte Zeit.",
     "egg_konami": "↑ ↑ ↓ ↓ ← → ← → B A – Binäruhr freigeschaltet, bis zum Neuladen."
+  },
+  "update_note": {
+    "title_up": "Was ist neu in {to}",
+    "title_down": "Ältere Version gestartet: {to}",
+    "text_up": "ntp-gui läuft jetzt mit {to} (vorher {from}).",
+    "text_unknown": "ntp-gui läuft jetzt mit {to}.",
+    "backup": "Vor dem Update hat ntp-gui Einstellungen und Datenbank gesichert: „{name}“ im Ordner „sicherungen“ (die letzten {keep} bleiben).",
+    "backup_failed": "Die Sicherung vor dem Update ist fehlgeschlagen ({error}); der Start lief trotzdem weiter. Lade am besten jetzt eine Sicherung herunter.",
+    "backup_disabled": "Die Sicherung vor dem Update ist abgeschaltet (BACKUP_BEFORE_UPDATE=false).",
+    "down_text": "{to} ist älter als die zuletzt gelaufene Version {from}. Die neuere Version kann Einstellungen und Datenbank schon umgestellt haben – manches funktioniert dann nicht wie erwartet.",
+    "down_restore": "Den Stand von {to} vor dem Update enthält „{name}“ im Ordner „sicherungen“.",
+    "down_none": "Eine Sicherung mit dem Stand von {to} vor dem Update gibt es nicht – besser wieder die neuere Version starten.",
+    "open": "Was ist neu →",
+    "open_down": "Zurückspielen – so geht’s →",
+    "backups": "Sicherungen",
+    "close": "Hinweis zum Versionswechsel schließen"
   }
 }

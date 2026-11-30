@@ -95,6 +95,7 @@ import thermal
 import timeline
 import troubleshoot
 import updatecheck
+import versionwatch
 import webtransport
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -104,6 +105,10 @@ RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
 VERSION = os.environ.get("NTPGUI_VERSION", "1.12.1")
+if __name__ == "__main__":
+    # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
+    # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
+    versionwatch.prepare(VERSION)
 EVENTS_INTERVAL = 5.0          # so oft liest der Server die Supervisor-Ereignisse ein
 CALIBRATION_DEFAULT_WINDOW = 86400.0  # /api/gps/calibration ohne window: letzte 24 h
 CALIBRATION_MAX_WINDOW = 7 * 86400.0  # … und höchstens 7 Tage (0 = „so viel wie möglich“ = 7 Tage)
@@ -406,6 +411,12 @@ apiv1.endpoint("POST", "/setup", "/api/setup", "admin",
                "\"close_hint\" (Hinweis „Einrichtung prüfen“ schließen), \"close_checklist\" (Checkliste schließen) "
                "oder \"reset\" (wieder anzeigen). Ändert keine Einstellungen.",
                ["install", "done", "hint_closed", "checklist_closed"])
+
+# 1.13: Hinweis „Was ist neu“ nach einem Versionswechsel quittieren (steht in /api/status unter ui.version_change).
+apiv1.endpoint("POST", "/version/notice", "/api/version/notice", "admin",
+               "Hinweis „Was ist neu“ nach einem Versionswechsel schließen. Body: {\"action\": \"close\"}. "
+               "Ändert keine Einstellungen.",
+               ["closed"])
 
 apiv1.endpoint("GET", "/update", "/api/update", "read",
                "Update-Hinweis (opt-in, Einstellung update_check): installierte und neueste Version auf GitHub, "
@@ -1081,6 +1092,8 @@ def build_status() -> dict:
             "reload": reload_status(),
             # 1.6 (T3): Assistent von selbst öffnen (Erststart) bzw. Hinweis „Einrichtung prüfen“ (Update).
             "setup": onboarding.brief(env_flag("WEB_READONLY")),
+            # 1.13: einmaliger Hinweis „Was ist neu“ nach einem Versionswechsel (Downgrade: Warnung).
+            "version_change": versionwatch.brief(env_flag("WEB_READONLY")),
         },
     }
     # GPS-Seite: wirklich aktiver PPS-Refclock und der Delay, den chrony nutzt (gemessen/Standard).
@@ -2933,7 +2946,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_backup(query)
         elif path == "/api/backup/list":
             self._send_json({"backups": backup.stored(), "nightly": bool(settings.values().get("backup_nightly")),
-                             "keep_nightly": backup.KEEP_NIGHTLY, "keep_auto": backup.KEEP_AUTO})
+                             "keep_nightly": backup.KEEP_NIGHTLY, "keep_auto": backup.KEEP_AUTO,
+                             "keep_update": backup.KEEP_UPDATE})
         elif path == "/api/settings/export":
             body = json.dumps(settings.export_values(masked=self._read_only_key()), indent=2,
                               ensure_ascii=False).encode()
@@ -3609,6 +3623,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
         elif path == "/api/web/proxies/trust":
             self._trust_proxy(data, ident)
+        elif path == "/api/version/notice":
+            if data.get("action") != "close":
+                self._error(HTTPStatus.BAD_REQUEST, "action muss „close“ sein")
+                return
+            self._send_json({"closed": versionwatch.close()})
         elif path == "/api/setup":
             try:
                 result = onboarding.action(data.get("action"))
@@ -3838,6 +3857,8 @@ def main() -> None:
                   f"eintragen, z. B. meinzeit.{entry[2:]}", flush=True)
     # 1.6 (T3): Erststart oder Update festschreiben, bevor irgendetwas anderes ins Datenverzeichnis schreibt.
     onboarding.remember()
+    # 1.13: Ereignis „Update von X auf Y“ (Zeitleiste, Protokoll; geht an keinen Kanal) – Sicherung lief oben.
+    versionwatch.emit_pending(events.emit)
     # 1.9: Bekannte Quellen für die Anmeldebremse über Neustarts halten (nur HMAC-Werte, keine Adressen).
     authguard.GUARD.persist(os.path.join(settings.DATA_DIR, ".anmeldung-bekannt.json"))
     try:

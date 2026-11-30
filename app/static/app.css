@@ -1252,6 +1252,9 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .setup-checklist-items li[data-ok="true"] .setup-mark { background: var(--good-soft); border-color: transparent; color: var(--good-ink); }
 .setup-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; padding-bottom: 10px; }
 .setup-note-text { margin: 0; font-size: 14px; min-width: 0; }
+/* 1.13: Hinweis nach einem Versionswechsel – Warnung (Downgrade, Sicherung fehlgeschlagen) mit Randstreifen und ⚠ */
+.update-note[data-level="warn"] { border-left: 4px solid var(--warn); }
+.update-note-mark { color: var(--warn-ink); }
 
 /* ---------- „Heute“-Zeitleiste und Ereignismarker (1.6, T7) ---------- */
 /* Marker in Diagrammen: dünne Linie (SVG) und ein runder Knopf mit Symbol darüber – 24 px Tippfläche. */
