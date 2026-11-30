@@ -76,8 +76,12 @@ export const HELP_WEB = {
       + "(kritisch), grauer durchgestrichener Ring (keine Verbindung zum Server). Der Titel beginnt dann z. B. mit "
       + "„(2) Übersicht“ bzw. „⚠ Keine Verbindung“. „Keine Verbindung“ erscheint erst, wenn der Server 10 s lang nicht "
       + "antwortet und mindestens zwei Abfragen in Folge scheitern – eine einzelne verlorene Abfrage ändert nichts. "
+      + "Die Seite selbst (Statuspille, Band „Keine Verbindung“) zeigt einen Abbruch dagegen sofort; das Tab folgt "
+      + "bewusst erst nach dieser Frist. Die Frist läuft auf der monotonen Uhr des Browsers – ein Sprung der Geräteuhr "
+      + "verschiebt sie nicht. "
       + "Die Vollbild-Uhr `/clock` zeigt dieselbe Ampel nach ihrem eigenen Band, ohne Zahl. "
-      + "Ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab. Das Symbol entsteht im Browser; dafür geht "
+      + "Ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab, auch wenn du den Schalter in einem anderen Tab "
+      + "einschaltest (dann sofort). Das Symbol entsteht im Browser; dafür geht "
       + "nichts ins Netz. Gilt nur in **diesem Browser** (gespeichert im Browser, nicht auf dem Server), Standard: an. "
       + "Ausgeschaltet bleiben das feste Symbol und der Titel ohne Zahl, und ein Tab im Hintergrund fragt nichts ab.",
   },

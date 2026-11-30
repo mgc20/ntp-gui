@@ -5102,6 +5102,49 @@ async function tabStateChecks(browser) {
     await page.locator("#row-ui-tabstate label.switch").click();
     await page.waitForTimeout(300);
     if ((await tab()).href !== seen.warn.href) found.push("Tab-Zustand: Schalter wieder an, Symbol nicht zurück");
+    // Verborgener Tab, Schalter in einem anderen Tab umgelegt: Tab A (Übersicht) wird mit Schalter aus verborgen,
+    // der Server wechselt auf crit, dann schaltet die Einstellungsseite den Schalter ein. A darf den alten Zustand
+    // (warn) nicht wieder zeigen und muss sofort selbst abfragen; ausgeschaltet zeigt A wieder das feste Symbol.
+    const hiddenTab = await ctx.newPage();
+    hiddenTab.on("pageerror", (e) => msgs.push(`hidden pageerror: ${e.message}`));
+    await hiddenTab.goto(`${base}/#/`, { waitUntil: "load" });
+    const aTab = () => hiddenTab.evaluate(() => ({ href: document.querySelector("link[rel~='icon']")?.getAttribute("href"), title: document.title }));
+    let aGot = await aTab();
+    for (let i = 0; i < 40 && aGot.href !== seen.warn.href; i += 1) { await hiddenTab.waitForTimeout(250); aGot = await aTab(); }
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await hiddenTab.waitForTimeout(300);
+    await hiddenTab.evaluate(() => {
+      Object.defineProperty(document, "hidden", { get: () => true, configurable: true });
+      Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    setFake("crit");
+    const aRequests = [];
+    hiddenTab.on("request", (r) => { if (r.url().includes("/api/status")) aRequests.push(Date.now()); });
+    await hiddenTab.waitForTimeout(1000);
+    const aIdle = aRequests.length;
+    await page.locator("#row-ui-tabstate label.switch").click();
+    const aSeen = [];
+    const aEnd = Date.now() + 8000;
+    while (Date.now() < aEnd) {
+      aGot = await aTab();
+      aSeen.push(aGot);
+      if (aGot.href === seen.crit.href) break;
+      await hiddenTab.waitForTimeout(100);
+    }
+    const stale = aSeen.filter((x) => x.href === seen.warn.href);
+    lines.push(`tabstate verborgen, Schalter im anderen Tab an: abfragen=${aRequests.length - aIdle} title=${aGot.title} alt=${stale.length}`);
+    if (aIdle) found.push(`Tab-Zustand: verborgener Tab fragt mit Schalter aus ab (${aIdle})`);
+    if (aRequests.length <= aIdle) found.push("Tab-Zustand: verborgener Tab fragt nach dem Einschalten im anderen Tab nicht ab");
+    if (aGot.href !== seen.crit.href || !/^\(\d+\) Übersicht · /.test(aGot.title)) found.push(`Tab-Zustand: verborgener Tab zeigt nach dem Einschalten „${aGot.title}“ statt crit`);
+    if (stale.length) found.push("Tab-Zustand: verborgener Tab zeigt den Zustand von vor dem Verbergen");
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await hiddenTab.waitForTimeout(300);
+    if ((await aTab()).href !== staticHref) found.push("Tab-Zustand: verborgener Tab, Schalter aus, Symbol nicht statisch");
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await page.waitForTimeout(300);
+    await hiddenTab.close();
+    setFake("warn");
     const csp = (await tab()).csp;
     // /clock: dieselbe Ampel, ohne Zahl im Titel.
     const clock = await ctx.newPage();

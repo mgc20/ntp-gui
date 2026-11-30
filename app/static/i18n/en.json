@@ -180,7 +180,7 @@
       "on": "on",
       "off": "off",
       "note": "Traffic-light tab icon and number of issues in the title. Applies to this browser only.",
-      "note_more": "The tab icon shows the state as a sign: green dot (fine), yellow triangle (warning), red dot with exclamation mark (critical), grey struck-through ring (no connection to the server, only after 10 s without a reply). The title starts with the number of issues, e.g. “(2) Overview”. The icon is drawn in the browser – nothing goes out to the network. A background tab then polls only the status every 30 s; switched off, the fixed icon and title stay."
+      "note_more": "The tab icon shows the state as a sign: green dot (fine), yellow triangle (warning), red dot with exclamation mark (critical), grey struck-through ring (no connection to the server, only after 10 s without a reply – the page itself reports the outage at once). The title starts with the number of issues, e.g. “(2) Overview”. The icon is drawn in the browser – nothing goes out to the network. A background tab then polls only the status every 30 s; switched off, the fixed icon and title stay."
     },
     "tabs_label": "Settings areas",
     "tab": {

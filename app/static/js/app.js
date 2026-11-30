@@ -63,8 +63,16 @@ const tabState = createTabState({
   setTitle: (text) => { document.title = text; },
   offlineText: () => t("app.tab_offline"),
 });
-window.addEventListener(TAB_STATE_EVENT, () => tabState.apply());
-window.addEventListener("storage", (event) => { if (event.key === TAB_STATE_KEY || event.key === null) tabState.apply(); });
+// Schalter umgelegt (hier oder in einem anderen Tab): Ein verborgener Tab holt eingeschaltet sofort den Status und
+// fragt dann alle 30 s weiter ab; ausgeschaltet hört er auf. Den Zustand vom Verbergen zeigt er nicht wieder an.
+function tabStateChanged() {
+  tabState.apply();
+  if (!document.hidden) return;
+  if (tabStateOn()) refresh();
+  else clearTimeout(state.timer);
+}
+window.addEventListener(TAB_STATE_EVENT, tabStateChanged);
+window.addEventListener("storage", (event) => { if (event.key === TAB_STATE_KEY || event.key === null) tabStateChanged(); });
 // Verborgener Tab mit eingeschaltetem Zustand im Tab: nur noch der Status, alle 30 s – damit Symbol und Titel
 // auch im Hintergrund stimmen. Ohne den Schalter fragt ein verborgener Tab wie bisher gar nicht ab.
 const HIDDEN_REFRESH_MS = 30_000;
@@ -329,6 +337,7 @@ async function refresh() {
 function scheduleHidden() {
   clearTimeout(state.timer);
   if (tabStateOn()) state.timer = setTimeout(refresh, HIDDEN_REFRESH_MS);
+  else tabState.forget(); // ohne Abfrage im Hintergrund veraltet der Zustand – nicht später wieder anzeigen
 }
 
 // 1.6 (T3): Erststart (frische Installation, Einrichtung nicht abgeschlossen) – der Willkommens-Assistent

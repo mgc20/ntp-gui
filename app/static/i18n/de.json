@@ -180,7 +180,7 @@
       "on": "an",
       "off": "aus",
       "note": "Ampel im Symbol des Tabs und Zahl der Hinweise im Titel. Gilt nur in diesem Browser.",
-      "note_more": "Das Symbol des Tabs zeigt den Zustand als Zeichen: grüner Punkt (in Ordnung), gelbes Dreieck (Warnung), roter Punkt mit Ausrufezeichen (kritisch), grauer durchgestrichener Ring (keine Verbindung zum Server, erst nach 10 s ohne Antwort). Der Titel beginnt mit der Zahl der Hinweise, z. B. „(2) Übersicht“. Das Symbol entsteht im Browser – es geht dafür nichts ins Netz. Ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab; ausgeschaltet bleibt es beim festen Symbol und Titel."
+      "note_more": "Das Symbol des Tabs zeigt den Zustand als Zeichen: grüner Punkt (in Ordnung), gelbes Dreieck (Warnung), roter Punkt mit Ausrufezeichen (kritisch), grauer durchgestrichener Ring (keine Verbindung zum Server, erst nach 10 s ohne Antwort – die Seite selbst meldet den Abbruch sofort). Der Titel beginnt mit der Zahl der Hinweise, z. B. „(2) Übersicht“. Das Symbol entsteht im Browser – es geht dafür nichts ins Netz. Ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab; ausgeschaltet bleibt es beim festen Symbol und Titel."
     },
     "tabs_label": "Bereiche der Einstellungen",
     "tab": {

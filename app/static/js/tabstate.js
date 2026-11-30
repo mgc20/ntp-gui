@@ -15,7 +15,8 @@ export const CHANGE_EVENT = "ntp-gui-tab-state";
 /**
  * Entprellung: Erst wenn seit der letzten Antwort so viel Zeit vergangen ist und mindestens zwei Abfragen in Folge
  * gescheitert sind, gilt der Server als nicht erreichbar – dieselbe Frist wie das Band „keine Verbindung seit …“ der
- * Vollbild-Uhr (clockkit.js STALE_MS). Eine einzelne verlorene Abfrage ändert also nichts.
+ * Vollbild-Uhr (clockkit.js STALE_MS). Eine einzelne verlorene Abfrage ändert also nichts. Gemessen wird auf der
+ * monotonen Uhr (performance.now), damit ein Sprung der Geräteuhr die Frist weder verlängert noch verkürzt.
  */
 export const OFFLINE_AFTER_MS = 10_000;
 export const OFFLINE_AFTER_FAILURES = 2;
@@ -65,6 +66,12 @@ export function enabledFrom(stored) {
   return stored !== false;
 }
 
+/** Monotone Uhr in ms; ohne performance (sehr alte Umgebungen) die Geräteuhr. */
+export function monotonicNow() {
+  const perf = globalThis.performance;
+  return typeof perf?.now === "function" ? perf.now() : Date.now();
+}
+
 /**
  * Steuerung mit Entprellung. Optionen:
  *   enabled()        – Schalter (wird bei jedem apply gefragt)
@@ -73,13 +80,13 @@ export function enabledFrom(stored) {
  *   staticHref       – das statische Symbol aus dem HTML (Schalter aus, noch kein Zustand)
  *   offlineText()    – „Keine Verbindung“ in der Sprache des Dashboards
  *   counter          – false: nie eine Zahl im Titel (Vollbild-Uhr)
- *   now()            – Uhr in ms (Tests)
+ *   now()            – monotone Uhr in ms (Standard performance.now; Tests geben eine eigene hinein)
  * Aufrufe: ok(tone, count) nach jeder erfolgreichen Abfrage, fail() nach jeder gescheiterten, offline() wenn der
  * Aufrufer selbst schon entprellt hat, base(text) bei neuem Seitentitel, apply() nach Umschalten des Schalters.
  * Symbol und Titel werden nur gesetzt, wenn sie sich ändern.
  */
 export function createTabState({ enabled = () => true, setIcon = () => {}, setTitle = null, staticHref = null,
-  offlineText = () => "Keine Verbindung", counter = true, now = () => Date.now() } = {}) {
+  offlineText = () => "Keine Verbindung", counter = true, now = monotonicNow } = {}) {
   const st = { tone: null, count: 0, lastOk: now(), failures: 0, offline: false, base: null, href: null, title: null };
 
   function current() {
@@ -122,6 +129,12 @@ export function createTabState({ enabled = () => true, setIcon = () => {}, setTi
     },
     offline() {
       st.offline = true;
+      apply();
+    },
+    forget() {
+      st.tone = null;
+      st.count = 0;
+      st.offline = false;
       apply();
     },
     base(text) {

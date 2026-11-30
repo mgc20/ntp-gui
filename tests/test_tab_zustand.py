@@ -199,6 +199,48 @@ console.log(JSON.stringify({ icons: log.icons.map(tone), titles }));
         self.assertEqual(got["icons"], ["STATIC", "crit", "offline"])
         self.assertEqual(got["titles"], ["Uhr"])
 
+    def test_geraeteuhr_sprung_verschiebt_frist_nicht(self):
+        # Standarduhr ist performance.now: Date.now springt zurück bzw. vor, die monotone Uhr läuft gleichmäßig.
+        got = run_node("""
+let mono = 1000, wall = 1_800_000_000_000;
+Object.defineProperty(globalThis, "performance", { value: { now: () => mono }, configurable: true });
+Date.now = () => wall;
+const run = (jump) => {
+  const s = ts.createTabState({ setIcon: () => {} });
+  s.ok("good", 0);
+  wall += jump;
+  const seen = [];
+  for (let i = 0; i < 6; i += 1) { mono += 3000; wall += 3000; s.fail(); seen.push(s.state.tone); }
+  return seen;
+};
+console.log(JSON.stringify({ back: run(-3600000), ahead: run(3600000),
+  plain: ts.createTabState({ now: () => 7 }) && ts.monotonicNow() }));
+""")
+        # 3 s, 6 s, 9 s: noch gut; ab 12 s (≥ 10 s und ≥ 2 Fehlschläge) offline – unabhängig vom Sprung.
+        want = ["good", "good", "good", "offline", "offline", "offline"]
+        self.assertEqual(got["back"], want)
+        self.assertEqual(got["ahead"], want)
+        self.assertGreater(got["plain"], 0)
+
+    def test_vergessen_zeigt_statisch_bis_zur_naechsten_antwort(self):
+        got = run_node(HARNESS + """
+const s = make();
+s.base("Übersicht · ntp-gui");
+s.ok("warn", 1);
+on = false; s.apply(); s.forget();
+on = true; s.apply();
+const fresh = s.state;
+clock += 5000; s.fail();
+const oneFail = s.state.href;
+s.ok("crit", 2);
+console.log(JSON.stringify({ fresh, oneFail, crit: s.state, icons: log.icons.map(tone) }));
+""")
+        self.assertEqual(got["fresh"]["href"], "STATIC")
+        self.assertEqual(got["fresh"]["title"], "Übersicht · ntp-gui")
+        self.assertEqual(got["oneFail"], "STATIC")
+        self.assertEqual(got["crit"]["title"], "(2) Übersicht · ntp-gui")
+        self.assertEqual(got["icons"], ["STATIC", "warn", "STATIC", "crit"])
+
 
 class EinbindungTest(unittest.TestCase):
     def read(self, rel):
@@ -211,6 +253,15 @@ class EinbindungTest(unittest.TestCase):
         self.assertIn("tabState.base(", app)
         self.assertIn("tabState.ok(header.tone, header.count)", app)
         self.assertIn("tabState.fail()", app)
+        # Schalter in einem anderen Tab umgelegt: verborgener Tab fragt sofort ab bzw. hört auf.
+        block = app[app.index("function tabStateChanged()"):]
+        block = block[:block.index("\n}\n")]
+        self.assertIn("if (tabStateOn()) refresh();", block)
+        self.assertIn("else clearTimeout(state.timer);", block)
+        self.assertIn('window.addEventListener(TAB_STATE_EVENT, tabStateChanged);', app)
+        self.assertRegex(app, r'addEventListener\("storage",[^\n]*tabStateChanged\(\)')
+        hidden = app[app.index("function scheduleHidden()"):]
+        self.assertIn("else tabState.forget();", hidden[:hidden.index("\n}\n")])
         self.assertIn("link[rel~='icon']", app)
 
     def test_uhr_ohne_zaehler(self):

@@ -101,7 +101,9 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   (Server gestoppt) ergeben vier verschiedene `href` von `link[rel=icon]` (data:-SVG) und den passenden Titel
   („(1) Übersicht · …“, „⚠ Keine Verbindung · …“, frühestens nach der Entprellfrist); eine einzelne gescheiterte
   Statusabfrage (Server kurz weg) ändert nichts; keine CSP-Verletzung; mit dem Schalter in System → Einstellungen →
-  Dashboard aus bleiben das statische Symbol und der Titel ohne Zahl, auch nach dem Neuladen; `/clock` zeigt
+  Dashboard aus bleiben das statische Symbol und der Titel ohne Zahl, auch nach dem Neuladen; ein verborgener Tab,
+  dessen Schalter ein anderer Tab einschaltet, zeigt nicht den Zustand von vor dem Verbergen, sondern fragt sofort
+  ab (Ausschalten: wieder statisch); `/clock` zeigt
   dieselbe Ampel nach ihrem Band, ohne Zahl im Titel. Mit `TOUR_SHOTS` eine nachgebaute Tab-Leiste mit den vier
   Zuständen (Headless-Chromium hat keine echte) und der Schalter bei 390 und 1440 px,
 - die sichtbare Wortzahl je Seite (`words` in der Ausgabe: innerText des Inhalts bei 1440 px, hell, ohne
