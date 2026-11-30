@@ -713,17 +713,24 @@ lesen). Passt das Paar nicht – typisch mitten in einer Erneuerung –, bleiben
 letzten gültigen Kopien aktiv; gibt es keine, bleibt der NTS-Server aus, statt chronyd am
 Start zu hindern. Die Seite **Zeitquellen** zeigt Name, Aussteller, Restlaufzeit, ob der
 Name im Zertifikat steht und wie viele Zertifikate die Datei enthält. Steht darin nur das
-Zertifikat des Servers und ist es nicht selbst signiert, meldet die Übersicht „Zwischenzertifikat
-fehlt“ – dann `fullchain.pem` statt `cert.pem` eintragen (ntp-gui zählt nur die PEM-Blöcke, ohne
-Netzverbindung).
+Zertifikat des Servers und stammt es von einer öffentlichen CA (Let's Encrypt, ZeroSSL, Google Trust
+Services, Buypass …), meldet die Übersicht „Zwischenzertifikat fehlt“ – dann `fullchain.pem` statt
+`cert.pem` eintragen (ntp-gui zählt nur die PEM-Blöcke und liest den Aussteller, ohne
+Netzverbindung). Bei einer eigenen CA, die direkt mit der Wurzel signiert (z. B. mkcert), ist ein
+einzelnes Zertifikat vollständig; dort gibt es keinen Hinweis.
 
 **Ablauf im Blick:** Die Übersicht warnt 21 Tage vor Ablauf (ACME-Clients erneuern bei etwa einem
 Drittel Restlaufzeit, bei 90 Tagen also nach rund 60 Tagen; bei kurzlebigen Zertifikaten später). Ins
 Ereignisprotokoll – und damit an deine Benachrichtigungskanäle – kommt bei 30, 14, 7 und 1 Tag
 Restlaufzeit je ein Ereignis „Zertifikat“ (Warnung), bei Ablauf ein kritisches; jede Stufe einmal,
-danach höchstens wöchentlich eine Erinnerung, auch über Neustarts hinweg. Ein neues Zertifikat meldet
-„behoben“. Die 30-Tage-Stufe kommt erst, wenn die planmäßige Erneuerung seit einem Tag fällig ist, und
-ist die Systemuhr nicht plausibel (Pi ohne RTC kurz nach dem Start), meldet ntp-gui nichts.
+danach höchstens wöchentlich eine Erinnerung, auch über Neustarts hinweg. Jede Stufe und jede
+Erinnerung geht an die Kanäle, obwohl die Warnung noch offen ist; ein neues Zertifikat meldet einmal
+„behoben“. Ist die Laufzeit bekannt, gilt eine Stufe erst, wenn die planmäßige Erneuerung seit einem Tag
+fällig ist, und Stufen oberhalb des Erneuerungszeitpunkts entfallen: Bei 90 Tagen kommt die erste
+Warnung bei 29 Tagen, bei 47 Tagen beginnt es mit 14 Tagen, bei 6 Tagen gibt es nur „weniger als
+einem Tag“ und „abgelaufen“. Hat chrony die Systemuhr (noch) nicht als synchron gemeldet – etwa beim Pi
+ohne RTC kurz nach dem Start –, meldet ntp-gui nichts; stellt sich ein gemeldetes „abgelaufen“ nach
+einer Uhrkorrektur als falsch heraus, schließt ntp-gui es als „behoben“.
 
 **Erneuerung ohne Handarbeit:** chrony liest Zertifikate nur beim Start. Deshalb prüft der
 Container jede Minute, ob sich Zertifikat oder Schlüssel geändert haben. Bleibt die Änderung
@@ -1642,8 +1649,12 @@ landet eine Sicherung im Datenverzeichnis unter `/var/lib/chrony/ntp-gui/sicheru
 Datenträger wie die Daten – gegen einen Kartendefekt hilft nur eine heruntergeladene Kopie. Schlägt sie
 fehl (z. B. Datenträger voll), schreibt ntp-gui ein Ereignis der Art „Sicherung“ (Warnung, geht an die
 Benachrichtigungskanäle) und zeigt einen Hinweis in der Übersicht; die nächste gelungene Sicherung meldet
-„behoben“. Ist die letzte nächtliche Sicherung älter als 48 Stunden, weist die Übersicht ebenfalls darauf
-hin. Der Fehlertext nennt nur die Ursache, keine Pfade.
+„behoben“; jeder weitere Fehlschlag mit neuer Ursache oder in einer späteren Nacht meldet sich erneut. Ist
+die letzte nächtliche Sicherung älter als 48 Stunden, weist die Übersicht ebenfalls darauf hin – frühestens
+48 Stunden nach dem Einschalten bzw. Start. Der Fehlertext nennt nur die Ursache, keine Pfade. Ist der
+Datenträger wirklich voll, kann ntp-gui auch das Ereignis nicht speichern: Der Hinweis in der Übersicht
+und `ntpgui_backup_nightly_failed` erscheinen sofort, die Benachrichtigung erst, wenn wieder Platz ist
+(startet der Container vorher neu, entfällt sie).
 
 **Wiederherstellen in zwei Schritten:** „Wiederherstellen …“ → Datei wählen; ntp-gui prüft sie und zeigt
 eine Vorschau (Zeitraum, Geräte, Regeln, Kanäle, sicherheitsrelevante Einstellungen – Zugang,
@@ -2262,7 +2273,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |

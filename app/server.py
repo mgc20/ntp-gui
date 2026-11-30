@@ -1769,6 +1769,13 @@ def build_metrics() -> str:
     if nts.get("enabled"):
         _metric(lines, "ntpgui_nts_server_cert_days_left", nts.get("days_left"),
                 "Days until the NTS server certificate expires")
+        if isinstance(nts.get("days_left"), (int, float)):
+            warn = nts.get("warn_days")
+            if not isinstance(warn, (int, float)) or isinstance(warn, bool):
+                warn = certwatch.warn_days(nts.get("not_before"), nts.get("not_after"))
+            _metric(lines, "ntpgui_nts_server_cert_warn_days", warn,
+                    "Remaining days below which ntp-gui warns about the NTS certificate (21, earlier for "
+                    "short-lived certificates)")
 
     pi = pistate.MONITOR.metrics_state()
     if pi is not None:

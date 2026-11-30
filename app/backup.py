@@ -805,7 +805,18 @@ NIGHTLY_RESULT: dict[str, Any] = {"t": None, "ok": None}
 NIGHTLY_FAILED_STATE: dict[str, Any] = {"loaded": False, "failed": False, "error": None, "t": None}
 NIGHTLY_STALE_SECONDS = 48 * 3600       # Hinweis, wenn die jüngste nächtliche Sicherung älter ist
 NIGHTLY_WARN_AGAIN = 20 * 3600          # mehrere Versuche in derselben Nacht ergeben ein Ereignis
-_STARTED = time.time()
+# Seit wann (time.monotonic) der Schalter in diesem Prozess eingeschaltet gesehen wird – Schonfrist für den
+# Hinweis „älter als 48 h“: Nach dem Einschalten (oder Wiedereinschalten) kommt die erste Sicherung erst
+# in der nächsten Nacht. Monoton, damit ein Stellen der Wanduhr die Frist nicht verkürzt.
+_ENABLED_SINCE: dict[str, float | None] = {"mono": None}
+
+
+def note_enabled(enabled: bool, mono: float | None = None) -> None:
+    """Schalterstand merken (aus nightly_runner und insights); beim Einschalten beginnt die Schonfrist."""
+    if not enabled:
+        _ENABLED_SINCE["mono"] = None
+    elif _ENABLED_SINCE["mono"] is None:
+        _ENABLED_SINCE["mono"] = time.monotonic() if mono is None else mono
 
 _ERRNO_TEXT = {
     errno.ENOSPC: "Datenträger voll", errno.EDQUOT: "Speicherkontingent erschöpft",
@@ -819,6 +830,16 @@ def failure_text(exc: BaseException) -> str:
     """Fehlertext für Ereignis, Hinweis und Benachrichtigung: Ursache ohne Dateinamen und ohne Pfade."""
     if isinstance(exc, OSError) and exc.errno in _ERRNO_TEXT:
         return _ERRNO_TEXT[exc.errno]
+    if isinstance(exc, sqlite3.Error):
+        # Der Datenbank-Abzug scheitert zuerst, wenn der Datenträger voll ist (SQLITE_FULL, „disk is full“).
+        code = getattr(exc, "sqlite_errorcode", None)
+        message = str(exc).lower()
+        if code == getattr(sqlite3, "SQLITE_FULL", 13) or "disk is full" in message:
+            return _ERRNO_TEXT[errno.ENOSPC]
+        if "readonly" in message or "read-only" in message:
+            return _ERRNO_TEXT[errno.EROFS]
+        if "disk i/o error" in message:
+            return _ERRNO_TEXT[errno.EIO]
     if isinstance(exc, OSError):
         raw = exc.strerror or type(exc).__name__
     else:
@@ -864,8 +885,9 @@ def nightly_attempt(version: str = "", now: float | None = None) -> bool:
         state.update(failed=True, error=text)
         if again:
             state["t"] = wall
+            # remind: neue Ursache oder erneuter Fehlschlag geht trotz offenem Problem an die Kanäle.
             events.emit("backup", "warn", f"Nächtliche Sicherung fehlgeschlagen: {text}",
-                        {"subject": "nightly", "error": text})
+                        {"subject": "nightly", "error": text, "remind": True})
         return False
     NIGHTLY_RESULT.update(t=wall, ok=True)
     if state["failed"]:
@@ -875,9 +897,11 @@ def nightly_attempt(version: str = "", now: float | None = None) -> bool:
     return True
 
 
-def insights(enabled: bool, now: float | None = None) -> list[dict]:
+def insights(enabled: bool, now: float | None = None, mono: float | None = None) -> list[dict]:
     """Hinweise für die Übersicht (nur mit eingeschaltetem Schalter): letzter Versuch fehlgeschlagen oder
     die jüngste nächtliche Sicherung älter als 48 h. Ohne Pfad und ohne Dateinamen."""
+    mono = time.monotonic() if mono is None else mono
+    note_enabled(enabled, mono)
     if not enabled:
         return []
     now = time.time() if now is None else now
@@ -891,10 +915,13 @@ def insights(enabled: bool, now: float | None = None) -> list[dict]:
                          "System → Einstellungen → Sichern."}]
     nightly = [item for item in stored() if item.get("kind") == "nightly"]
     newest = nightly[0]["t"] if nightly else None
-    if newest is None:
-        # Gerade eingeschaltet: Die erste Sicherung kommt in der nächsten Nacht – erst nach 48 h Laufzeit warnen.
-        if now - _STARTED < NIGHTLY_STALE_SECONDS:
+    since = _ENABLED_SINCE["mono"]
+    if newest is None or now - newest > NIGHTLY_STALE_SECONDS:
+        # Gerade (wieder) eingeschaltet oder neu gestartet: Die nächste Sicherung kommt in der nächsten Nacht –
+        # erst warnen, wenn der Schalter seit 48 h eingeschaltet ist.
+        if since is None or mono - since < NIGHTLY_STALE_SECONDS:
             return []
+    if newest is None:
         age_text = "Es gibt noch keine nächtliche Sicherung"
     elif now - newest > NIGHTLY_STALE_SECONDS:
         age_text = f"Die letzte nächtliche Sicherung ist {int((now - newest) // 3600)} Stunden alt"
@@ -925,7 +952,9 @@ def nightly_runner(cfg: Callable[[], dict], version: str = "", stop: threading.E
         try:
             cleanup_staging()
             cleanup_downloads()
-            if nightly_due(bool(cfg().get("backup_nightly"))):
+            enabled = bool(cfg().get("backup_nightly"))
+            note_enabled(enabled)
+            if nightly_due(enabled):
                 nightly_attempt(version)
         except Exception as exc:  # nie sterben
             print(f"[backup] Nächtliche Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}", flush=True)

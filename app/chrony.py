@@ -625,12 +625,28 @@ def self_signed(info: dict[str, Any]) -> bool | None:
     return info.get("issuer_cn") == info.get("common_name")
 
 
-def chain_missing(info: dict[str, Any]) -> bool:
-    """Enthält die Datei nur das Blatt-Zertifikat einer CA (ohne Zwischenzertifikat)?
+# Öffentliche CAs, die Server-Zertifikate immer über ein Zwischenzertifikat ausstellen (Organisation im
+# Aussteller-Namen). Eine eigene CA (mkcert, einfache openssl-CA) signiert oft direkt mit der Wurzel, die
+# Clients installiert haben – dort ist ein einzelnes Zertifikat in der Datei die vollständige Kette.
+PUBLIC_CA_RE = re.compile(
+    r"Let's Encrypt|ZeroSSL|Google Trust Services|Buypass|Sectigo|DigiCert|GlobalSign|SSL\.com|Actalis|"
+    r"Certum|HARICA|GoDaddy|Starfield|Entrust|Amazon|Microsoft Corporation|IdenTrust|QuoVadis|SwissSign|"
+    r"D-Trust|T-Systems|Telekom Security", re.IGNORECASE)
 
-    Clients kennen meist nur die Wurzel-CA; das Zwischenzertifikat muss der Server im Schlüsselaustausch
-    mitschicken (fullchain.pem statt cert.pem). Ein selbst signiertes Zertifikat braucht keine Kette."""
-    return info.get("pem_blocks") == 1 and self_signed(info) is False
+
+def public_ca(info: dict[str, Any]) -> bool:
+    """Stammt das Zertifikat von einer bekannten öffentlichen CA (Aussteller-Name)?"""
+    issuer = " ".join(str(info.get(key) or "") for key in ("issuer_dn", "issuer"))
+    return bool(PUBLIC_CA_RE.search(issuer))
+
+
+def chain_missing(info: dict[str, Any]) -> bool:
+    """Enthält die Datei nur das Blatt-Zertifikat einer öffentlichen CA (ohne Zwischenzertifikat)?
+
+    Clients kennen nur die Wurzel-CA; das Zwischenzertifikat muss der Server im Schlüsselaustausch
+    mitschicken (fullchain.pem statt cert.pem). Ein selbst signiertes Zertifikat braucht keine Kette, ein
+    Blatt einer eigenen CA, die direkt mit der Wurzel signiert, auch nicht – deshalb nur öffentliche CAs."""
+    return info.get("pem_blocks") == 1 and self_signed(info) is False and public_ca(info)
 
 
 def _cert_info(path: str) -> dict[str, Any]:

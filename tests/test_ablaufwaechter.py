@@ -6,11 +6,14 @@
   bekannter Laufzeit (notBefore) ohne Warnung.
 - Nächtliche Sicherung: Fehlschlag (Datenträger voll) ergibt backup/warn ohne Pfad, Übersichtshinweis
   und Benachrichtigung; die nächste gelungene Sicherung „behoben“. Hinweis bei Sicherung älter als 48 h.
-- Zertifikatskette: Datei nur mit dem Blatt einer CA ergibt „Zwischenzertifikat fehlt“, mit Kette nicht.
+- Zertifikatskette: Datei nur mit dem Blatt einer öffentlichen CA ergibt „Zwischenzertifikat fehlt“, mit
+  Kette oder bei einer eigenen CA, die direkt signiert, nicht.
+- Kette Ereignis → notify.ChannelRouter: jede Stufe und Erinnerung geht hinaus (data.remind), „behoben“ einmal.
 """
 
 import errno
 import os
+import sqlite3
 import shutil
 import subprocess
 import sys
@@ -163,12 +166,34 @@ class CertWatchTest(unittest.TestCase):
         self.plausible = True
         self.assertEqual(self.at(-3.0), "expired")
 
-    def test_default_uses_events_clock_plausible(self):
+    def test_default_needs_clock_state_true(self):
+        """Ohne eingespeiste Prüfung zählt nur ein ausdrückliches „plausibel“ von chrony; unbekannt = abwarten."""
         watch = certwatch.NtsCertWatch(self.log.emit, self.log.recent)
-        with mock.patch.object(events, "clock_plausible", return_value=False) as plausible:
-            self.assertIsNone(self.at(5.0, watch=watch))
-        plausible.assert_called()
+        for state in (False, None):
+            with mock.patch.object(events, "clock_state", return_value=state) as clock:
+                self.assertIsNone(self.at(5.0, watch=watch))
+            clock.assert_called()
         self.assertEqual(self.log.rows, [])
+        with mock.patch.object(events, "clock_state", return_value=True):
+            self.assertEqual(self.at(5.0, watch=watch), "7")
+
+    def test_wrong_clock_expired_is_closed_after_correction(self):
+        """Uhr 400 Tage vorgestellt: „abgelaufen“ – nach der Korrektur ohne neues Zertifikat „behoben“."""
+        self.assertEqual(self.at(-400.0), "expired")
+        wrong = self.now
+        self.assertEqual(self.at(60.0), "resolved")
+        self.assertEqual([(r["level"], r["data"].get("resolves")) for r in self.log.rows],
+                         [("crit", None), ("info", True)])
+        self.assertIn("Systemuhr korrigiert", self.log.rows[-1]["title"])
+        # gemerkte Meldezeit aus der Zukunft gilt nicht: ein echtes Ablaufen wird wieder gemeldet
+        self.assertGreater(wrong, self.now)
+        self.assertEqual(self.at(-0.5), "expired")
+
+    def test_wrong_clock_lower_stage_resolves_then_reports(self):
+        self.assertEqual(self.at(-2.0), "expired")
+        self.assertEqual(self.at(6.0), "7")
+        self.assertEqual([r["level"] for r in self.log.rows], ["crit", "info", "warn"])
+        self.assertEqual(self.watch.check(self.nts(), now=self.now + 3600), None)
 
     def test_disabled_or_unknown(self):
         self.assertIsNone(self.watch.check({"enabled": False, "not_after": NOT_AFTER}, now=NOT_AFTER))
@@ -186,6 +211,53 @@ class CertWatchTest(unittest.TestCase):
         self.assertIsNone(self.at(29.5, not_before=start))
         self.assertEqual(self.at(28.5, not_before=start), "30")
         self.assertEqual(certwatch.warn_days(start, NOT_AFTER), 21)
+
+    def test_no_phantom_stage_above_renewal(self):
+        """Stufen oberhalb des Erneuerungszeitpunkts entfallen: 47 Tage beginnen bei 14, 6 Tage bei 1."""
+        def stages(life):
+            start, seen = NOT_AFTER - life * DAY, []
+            for hour in range(int(life * 24), -3, -1):
+                value = certwatch.stage(hour / 24, start, NOT_AFTER)
+                if value and value not in seen:
+                    seen.append(value)
+            return seen
+        self.assertEqual(stages(90), ["30", "14", "7", "1", "expired"])
+        self.assertEqual(stages(90 + 1 / 24), ["30", "14", "7", "1", "expired"])   # LE: 1 h zurückdatiert
+        self.assertEqual(stages(47), ["14", "7", "1", "expired"])
+        self.assertEqual(stages(45), ["14", "7", "1", "expired"])
+        self.assertEqual(stages(6), ["1", "expired"])
+        self.assertIsNone(certwatch.stage(14.7, NOT_AFTER - 47 * DAY, NOT_AFTER))
+        self.assertEqual(certwatch.stage(29.0, NOT_AFTER - 90 * DAY, NOT_AFTER), "30")
+        self.assertEqual(certwatch.stage(29.0), "30")   # ohne Laufzeit wie angegeben
+
+    def test_every_stage_reaches_the_channel(self):
+        """Kette Ereignis → ChannelRouter: jede Stufe und jede Erinnerung geht hinaus, „behoben“ einmal."""
+        clock = {"t": 0.0}
+        router = notify.ChannelRouter({"min_level": "warn", "kinds": [], "debounce_min": 15, "resolved": True},
+                                      clock=lambda: clock["t"], wall=lambda: self.now)
+        sent = []
+
+        def emit(kind, level, title, data=None):
+            self.log.emit(kind, level, title, data)
+            event = dict(self.log.rows[-1], id=len(self.log.rows))
+            sent.extend(m["title"] for m in router.offer(event))
+        watch = certwatch.NtsCertWatch(emit, self.log.recent, plausible=lambda: True)
+        for days in (30.0, 23.0, 14.0, 7.0, 1.0, -0.5, -7.5):
+            clock["t"] += 7 * DAY
+            self.at(days, watch=watch)
+        self.assertEqual(sent, ["NTS-Zertifikat läuft in 30 Tagen ab", "NTS-Zertifikat läuft in 23 Tagen ab",
+                                "NTS-Zertifikat läuft in 14 Tagen ab", "NTS-Zertifikat läuft in 7 Tagen ab",
+                                "NTS-Zertifikat läuft in weniger als einem Tag ab", "NTS-Zertifikat abgelaufen",
+                                "NTS-Zertifikat abgelaufen"])
+        clock["t"] += DAY
+        self.now += DAY
+        watch.check(self.nts(not_after=self.now + 90 * DAY), now=self.now)
+        self.assertEqual(len(sent), 8)
+        self.assertTrue(sent[-1].startswith("NTS-Zertifikat erneuert – Ablaufwarnung behoben – Dauer"))
+        # wieder ruhig: nichts mehr offen
+        clock["t"] += DAY
+        watch.check(self.nts(not_after=self.now + 90 * DAY), now=self.now + 3600)
+        self.assertEqual(len(sent), 8)
 
     def test_short_lived_certificates(self):
         start = NOT_AFTER - 6 * DAY   # kurzlebig: ACME erneuert bei etwa 2 Tagen
@@ -296,7 +368,7 @@ class ChainTest(unittest.TestCase):
         def run(*args):
             subprocess.run(["openssl", *args], cwd=self.tmp, check=True, capture_output=True, timeout=60)
         run("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-            "-keyout", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/CN=Test CA")
+            "-keyout", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/O=Let's Encrypt/CN=R99")
         run("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
             "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=ntp.example")
         run("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
@@ -308,6 +380,34 @@ class ChainTest(unittest.TestCase):
             info = chrony._cert_info(str(self.cert))
             self.assertIsNotNone(info.get("not_before"))
             self.assertIs(chrony.chain_missing(info), missing)
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl fehlt")
+    def test_own_ca_signing_directly_is_complete(self):
+        """Eigene Wurzel-CA (wie mkcert) signiert das Blatt direkt: ein Zertifikat ist die ganze Kette."""
+        def run(*args):
+            subprocess.run(["openssl", *args], cwd=self.tmp, check=True, capture_output=True, timeout=60)
+        run("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+            "-keyout", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/O=Heimnetz CA/CN=Heimnetz Wurzel")
+        run("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+            "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/O=Heimnetz/CN=ntp.lan")
+        run("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+            "-out", "leaf.pem", "-days", "10")
+        self.cert.write_text((self.tmp / "leaf.pem").read_text())
+        chrony._CERT_CACHE.clear()
+        info = chrony._cert_info(str(self.cert))
+        self.assertEqual(info["pem_blocks"], 1)
+        self.assertIs(chrony.self_signed(info), False)
+        self.assertIs(chrony.public_ca(info), False)
+        self.assertIs(chrony.chain_missing(info), False)
+
+    def test_public_ca_names(self):
+        for issuer in ("C = US, O = Let's Encrypt, CN = R11", "C = AT, O = ZeroSSL, CN = ZeroSSL ECC Domain",
+                       "C = US, O = Google Trust Services, CN = WR1", "C = NO, O = Buypass AS-983163327"):
+            self.assertTrue(chrony.public_ca({"issuer_dn": issuer}), issuer)
+        for issuer in ("O = mkcert development CA, CN = mkcert root", "CN = Heim CA", ""):
+            self.assertFalse(chrony.public_ca({"issuer_dn": issuer}), issuer)
+        self.assertFalse(chrony.chain_missing({"pem_blocks": 1, "subject_dn": "CN = a",
+                                               "issuer_dn": "O = mkcert development CA, CN = mkcert root"}))
 
 
 class NightlyBackupTest(unittest.TestCase):
@@ -327,6 +427,7 @@ class NightlyBackupTest(unittest.TestCase):
     def reset():
         backup.NIGHTLY_RESULT.update(t=None, ok=None)
         backup.NIGHTLY_FAILED_STATE.update(loaded=False, failed=False, error=None, t=None)
+        backup._ENABLED_SINCE["mono"] = None
 
     def full_disk(self):
         path = os.path.join(backup.backup_dir(), "nacht-20261130.tar.gz.tmp")
@@ -387,6 +488,44 @@ class NightlyBackupTest(unittest.TestCase):
             backup.nightly_attempt()
         self.assertEqual(len(events.query(kinds=["backup"])), 2)
 
+    def test_repeated_failure_reaches_the_channel(self):
+        """Neue Ursache und erneuter Fehlschlag in einer späteren Nacht gehen trotz offenem Problem hinaus."""
+        clock = {"t": 0.0}
+        router = notify.ChannelRouter({"min_level": "warn", "kinds": [], "debounce_min": 15, "resolved": True},
+                                      clock=lambda: clock["t"], wall=time.time)
+        with mock.patch.object(backup, "save_local", side_effect=self.full_disk()):
+            backup.nightly_attempt()
+        with mock.patch.object(backup, "save_local", side_effect=OSError(errno.EROFS, "Read-only file system")):
+            backup.nightly_attempt()
+            backup.NIGHTLY_FAILED_STATE["t"] -= backup.NIGHTLY_WARN_AGAIN   # eine Nacht später
+            backup.nightly_attempt()
+        rows = list(reversed(events.query(kinds=["backup"])))
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(r["data"].get("remind") is True for r in rows))
+        sent = []
+        for row in rows:
+            clock["t"] += 86400
+            sent += router.offer(row)
+        self.assertEqual([m["title"] for m in sent], [r["title"] for r in rows])
+
+    def test_disk_full_in_database_dump(self):
+        """Voller Datenträger zeigt sich zuerst im SQLite-Abzug: deutsche Ursache, nicht der englische Text."""
+        full = sqlite3.OperationalError("database or disk is full")
+        self.assertEqual(backup.failure_text(full), "Datenträger voll")
+        if hasattr(sqlite3, "SQLITE_FULL"):
+            coded = sqlite3.OperationalError("irgendwas")
+            coded.sqlite_errorcode = sqlite3.SQLITE_FULL
+            self.assertEqual(backup.failure_text(coded), "Datenträger voll")
+        self.assertEqual(backup.failure_text(sqlite3.OperationalError("attempt to write a readonly database")),
+                         "Datenträger schreibgeschützt")
+        self.assertEqual(backup.failure_text(sqlite3.OperationalError("disk I/O error")),
+                         "Ein-/Ausgabefehler des Datenträgers")
+        with mock.patch.object(backup, "save_local", side_effect=full):
+            self.assertFalse(backup.nightly_attempt())
+        self.assertEqual(events.query(kinds=["backup"])[0]["title"],
+                         "Nächtliche Sicherung fehlgeschlagen: Datenträger voll")
+        self.assertIn("Datenträger voll", backup.insights(True)[0]["text"])
+
     def test_failure_text_without_paths(self):
         data = settings.DATA_DIR
         cases = [
@@ -407,21 +546,43 @@ class NightlyBackupTest(unittest.TestCase):
         Path(path).write_bytes(b"x")
         now = time.time()
         os.utime(path, (now - 50 * 3600, now - 50 * 3600))
-        hints = backup.insights(True, now=now)
+        backup.note_enabled(True, mono=0.0)
+        mono = 49 * 3600.0
+        hints = backup.insights(True, now=now, mono=mono)
         self.assertEqual([h["key"] for h in hints], ["backup_nightly_stale"])
         self.assertEqual(hints[0]["title"], "Letzte nächtliche Sicherung älter als 48 h")
         self.assertIn("50 Stunden", hints[0]["text"])
-        self.assertEqual(backup.insights(False, now=now), [])
         os.utime(path, (now - 10 * 3600, now - 10 * 3600))
-        self.assertEqual(backup.insights(True, now=now), [])
+        self.assertEqual(backup.insights(True, now=now, mono=mono), [])
+        # Wiedereinschalten nach einer Pause: alte Dateien, aber erst nach 48 h ein Hinweis
+        os.utime(path, (now - 500 * 3600, now - 500 * 3600))
+        self.assertEqual(backup.insights(False, now=now, mono=mono), [])
+        self.assertEqual(backup.insights(True, now=now, mono=mono + 60), [])
+        self.assertEqual(backup.insights(True, now=now, mono=mono + 47 * 3600), [])
+        self.assertEqual([h["key"] for h in backup.insights(True, now=now, mono=mono + 49 * 3600)],
+                         ["backup_nightly_stale"])
 
     def test_none_yet(self):
-        # gerade eingeschaltet bzw. gestartet: noch kein Hinweis
-        self.assertEqual(backup.insights(True), [])
-        with mock.patch.object(backup, "_STARTED", time.time() - 49 * 3600):
-            hints = backup.insights(True)
+        """Schonfrist ab dem Einschalten (monotone Zeit), nicht ab dem Start des Prozesses."""
+        # Prozess läuft schon 100 h mit ausgeschaltetem Schalter, dann eingeschaltet: kein Hinweis
+        self.assertEqual(backup.insights(False, mono=0.0), [])
+        self.assertEqual(backup.insights(False, mono=100 * 3600.0), [])
+        self.assertEqual(backup.insights(True, mono=100 * 3600.0), [])
+        self.assertEqual(backup.insights(True, mono=147 * 3600.0), [])
+        hints = backup.insights(True, mono=149 * 3600.0)
         self.assertEqual([h["key"] for h in hints], ["backup_nightly_stale"])
         self.assertIn("noch keine", hints[0]["text"])
+        # Wanduhr springt: ohne Einfluss auf die Frist
+        backup._ENABLED_SINCE["mono"] = None
+        self.assertEqual(backup.insights(True, now=time.time() + 10 * 86400, mono=5.0), [])
+
+    def test_runner_notes_switch(self):
+        stop = mock.Mock()
+        stop.wait.side_effect = [False, True]
+        with mock.patch.object(backup, "cleanup_staging"), mock.patch.object(backup, "cleanup_downloads"), \
+                mock.patch.object(backup, "nightly_due", return_value=False):
+            backup.nightly_runner(lambda: {"backup_nightly": True}, stop=stop)
+        self.assertIsNotNone(backup._ENABLED_SINCE["mono"])
 
     def test_kind_known(self):
         self.assertIn("backup", events.KINDS)
@@ -430,6 +591,46 @@ class NightlyBackupTest(unittest.TestCase):
         self.assertEqual(notify.KIND_PAGES["backup"], "system/einstellungen")
         diagnose = (ROOT / "app/static/js/pages/diagnose.js").read_text(encoding="utf-8")
         self.assertIn('backup: "Sicherung"', diagnose)
+
+
+class RemindRouterTest(unittest.TestCase):
+    """notify.ChannelRouter: data.remind lässt eine Erinnerung zum offenen Problem hinaus."""
+
+    def setUp(self):
+        self.clock = 0.0
+        self.router = notify.ChannelRouter({"min_level": "warn", "kinds": [], "debounce_min": 15,
+                                            "resolved": True}, clock=lambda: self.clock, wall=lambda: 1000.0)
+
+    def offer(self, level, title, **data):
+        return [m["title"] for m in self.router.offer({"kind": "cert", "level": level, "title": title, "t": 1000.0,
+                                                        "data": dict(subject="nts", **data)})]
+
+    def test_without_remind_suppressed(self):
+        self.assertEqual(self.offer("warn", "a"), ["a"])
+        self.clock += 86400
+        self.assertEqual(self.offer("warn", "b"), [])
+
+    def test_remind_goes_out_but_respects_debounce(self):
+        self.assertEqual(self.offer("warn", "a", remind=True), ["a"])
+        self.clock += 60
+        self.assertEqual(self.offer("warn", "b", remind=True), [])       # in der Sperrzeit
+        self.clock += 86400
+        self.assertEqual(self.offer("warn", "c", remind=True), ["c"])
+        self.clock += 86400
+        out = self.offer("info", "behoben", resolves=True)
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0].startswith("behoben – Dauer"))
+        self.assertEqual(self.offer("info", "behoben", resolves=True), [])   # nichts mehr offen
+
+
+class MetricTest(unittest.TestCase):
+    def test_warn_days_metric_and_alert(self):
+        from test_integrations import full_metrics
+        text = full_metrics()
+        self.assertIn("ntpgui_nts_server_cert_warn_days 21", text)
+        self.assertIn("# HELP ntpgui_nts_server_cert_warn_days ", text)
+        alerts = (ROOT / "docs/prometheus/alerts.yml").read_text(encoding="utf-8")
+        self.assertIn("ntpgui_nts_server_cert_days_left < ntpgui_nts_server_cert_warn_days", alerts)
 
 
 class ServerWiringTest(unittest.TestCase):

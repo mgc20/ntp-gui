@@ -95,7 +95,9 @@ groups:
           description: "Der Supervisor meldet {{ $labels.service }} seit 10 Minuten als nicht laufend, obwohl er laut Einstellungen laufen soll. Seite „Hardware“ und Container-Log prüfen."
 
       - alert: NtpGuiNtsCertExpiring
-        expr: ntpgui_nts_server_cert_days_left < 21
+        # Schwelle wie im Dashboard: 21 Tage, bei kurzlebigen Zertifikaten (z. B. 6 oder 45 Tage) entsprechend
+        # später – sonst feuerte die Regel dort dauerhaft bzw. nach jeder planmäßigen Erneuerung.
+        expr: ntpgui_nts_server_cert_days_left < ntpgui_nts_server_cert_warn_days
         for: 1h
         labels:
           severity: warning

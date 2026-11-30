@@ -142,7 +142,9 @@ export const HELP_BACKUP = {
       + "die SD-Karte. Nichts wird hochgeladen. Schlägt sie fehl (z. B. Datenträger voll), entsteht ein "
       + "Ereignis der Art „Sicherung“ – und damit eine Benachrichtigung – sowie ein Hinweis in der Übersicht; "
       + "die nächste gelungene Sicherung meldet „behoben“. Ist die letzte nächtliche Sicherung älter als "
-      + "48 Stunden, weist die Übersicht ebenfalls darauf hin. Der Fehlertext nennt nur die Ursache, keine Pfade.",
+      + "48 Stunden, weist die Übersicht ebenfalls darauf hin (frühestens 48 Stunden nach dem Einschalten). "
+      + "Der Fehlertext nennt nur die Ursache, keine Pfade. Ist der Datenträger ganz voll, kommt die "
+      + "Benachrichtigung erst, wenn wieder Platz ist; der Hinweis in der Übersicht erscheint sofort.",
   },
 };
 

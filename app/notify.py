@@ -964,6 +964,13 @@ class ChannelRouter:
                 if _level_rank(level) > _level_rank(st["notified"]):
                     st.update(notified=level, last_sent=now, sent_level=level, resolved_sent=False)  # sofort
                     return [self._message(event, event.get("title") or "", suppressed=st["suppressed"])]
+                if data.get("remind") is True and not recent:
+                    # data.remind (1.13): neue Stufe bzw. Erinnerung zu einem offenen Problem (z. B. „NTS-Zertifikat
+                    # läuft in 7 Tagen ab“, „Sicherung erneut fehlgeschlagen“). Geht hinaus, obwohl der Betreff schon
+                    # gemeldet ist; das Problem bleibt offen, ein späteres „behoben“ schließt es einmal.
+                    suppressed = st["suppressed"]
+                    st.update(last_sent=now, pending=None, resolved_sent=False, suppressed=0)
+                    return [self._message(event, event.get("title") or "", suppressed=suppressed)]
                 st["suppressed"] += 1
                 return []
             if recent and not self._urgent(st, level):

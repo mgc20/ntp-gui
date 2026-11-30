@@ -567,8 +567,10 @@ export const HELP = {
       + "21 Tage vorher (dann ist die Erneuerung schon über eine Woche überfällig), bei kurzlebigen "
       + "Zertifikaten entsprechend später. Dazu schreibt ntp-gui Ereignisse – und damit Benachrichtigungen – "
       + "bei 30, 14, 7 und 1 Tag Restlaufzeit sowie bei Ablauf, jede Stufe einmal und höchstens wöchentlich "
-      + "erinnert; ein neues Zertifikat meldet es als behoben. Die 30-Tage-Stufe kommt erst, wenn die "
-      + "planmäßige Erneuerung seit einem Tag fällig ist. chrony liest das Zertifikat nur beim Start – deshalb "
+      + "erinnert; ein neues Zertifikat meldet es als behoben. Eine Stufe gilt erst, wenn die planmäßige "
+      + "Erneuerung seit einem Tag fällig ist; Stufen davor entfallen – bei 90 Tagen kommt die erste Warnung "
+      + "bei 29 Tagen, bei 47 Tagen ab 14 Tagen, bei 6 Tagen nur am letzten Tag. Solange chrony die Uhr nicht "
+      + "als synchron meldet, prüft ntp-gui nicht. chrony liest das Zertifikat nur beim Start – deshalb "
       + "prüft der Container jede Minute, ob Zertifikat oder Schlüssel ersetzt wurden, und lädt "
       + "chronyd dann automatisch neu. Passen die beiden Dateien (noch) nicht zusammen, z. B. mitten "
       + "in der Erneuerung, bleibt das zuletzt gültige Paar aktiv.",
@@ -577,9 +579,11 @@ export const HELP = {
     title: "Zertifikatskette",
     text: "Wie viele Zertifikate in der Datei stehen. Clients kennen meist nur die Wurzel-CA; das "
       + "Zwischenzertifikat dazwischen muss der Server im Schlüsselaustausch mitschicken. Steht nur das "
-      + "Zertifikat des Servers in der Datei und ist es nicht selbst signiert, fehlt dieses Glied – viele "
-      + "Clients lehnen den Schlüsselaustausch dann ab. Bei Let's Encrypt nimmst du `fullchain.pem` statt "
-      + "`cert.pem`. ntp-gui zählt dafür nur die Blöcke in der Datei, ohne Netzverbindung.",
+      + "Zertifikat des Servers in der Datei und stammt es von einer öffentlichen CA (Let's Encrypt, ZeroSSL, "
+      + "Google Trust Services, Buypass …), fehlt dieses Glied – viele Clients lehnen den Schlüsselaustausch "
+      + "dann ab. Bei Let's Encrypt nimmst du `fullchain.pem` statt `cert.pem`. Signiert deine eigene CA "
+      + "direkt mit der Wurzel (z. B. mkcert), reicht ein Zertifikat. ntp-gui zählt dafür nur die Blöcke in "
+      + "der Datei und liest den Aussteller, ohne Netzverbindung.",
   },
   nts_cert_subject: {
     title: "Name im Zertifikat",

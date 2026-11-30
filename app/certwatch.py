@@ -7,12 +7,20 @@ neues Zertifikat (anderes not_after), solange eine Warnung offen ist, folgt cert
 ACME-Clients (certbot, acme.sh, Caddy, Traefik, lego) erneuern ein Zertifikat, wenn noch etwa ein
 Drittel der Laufzeit übrig ist – bei 90 Tagen also 30 Tage vor Ablauf, bei kurzlebigen Zertifikaten
 entsprechend später. Damit nicht jede planmäßige Erneuerung kurz als Warnung auftaucht, gilt eine
-Stufe erst, wenn diese Erneuerung seit einem Tag fällig ist (Laufzeit bekannt: notBefore). Ohne
-bekannte Laufzeit gelten die Stufen wie angegeben.
+Stufe erst, wenn diese Erneuerung seit einem Tag fällig ist (Laufzeit bekannt: notBefore). Stufen
+oberhalb des Erneuerungszeitpunkts entfallen dann ganz: Bei 90 Tagen Laufzeit kommt die 30-Tage-Stufe
+bei 29 Tagen (die Erneuerung ist seit einem Tag überfällig), bei 47 Tagen beginnt es mit der Stufe
+14 Tage, bei 6 Tagen gibt es nur die Stufe 1 Tag und „abgelaufen“. Ohne bekannte Laufzeit gelten die
+Stufen wie angegeben.
+
+Alle Meldungen eines Zertifikats haben denselben Betreff; jede neue Stufe und jede Erinnerung trägt
+data.remind, damit sie trotz offenem Problem an die Benachrichtigungskanäle geht (notify.ChannelRouter).
 
 Beim ersten Aufruf nach einem Neustart wird im Ereignisprotokoll nachgesehen, was schon gemeldet
-wurde – ein Neustart erzeugt so keine zweite Meldung. Ist die Uhr nicht plausibel (Pi ohne RTC kurz
-nach dem Start), wird nichts gemeldet: Ein falsches Datum ergäbe sonst „abgelaufen“.
+wurde – ein Neustart erzeugt so keine zweite Meldung. Gilt die Uhr nicht ausdrücklich als plausibel
+(chrony meldet sie als synchron, events.clock_state() ist True), wird nichts gemeldet: Ein falsches
+Datum (Pi ohne RTC kurz nach dem Start) ergäbe sonst „abgelaufen“. Geht die Stufe ohne neues
+Zertifikat zurück (die Uhr war doch falsch), wird die offene Meldung als „behoben“ geschlossen.
 
 Nur Standardbibliothek, keine Netzverbindung; das Modul liest keine Dateien.
 """
@@ -29,6 +37,8 @@ RENEW_SHARE = 1 / 3                # ACME erneuert bei etwa einem Drittel Restla
 RENEW_GRACE_DAYS = 1.0             # … und hat dafür einen Tag Zeit, bevor gewarnt wird
 REMIND_SECONDS = 7 * 86400         # Erinnerung höchstens wöchentlich
 LOOKBACK_SECONDS = 400 * 86400     # so weit zurück wird nach einem Neustart im Protokoll gesucht
+STAGE_TOLERANCE_DAYS = 0.5         # siehe stage()
+FUTURE_SLACK_SECONDS = 3600        # gemerkte Meldezeiten weiter in der Zukunft stammen von einer falschen Uhr
 WATCH_ID = "nts_cert"
 SUBJECT = "nts"
 
@@ -48,6 +58,14 @@ def renew_limit(not_before: Any, not_after: Any) -> float | None:
     return limit if limit > 0 else lifetime * RENEW_SHARE / 2
 
 
+def renew_at(not_before: Any, not_after: Any) -> float | None:
+    """Restlaufzeit in Tagen, bei der ACME planmäßig erneuert (ein Drittel der Laufzeit); None ohne Laufzeit."""
+    start, end = _num(not_before), _num(not_after)
+    if start is None or end is None or end <= start:
+        return None
+    return (end - start) / 86400 * RENEW_SHARE
+
+
 def warn_days(not_before: Any = None, not_after: Any = None) -> float:
     """Schwelle des Übersichtshinweises: 21 Tage, bei kurzer Laufzeit früher nicht (siehe renew_limit)."""
     limit = renew_limit(not_before, not_after)
@@ -64,8 +82,15 @@ def stage(days_left: Any, not_before: Any = None, not_after: Any = None) -> str 
     limit = renew_limit(not_before, not_after)
     if limit is not None and days > limit:
         return None
-    reached = [value for value in STAGES if days <= value]
+    # Stufen oberhalb des Erneuerungszeitpunkts gibt es nicht (Toleranz: Let's Encrypt stellt eine Stunde
+    # zurückdatiert aus, 90 Tage Laufzeit ergeben so knapp über 30 Tage).
+    top = None if limit is None else renew_at(not_before, not_after) + STAGE_TOLERANCE_DAYS
+    reached = [value for value in STAGES if days <= value and (top is None or value <= top)]
     return str(min(reached)) if reached else None
+
+
+# Rangfolge der Stufen: je kleiner, desto dringender (für „Stufe ging zurück“ nach einer Uhrkorrektur).
+_RANK = {"expired": 0, "1": 1, "7": 2, "14": 3, "30": 4, None: 5}
 
 
 def title_for(level_stage: str, days: float) -> str:
@@ -91,6 +116,7 @@ class NtsCertWatch:
         self._sent: dict[str, float] = {}
         self._not_after: float | None = None
         self._open = False
+        self._stage: str | None = None     # zuletzt gemeldete Stufe (solange offen)
         self._loaded = False
 
     def _load(self, now: float) -> None:
@@ -114,11 +140,14 @@ class NtsCertWatch:
             _, event, data = newest
             self._not_after = _num(data.get("not_after"))
             self._open = event.get("level") in ("warn", "crit")
+            stage_value = data.get("stage")
+            self._stage = stage_value if self._open and stage_value in _RANK else None
 
     def _clock_ok(self) -> bool:
         if self._plausible is None:
             import events  # spät: das Modul bleibt ohne Datenbank testbar
-            return events.clock_plausible()
+            # Nur ein ausdrückliches „plausibel“ von chrony zählt; unbekannt (chronyd noch nicht oben) = abwarten.
+            return events.clock_state() is True
         return bool(self._plausible())
 
     def check(self, nts: dict[str, Any] | None, now: float | None = None) -> str | None:
@@ -140,25 +169,38 @@ class NtsCertWatch:
         not_before = nts.get("not_before")
         days = (not_after - now) / 86400
         current = stage(days, not_before, not_after)
+        # Meldezeiten aus der Zukunft (Uhr war vorgestellt) verwerfen – sonst bliebe die Stufe stumm.
+        for key in [k for k, t in self._sent.items() if t > now + FUTURE_SLACK_SECONDS]:
+            del self._sent[key]
+        resolved = False
         if self._not_after is not None and self._not_after != not_after:
             was_open = self._open
-            self._not_after, self._open = not_after, False
+            self._not_after, self._open, self._stage = not_after, False, None
             if was_open:
                 self._emit("cert", "info", "NTS-Zertifikat erneuert – Ablaufwarnung behoben",
                            {"subject": SUBJECT, "watch": WATCH_ID, "not_after": int(not_after),
                             "key": f"{int(not_after)}:ok", "resolves": True})
-                if current is None:
-                    return "resolved"
+                resolved = True
+        elif self._open and _RANK.get(current, 5) > _RANK.get(self._stage, 5):
+            # Gleiches Zertifikat, aber weniger dringend als gemeldet: Die Uhr stand vorher falsch.
+            self._open, self._stage = False, None
+            self._emit("cert", "info", "Ablaufwarnung zum NTS-Zertifikat aufgehoben – Systemuhr korrigiert",
+                       {"subject": SUBJECT, "watch": WATCH_ID, "not_after": int(not_after),
+                        "key": f"{int(not_after)}:ok", "resolves": True})
+            resolved = True
+            if current is not None:
+                self._sent.pop(f"{int(not_after)}:{current}", None)   # die richtige Stufe gleich (wieder) melden
         self._not_after = not_after
         if current is None:
-            return None
+            return "resolved" if resolved else None
         key = f"{int(not_after)}:{current}"
         if now - self._sent.get(key, 0.0) < REMIND_SECONDS:
             return None
         self._sent[key] = now
-        self._open = True
+        self._open, self._stage = True, current
         level = "crit" if current == "expired" else "warn"
+        # remind: neue Stufe oder Erinnerung geht trotz offenem Problem an die Kanäle (notify.ChannelRouter).
         self._emit("cert", level, title_for(current, days),
                    {"subject": SUBJECT, "watch": WATCH_ID, "key": key, "stage": current,
-                    "not_after": int(not_after), "days_left": round(days, 1)})
+                    "not_after": int(not_after), "days_left": round(days, 1), "remind": True})
         return current
