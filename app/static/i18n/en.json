@@ -1150,7 +1150,7 @@
     "down_text": "{to} is older than the version that ran last, {from}. The newer version may already have converted settings and database – some things may not work as expected.",
     "down_restore": "“{name}” in the “sicherungen” folder holds the state of {to} before the update.",
     "down_none": "There is no backup with the state of {to} before the update – better start the newer version again.",
-    "open": "What’s new →",
+    "open": "Where to find what’s new →",
     "open_down": "How to restore →",
     "backups": "Backups",
     "close": "Close the version change note"

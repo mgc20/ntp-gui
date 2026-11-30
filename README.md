@@ -1667,7 +1667,21 @@ Passwort-Hash, Schlüssel-Hashes, Tokens der Kanäle und gespeicherter Position 
 „Gespeicherte Sicherungen“ nur als Name, lässt sich **nicht herunterladen** und bleibt im Datenverzeichnis
 (nur für den Dienst lesbar). Schlägt sie fehl (z. B. Datenträger voll), startet ntp-gui trotzdem; das Log
 und der Hinweis in der Übersicht nennen die Ursache. `BACKUP_BEFORE_UPDATE=false` schaltet sie ab.
-Zurückspielen: siehe [Von 1.12 auf 1.13](#von-112-auf-113).
+Welche Ordner bleiben, richtet sich nach der Reihenfolge des Anlegens (Datei `reihenfolge.txt` im Ordner),
+nicht nach der Uhrzeit im Namen – eine beim Start falsch gehende Uhr verdrängt so keine Sicherung, und die
+gerade angelegte bleibt immer. Zurückspielen: siehe [Von 1.12 auf 1.13](#von-112-auf-113).
+
+**Alte Werte leben in diesen Ordnern weiter:** Änderst du das Passwort, widerrufst einen API-Schlüssel oder
+löschst einen Kanal, stehen die alten Werte noch in den `vor-update-…`-Ordnern, bis drei weitere
+Versionswechsel sie verdrängt haben. Dashboard und API löschen sie bewusst nicht; brauchst du sie nicht mehr,
+entferne sie von Hand:
+
+```sh
+docker compose exec ntp-gui sh -c 'rm -rf /var/lib/chrony/ntp-gui/sicherungen/vor-update-*'
+```
+
+Danach gibt es keinen Rückweg auf die alte Version mit ihrem Stand von damals mehr; lade vorher eine
+Sicherung herunter, wenn du eine willst (die enthält diese Geheimnisse nicht).
 
 **Wiederherstellen in zwei Schritten:** „Wiederherstellen …“ → Datei wählen; ntp-gui prüft sie und zeigt
 eine Vorschau (Zeitraum, Geräte, Regeln, Kanäle, sicherheitsrelevante Einstellungen – Zugang,
@@ -2449,11 +2463,16 @@ Nichts musst du umbauen. Neu beim Update selbst:
   `ntp-gui.db` vor jeder Umstellung nach `sicherungen/vor-update-1.12.1-<Zeit>/` (bei jedem weiteren
   Versionswechsel ebenso, die letzten 3 bleiben; siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen)).
   Die Version des letzten Laufs merkt sich ntp-gui ab jetzt in `versionswechsel.json` im Datenverzeichnis; beim
-  ersten Update auf 1.13 nimmt es sie aus dem letzten Start-Ereignis im Protokoll.
+  ersten Update auf 1.13 nimmt es sie aus dem letzten Start-Ereignis im Protokoll. Das Protokoll behält
+  Ereignisse 90 Tage: Lief 1.12 länger ohne Neustart des Containers, ist die Vorversion unbekannt – der
+  Ordner heißt dann `vor-update-unbekannt-<Zeit>/` (der Inhalt ist derselbe), und der Hinweis nennt keine
+  Vorversion. In den Befehlen unten setzt du dann diesen Namen ein.
 - **Ereignis und Hinweis:** Im Ereignisprotokoll und als Marker in der Zeitleiste steht „Update von 1.12.1 auf
   1.13.0“. Es geht an keinen Benachrichtigungskanal und hat einen eigenen Betreff – es ist kein „Neue Version
-  verfügbar“. Die Übersicht zeigt einmal den Hinweis „Was ist neu“ mit Verweis auf die Hilfe (Thema
-  Update-Hinweis); ✕ schließt ihn für alle. Der Hinweis fragt nirgends nach.
+  verfügbar“. Die Übersicht zeigt einmal den Hinweis „Was ist neu“; der Link „Wo steht, was neu ist“ führt
+  in die Hilfe (Thema Update-Hinweis), die auf diesen Abschnitt der README und die Release-Notizen verweist –
+  die Neuerungen selbst stehen hier, nicht im Dashboard. ✕ schließt den Hinweis für alle. Er fragt nirgends
+  nach.
 - **Zurück auf eine ältere Version:** Startest du (ab 1.13) eine ältere Version als die zuletzt gelaufene, warnt
   die Übersicht deutlich und nennt den Ordner mit dem Stand dieser Version vor dem Update. 1.12.x selbst kennt
   das noch nicht und warnt nicht. Zurückspielen, hier zurück auf 1.12.1 (der Stand von damals; spätere
@@ -2467,6 +2486,8 @@ Nichts musst du umbauen. Neu beim Update selbst:
     && rm -f ntp-gui.db-wal ntp-gui.db-shm'
   docker compose up -d
   ```
+
+  Heißt der Ordner `vor-update-unbekannt-<Zeit>` (siehe oben), nimm diesen Namen.
 
   Vorher in der Compose-Datei das Image der älteren Version eintragen; Ordnernamen und Dienstnamen (`ntp-gui`)
   wie bei dir einsetzen. `versionswechsel.json` bleibt liegen und schadet 1.12.x nicht; beim nächsten Update

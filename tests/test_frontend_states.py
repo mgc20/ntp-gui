@@ -103,6 +103,25 @@ console.log(JSON.stringify({{
         self.assertEqual(out["event"], "15:46")
         self.assertEqual(out["older"], "01.07. 15:46")
 
+    # --- Hinweis „Was ist neu“ ---------------------------------------------------------------
+    def test_was_ist_neu_link_verspricht_nur_den_verweis(self):
+        out = self.run_js(f"""
+const ov = await import({mod("pages/overview.js")});
+const help = await import({mod("help.js")});
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {json.dumps(json.loads((JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")))}, en: {{}} }}, "de");
+const links = (note) => withAttr(ov.versionNote(ctx(), note), "href", "#/hilfe/").map((n) => [n.attrs.href, n.textContent]);
+console.log(JSON.stringify({{
+  up: links({{ from: "1.12.1", to: "1.13.0", direction: "up" }}),
+  down: links({{ from: "1.14.0", to: "1.13.0", direction: "down" }}),
+  page: help.HELP.update_whatsnew.text,
+}}));
+""")
+        self.assertEqual(out["up"], [["#/hilfe/update/update_whatsnew", "Wo steht, was neu ist →"]])
+        self.assertEqual(out["down"][0][0], "#/hilfe/update/update_downgrade")
+        for word in ("Update-Hinweise", "Release-Notizen", "vor-update-unbekannt-", "90 Tage"):
+            self.assertIn(word, out["page"])
+
     # --- F2 ---------------------------------------------------------------------------------
     def test_stale_text_names_the_time(self):
         out = self.run_js(f"""

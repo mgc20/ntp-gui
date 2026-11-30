@@ -822,9 +822,16 @@ def _folder_size(path: str) -> int:
 # genau der Stand, den die alte Version zurück braucht. Weil die Kopie Geheimnisse (Passwort-Hash,
 # API-Schlüssel-Hashes, Kanal-Tokens) und die gespeicherte GPS-Position enthalten kann, bleibt sie im
 # Datenverzeichnis (0700/0600) und lässt sich nicht herunterladen; zurückspielen beschreibt die README.
+#
+# Reihenfolge: Jeder Ordner bekommt eine laufende Nummer (Datei UPDATE_ORDER, höchste vorhandene + 1).
+# Danach – nicht nach der Uhrzeit im Namen – rotiert _rotate_update: Beim Start eines Zeitservers kann die
+# Systemuhr falsch gehen (Pi ohne RTC, falsche RTC), und eine Sicherung mit falschem Datum soll weder die
+# gerade angelegte noch eine echte ältere verdrängen. Die gerade angelegte wird nie gelöscht.
 
 UPDATE_SETTINGS = "settings.json"
+UPDATE_ORDER = "reihenfolge.txt"
 UPDATE_TMP_PREFIX = ".vor-update-"
+_ORDER_MAX = 10 ** 9
 
 
 def update_label(version: Any) -> str:
@@ -869,13 +876,33 @@ def _copy_db(source: str, dest: str) -> bool:
     return True
 
 
-def _rotate_update(keep: int) -> None:
+def update_order(name: str) -> int:
+    """Laufende Nummer eines Ordners vor einem Update; 0 ohne (gilt dann als älter als jede nummerierte)."""
+    path = os.path.join(backup_dir(), name, UPDATE_ORDER)
+    try:
+        if os.path.islink(path):
+            return 0
+        with open(path, encoding="ascii") as handle:
+            text = handle.read(16).strip()
+    except (OSError, ValueError):
+        return 0
+    return int(text) if text.isdigit() and 0 < int(text) <= _ORDER_MAX else 0
+
+
+def _update_names() -> list[str]:
+    """Ordner vor einem Update, älteste zuerst (laufende Nummer, dann Zeit im Namen)."""
     try:
         names = [n for n in os.listdir(backup_dir()) if _UPDATE_RE.match(n)]
     except OSError:
-        return
-    names.sort(key=lambda n: (_UPDATE_RE.match(n).group("stamp"), n))
-    for name in names[:-keep] if keep > 0 else names:
+        return []
+    names.sort(key=lambda n: (update_order(n), _UPDATE_RE.match(n).group("stamp"), n))
+    return names
+
+
+def _rotate_update(keep: int, current: str | None = None) -> None:
+    names = [n for n in _update_names() if n != current]
+    keep_others = max(keep - (1 if current else 0), 0)
+    for name in names[:-keep_others] if keep_others > 0 else names:
         path = os.path.join(backup_dir(), name)
         with contextlib.suppress(OSError):
             if os.path.islink(path) or not os.path.isdir(path):
@@ -892,8 +919,8 @@ def _cleanup_update_tmp() -> None:
 
 
 def save_update(old_version: Any, now: float | None = None, keep: int = KEEP_UPDATE) -> str:
-    """Ordner sicherungen/vor-update-<alt>-<Zeit>/ mit settings.json und ntp-gui.db; ältere über keep hinaus
-    weg. Gibt den Namen zurück, wirft bei Fehlern (der Aufrufer protokolliert und zeigt einen Hinweis)."""
+    """Ordner sicherungen/vor-update-<alt>-<Zeit>/ mit settings.json, ntp-gui.db und der laufenden Nummer;
+    ältere (nach laufender Nummer, nicht nach Uhrzeit) über keep hinaus weg. Gibt den Namen zurück, wirft bei Fehlern (der Aufrufer protokolliert und zeigt einen Hinweis)."""
     now = time.time() if now is None else now
     folder = backup_dir()
     if os.path.lexists(folder) and not os.path.isdir(folder):
@@ -914,16 +941,20 @@ def save_update(old_version: Any, now: float | None = None, keep: int = KEEP_UPD
             break
     else:
         raise OSError(errno.EEXIST, "Name schon vergeben")
+    order = min(max((update_order(n) for n in _update_names()), default=0) + 1, _ORDER_MAX)
     work = tempfile.mkdtemp(prefix=UPDATE_TMP_PREFIX, dir=folder)
     try:
         os.chmod(work, 0o700)
         _copy_regular(settings.SETTINGS_FILE, os.path.join(work, UPDATE_SETTINGS))
         _copy_db(db, os.path.join(work, store.DB_NAME))
+        with open(os.path.join(work, UPDATE_ORDER), "w", encoding="ascii") as handle:
+            handle.write(f"{order}\n")
+        os.chmod(os.path.join(work, UPDATE_ORDER), 0o600)
         os.rename(work, os.path.join(folder, name))
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
-    _rotate_update(keep)
+    _rotate_update(keep, current=name)   # die gerade angelegte bleibt immer
     return name
 
 

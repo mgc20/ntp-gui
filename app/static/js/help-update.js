@@ -56,13 +56,18 @@ export const HELP_UPDATE = {
   update_whatsnew: {
     title: "Was ist neu nach dem Update",
     text: "Nach dem ersten Start einer neuen Version zeigt die Übersicht einmal den Hinweis „Was ist neu“; ✕ blendet "
-      + "ihn aus (für alle, nicht nur in diesem Browser). Was sich je Version am Verhalten ändert, steht in der README "
-      + "im Abschnitt **Update-Hinweise** (z. B. „Von 1.12 auf 1.13“) und in den Release-Notizen; geänderte "
-      + "gespeicherte Einstellungen nennt die Einstellungsseite unter „Was sich beim Update geändert hat“. Der Hinweis "
-      + "selbst fragt nirgends nach – er kommt allein aus dem Vergleich mit der Version des letzten Laufs. "
+      + "ihn aus (für alle, nicht nur in diesem Browser). **Was sich je Version ändert, steht nicht hier**, sondern in "
+      + "der README im Abschnitt **Update-Hinweise** (je Versionssprung ein Abschnitt „Von … auf …“: was du tun musst "
+      + "und was sich am Verhalten ändert) und in den Release-Notizen auf GitHub; ntp-gui lädt beides nicht nach. "
+      + "Geänderte gespeicherte Einstellungen nennt die Einstellungsseite unter „Was sich beim Update geändert hat“. "
+      + "Der Hinweis selbst fragt nirgends nach – er kommt allein aus dem Vergleich mit der Version des letzten Laufs. "
       + "Vor dem ersten Start einer neuen Version sichert ntp-gui Einstellungen und Datenbank in "
       + "`sicherungen/vor-update-<alte Version>-<Zeit>` (siehe „Sicherung vor einem Update“); im Ereignisprotokoll und "
-      + "in der Zeitleiste (Marker „Neustart“) steht „Update von X auf Y“. Das geht an keinen Benachrichtigungskanal.",
+      + "in der Zeitleiste (Marker „Neustart“) steht „Update von X auf Y“. Das geht an keinen Benachrichtigungskanal. "
+      + "Die Version des letzten Laufs steht in `versionswechsel.json`; fehlt die Datei (die alte Version kannte sie "
+      + "noch nicht), nimmt ntp-gui sie aus dem letzten Start-Ereignis. Das Protokoll behält Ereignisse 90 Tage: Lief "
+      + "die alte Version länger ohne Neustart, heißt der Ordner `vor-update-unbekannt-<Zeit>` und der Hinweis nennt "
+      + "keine Vorversion – die Sicherung ist trotzdem da.",
   },
   update_downgrade: {
     title: "Ältere Version gestartet",
@@ -84,3 +89,4 @@ export const HELP_GROUP_UPDATE = {
   keys: ["update_check", "update_banner", "update_attention", "update_current", "update_latest", "update_last",
     "update_next", "update_whatsnew", "update_downgrade"],
 };
+

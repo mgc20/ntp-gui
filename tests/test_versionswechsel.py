@@ -83,7 +83,15 @@ class DataDirCase(unittest.TestCase):
 
     def update_backups(self):
         names = [item["name"] for item in backup.stored() if item["kind"] == "update"]
-        return sorted(names, key=lambda n: backup._UPDATE_RE.match(n).group("stamp"))
+        return sorted(names, key=lambda n: (backup.update_order(n), backup._UPDATE_RE.match(n).group("stamp")))
+
+    def add_startup(self, version, t):
+        """Start-Ereignis wie vom Supervisor (nach prepare() eingelesen)."""
+        store.migrate("events", events._SCHEMA)
+        store.execute("INSERT INTO events(t, kind, level, title, data) VALUES(?, 'startup', 'info', "
+                      "'ntp-gui gestartet', ?)", (t, json.dumps({"version": version})))
+        store.close_all()
+        events._STATE["ready_for"] = None
 
     def version_events(self):
         store.migrate("events", events._SCHEMA)
@@ -108,7 +116,8 @@ class AkzeptanzTest(DataDirCase):
         self.assertEqual(len(names), 1)
         self.assertTrue(names[0].startswith("vor-update-1.12.1-"), names)
         folder = os.path.join(backup.backup_dir(), names[0])
-        self.assertEqual(sorted(os.listdir(folder)), ["ntp-gui.db", "settings.json"])
+        self.assertEqual(sorted(os.listdir(folder)), ["ntp-gui.db", "reihenfolge.txt", "settings.json"])
+        self.assertEqual(backup.update_order(names[0]), 1)
         with open(os.path.join(folder, "settings.json"), "rb") as handle:
             self.assertEqual(handle.read(), before)   # unverändert, vor jeder Migration
         conn = sqlite3.connect(os.path.join(folder, "ntp-gui.db"))
@@ -163,6 +172,95 @@ class AkzeptanzTest(DataDirCase):
         self.start("1.12.0", T0 + 2 * 86400)      # vor-update-1.11.0-…
         self.start("1.13.0", T0 + 3 * 86400)      # vor-update-1.12.0-…
         self.assertEqual([n.split("-")[2] for n in self.update_backups()], ["1.10.0", "1.11.0", "1.12.0"])
+
+
+class FalscheUhrTest(DataDirCase):
+    """Beim Start eines Zeitservers kann die Systemuhr falsch gehen (Pi ohne RTC, falsche RTC)."""
+
+    def test_uhr_hinter_vorhandenen_sicherungen_neue_bleibt(self):
+        self.install("1.12.1")
+        for i, version in enumerate(["1.13.0", "1.13.1", "1.13.2"]):
+            self.start(version, T0 + i * 86400)
+            self.add_startup(version, T0 + i * 86400 + 10)
+        change = self.start("1.14.0", 10 * 365 * 86400.0)   # Uhr steht 1979
+        names = self.update_backups()
+        self.assertEqual(len(names), backup.KEEP_UPDATE)
+        self.assertIn(change["backup"], names)                 # die gerade angelegte gibt es wirklich
+        self.assertEqual(names[-1], change["backup"])
+        self.assertEqual([n.split("-")[2] for n in names], ["1.13.0", "1.13.1", "1.13.2"])
+        self.assertEqual(versionwatch.brief(False)["backup"], change["backup"])
+
+    def test_startereignis_in_der_zukunft_ist_kein_dauernder_zwischenlauf(self):
+        self.install("1.12.1")
+        os.unlink(os.path.join(self.tmp, versionwatch.STATE_NAME))
+        self.add_startup("1.12.1", T0 + 365 * 86400)          # einmal mit Uhr in der Zukunft gestartet
+        self.add_startup("1.12.1", T0 - 3600)
+        first = self.start("1.13.0", T0)
+        self.assertEqual((first["from"], first["direction"]), ("1.12.1", "up"))
+        self.add_startup("1.13.0", T0 + 10)
+        for i in range(1, 5):
+            self.assertIsNone(self.start("1.13.0", T0 + i * 3600), i)
+            self.add_startup("1.13.0", T0 + i * 3600 + 10)
+        self.assertEqual(self.update_backups(), [first["backup"]])
+        self.assertEqual(len(self.version_events()), 1)
+
+    def test_zwischenlauf_wird_nach_nummer_erkannt_auch_mit_uhr_zurueck(self):
+        self.install("1.12.1")
+        self.start("1.13.0", T0)
+        self.add_startup("1.13.0", T0 + 10)
+        self.add_startup("1.12.1", T0 - 30 * 86400)           # ältere Version, Uhr stand zurück
+        change = self.start("1.13.0", T0 + 7200)
+        self.assertEqual((change["from"], change["direction"]), ("1.12.1", "up"))
+
+    def test_zustandsdatei_merkt_ereignisnummer(self):
+        self.install("1.12.1")
+        self.start("1.13.0", T0)
+        top = store.query("SELECT max(id) FROM events")[0][0]
+        with open(os.path.join(self.tmp, versionwatch.STATE_NAME), encoding="utf-8") as handle:
+            saved = json.load(handle)["event_id"]
+        self.assertIsInstance(saved, int)
+        self.assertLess(saved, top)   # Ereignis „Update von …“ kam erst nach prepare()
+        self.add_startup("1.13.0", T0 + 10)
+        self.assertIsNone(self.start("1.13.0", T0 + 60))
+        with open(os.path.join(self.tmp, versionwatch.STATE_NAME), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["event_id"], store.query("SELECT max(id) FROM events")[0][0])
+
+    def test_datenbank_ersetzt_faellt_auf_zeitfenster_zurueck(self):
+        self.install("1.12.1")
+        with open(os.path.join(self.tmp, versionwatch.STATE_NAME), "w", encoding="utf-8") as handle:
+            json.dump({"v": 1, "last_version": "1.13.0", "t": T0 - 86400, "event_id": 999999, "change": None},
+                      handle)
+        self.add_startup("1.12.1", T0 - 3600)
+        change = self.start("1.13.0", T0)
+        self.assertEqual((change["from"], change["direction"]), ("1.12.1", "up"))
+
+    def test_sicherung_mit_zukunftsdatum_verdraengt_keine_echte(self):
+        self.install("1.12.1")
+        self.start("1.13.0", T0 + 365 * 86400)                # Uhr ein Jahr vor
+        self.add_startup("1.13.0", T0 + 365 * 86400 + 10)
+        for i, version in enumerate(["1.13.1", "1.14.0", "1.15.0"], start=1):
+            change = self.start(version, T0 + i * 86400)
+            self.add_startup(version, T0 + i * 86400 + 10)
+            self.assertIn(change["backup"], self.update_backups())
+        self.assertEqual([n.split("-")[2] for n in self.update_backups()], ["1.13.0", "1.13.1", "1.14.0"])
+
+    def test_ohne_nummer_aelteste_zuerst(self):
+        os.makedirs(backup.backup_dir(), exist_ok=True)
+        for name in ("vor-update-1.11.0-20300101-000000", "vor-update-1.12.0-20200101-000000"):
+            os.makedirs(os.path.join(backup.backup_dir(), name))
+        with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as handle:
+            json.dump({"schema": 3, "values": {}}, handle)
+        name = backup.save_update("1.12.1", T0, keep=2)
+        self.assertEqual(backup.update_order(name), 1)
+        self.assertEqual(self.update_backups(), ["vor-update-1.11.0-20300101-000000", name])
+
+    def test_unsinnige_nummer_zaehlt_als_null(self):
+        os.makedirs(os.path.join(backup.backup_dir(), "vor-update-1.12.0-20200101-000000"))
+        for text in ("x", "-3", "99999999999", ""):
+            with open(os.path.join(backup.backup_dir(), "vor-update-1.12.0-20200101-000000",
+                                   backup.UPDATE_ORDER), "w", encoding="ascii") as handle:
+                handle.write(text)
+            self.assertEqual(backup.update_order("vor-update-1.12.0-20200101-000000"), 0, text)
 
 
 class DowngradeTest(DataDirCase):

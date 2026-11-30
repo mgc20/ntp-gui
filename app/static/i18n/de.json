@@ -1150,7 +1150,7 @@
     "down_text": "{to} ist älter als die zuletzt gelaufene Version {from}. Die neuere Version kann Einstellungen und Datenbank schon umgestellt haben – manches funktioniert dann nicht wie erwartet.",
     "down_restore": "Den Stand von {to} vor dem Update enthält „{name}“ im Ordner „sicherungen“.",
     "down_none": "Eine Sicherung mit dem Stand von {to} vor dem Update gibt es nicht – besser wieder die neuere Version starten.",
-    "open": "Was ist neu →",
+    "open": "Wo steht, was neu ist →",
     "open_down": "Zurückspielen – so geht’s →",
     "backups": "Sicherungen",
     "close": "Hinweis zum Versionswechsel schließen"

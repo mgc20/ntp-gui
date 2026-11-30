@@ -144,7 +144,12 @@ export const HELP_BACKUP = {
       + "gespeicherte Position), lässt sie sich **nicht herunterladen** – sie bleibt im Datenverzeichnis, nur für den "
       + "Dienst lesbar. Zurückspielen: siehe „Ältere Version gestartet“ in der Hilfe zum Update. Schlägt die Kopie "
       + "fehl (z. B. Datenträger voll), startet ntp-gui trotzdem und zeigt einen Hinweis. Abschalten: "
-      + "`BACKUP_BEFORE_UPDATE=false`.",
+      + "`BACKUP_BEFORE_UPDATE=false`. Welche bleiben, geht nach der Reihenfolge des Anlegens, nicht nach der Uhrzeit "
+      + "im Namen; die gerade angelegte bleibt immer. "
+      + "**Alte Werte leben darin weiter:** Nach einem Passwortwechsel, einem widerrufenen API-Schlüssel oder einem "
+      + "gelöschten Kanal stehen die alten Werte noch in diesen Ordnern. Das Dashboard löscht sie nicht; entfernen "
+      + "kannst du sie von Hand mit `docker compose exec ntp-gui sh -c 'rm -rf "
+      + "/var/lib/chrony/ntp-gui/sicherungen/vor-update-*'` (danach gibt es keinen Rückweg mit dem alten Stand mehr).",
   },
   backup_nightly: {
     title: "Nächtliche Sicherung",

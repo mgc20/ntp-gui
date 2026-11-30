@@ -2,7 +2,7 @@
 
 Beim Start vergleicht prepare() die laufende Version mit der des letzten Laufs (DATA_DIR/versionswechsel.json):
 
-    {"v": 1, "last_version": "1.13.0", "t": 1795000000.0,
+    {"v": 1, "last_version": "1.13.0", "t": 1795000000.0, "event_id": 4711,
      "change": null | {"from": "1.12.1" | null, "to": "1.13.0", "direction": "up" | "down" | "unknown",
                        "t": …, "backup": "vor-update-1.12.1-20261130-120000" | null,
                        "backup_error": null | "Datenträger voll", "backup_disabled": false,
@@ -15,8 +15,11 @@ und als Hinweis gezeigt – der Start läuft immer weiter. BACKUP_BEFORE_UPDATE=
 
 Die Version des letzten Laufs steht in der Datei. Fehlt sie (Update von einer Version vor 1.13) oder lief
 inzwischen eine ältere Version, die die Datei nicht kennt, nennt sie das jüngste Start-Ereignis im Protokoll
-(der Supervisor schreibt bei jedem Start „ntp-gui gestartet“ mit version=…). Die Datenbank wird dafür nur
-lesend geöffnet.
+(der Supervisor schreibt bei jedem Start „ntp-gui gestartet“ mit version=…). „Jüngst“ und „inzwischen“ gehen
+nach der Ereignis-Nummer (event_id: die höchste beim letzten Lauf), nicht nach der Uhr – ein Start mit falscher
+Uhr zählt sonst immer wieder als Zwischenlauf. Die Datenbank wird dafür nur lesend geöffnet. Grenze: Das
+Protokoll behält Ereignisse 90 Tage; lief die alte Version länger ohne Neustart und gibt es die Datei noch nicht
+(erstes Update auf 1.13), ist die Vorversion unbekannt (Ordner vor-update-unbekannt-…).
 
 Danach (main): emit_pending() schreibt einmal das Ereignis update/info „Update von X auf Y“ (Downgrade:
 update/warn) – mit eigenem Betreff (subject „version_change“) und notify=false: Es steht im Protokoll und als
@@ -116,8 +119,10 @@ def _clean(data: Any) -> dict | None:
             "event": change.get("event") is True,
             "closed": num(change.get("closed")),
         }
+    event_id = data.get("event_id")
+    event_id = event_id if isinstance(event_id, int) and not isinstance(event_id, bool) and event_id >= 0 else None
     return {"v": STATE_VERSION, "last_version": data["last_version"], "t": num(data.get("t")),
-            "change": clean_change}
+            "event_id": event_id, "change": clean_change}
 
 
 def _read() -> dict | None:
@@ -153,8 +158,7 @@ def _write(state: dict) -> bool:
     return True
 
 
-def last_started(since: float | None = None) -> str | None:
-    """Version aus dem jüngsten Start-Ereignis im Protokoll (nur lesend, vor jeder Migration). None ohne."""
+def _open_ro() -> sqlite3.Connection | None:
     db = store.path()
     if not os.path.isfile(db):
         return None
@@ -163,19 +167,43 @@ def last_started(since: float | None = None) -> str | None:
     except sqlite3.Error:
         return None
     try:
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'").fetchone():
-            return None
-        row = conn.execute("SELECT data FROM events WHERE kind = 'startup' AND t > ? ORDER BY t DESC, id DESC "
-                           "LIMIT 1", (float(since or 0.0),)).fetchone()
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'").fetchone():
+            return conn
     except sqlite3.Error:
-        return None
+        pass
+    conn.close()
+    return None
+
+
+def last_started(after_id: int | None = None, since: float | None = None,
+                 until: float | None = None) -> tuple[str | None, int | None]:
+    """Version aus dem jüngsten Start-Ereignis im Protokoll und die höchste Ereignis-Nummer (nur lesend, vor
+    jeder Migration). „Jüngst“ heißt zuletzt eingetragen (id), nicht nach Zeitstempel: Ein Start mit falscher
+    Uhr (Zeit in der Zukunft) soll nicht bei jedem weiteren Start als Zwischenlauf zählen. after_id: nur
+    Ereignisse danach; ohne after_id, aber mit since/until (Zustandsdatei ohne Nummer): nur in diesem
+    Zeitfenster. (None, None) ohne Datenbank."""
+    conn = _open_ro()
+    if conn is None:
+        return None, None
+    try:
+        top = conn.execute("SELECT max(id) FROM events").fetchone()[0]
+        if after_id is not None:
+            row = conn.execute("SELECT data FROM events WHERE kind = 'startup' AND id > ? ORDER BY id DESC "
+                               "LIMIT 1", (int(after_id),)).fetchone()
+        else:
+            row = conn.execute("SELECT data FROM events WHERE kind = 'startup' AND t > ? AND t <= ? "
+                               "ORDER BY id DESC LIMIT 1",
+                               (float(since or 0.0), float("inf") if until is None else float(until))).fetchone()
+    except sqlite3.Error:
+        return None, None
     finally:
         conn.close()
+    top = int(top) if isinstance(top, int) else 0
     try:
         version = json.loads(row[0]).get("version") if row and row[0] else None
     except (ValueError, AttributeError):
-        return None
-    return version if valid(version) else None
+        return None, top
+    return (version if valid(version) else None), top
 
 
 def prepare(version: str, now: float | None = None, env: dict[str, str] | None = None) -> dict | None:
@@ -194,18 +222,24 @@ def _prepare(version: str, now: float, env: dict[str, str] | None) -> dict | Non
     state = _read()
     if state:
         old = state["last_version"]
-        # Lief seit dem letzten Wechsel eine ältere Version, die diese Datei nicht kennt?
-        between = last_started(state.get("t"))
+        # Lief seit dem letzten Wechsel eine ältere Version, die diese Datei nicht kennt? Gesucht wird nach
+        # der Ereignis-Nummer, die beim letzten Lauf schon vergeben war – nicht nach der Wanduhr.
+        between, top = (None, None)
+        if state.get("event_id") is not None:
+            between, top = last_started(after_id=state["event_id"])
+        if top is None or top < (state.get("event_id") or 0):
+            # Datei ohne Nummer oder Datenbank inzwischen ersetzt (Nummern kleiner): nach Zeitfenster
+            between, top = last_started(since=state.get("t"), until=now)
         if between and between != old:
             old = between
     else:
-        old = last_started()
+        old, top = last_started()
         if old is None and not onboarding.existing_install(settings.DATA_DIR):
-            _write({"v": STATE_VERSION, "last_version": version, "t": now, "change": None})
+            _write(_state(version, now, top, None))
             return None   # frische Installation: kein Update, kein Hinweis
     if old == version:
-        if not state:
-            _write({"v": STATE_VERSION, "last_version": version, "t": now, "change": None})
+        if not state or state.get("event_id") != top:
+            _write(_state(version, now, top, state.get("change") if state else None))
         return None
     way = direction(old, version)
     change = {"from": old if valid(old) else None, "to": version, "direction": way, "t": now, "backup": None,
@@ -223,8 +257,12 @@ def _prepare(version: str, now: float, env: dict[str, str] | None) -> dict | Non
             change["backup_error"] = backup.failure_text(exc)
             print(f"[web] WARNUNG: Sicherung vor dem Update fehlgeschlagen ({change['backup_error']}) – der Start "
                   "läuft trotzdem weiter.", flush=True)
-    _write({"v": STATE_VERSION, "last_version": version, "t": now, "change": change})
+    _write(_state(version, now, top, change))
     return dict(change)
+
+
+def _state(version: str, now: float, event_id: int | None, change: dict | None) -> dict:
+    return {"v": STATE_VERSION, "last_version": version, "t": now, "event_id": event_id, "change": change}
 
 
 def title(change: dict) -> str:
@@ -259,10 +297,11 @@ def emit_pending(emit: Callable[..., Any]) -> bool:
 
 def _previous_backup(version: str) -> str | None:
     """Jüngste Sicherung vor einem Update, die den Stand von `version` enthält (für den Downgrade-Hinweis)."""
-    for item in backup.stored():
-        if item.get("kind") == "update" and item.get("from_version") == version:
-            return item["name"]
-    return None
+    names = [item["name"] for item in backup.stored()
+             if item.get("kind") == "update" and item.get("from_version") == version]
+    if not names:
+        return None
+    return max(names, key=lambda n: (backup.update_order(n), backup._UPDATE_RE.match(n).group("stamp")))
 
 
 def brief(readonly: bool) -> dict | None:
