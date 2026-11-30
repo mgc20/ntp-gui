@@ -995,8 +995,8 @@ use_run_when_readonly() {
 
 # Verzeichnisse von chronyd vorbereiten: chronyd legt seine Rechte ab; gehören die Verzeichnisse root,
 # schaltet er still den Kommando-Socket ab und das Dashboard sieht nichts mehr. Das Laufzeitverzeichnis
-# enthält nur Kurzlebiges (Kommando-Socket, PID-Datei) und wird beim Start geleert und neu angelegt; nur
-# das Verzeichnis selbst wird übergeben (0770: das Dashboard, Gruppe _chrony, erreicht den Socket, sonst
+# enthält nur Kurzlebiges (Kommando-Socket, PID-Datei) und wird beim Start geleert (ist es ein Link oder
+# kein Verzeichnis, wird es ersetzt); nur das Verzeichnis selbst wird übergeben (0770: das Dashboard, Gruppe _chrony, erreicht den Socket, sonst
 # niemand). Protokolle und Daten übernimmt rootsafe.py: ohne Links zu folgen, Dateien mit weiteren Namen
 # (Hardlinks) bleiben unverändert. Das Datenverzeichnis des Dashboards (ntp-gui) bleibt außen vor.
 prepare_chrony_dirs() {  # prepare_chrony_dirs <benutzer> [laufzeit] [protokolle] [daten]

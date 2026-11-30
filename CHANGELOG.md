@@ -33,11 +33,13 @@ Gute Empfänger behalten die bisherige Empfindlichkeit.
 - **Benachrichtigungen nach einem Neustart.** Ein Problem, das vor dem Neustart offen und gemeldet war und
   sich bis zum Start erledigt hatte, blieb in den Kanälen offen, weil die Quelle für einen gesunden
   Ausgangszustand kein „behoben“ meldet. Ein späterer Ausfall desselben Betreffs galt dann als „schon
-  gemeldet“ und ging nicht hinaus. Übernommene offene Betreffe werden jetzt nach einer Stunde still
-  geschlossen, wenn ihre Quelle das Problem bis dahin nicht erneut meldet; meldet sie es erneut, bleibt es
-  ohne doppelte Meldung offen.
-- **Rechte beim Start.** Das Laufzeitverzeichnis von chronyd wird beim Start geleert und neu angelegt; nur
-  das Verzeichnis selbst geht an den Benutzer von chronyd (0770). Protokoll- und Datenverzeichnis von
+  gemeldet“ und ging nicht hinaus. Meldet die Quelle ein übernommenes offenes Problem binnen einer Stunde
+  erneut, bleibt es ohne doppelte Meldung offen. Sonst gilt es danach nicht mehr als gemeldet: Ein späterer
+  Ausfall geht wieder hinaus. Der Betreff bleibt aber offen, sodass ein „behoben“ für ein über den Neustart
+  fortbestehendes Problem (z. B. „chronyd wieder erreichbar“) weiterhin zugestellt wird.
+- **Rechte beim Start.** Das Laufzeitverzeichnis von chronyd wird beim Start geleert (ein Link oder eine
+  Datei an seiner Stelle wird durch ein Verzeichnis ersetzt); nur das Verzeichnis selbst geht an den
+  Benutzer von chronyd (0770). Protokoll- und Datenverzeichnis von
   chronyd übernimmt der Supervisor wie das Datenverzeichnis des Dashboards über `rootsafe.py`: ohne Links zu
   folgen, Dateien mit mehreren Namen (Hardlinks) bleiben unverändert und werden im Protokoll genannt.
 
