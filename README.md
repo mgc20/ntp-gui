@@ -85,7 +85,10 @@ Die Statuspille oben rechts zeigt auf jeder Breite dasselbe Urteil wie das Statu
 „Synchron · 2 Hinweise“, auf dem Handy kurz „2 Hinweise“ (oder „Synchron“, „Störung“). Das Stratum steht
 im Tooltip und, zusammen mit der Zahl der Hinweise, im Text für Screenreader. Eine Zeitquelle ohne Messung
 („Letzte 8“ leer, nicht erreichbar) zeigt bei Offset und Unsicherheit „–“ statt „0 s“, und ihre Linie in
-„Offset je Quelle“ reißt ab dem Ausfall ab. API und Prometheus-Metriken geben weiter aus, was chrony meldet.
+„Offset je Quelle“ reißt ab dem Ausfall ab; ihre Endbeschriftung steht abgeschwächt mit „bis hh:mm“ da, und
+der Tooltip nennt sie danach mit „–“. Der Verlauf merkt sich solche Punkte (Feld `n` je Quelle), damit sie auch
+in verdichteten Zeiträumen (6 h und länger) nicht in den Mittelwert eingehen; ein Fenster ganz ohne Messung hat
+den Offset `null`. API und Prometheus-Metriken geben weiter aus, was chrony meldet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sources-dark.png">
@@ -1180,7 +1183,7 @@ environment:
 
 **`lock`:** ntp-gui wählt GPS (und PPS) per `chronyc selectopts GPS +noselect` ab. chrony nimmt dann die Netzquellen. Automatisch gesperrt wird nur, wenn mindestens zwei andere auswählbare Netzquellen bleiben – ein reiner GPS-Server läuft also nie wegen eines Fehlalarms frei. Nach 30 min ohne Befund gibt ntp-gui das GPS wieder frei, höchstens dreimal hintereinander, danach nur von Hand. Sperren und Freigeben geht auch von Hand auf der GPS-Seite oder per API (`POST /api/v1/gnss {"action":"lock"|"unlock"}`). Solange das GPS gesperrt ist, steht es in `DATA_DIR/noselect.list`; der Supervisor wählt es direkt nach jedem chronyd-Start (auch nach dem Speichern von Einstellungen) wieder ab.
 
-**Holdover-Test (Seite Uhrqualität):** Wie lange hält die Uhr ohne Zeitquelle? Auf Knopfdruck werden GPS/PPS und alle Netzquellen für 1–24 h abgewählt. chrony misst die Netzquellen weiter und nutzt sie als Messlatte. Das Ergebnis lautet z. B. „Die Uhr hält 3,6 ms in 2 h“. Über 10 ms Abweichung, bei einem Neustart von chronyd oder per Knopf bricht der Test ab, danach sind alle Quellen automatisch wieder auswählbar. Während des Tests bekommen Clients eine ungenauere Zeit – am besten nachts laufen lassen. API: `GET/POST /api/v1/holdover`. Startet der Test nicht, nennt die Vorprüfung den Grund (`check.cause`): Zeitüberschreitung der Abfrage, eine Abfrage, die dieses chronyd nicht kennt (selectdata ab chrony 4.3), keine Quellen – „chronyd antwortet nicht“ nur, wenn chronyd auch insgesamt nicht antwortet.
+**Holdover-Test (Seite Uhrqualität):** Wie lange hält die Uhr ohne Zeitquelle? Auf Knopfdruck werden GPS/PPS und alle Netzquellen für 1–24 h abgewählt. chrony misst die Netzquellen weiter und nutzt sie als Messlatte. Das Ergebnis lautet z. B. „Die Uhr hält 3,6 ms in 2 h“. Über 10 ms Abweichung, bei einem Neustart von chronyd oder per Knopf bricht der Test ab, danach sind alle Quellen automatisch wieder auswählbar. Während des Tests bekommen Clients eine ungenauere Zeit – am besten nachts laufen lassen. API: `GET/POST /api/v1/holdover`. Startet der Test nicht, nennt die Vorprüfung den Grund (`check.cause`): Zeitüberschreitung der Abfrage, eine Abfrage, die dieses chronyd nicht kennt (selectdata ab chrony 4.3), keine Quellen, eine leere Quellenauswahl, obwohl chrony Quellen führt (`empty_select`) – „chronyd antwortet nicht“ nur, wenn chronyd auch insgesamt nicht antwortet.
 
 ## Uhrqualität: Temperatur, Schaltsekunden, Vollbild-Uhr
 

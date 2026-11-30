@@ -89,7 +89,8 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   Textende (so viel wie bei 1440 px); dazu die Uhrqualität bei 2000 px ohne gestreckte Karte (≤ 80 px leer unter Vollbild-Uhr/Schaltsekunden),
 - der ehrliche Zustand (1.13, `honestChecks`, einzeln mit `TOUR_HONEST_ONLY=1`) bei 390 und 1440 px: Die
   unerreichbare Quelle des erfundenen chronyc (203.0.113.9) zeigt bei Offset und Unsicherheit „–“, im Diagramm
-  „Offset je Quelle“ endet ihre Linie mit dem Ausfall (erfundener Verlauf, ab der Hälfte „?“ mit Offset 0); die
+  „Offset je Quelle“ endet ihre Linie mit dem Ausfall (erfundener Verlauf, ab der Hälfte „?“ mit Offset 0), ihre
+  Endbeschriftung ist als veraltet markiert („bis hh:mm“) und der Tooltip nennt sie danach mit „–“; die
   Statuspille zeigt mit zwei erfundenen Warnungen kurz „2 Hinweise“ und lang „Synchron · 2 Hinweise“ (kein Stratum
   im Text, aria-label mit Hinweiszahl, bei beiden Breiten gleich); die Holdover-Vorprüfung mit Zeitüberschreitung
   bei laufendem chronyd sagt nicht „chronyd antwortet nicht“. Mit `TOUR_SHOTS` Fotos von Zeitquellen,

@@ -309,7 +309,8 @@ export const HELP = {
       + "**Positiv** heißt: die Systemuhr geht gegenüber dieser Quelle vor. Bei einem GPS ohne "
       + "Kalibrierung ist ein fester Wert von einigen Dutzend Millisekunden typisch. Ohne Messung (Letzte 8 "
       + "leer, nicht erreichbar) steht **–** da und das Diagramm hat ab dem Ausfall eine Lücke – chrony meldet "
-      + "dann zwar 0, das ist aber kein Messwert.",
+      + "dann zwar 0, das ist aber kein Messwert. Am rechten Rand steht die Quelle dann blass mit „bis hh:mm“, "
+      + "im Tooltip mit **–**; auch längere Zeiträume mitteln nur echte Messwerte.",
   },
   jitter: {
     title: "Jitter (Streuung)",

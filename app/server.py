@@ -465,8 +465,13 @@ def collect_sample() -> dict:
     for source in chrony.merged_sources():
         name = source.get("name")
         if name:
-            sample["sources"][name] = {"o": source.get("offset"), "s": source.get("state"),
-                                       "k": source.get("mode"), "j": source.get("std_dev")}
+            entry = {"o": source.get("offset"), "s": source.get("state"),
+                     "k": source.get("mode"), "j": source.get("std_dev")}
+            # 1.13: „n“ = ohne Messung (Reach 0 bzw. „?“/„x“ ohne Messreihe) – der Offset ist dann
+            # chronycs 0 bzw. ein alter Wert und darf weder ins Diagramm noch in Mittelwerte.
+            if not historymod.source_has_measurement(source):
+                entry["n"] = 1
+            sample["sources"][name] = entry
     try:
         temp = thermal.MONITOR.sample(settings.values().get("temp_sensor"))
     except Exception:  # Sensor weg – der Messpunkt entsteht trotzdem

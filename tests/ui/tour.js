@@ -4777,11 +4777,12 @@ async function wordCounts(browser) {
   return counts;
 }
 
-// --- Willkommens-Assistent (1.6, T3) ----------------------------------------------------------------------
-// Ehrlicher Zustand (1.13, honestChecks, einzeln mit TOUR_HONEST_ONLY=1) bei 390 und 1440 px: Die unerreichbare Quelle
+// --- Ehrlicher Zustand (1.13) -----------------------------------------------------------------------------
+// honestChecks (einzeln mit TOUR_HONEST_ONLY=1), einzeln mit TOUR_HONEST_ONLY=1) bei 390 und 1440 px: Die unerreichbare Quelle
 // des erfundenen chronyc (203.0.113.9, Reach 0) zeigt bei Offset und Unsicherheit „–“; im Diagramm „Offset je Quelle“
 // endet ihre Linie mit dem Ausfall (erfundener Verlauf: erst erreichbar, ab der Hälfte „?“ mit Offset 0) statt bei 0
-// weiterzulaufen. Kopfzeile mit zwei erfundenen Warnungen: kurz „2 Hinweise“, lang „Synchron · 2 Hinweise“, kein
+// weiterzulaufen; ihre Endbeschriftung ist als veraltet markiert („bis hh:mm“, abgeschwächt), und der Tooltip nennt
+// sie nach dem Ausfall mit „–“. Kopfzeile mit zwei erfundenen Warnungen: kurz „2 Hinweise“, lang „Synchron · 2 Hinweise“, kein
 // Stratum im Text, aria-label nennt die Hinweiszahl. Holdover-Vorprüfung mit Zeitüberschreitung bei laufendem
 // chronyd: nicht „chronyd antwortet nicht“. TOUR_SHOTS=<Ordner> legt Fotos von Zeitquellen, Uhrqualität und Kopfzeile ab.
 const DOWN_SOURCE = "203.0.113.9";
@@ -4812,25 +4813,31 @@ async function honestChecks(browser) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/api/history?*", (route) => route.fulfill({ json: honestHistory() }));
-    await page.route("**/api/status*", async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
+    // Umgeschriebene Antworten: route.fetch kann scheitern, wenn der Kontext gerade schließt (Statusabfrage im
+    // Flug) – dann still aufgeben statt den Rundgang mit einer unbehandelten Ausnahme abzubrechen.
+    const rewrite = (change) => async (route) => {
+      try {
+        if (route.request().method() !== "GET") { await route.continue(); return; }
+        const response = await route.fetch();
+        const body = await response.json();
+        change(body);
+        await route.fulfill({ response, json: body });
+      } catch {
+        await route.abort().catch(() => {});
+      }
+    };
+    await page.route("**/api/status*", rewrite((body) => {
       body.insights = [
         { level: "warn", key: "honest:a", action: "sources", title: "Erfundene Warnung A", text: "Nur für den Rundgang." },
         { level: "warn", key: "honest:b", action: "sources", title: "Erfundene Warnung B", text: "Nur für den Rundgang." },
         { level: "info", key: "honest:c", title: "Erfundene Information", text: "Zählt nicht als Hinweis." }];
-      await route.fulfill({ response, json: body });
-    });
-    await page.route("**/api/holdover", async (route) => {
-      if (route.request().method() !== "GET") return route.continue();
-      const response = await route.fetch();
-      const body = await response.json();
+    }));
+    await page.route("**/api/holdover", rewrite((body) => {
       body.active = false;
       delete body.run;
       body.check = { ok: false, cause: "timeout", reason: "chronyd hat die Abfrage nicht rechtzeitig beantwortet.", references: 3,
         refclocks: ["GPS"], network: 3 };
-      await route.fulfill({ response, json: body });
-    });
+    }));
     await page.goto(`${BASE}/#/quellen`, { waitUntil: "load" });
     await page.waitForTimeout(2500);
     const toggle = await page.$("#main .chart-line-toggle");
@@ -4848,7 +4855,10 @@ async function honestChecks(browser) {
         || document.querySelector("#main svg[aria-label^='Offset je Quelle']");
       const scope = svg || document;
       const pill = document.getElementById("sync-pill");
+      const endLabels = [...(svg ? svg.querySelectorAll("text.chart-end-label") : [])]
+        .map((t) => ({ text: t.textContent.trim(), stale: t.classList.contains("is-stale") }));
       return {
+        ends: endLabels,
         offset: cell("offset"), uncertainty: cell("uncertainty"),
         down: coords(scope.querySelector(`path.chart-line[data-series="${down}"]`)),
         ref: coords(scope.querySelector('path.chart-line[data-series="192.0.2.1"]')),
@@ -4869,6 +4879,36 @@ async function honestChecks(browser) {
       if (got.down.max > half + 2) found.push(`${width} Offset je Quelle: Linie läuft nach dem Ausfall weiter (${got.down.max.toFixed(1)} > ${half.toFixed(1)})`);
       if (got.down.moves !== 1 || got.down.n !== 30) found.push(`${width} Offset je Quelle: ${got.down.moves} Abschnitte, ${got.down.n} Punkte statt 1/30`);
     }
+    // Endbeschriftung: die ausgefallene Quelle als veraltet („bis hh:mm“), die anderen als aktuell.
+    lines.push(`honest ${width} ends: ${JSON.stringify(got.ends)}`);
+    const downEnd = got.ends.find((e) => e.text.startsWith(DOWN_SOURCE));
+    if (!downEnd) found.push(`${width} Offset je Quelle: keine Endbeschriftung für ${DOWN_SOURCE}`);
+    else if (!downEnd.stale || !/bis \d/.test(downEnd.text)) found.push(`${width} Offset je Quelle: Endbeschriftung „${downEnd.text}“ wirkt aktuell`);
+    const staleOthers = got.ends.filter((e) => e.stale && !e.text.startsWith(DOWN_SOURCE));
+    if (staleOthers.length) found.push(`${width} Offset je Quelle: aktuelle Quellen als veraltet markiert ${JSON.stringify(staleOthers)}`);
+    // Tooltip am rechten Rand (nach dem Ausfall): die Quelle mit „–“ statt weggelassen.
+    const box = await page.evaluate(() => {
+      const svg = [...document.querySelectorAll("#main svg")].find((s) => (s.getAttribute("aria-label") || "").startsWith("Offset je Quelle"));
+      if (!svg) return null;
+      svg.scrollIntoView({ block: "center" });
+      const r = svg.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, vb: svg.viewBox.baseVal.width || r.width };
+    });
+    if (box && got.ref) {
+      // Kurz vor dem letzten Punkt der Referenzlinie: dort hat 203.0.113.9 schon keine Messung mehr.
+      await page.mouse.move(box.x + ((got.ref.max - 2) * box.w) / box.vb, box.y + box.h / 2);
+      await page.waitForTimeout(200);
+      const tip = await page.evaluate((down) => {
+        const tt = [...document.querySelectorAll("#main .tooltip")].find((t) => !t.hidden);
+        if (!tt) return null;
+        const row = [...tt.querySelectorAll(".tt-row")].find((r) => (r.querySelector(".tt-label")?.textContent || "").includes(down));
+        return { text: tt.innerText.replace(/\s+/g, " "), down: row ? row.querySelector("b").textContent : null };
+      }, DOWN_SOURCE);
+      lines.push(`honest ${width} tooltip: ${JSON.stringify(tip)}`);
+      if (!tip) found.push(`${width} Offset je Quelle: kein Tooltip`);
+      else if (tip.down !== "–") found.push(`${width} Offset je Quelle: Tooltip nach dem Ausfall zeigt ${DOWN_SOURCE} als „${tip.down}“ statt „–“`);
+      await page.mouse.move(0, 0);
+    } else found.push(`${width} Offset je Quelle: Diagramm nicht gefunden`);
     const expectVisible = width <= 640 ? "2 Hinweise" : "Synchron · 2 Hinweise";
     if (got.pill.visible !== expectVisible) found.push(`${width} Kopfzeile: sichtbar „${got.pill.visible}“ statt „${expectVisible}“`);
     if (/Stratum/.test(got.pill.visible || "")) found.push(`${width} Kopfzeile: Stratum im sichtbaren Text`);
@@ -4888,6 +4928,7 @@ async function honestChecks(browser) {
     else if (!/nicht rechtzeitig/.test(holdover)) found.push(`${width} Uhrqualität: Text passt nicht zur Zeitüberschreitung: ${holdover}`);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/honest_${width}_uhrqualitaet.png`, fullPage: true });
     if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await ctx.close();
   }
   // Dasselbe Urteil bei 390 und 1440 px: die Kurzform steckt in der Langform, das aria-label ist gleich.
@@ -4898,6 +4939,7 @@ async function honestChecks(browser) {
   return { found, lines };
 }
 
+// --- Willkommens-Assistent (1.6, T3) ----------------------------------------------------------------------
 async function apiJson(path, body) {
   const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" },
     body: JSON.stringify(body) };

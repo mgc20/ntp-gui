@@ -191,7 +191,7 @@ _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "ro
                          "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z"})
 _SAMPLE_GPS = frozenset({"used", "seen", "hdop", "snr", "mode", "cn4"})
 _SAMPLE_PTP = frozenset({"offset_ns", "delay_ns", "freq_ppb", "rms_ns"})
-_SAMPLE_SOURCE = frozenset({"o", "s", "k", "j"})
+_SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n"})  # 1.13: „n“ = ohne Messung
 _SAMPLE_Z = frozenset({"g", "w", "c", "h"})
 _SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z}
 

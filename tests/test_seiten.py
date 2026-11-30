@@ -330,7 +330,9 @@ const detail = text(nodes);
 console.log(JSON.stringify({{ cells,
   measured: {json.dumps(self.SOURCES)}.map((s) => src.hasMeasurement(s)),
   history: [src.historyOffset({{ o: 0.0, s: "?" }}), src.historyOffset({{ o: 0.0, s: "x" }}), src.historyOffset({{ o: 0.001, s: "x" }}),
-    src.historyOffset({{ o: 0.0, s: "*" }}), src.historyOffset(null)],
+    src.historyOffset({{ o: 0.0, s: "*" }}), src.historyOffset(null),
+    src.historyOffset({{ o: 0.002, s: "?" }}), src.historyOffset({{ o: 0.002, s: "?", n: 1 }}),
+    src.historyOffset({{ o: null, s: "*" }})],
   detail }}));
 """)
 
@@ -347,7 +349,7 @@ console.log(JSON.stringify({{ cells,
 
     def test_verlaufspunkte_ohne_messung_fallen_weg(self):
         out = self.render_sources()
-        self.assertEqual(out["history"], [None, None, 0.001, 0.0, None])
+        self.assertEqual(out["history"], [None, None, 0.001, 0.0, None, 0.002, None, None])
 
     def test_diagramm_luecke_je_serie(self):
         charts = (JS / "charts.js").read_text(encoding="utf-8")
@@ -369,15 +371,15 @@ const cq = await import({mod("pages/clockquality.js")});
 const up = {{ chrony_running: true }};
 const down = {{ chrony_running: false }};
 const res = {{}};
-for (const cause of ["timeout", "unsupported", "unreachable", "no_sources", "failed"]) {{
-  const check = {{ ok: false, cause, reason: "x" }};
+for (const cause of ["timeout", "unsupported", "unreachable", "no_sources", "empty_select", "failed"]) {{
+  const check = {{ ok: false, cause, reason: "x", sources: 4 }};
   res[cause] = {{ up: cq.holdoverReason(check, up), upCause: cq.holdoverCause(check, up), down: cq.holdoverReason(check, down) }};
 }}
 res.legacy = cq.holdoverCause({{ ok: false, reason: "chronyd antwortet nicht." }}, up);
 res.ok = cq.holdoverCause({{ ok: true }}, up);
 console.log(JSON.stringify(res));
 """)
-        for cause in ("timeout", "unsupported", "no_sources", "failed"):
+        for cause in ("timeout", "unsupported", "no_sources", "empty_select", "failed"):
             with self.subTest(cause=cause):
                 self.assertEqual(out[cause]["upCause"], cause)
                 self.assertNotIn("antwortet nicht", out[cause]["up"])
@@ -386,6 +388,8 @@ console.log(JSON.stringify(res));
         self.assertNotIn("antwortet nicht", out["unreachable"]["up"])
         self.assertIn("nicht rechtzeitig", out["timeout"]["up"])
         self.assertIn("4.3", out["unsupported"]["up"])
+        self.assertIn("4", out["empty_select"]["up"])
+        self.assertNotIn("keine Zeitquellen", out["empty_select"]["up"])
         self.assertEqual(out["legacy"], "failed")
         self.assertIsNone(out["ok"])
 

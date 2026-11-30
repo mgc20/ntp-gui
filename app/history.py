@@ -772,6 +772,34 @@ def _num_expr(doc: str, path: str) -> str:
             f"THEN json_extract({doc}, '{path}') END")
 
 
+def source_has_measurement(source: dict) -> bool:
+    """Aktueller Quelleneintrag (chrony.merged_sources) mit echter Messung? Wie hasMeasurement() in
+    sources.js: nicht bei Reach 0 und nicht bei „?“/„x“ ohne Messreihe (samples 0)."""
+    reach = source.get("reach")
+    if isinstance(reach, int) and not isinstance(reach, bool) and reach == 0:
+        return False
+    samples = source.get("samples")
+    has_samples = isinstance(samples, (int, float)) and not isinstance(samples, bool) and samples > 0
+    return not (source.get("state") in ("?", "x") and not has_samples)
+
+
+def point_measured(values: Any) -> bool:
+    """Verlaufspunkt einer Quelle (sources[name]) mit Messung? „n“ (ab 1.13) zählt; ältere Punkte ohne
+    Kennzeichen: „?“/„x“ mit Offset genau 0 ist chronycs „keine Messung“."""
+    if not isinstance(values, dict):
+        return False
+    if values.get("n"):
+        return False
+    offset = values.get("o")
+    return not (values.get("s") in ("?", "x") and offset == 0 and not isinstance(offset, bool))
+
+
+# SQL-Gegenstück zu point_measured für json_each(...) e: Offset nur aus Punkten mit Messung mitteln.
+_MEASURED_SQL = ("coalesce(json_extract(e.value, '$.n'), 0) = 0 AND NOT ("
+                 "coalesce(json_extract(e.value, '$.s'), '') IN ('?', 'x') "
+                 "AND coalesce(json_extract(e.value, '$.o'), 1) = 0)")
+
+
 def _aggregate(db, table: str, params: dict) -> list[dict]:
     cte = _cte(table)
     bucket = "CAST((d.t - :lo) / :w AS INTEGER)"
@@ -791,7 +819,7 @@ def _aggregate(db, table: str, params: dict) -> list[dict]:
         out[row[0]] = merged
     sources = db(cte + f"SELECT {bucket} AS b, e.key, max(d.t), "
                         "json_extract(e.value, '$.s'), json_extract(e.value, '$.k'), "
-                        f"avg({_num_expr('e.value', '$.o')}) "
+                        f"avg(CASE WHEN {_MEASURED_SQL} THEN {_num_expr('e.value', '$.o')} END) "
                         "FROM d, json_each(d.j, '$.sources') e "
                         "WHERE e.type = 'object' GROUP BY b, e.key", params)
     for b, name, _t, state, mode, offset in sources:
@@ -837,7 +865,10 @@ def downsample(data: list[dict], points: int) -> list[dict]:
         for sample in chunk:
             for name, values in (sample.get("sources") or {}).items():
                 sources.setdefault(name, {"o": [], "s": None, "k": None})
-                sources[name]["o"].append(values.get("o"))
+                # Ohne Messung (0 bzw. alter Wert) nicht mitteln – sonst zieht ein Ausfall oder eine
+                # Erholung im Fenster den Offset Richtung 0. Kein Punkt mit Messung: o = None.
+                if point_measured(values):
+                    sources[name]["o"].append(values.get("o"))
                 sources[name]["s"] = values.get("s", sources[name]["s"])
                 sources[name]["k"] = values.get("k", sources[name]["k"])
         if sources:

@@ -348,6 +348,7 @@
         "warn": "Warning"
       },
       "filter_label": "Events in band and charts",
+      "series_until": "until {time}",
       "marker_more_one": "and {count} more",
       "marker_more_other": "and {count} more",
       "events_count_one": "{count} event",
@@ -514,6 +515,7 @@
         "timeout": "chronyd did not answer the source selection query in time. chronyd is running – try again shortly.",
         "unsupported": "This chronyd does not know the source selection query (selectdata) – it needs chrony 4.3 or newer.",
         "no_sources": "chrony has no time sources right now – nothing to test without sources.",
+        "empty_select": "The source selection came back empty although chrony lists time sources (source list: {n}). chronyd is running – try again shortly.",
         "failed": "The source selection could not be queried although chronyd responds. Details are in the container log."
       }
     }

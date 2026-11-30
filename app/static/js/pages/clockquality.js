@@ -284,9 +284,9 @@ function clockSection(ctx) {
 
 // --- Holdover-Test: Grund, wenn die Vorprüfung die Quellenauswahl nicht bekommt (1.13) -------------
 // Der Text richtet sich nach der Fehlerklasse der Abfrage (check.cause: timeout, unsupported, unreachable,
-// no_sources, failed). „chronyd antwortet nicht“ nur, wenn auch der globale Zustand (status.chrony_running)
+// no_sources, empty_select, failed). „chronyd antwortet nicht“ nur, wenn auch der globale Zustand (status.chrony_running)
 // chronyd als nicht erreichbar führt – sonst wäre es ein Widerspruch zur Kopfzeile.
-export const HOLDOVER_CAUSES = ["unreachable", "timeout", "unsupported", "no_sources", "failed"];
+export const HOLDOVER_CAUSES = ["unreachable", "timeout", "unsupported", "no_sources", "empty_select", "failed"];
 
 export function holdoverCause(check, status) {
   if (!check || check.ok !== false) return null;
@@ -301,7 +301,10 @@ export function holdoverCause(check, status) {
 
 export function holdoverReason(check, status) {
   const cause = holdoverCause(check, status);
-  return cause ? tr(`pages.clockquality.holdover_cause.${cause}`) : (check && check.reason) || "";
+  if (!cause) return (check && check.reason) || "";
+  // empty_select: chronyc sources führt Quellen, nur die Auswahl kam leer zurück – die Zahl gehört dazu.
+  const n = isNum(check.sources) && check.sources > 0 ? check.sources : "?";
+  return tr(`pages.clockquality.holdover_cause.${cause}`, { n });
 }
 
 export function render(ctx) {

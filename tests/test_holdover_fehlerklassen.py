@@ -92,6 +92,36 @@ class VorpruefungTest(unittest.TestCase):
         self.assertEqual(self.test.check({}, [])["reason"], UNREACHABLE)
         self.assertEqual(self.test.check({}, [], select_error="unreachable")["cause"], "unreachable")
 
+    def test_leere_auswahl_bei_vorhandenen_quellen(self):
+        # selectdata leer ohne Fehlerklasse, chronyc sources führt aber Quellen: kein „keine Zeitquellen“.
+        for running in (True, None):
+            with self.subTest(running=running):
+                check = self.test.check({}, self.sources, chronyd_running=running)
+                self.assertFalse(check["ok"])
+                self.assertEqual(check["cause"], "empty_select")
+                self.assertNotIn("keine Zeitquellen", check["reason"])
+                self.assertNotIn("antwortet nicht", check["reason"])
+                self.assertIn("3", check["reason"])
+                self.assertEqual(check["sources"], 3)
+        self.assertEqual(holdover.select_cause(None, True, 0), "no_sources")
+        self.assertEqual(holdover.select_cause(None, True, 2), "empty_select")
+        self.assertEqual(holdover.select_cause("unsupported", True, 2), "unsupported")
+        self.assertEqual(holdover.select_cause(None, False, 2), "unreachable")
+
+    def test_globaler_zustand_nur_wenn_noetig(self):
+        calls = []
+
+        def probe():
+            calls.append(1)
+            return True
+        with mock.patch.object(holdover, "chronyd_running", probe):
+            self.assertIsNone(holdover.running_for({"a": {}}, None, []))
+            self.assertTrue(holdover.running_for({}, None, self.sources))
+            self.assertIsNone(holdover.running_for({}, "timeout", []))
+            self.assertEqual(calls, [])
+            self.assertTrue(holdover.running_for({}, None, []))
+            self.assertEqual(calls, [1])
+
     def test_ok_hat_keine_klasse(self):
         select = {s["name"]: {"name": s["name"]} for s in self.sources}
         check = self.test.check(select, self.sources, select_error=None, chronyd_running=True)
@@ -102,12 +132,17 @@ class VorpruefungTest(unittest.TestCase):
 class FailingSelect(FakeChrony):
     """selectdata scheitert mit einer Fehlerklasse; sources antwortet weiter (chronyd läuft)."""
 
-    def __init__(self, kind):
+    def __init__(self, kind, down=False):
         super().__init__(gps=True, network=3)
         self.kind = kind
+        self.down = down
 
     def selectdata_status(self):
         return [], self.kind
+
+    def sources(self):
+        # chronyd wirklich weg: dann liefert auch chronyc sources nichts.
+        return [] if self.down else super().sources()
 
 
 class ApiStatusTest(unittest.TestCase):
@@ -130,7 +165,7 @@ class ApiStatusTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def status(self, kind, running):
-        restore = selectctl.set_port(FailingSelect(kind))
+        restore = selectctl.set_port(FailingSelect(kind, down=running is False))
         self.addCleanup(restore)
         with mock.patch.object(holdover, "chronyd_running", lambda: running):
             return holdover.api_status()
@@ -159,6 +194,17 @@ class ApiStatusTest(unittest.TestCase):
                 self.test.start({"action": "start", "hours": 1, "include_network": True, "limit_ms": 10})
         self.assertNotIn("antwortet nicht", str(caught.exception))
         self.assertIn("nicht rechtzeitig", str(caught.exception))
+
+    def test_leere_auswahl_ohne_klasse_bei_quellen(self):
+        restore = selectctl.set_port(FailingSelect(None))
+        self.addCleanup(restore)
+
+        def never():
+            raise AssertionError("tracking nicht nötig – chronyc sources lieferte Quellen")
+        with mock.patch.object(holdover, "chronyd_running", never):
+            check = holdover.api_status()["check"]
+        self.assertEqual(check["cause"], "empty_select")
+        self.assertNotIn("keine Zeitquellen", check["reason"])
 
     def test_alte_attrappe_ohne_klasse(self):
         restore = selectctl.set_port(FakeChrony(gps=True, network=3))

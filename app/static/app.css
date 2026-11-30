@@ -473,6 +473,8 @@ td .badge { margin-left: 6px; }
 .chart-zero { stroke: var(--ink-muted); stroke-dasharray: 3 4; opacity: .55; }
 .chart-label { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart-end-label { fill: var(--ink-2); font-size: 11.5px; }
+.chart-end-label.is-stale { fill: var(--ink-muted); font-style: italic; }
+.tt-row.tt-none b { color: var(--ink-muted); font-weight: 400; }
 .chart-empty-pill { fill: var(--surface-2); stroke: var(--border-soft); }
 .chart-empty-text { fill: var(--ink-muted); font-size: 13px; }
 .chart-empty.is-loading { animation: chart-pulse 1.4s ease-in-out infinite; }

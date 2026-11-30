@@ -657,11 +657,48 @@ export function lineChart(container, opts) {
   const shared = new Set(visible.map(nameOf).filter((name, i, all) => all.indexOf(name) !== i));
   const endName = (series) => (shared.has(nameOf(series)) ? String(series.id) : nameOf(series));
   const ends = labelled ? shortNames(visible.map(endName)) : new Map();
-  const endText = (series) => ends.get(endName(series)) || series.label;
+  const lastOf = (series) => {
+    for (let i = series.points.length - 1; i >= 0; i -= 1) if (usable(series.points[i][1])) return series.points[i];
+    return null;
+  };
+  // Endet eine Serie deutlich vor den anderen (Quelle ohne Messung seit …), ist ihr letzter Wert kein
+  // aktueller: Die Endbeschriftung sagt „bis hh:mm“ und wird abgeschwächt. „Deutlich“ = länger als eine
+  // Lücke (gapLimit) – über alle Messzeiten und über die eigenen, damit seltene Serien nicht auffallen.
+  const allTimes = [...new Set(all.map((p) => p[0]))].sort((a, b) => a - b);
+  const staleSince = (series) => {
+    const last = lastOf(series);
+    if (!last || allTimes.length < 3) return null;
+    const own = series.points.filter((p) => usable(p[1])).map((p) => p[0]);
+    const limit = Math.max(gapLimit(allTimes), own.length > 2 ? gapLimit(own) : 0);
+    return d1 - last[0] > limit ? last[0] : null;
+  };
+  const stale = new Map(visible.map((s) => [s.id, staleSince(s)]));
+  const untilText = (since) => tr("pages.timeline.series_until",
+    { time: span > 86400 ? fmtStamp(since, span) : fmtClock(since) });
+  // Zeilen der Endbeschriftung: Name, bei veralteten Serien „Name · bis hh:mm“ – passt das nicht in den
+  // Rand (schmale Bildschirme), steht „bis hh:mm“ in einer zweiten Zeile.
+  const endBase = (series) => ends.get(endName(series)) || series.label;
+  const endText = (series) => {
+    const since = stale.get(series.id);
+    return isNum(since) ? `${endBase(series)} · ${untilText(since)}` : endBase(series);
+  };
+  const capRight = Math.max(96, width * 0.3);
+  const pxOf = (chars) => chars * 6.8 + 22;
+  let endSplit = false;
   if (labelled) {
-    const longest = Math.max(4, ...visible.map((s) => endText(s).length));
-    pad.right = Math.round(Math.min(Math.max(60, longest * 6.8 + 22), Math.max(96, width * 0.3)));
+    let longest = Math.max(4, ...visible.map((s) => endText(s).length));
+    if (pxOf(longest) > capRight && [...stale.values()].some(isNum)) {
+      endSplit = true;
+      longest = Math.max(4, ...visible.map((s) => endBase(s).length),
+        ...visible.filter((s) => isNum(stale.get(s.id))).map((s) => untilText(stale.get(s.id)).length));
+    }
+    pad.right = Math.round(Math.min(Math.max(60, pxOf(longest)), capRight));
   }
+  const endLines = (series) => {
+    const since = stale.get(series.id);
+    if (!isNum(since)) return [endBase(series)];
+    return endSplit ? [endBase(series), untilText(since)] : [endText(series)];
+  };
   if (log) {
     const [vMin, vMax] = extent(all.map((p) => p[1]));
     const e0 = Math.floor(Math.log10(vMin));
@@ -846,25 +883,38 @@ export function lineChart(container, opts) {
     }
   }
 
-  const lastOf = (series) => {
-    for (let i = series.points.length - 1; i >= 0; i -= 1) if (usable(series.points[i][1])) return series.points[i];
-    return null;
-  };
   // Direkte Beschriftung am Linienende (bis 8 Serien), Kollisionen auseinanderschieben.
   if (labelled) {
-    const marks = drawn.map(({ series, color }) => ({ y: Y(lastOf(series)[1]), label: endText(series), color }))
+    const marks = drawn.map(({ series, color }) => ({ y: Y(lastOf(series)[1]), lines: endLines(series), color,
+      stale: isNum(stale.get(series.id)) }))
       .sort((a, b) => a.y - b.y);
-    const gap = 14;
-    for (let i = 1; i < marks.length; i += 1) if (marks[i].y - marks[i - 1].y < gap) marks[i].y = marks[i - 1].y + gap;
-    const bottom = pad.top + ph;
+    // Abstand nach unten: 14 px je Zeile der oberen Beschriftung (zweizeilig bei veralteten auf schmalen Bildschirmen).
+    const gapAfter = (mark) => 14 + (mark.lines.length - 1) * 12;
+    for (let i = 1; i < marks.length; i += 1) {
+      if (marks[i].y - marks[i - 1].y < gapAfter(marks[i - 1])) marks[i].y = marks[i - 1].y + gapAfter(marks[i - 1]);
+    }
+    const bottom = pad.top + ph - (marks.length ? (marks[marks.length - 1].lines.length - 1) * 12 : 0);
     if (marks.length && marks[marks.length - 1].y > bottom) {
       marks[marks.length - 1].y = bottom;
-      for (let i = marks.length - 2; i >= 0; i -= 1) if (marks[i + 1].y - marks[i].y < gap) marks[i].y = marks[i + 1].y - gap;
+      for (let i = marks.length - 2; i >= 0; i -= 1) {
+        if (marks[i + 1].y - marks[i].y < gapAfter(marks[i])) marks[i].y = marks[i + 1].y - gapAfter(marks[i]);
+      }
     }
     for (const end of marks) {
-      svg.append(svgEl("circle", { cx: width - pad.right + 7, cy: end.y, r: 3, fill: end.color }));
-      const text = svgEl("text", { x: width - pad.right + 13, y: end.y + 4, class: "chart-end-label" });
-      text.textContent = end.label;
+      // Veraltetes Ende: Ring statt Punkt, Text abgeschwächt – kein „aktueller Wert“ neben den anderen.
+      svg.append(svgEl("circle", end.stale
+        ? { cx: width - pad.right + 7, cy: end.y, r: 2.5, fill: "none", stroke: end.color, "stroke-width": 1.5, class: "chart-end-stale" }
+        : { cx: width - pad.right + 7, cy: end.y, r: 3, fill: end.color }));
+      const text = svgEl("text", { x: width - pad.right + 13, y: end.y + 4,
+        class: end.stale ? "chart-end-label is-stale" : "chart-end-label" });
+      if (end.lines.length === 1) text.textContent = end.lines[0];
+      else {
+        end.lines.forEach((line, i) => {
+          const part = svgEl("tspan", { x: width - pad.right + 13, dy: i ? 12 : 0 });
+          part.textContent = line;
+          text.append(part);
+        });
+      }
       svg.append(text);
     }
   } else if (visible.length === 1) {
@@ -890,7 +940,8 @@ export function lineChart(container, opts) {
   // --- Beschreibung für Screenreader ------------------------------------------
   const summary = drawn.map(({ series }) => {
     const last = lastOf(series);
-    return `${drawn.length > 1 ? `${series.label} ` : ""}${last ? format(last[1]) : "–"}`;
+    const since = stale.get(series.id);
+    return `${drawn.length > 1 ? `${series.label} ` : ""}${last ? format(last[1]) : "–"}${isNum(since) ? ` (${untilText(since)})` : ""}`;
   }).join(", ");
   const statText = stats ? `, min ${format(stats.min)}, max ${format(stats.max)}` : "";
   const eventText = marks.length ? `; ${tr("pages.timeline.events_marked", { count: marks.length })}` : "";
@@ -909,6 +960,10 @@ export function lineChart(container, opts) {
   const hoverTimes = [...new Set(drawn.flatMap(({ series }) => series.points.filter((p) => usable(p[1])).map((p) => p[0])))]
     .sort((a, b) => a - b);
   const lookup = drawn.map(({ series }) => new Map(series.points.map((p) => [p[0], p[1]])));
+  const firstSeen = drawn.map(({ series }) => {
+    const first = series.points.find((p) => usable(p[1]));
+    return first ? first[0] : Infinity;
+  });
   let index = -1;
   const show = (i, announce = false) => {
     index = Math.max(0, Math.min(hoverTimes.length - 1, i));
@@ -921,7 +976,16 @@ export function lineChart(container, opts) {
     const spoken = [];
     drawn.forEach(({ series, color }, n) => {
       const v = lookup[n].get(best);
-      if (!usable(v)) return;
+      if (!usable(v)) {
+        // Punkt ohne Messung (null) nach dem ersten Messwert der Serie: „–“ statt die Serie wegzulassen. Fehlt
+        // der Zeitpunkt in der Serie ganz (andere Taktung) oder gab es die Quelle noch nicht, bleibt sie draußen.
+        if (drawn.length > 1 && lookup[n].has(best) && v === null && best > firstSeen[n]) {
+          rows.push(el("div", { class: "tt-row tt-none" }, el("span", { class: "swatch", style: `--c:${color}` }),
+            el("span", { class: "tt-label", text: series.label }), el("b", { text: "–" })));
+          spoken.push(`${series.label} –`);
+        }
+        return;
+      }
       markers.append(svgEl("circle", { cx: X(best), cy: Y(v), r: 4.5, fill: color, class: "chart-marker" }));
       rows.push(drawn.length > 1
         ? el("div", { class: "tt-row" }, el("span", { class: "swatch", style: `--c:${color}` }),

@@ -53,13 +53,15 @@ export function hasMeasurement(source) {
 
 /**
  * Offset eines Verlaufspunkts der Quelle (history[].sources[name]) oder null, wenn er keine Messung ist:
- * Zustand „?“ (nicht erreichbar) und „x“ mit genau 0 (chronyc ohne Messung). So reißt die Linie im
- * Diagramm „Offset je Quelle“ ab dem Ausfall ab, statt auf 0 weiterzulaufen.
+ * Kennzeichen „n“ (Reach 0 bzw. „?“/„x“ ohne Messreihe, wie hasMeasurement) oder – bei älteren
+ * Punkten – „?“/„x“ mit genau 0 (chronyc ohne Messung). „?“ mit echtem Offset (z. B. nach dem Start, bis
+ * chrony genug Messungen hat) bleibt stehen, wie in der Tabelle. So reißt die Linie im Diagramm „Offset je
+ * Quelle“ ab dem Ausfall ab, statt auf 0 weiterzulaufen. Verdichtete Punkte ohne Messung haben o = null.
  */
 export function historyOffset(point) {
   if (!point || !isNum(point.o)) return null;
-  if (point.s === "?") return null;
-  if (point.s === "x" && point.o === 0) return null;
+  if (point.n) return null;
+  if ((point.s === "?" || point.s === "x") && point.o === 0) return null;
   return point.o;
 }
 

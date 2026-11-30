@@ -333,8 +333,12 @@ class HoldoverTest:
         out = {"references": len(refs), "refclocks": refclocks, "network": len(network), "ok": True, "reason": "",
                "cause": None}
         if not select:
-            cause = select_cause(select_error, chronyd_running)
-            out.update(ok=False, cause=cause, reason=CHECK_REASONS[cause])
+            known = sum(1 for s in sources or [] if isinstance(s, dict) and s.get("name"))
+            cause = select_cause(select_error, chronyd_running, known)
+            reason = CHECK_REASONS[cause]
+            if cause == "empty_select":
+                reason = reason.format(n=known)
+            out.update(ok=False, cause=cause, reason=reason, sources=known)
         elif len(refs) < MIN_REFS:
             out.update(ok=False, reason=f"Kein Test ohne mindestens {MIN_REFS} erreichbare Netzquellen als "
                                         f"Messreferenz – gerade erreichbar: {len(refs)}.")
@@ -402,7 +406,7 @@ class HoldoverTest:
             rows, select_error = query_select(port)
             select = selectctl.by_name(rows)
         sources = port.sources() if sources is None else sources
-        running = chronyd_running() if not select else None
+        running = running_for(select, select_error, sources)
         check = self.check(select, sources, include, select_error, running)
         if not check["ok"]:
             raise HoldoverError(check["reason"], conflict=True)
@@ -833,13 +837,16 @@ CHECK_REASONS = {
     "unsupported": "Dieses chronyd kennt die Abfrage der Quellenauswahl (selectdata) nicht – dafür braucht "
                    "es chrony 4.3 oder neuer.",
     "no_sources": "chrony hat gerade keine Zeitquellen.",
+    "empty_select": "Die Quellenauswahl (selectdata) kam leer zurück, obwohl chrony Zeitquellen führt "
+                    "(laut Quellenliste: {n}) – gleich noch einmal versuchen.",
     "failed": "Die Quellenauswahl ließ sich bei chronyd gerade nicht abfragen – Details im Container-Log.",
 }
 
 
-def select_cause(select_error: str | None, running: bool | None) -> str:
+def select_cause(select_error: str | None, running: bool | None, sources: int = 0) -> str:
     """Klasse für eine leere Quellenauswahl. „unreachable“ nur, wenn der globale Zustand chronyd als
-    nicht erreichbar führt – oder er unbekannt ist und die Abfrage selbst das meldet."""
+    nicht erreichbar führt – oder er unbekannt ist und die Abfrage selbst das meldet. sources: Zahl der
+    Quellen laut chronyc sources – „no_sources“ nur, wenn auch diese Liste leer ist."""
     if running is False:
         return "unreachable"
     if select_error in ("timeout", "unsupported"):
@@ -848,9 +855,27 @@ def select_cause(select_error: str | None, running: bool | None) -> str:
         return "failed" if running else "unreachable"
     if select_error:
         return "failed"
-    # Keine Fehlermeldung, aber leer: chronyd antwortet und hat keine Quellen (bei unbekanntem
-    # Zustand wie bisher „antwortet nicht“ – alte Attrappen liefern dann einfach []).
+    # Keine Fehlermeldung, aber leer. Führt chronyc sources Quellen, läuft chronyd und die Auswahl
+    # ist nur leer bzw. nicht auswertbar – „keine Zeitquellen“ wäre ein Widerspruch zur Quellenliste.
+    if sources > 0:
+        return "empty_select"
+    # chronyd antwortet und hat keine Quellen (bei unbekanntem Zustand wie bisher „antwortet nicht“ –
+    # alte Attrappen liefern dann einfach []).
     return "no_sources" if running else "unreachable"
+
+
+def running_for(select: dict | None, select_error: str | None, sources: list[dict] | None) -> bool | None:
+    """Globaler Zustand nur, wenn er die Klasse wirklich entscheidet – jeder Aufruf kostet ein chronyc
+    tracking (bis 5 s). Nicht nötig: Auswahl da; chronyc sources lieferte Quellen (chronyd läuft also);
+    Zeitüberschreitung (ein hängendes chronyd würde auch tracking ausreizen; die Oberfläche gleicht die
+    Klasse ohnehin mit status.chrony_running ab)."""
+    if select:
+        return None
+    if any(isinstance(s, dict) and s.get("name") for s in sources or []):
+        return True
+    if select_error == "timeout":
+        return None
+    return chronyd_running()
 
 
 def query_select(port: Any) -> tuple[list[dict], str | None]:
@@ -942,7 +967,7 @@ def api_status() -> dict[str, Any]:
     except Exception:
         select, sources = {}, []
         select_error = select_error or "failed"
-    running = chronyd_running() if not select else None
+    running = running_for(select, select_error, sources)
     return TEST.status(select, sources, select_error, running)
 
 

@@ -348,6 +348,7 @@
         "warn": "Warnung"
       },
       "filter_label": "Ereignisse in Band und Diagrammen",
+      "series_until": "bis {time}",
       "marker_more_one": "und {count} weiteres",
       "marker_more_other": "und {count} weitere",
       "events_count_one": "{count} Ereignis",
@@ -514,6 +515,7 @@
         "timeout": "chronyd hat die Abfrage der Quellenauswahl nicht rechtzeitig beantwortet. chronyd läuft – gleich noch einmal versuchen.",
         "unsupported": "Dieses chronyd kennt die Abfrage der Quellenauswahl (selectdata) nicht – dafür braucht es chrony 4.3 oder neuer.",
         "no_sources": "chrony hat gerade keine Zeitquellen – ohne Quellen gibt es nichts zu testen.",
+        "empty_select": "Die Quellenauswahl kam leer zurück, obwohl chrony Zeitquellen führt (laut Quellenliste: {n}). chronyd läuft – gleich noch einmal versuchen.",
         "failed": "Die Quellenauswahl ließ sich gerade nicht abfragen, obwohl chronyd antwortet. Details stehen im Container-Log."
       }
     }

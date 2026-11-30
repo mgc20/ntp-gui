@@ -51,7 +51,8 @@ export const HELP_UHR = {
     text: "Erreichbare Netzquellen, gegen die der Zeitfehler gemessen wird. Ohne mindestens **zwei** startet der "
       + "Test nicht: Mit nur einer Quelle wäre nicht zu unterscheiden, ob die eigene Uhr oder die Quelle wandert. "
       + "Als Ergebnis zählt der Median aller Referenzen. Lässt sich die Quellenauswahl nicht abfragen, nennt der "
-      + "Hinweis den Grund: Zeitüberschreitung, eine Abfrage, die dieses chronyd nicht kennt, oder – nur wenn "
+      + "Hinweis den Grund: Zeitüberschreitung, eine Abfrage, die dieses chronyd nicht kennt, eine leere Auswahl "
+      + "trotz vorhandener Quellen, oder – nur wenn "
       + "auch die Kopfzeile das zeigt – „chronyd antwortet nicht“.",
   },
   holdover_progress: {
