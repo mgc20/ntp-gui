@@ -12,6 +12,7 @@ chronyd wird durch eine Attrappe ersetzt, die selectopts wie chrony 4.6 behandel
 (effektive Optionen, Neustart vergisst sie, konfiguriertes noselect bleibt).
 """
 
+import copy
 import json
 import os
 import random
@@ -420,41 +421,181 @@ class AdaptivePositionTest(unittest.TestCase):
         self.assertGreaterEqual(hit, gnssguard.POS_STRICT_PERSIST_S)
         self.assertLessEqual(hit, 130.0)
         self.assertTrue(det.signals["position"].detail["strict"])
+        self.assertTrue(det.signals["position"].detail["strict_geometry"])
         # Der Angriff hält 3 h an: Einstufung bleibt eingefroren, der Befund aktiv.
         while t < start + 3 * 3600.0:
             det.update(clean_obs(t, rng, shift=500.0))
             self.assertTrue(det.signals["position"].active)
             self.assertEqual(det.reception, "schwach")
             t += 10.0
-        self.assertTrue(det.last["position_reception_frozen"])
 
     def test_reception_hysteresis(self):
         rng = random.Random(14)
         det = gnssguard.Detector()
         self.assertEqual(det.reception, "unbekannt")
-        self.assertTrue(det.strict)                      # vor der Einstufung vorsichtshalber streng
+        self.assertTrue(det.strict)                      # vor der Einstufung: Sprung muss länger anhalten …
+        self.assertFalse(det.strict_geometry)            # … aber die Geometrie-Schwellen bleiben 5 / 4
         t = 0.0
-        while t < 2 * 3600.0:
+        while t < 3 * 3600.0:
             det.update(clean_obs(t, rng))
             if t >= gnssguard.RECEPTION_MIN_S + 10:
                 self.assertEqual(det.reception, "normal")
             t += 10.0
-        # 1 h schwacher Empfang: wird „schwach“.
-        end = t + 3600.0
-        while t < end:
+        # Schwacher Empfang: erst wenn das Fenster schwach ist (Median, nach rund 1,5 h) und 1 h so bleibt.
+        weak_from, seen = t, []
+        while t < weak_from + 4 * 3600.0:
             det.update(weak_obs(t, rng))
+            seen.append((t - weak_from, det.reception))
             t += 10.0
-        self.assertEqual(det.reception, "schwach")
-        # Wieder guter Empfang: erst wenn das Fenster deutlich gut ist und 30 min so bleibt.
-        good_from = t
-        seen = []
+        down = next(dt for dt, rec in seen if rec == "schwach")
+        self.assertGreaterEqual(down, 1.5 * 3600.0 + gnssguard.RECEPTION_DEGRADE_S - 60.0)
+        self.assertLessEqual(down, 2.6 * 3600.0)
+        self.assertTrue(det.strict)
+        self.assertFalse(det.strict_geometry)            # war vorher „normal“: Geometrie bleibt 5 / 4
+        # Wieder guter Empfang: sobald das Fenster nicht mehr schwach ist und 30 min so bleibt.
+        good_from, seen = t, []
         while t < good_from + 5 * 3600.0:
             det.update(clean_obs(t, rng))
             seen.append((t - good_from, det.reception))
             t += 10.0
         switch = next(dt for dt, rec in seen if rec == "normal")
-        self.assertGreaterEqual(switch, 2 * 3600.0)     # die schwache Stunde muss erst aus dem Fenster
+        self.assertGreaterEqual(switch, 1.5 * 3600.0)   # die Mediane über 3 h kippen erst nach der Hälfte
+        self.assertLessEqual(switch, 2.2 * 3600.0)
         self.assertTrue(all(rec == "normal" for dt, rec in seen if dt >= switch))
+
+    def test_fix_losses_do_not_downgrade_good_receiver(self):
+        # Kurzes Jamming (Fix weg, ohne C/N0-Werte) darf einen guten Empfänger nicht herabstufen:
+        # Danach fällt ein Spoofer mit mäßiger Geometrie weiter nach 50 s auf.
+        rng = random.Random(21)
+        det = gnssguard.Detector()
+        t = self.baseline_good(det, rng, seconds=2.5 * 3600.0)
+        self.assertEqual(det.reception, "normal")
+        for _ in range(6):
+            end = t + 30.0
+            while t < end:
+                det.update({"t": t, "mode": 1, "used": 0, "hdop": None})
+                t += 10.0
+            end = t + 600.0
+            while t < end:
+                det.update(dict(outdoor(t, rng), used=9, hdop=1.0))
+                t += 10.0
+        self.assertEqual(det.reception, "normal")
+        for used, hdop in ((5, 3.0), (9, 2.5)):
+            probe = copy.deepcopy(det)
+            start, hit, u = t, None, t
+            while u < start + 300.0:
+                if probe.update(dict(outdoor(u, rng, pos_shift=500.0), used=used, hdop=hdop))["stage"] == "stoerung":
+                    hit = u - start if hit is None else hit
+                u += 10.0
+            self.assertIsNotNone(hit, (used, hdop))
+            self.assertLessEqual(hit, 60.0, (used, hdop))
+
+    def test_downgraded_good_receiver_keeps_geometry(self):
+        # Selbst wenn ein guter Empfänger wirklich herabgestuft wird (lange schwache Phase – oder ein
+        # Angreifer, der sie vortäuscht), zählen für den Sprung weiter Fixe mit 5 Satelliten / HDOP 4:
+        # Ein Spoofer mit mäßiger Geometrie fällt nach 120 s auf, nicht nie.
+        rng = random.Random(22)
+        det = gnssguard.Detector()
+        t = self.baseline_good(det, rng, seconds=3 * 3600.0)
+        while det.reception != "schwach":
+            det.update(dict(outdoor(t, rng), used=5, hdop=3.0))
+            t += 10.0
+        self.assertTrue(det.strict)
+        self.assertFalse(det.strict_geometry)
+        for used, hdop in ((5, 3.0), (9, 2.5), (9, 1.0)):
+            probe = copy.deepcopy(det)
+            start, hit, u = t, None, t
+            while u < start + 6 * 3600.0 and hit is None:
+                if probe.update(dict(outdoor(u, rng, pos_shift=500.0), used=used, hdop=hdop))["stage"] == "stoerung":
+                    hit = u - start
+                u += 10.0
+            self.assertIsNotNone(hit, (used, hdop))
+            self.assertGreaterEqual(hit, gnssguard.POS_STRICT_PERSIST_S, (used, hdop))
+            self.assertLessEqual(hit, 130.0, (used, hdop))
+            self.assertFalse(probe.signals["position"].detail["strict_geometry"])
+
+    def test_seven_satellite_receiver_stays_and_returns_normal(self):
+        # Nur-GPS-Empfänger mit freier Sicht nutzt oft nur 7 Satelliten: „normal“, auch nach Fix-Verlusten,
+        # und nach einer echten schwachen Phase wieder „normal“.
+        rng = random.Random(23)
+        det = gnssguard.Detector()
+        t = 0.0
+        while t < 3 * 3600.0:
+            det.update(dict(outdoor(t, rng), used=7, hdop=1.3))
+            t += 10.0
+        self.assertEqual(det.reception, "normal")
+        for _ in range(3):
+            end = t + 30.0
+            while t < end:
+                det.update({"t": t, "mode": 1, "used": 0, "hdop": None})
+                t += 10.0
+            end = t + 600.0
+            while t < end:
+                det.update(dict(outdoor(t, rng), used=7, hdop=1.3))
+                t += 10.0
+        self.assertEqual(det.reception, "normal")
+        end = t + 4 * 3600.0
+        while t < end:
+            det.update(weak_obs(t, rng))
+            t += 10.0
+        self.assertEqual(det.reception, "schwach")
+        end = t + 4 * 3600.0
+        while t < end:
+            det.update(dict(outdoor(t, rng), used=7, hdop=1.3))
+            t += 10.0
+        self.assertEqual(det.reception, "normal")
+
+    def test_weak_receiver_without_six_satellites_learns_reference(self):
+        # Ein schwacher Empfänger erreicht nie 6 Satelliten / HDOP 2. Die Referenz lernt er trotzdem
+        # (aus den Phasen mit 5 Satelliten), und ein sauberer Spoofer wird nicht selbst zur Referenz.
+        rng = random.Random(24)
+        det = gnssguard.Detector()
+        t = 0.0
+        while t < 6 * 3600.0:
+            used = rng.choice((4, 4, 4, 5))
+            hdop = round(rng.uniform(2.5, 4.0) if used == 5 else rng.uniform(4.5, 8.0), 1)
+            pos = offset_pos(rng.gauss(0, 15.0), rng.gauss(0, 15.0))
+            det.update({"t": t, "mode": 3, "used": used, "hdop": hdop, "pos": (pos[0], pos[1], 20.0)})
+            t += 10.0
+        self.assertEqual(det.reception, "schwach")
+        self.assertTrue(det.strict_geometry)
+        self.assertTrue(det.last.get("position_learned"))
+        start, hit = t, None
+        while t < start + 20 * 60.0:
+            if det.update(clean_obs(t, rng, shift=500.0))["stage"] == "stoerung" and hit is None:
+                hit = t - start
+            t += 10.0
+        self.assertIsNotNone(hit)
+        self.assertLessEqual(hit, 130.0)
+        self.assertAlmostEqual(det.signals["position"].detail["deviation_m"], 500, delta=30)
+
+    def test_frozen_time_does_not_count_for_recovery(self):
+        rng = random.Random(25)
+        det = gnssguard.Detector()
+        t = self.weak_baseline(det, rng, seconds=2 * 3600.0)
+        self.assertEqual(det.reception, "schwach")
+        while det._reception_good_since is None:
+            det.update(clean_obs(t, rng))
+            t += 10.0
+        # 1 h eingefroren (starkes Signal aktiv), danach ein guter Fix: noch keine 30 min am Stück.
+        det.signals["time"].active = True
+        end = t + 3600.0
+        while t < end:
+            det.update(clean_obs(t, rng))
+            t += 10.0
+        det.signals["time"].active = False
+        det.update(clean_obs(t, rng))
+        self.assertEqual(det.reception, "schwach")
+        self.assertEqual(det._reception_good_since, t)
+
+    def test_cn0_drop_freezes_reception(self):
+        rng = random.Random(26)
+        det = gnssguard.Detector()
+        t = self.baseline_good(det, rng)
+        n = len(det._reception)
+        det.signals["cn0_drop"].active = True
+        det.update(weak_obs(t + 10.0, rng))
+        self.assertEqual(len(det._reception), n)
 
     def test_short_clean_phase_does_not_switch_to_normal(self):
         rng = random.Random(15)
@@ -1066,7 +1207,8 @@ class PrivacyAndWiringTest(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
         self.assertEqual(pos["reception"], "schwach")
         self.assertIs(pos["strict"], True)
-        self.assertEqual(set(pos), {"learned", "deviation_m", "reception", "strict"})
+        self.assertIs(pos["strict_geometry"], True)
+        self.assertEqual(set(pos), {"learned", "deviation_m", "reception", "strict", "strict_geometry"})
 
     def test_notification_without_coordinates(self):
         det, _stages, _t = run_scenario(lambda dt: {"pos_shift": 800.0})
