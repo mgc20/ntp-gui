@@ -223,6 +223,11 @@ STATE_FORMAT = 2              # 1.9–1.11 speicherten den Zustand ohne Hülle u
 # Stromausfall die Quelle ihr „gemeldet“ vergessen, während der Kanal den Betreff noch offen hält – dann
 # käme nie „behoben“, und jeder spätere Ausfall gälte als „schon gemeldet“.
 ROUTER_STATE_MAX_AGE = STATE_MAX_AGE - 3 * STATE_REFRESH
+# Nach einem Neustart übernommene offene Betreffe warten so lange auf eine erneute Problem-Meldung ihrer
+# Quelle. Kommt keine, ist offen, ob das Problem vorbei ist: Viele Quellen übernehmen ihren Ausgangszustand
+# ohne Ereignis, ob gesund oder gestört. Der Betreff bleibt dann offen, damit ein späteres „behoben“
+# zugestellt wird, gilt aber nicht mehr als „schon gemeldet“: Ein späterer Ausfall geht wieder hinaus.
+ROUTER_RESTORE_GRACE = 3600.0
 TARGET_KEY = "target_key"     # notify_meta: lokaler Zufallsschlüssel für die Ziel-Kennungen (target_id)
 
 
@@ -856,7 +861,8 @@ class ChannelRouter:
     def import_state(self, saved: Any) -> int:
         """Gesicherten Zustand übernehmen (nach einem Neustart). Unbrauchbare Einträge werden übersprungen.
         Eine Sperrzeit läuft in Uhrzeit weiter; liegt ihr Beginn in der Zukunft (Uhr gestellt), gilt sie ab
-        jetzt."""
+        jetzt. Meldet die Quelle eines offenen Betreffs das Problem nicht binnen ROUTER_RESTORE_GRACE erneut,
+        bleibt er für ein späteres „behoben“ offen, ein neues Problem gilt dann aber nicht als gemeldet."""
         if not isinstance(saved, dict):
             return 0
         clock, wall = self.clock(), self.wall()
@@ -875,6 +881,8 @@ class ChannelRouter:
                 "sent_level": _lvl(item.get("sent_level")),
                 "resolved_sent": item.get("resolved_sent") is True,
             }
+            if self.state[key]["open_since"] is not None:
+                self.state[key]["restored_until"] = clock + ROUTER_RESTORE_GRACE
             count += 1
         return count
 
@@ -912,6 +920,7 @@ class ChannelRouter:
             if st is not None and st["open_since"] is not None and level not in ("warn", "crit") \
                     and resolves(event):
                 st.update(open_since=None, notified=None, pending=None, suppressed=0)
+                st.pop("restored_stale", None)
             return []
         now = self.clock()
         key = subject_key(event)
@@ -935,7 +944,13 @@ class ChannelRouter:
                                          suppressed=st["suppressed"]))
                 st["resolved_sent"] = True
             st.update(open_since=None, notified=None, pending=None, suppressed=0)
+            st.pop("restored_stale", None)
             return out
+        if problem:
+            st.pop("restored_until", None)  # Quelle meldet das Problem weiter: übernommener Betreff bleibt offen
+            if st.pop("restored_stale", None):
+                # Übernommener Betreff, den die Quelle in der Frist nicht bestätigt hat: als neues Problem melden.
+                st.update(open_since=None, notified=None, pending=None, suppressed=0)
         if not self._matches(event, ignore_level=forced):
             return []
         window = self._window()
@@ -982,6 +997,16 @@ class ChannelRouter:
         out = []
         window = self._window()
         for st in self.state.values():
+            restored = st.get("restored_until")
+            if restored is not None and now >= restored:
+                # Nach einem Neustart übernommen, ohne dass die Quelle das Problem erneut gemeldet hat. Ob es noch
+                # besteht, ist offen: Der Betreff bleibt für ein späteres „behoben“ offen, ein erneutes Problem
+                # gilt aber nicht mehr als „schon gemeldet“ (offer()). Nichts nachholen.
+                del st["restored_until"]
+                if st["open_since"] is not None:
+                    st["restored_stale"] = True
+                    st.update(pending=None, suppressed=0)
+                continue
             pending = st["pending"]
             if pending is None or st["open_since"] is None:
                 continue

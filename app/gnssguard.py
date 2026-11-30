@@ -61,6 +61,38 @@ stark (→ „Störung“):
                  (ohne HDOP: eph ≤ 50 m) –, für die Referenz wie für den Sprung. Und der Sprung
                  muss über ≥ 5 gute Fixe in Folge und ≥ 50 s anhalten. Drinnen (2D/3D im Wechsel,
                  HDOP 5–20) gab es sonst Fehlalarme „Position um … m gesprungen“.
+                 1.12.1: Die Schwellen richten sich nach der Empfangsgüte (siehe unten).
+
+Empfangsgüte und strengere Positionsprüfung (1.12.1)
+-----------------------------------------------------
+Ein Empfänger ohne freie Himmelssicht (meist 4 genutzte Satelliten, HDOP 5–20, häufige
+Fix-Verluste) erreicht in kurzen Phasen 5 Satelliten und HDOP ≤ 4 – und liegt dabei durch
+Mehrwegeempfang trotzdem 150–230 m daneben, manchmal länger als 50 s. Darum wird die
+Empfangsgüte über die letzten 3 h bestimmt (nur im Speicher: Median der genutzten Satelliten und
+Median HDOP der Proben mit Fix). „Schwach“ ist sie bei Median < 7 genutzte Satelliten oder Median
+HDOP > 2. Fix-Verluste und 3D-Anteil zählen bewusst nicht: Sie lassen sich mit kurzem Jamming
+erzeugen und würden einen guten Empfänger herabstufen.
+Stufen der Prüfung (die Referenz lernt immer mit 5 / 4 / 50 m – ein Median aus ≥ 30 Fixen in 1 h,
+robust gegen kurze Mehrwege-Phasen; sonst lernte ein schwacher Empfänger nie eine Referenz oder
+als erste die eines sauberen Spoofers):
+  * normal       Sprung über Fixe mit ≥ 5 Satelliten, HDOP ≤ 4 (ohne HDOP: eph ≤ 50 m), ≥ 50 s
+                 über ≥ 5 Fixe – ein guter Empfänger behält seine Empfindlichkeit.
+  * schwach      Für den Sprung zählen nur Fixe mit ≥ 6 Satelliten, HDOP ≤ 2 (ohne HDOP: eph ≤ 25 m),
+                 und er muss ≥ 120 s über ≥ 10 solche Fixe anhalten (strict_geometry).
+  * schwach nach „normal“  War der Empfänger seit Start bzw. „Neu lernen“ schon einmal „normal“,
+                 bleiben die Geometrie-Schwellen 5 / 4; nur der Sprung muss ≥ 120 s / 10 Fixe
+                 anhalten. Wer einen guten Empfänger herabstuft (auch ein Angreifer), gewinnt so
+                 höchstens 70 s, nicht die Blindheit für Fixe mit mäßiger Geometrie.
+  * unbekannt    In den ersten 20 min (Start, „Neu lernen“): Geometrie 5 / 4, ≥ 120 s / 10 Fixe.
+Hysterese: Von „unbekannt“ geht es direkt auf „schwach“ oder „normal“. Von „normal“ auf „schwach“
+erst, wenn das 3-h-Fenster 1 h am Stück schwach ist; zurück auf „normal“, wenn es 30 min am Stück
+nicht mehr schwach ist (die Mediane über 3 h ändern sich selbst nur langsam – nach einer langen
+schwachen Phase dauert es entsprechend länger). Solange ein Positionssprung gezählt wird, ein
+starkes Signal oder ein C/N0-Einbruch anschlägt, ist die Einstufung eingefroren: Das Fenster nimmt
+nichts auf, und beide Hysterese-Uhren beginnen danach von vorn. Ein Spoofer, der den schwachen
+Empfang durch ein sauberes, starkes Signal ersetzt, schaltet die Einstufung so nicht selbst um und
+fällt nach 120 s auf. Nach außen geht nur die Stufe (schwach/normal/unbekannt) und ob die strengere
+Prüfung bzw. die strengere Geometrie gilt – keine Satellitenzahlen, keine HDOP-Werte.
 
 Solange ein Signal anschlägt, sind seine Grundlinien eingefroren: Eine Störung, die einfach
 bleibt, wird nie zur neuen Normalität – sie endet erst, wenn die Werte zurückkommen, oder mit
@@ -181,6 +213,22 @@ POS_MAX_EPH = 50.0              # … oder, ohne HDOP, gpsd-eph (95-%-Fehler, m)
 POS_PERSIST_S = 50.0            # ein Sprung zählt erst, wenn er so lange über gute Fixe anhält …
 POS_PERSIST_FIXES = 5           # … und über so viele gute Fixe in Folge (ersetzt die Bestätigung)
 POS_PERSIST_GAP = 120.0         # längere Lücke ohne guten Fix: Zählung beginnt neu
+# 1.12.1: Bei schwachem Empfang (siehe Modulbeschreibung) gelten strengere Werte – kurze Phasen mit
+# 5 Satelliten und HDOP 3–4 liegen drinnen durch Mehrwegeempfang oft 150–230 m daneben.
+POS_STRICT_MIN_USED = 6
+POS_STRICT_MAX_HDOP = 2.0
+POS_STRICT_MAX_EPH = 25.0
+POS_STRICT_PERSIST_S = 120.0
+POS_STRICT_PERSIST_FIXES = 10
+
+# --- Empfangsgüte (nur im Speicher) --------------------------------------------------------------
+RECEPTION_WINDOW = 3 * 3600.0   # gleitendes Fenster
+RECEPTION_MIN_S = 1200.0        # so lange beobachtet, bevor eingestuft wird („unbekannt“)
+RECEPTION_WEAK_USED = 7         # schwach: Median genutzte Satelliten darunter …
+RECEPTION_WEAK_HDOP = 2.0       # … oder Median HDOP darüber (Fix-Verluste zählen nicht: Jamming-Hebel)
+RECEPTION_DEGRADE_S = 3600.0    # normal → schwach erst, wenn das Fenster so lange am Stück schwach ist
+RECEPTION_RECOVER_S = 1800.0    # schwach → normal erst, wenn es so lange am Stück nicht schwach ist
+RECEPTION_LABELS = ("unbekannt", "normal", "schwach")
 EARTH_M = 6_371_000.0
 
 CONFIRM = {"cn0_drop": 2, "uniform": 3, "falseticker": 3, "time": 3, "position": 1}
@@ -246,15 +294,16 @@ def distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
     return math.hypot(dx, dy)
 
 
-def good_geometry(used: Any, hdop: Any, eph: Any) -> bool:
+def good_geometry(used: Any, hdop: Any, eph: Any, strict: bool = False) -> bool:
     """Ist ein 3D-Fix verlässlich genug für den Positionsvergleich? Unbekannte Werte zählen nicht
-    gegen den Fix (ältere gpsd ohne SKY), bekannte schlechte schon."""
+    gegen den Fix (ältere gpsd ohne SKY), bekannte schlechte schon. strict: Schwellen für
+    schwachen Empfang (≥ 6 Satelliten, HDOP ≤ 2, ohne HDOP eph ≤ 25 m)."""
     used, hdop, eph = _num(used), _num(hdop), _num(eph)
-    if used is not None and used < POS_MIN_USED:
+    if used is not None and used < (POS_STRICT_MIN_USED if strict else POS_MIN_USED):
         return False
     if hdop is not None:
-        return hdop <= POS_MAX_HDOP
-    return eph is None or eph <= POS_MAX_EPH
+        return hdop <= (POS_STRICT_MAX_HDOP if strict else POS_MAX_HDOP)
+    return eph is None or eph <= (POS_STRICT_MAX_EPH if strict else POS_MAX_EPH)
 
 
 def fmt_ms(seconds: float) -> str:
@@ -365,6 +414,11 @@ class Detector:
         self._jump_since: float | None = None      # Sprung über gute Fixe seit …
         self._jump_last: float | None = None
         self._jump_fixes = 0
+        self._reception: deque = deque()           # (t, Fix ja/nein, genutzt, HDOP) der letzten 3 h, nur im Speicher
+        self.reception = "unbekannt"               # Empfangsgüte: unbekannt / normal / schwach
+        self._reception_seen_normal = False        # seit Start/„Neu lernen“ schon einmal „normal“
+        self._reception_good_since: float | None = None
+        self._reception_weak_since: float | None = None
         self.last: dict[str, Any] = {}
         self.pps = False                           # mit PPS gibt es keine Ausnahme „Kalibrierfehler“
         self._pps_ok = False                       # mit PPS: NMEA-Falseticker nur Sekundennummerierung
@@ -431,6 +485,10 @@ class Detector:
         self._pos_anchor_t = None
         self._jump_since = self._jump_last = None
         self._jump_fixes = 0
+        self._reception.clear()                    # neuer Platz, neuer Empfang
+        self.reception = "unbekannt"
+        self._reception_seen_normal = False
+        self._reception_good_since = self._reception_weak_since = None
         self._cn0.clear()
         self._cn0_ref.clear()
         self._cn0_ref_seen.clear()
@@ -613,7 +671,79 @@ class Detector:
         return cond, detail, text
 
     # --- Position -------------------------------------------------------------------------------
+    # --- Empfangsgüte ---------------------------------------------------------------------------
+    def _jump_pending(self, now: float) -> bool:
+        return (self._jump_since is not None and self._jump_last is not None
+                and now - self._jump_last <= POS_PERSIST_GAP)
+
+    def _track_reception(self, now: float, obs: dict) -> None:
+        """Empfangsgüte über die letzten 3 h einstufen (siehe Modulbeschreibung). Eingefroren, solange
+        ein Sprung gezählt wird, ein starkes Signal oder ein C/N0-Einbruch anschlägt: Dann nimmt das
+        Fenster nichts auf, und die Uhren der Hysterese beginnen danach von vorn."""
+        signals = self.signals
+        if (self._jump_pending(now) or signals["cn0_drop"].active
+                or any(s.active and s.strength == "strong" for s in signals.values())):
+            self._reception_good_since = self._reception_weak_since = None
+            return
+        mode = _num(obs.get("mode"))
+        if mode is None:                            # GPS nicht erreichbar: nichts über den Empfang
+            return
+        fix = mode >= 2
+        used, hdop = _num(obs.get("used")), _num(obs.get("hdop"))
+        used = used if fix and used is not None and used > 0 else None
+        hdop = hdop if fix and hdop is not None and hdop > 0 else None
+        window = self._reception
+        window.append((now, fix, used, hdop))
+        while window and now - window[0][0] > RECEPTION_WINDOW:
+            window.popleft()
+        if now - window[0][0] < RECEPTION_MIN_S:
+            return
+        weak = self._reception_weak()
+        if weak is None:                            # noch kein Fix mit Satellitenzahl/HDOP
+            return
+        if self.reception == "unbekannt":
+            self.reception = "schwach" if weak else "normal"
+        elif self.reception == "normal":
+            if not weak:
+                self._reception_weak_since = None
+            elif self._reception_weak_since is None:
+                self._reception_weak_since = now
+            elif now - self._reception_weak_since >= RECEPTION_DEGRADE_S:
+                self.reception, self._reception_weak_since = "schwach", None
+        elif weak:
+            self._reception_good_since = None
+        elif self._reception_good_since is None:
+            self._reception_good_since = now
+        elif now - self._reception_good_since >= RECEPTION_RECOVER_S:
+            self.reception, self._reception_good_since = "normal", None
+        if self.reception == "normal":
+            self._reception_seen_normal = True
+
+    def _reception_weak(self) -> bool | None:
+        """Ist das Fenster schwach (Median genutzte Satelliten < 7 oder Median HDOP > 2)? None, solange
+        im Fenster kein einziger Fix liegt. Unbekannte Satellitenzahl/HDOP (ältere gpsd ohne SKY) zählen
+        weder dafür noch dagegen."""
+        if not any(s[1] for s in self._reception):
+            return None
+        used = _median([s[2] for s in self._reception if s[2] is not None])
+        hdop = _median([s[3] for s in self._reception if s[3] is not None])
+        return ((used is not None and used < RECEPTION_WEAK_USED)
+                or (hdop is not None and hdop > RECEPTION_WEAK_HDOP))
+
+    @property
+    def strict(self) -> bool:
+        """Sprung muss länger anhalten (120 s / 10 Fixe): solange der Empfang nicht „normal“ ist."""
+        return self.reception != "normal"
+
+    @property
+    def strict_geometry(self) -> bool:
+        """Für den Sprung zählen nur Fixe mit ≥ 6 Satelliten und HDOP ≤ 2: nur bei schwachem Empfang
+        eines Empfängers, der seit Start/„Neu lernen“ nie „normal“ war. Ein guter Empfänger, der
+        herabgestuft wurde (auch durch einen Angreifer), behält die Geometrie-Schwellen 5 / 4."""
+        return self.strict and self.reception == "schwach" and not self._reception_seen_normal
+
     def _check_position(self, now: float, obs: dict) -> tuple[bool | None, dict, str]:
+        strict, strict_geo = self.strict, self.strict_geometry
         pos = obs.get("pos")
         if obs.get("mode") != 3 or not pos:
             return None, {}, ""
@@ -621,21 +751,28 @@ class Detector:
         eph = _num(pos[2]) if len(pos) > 2 else None
         if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
             return None, {}, ""
-        if not good_geometry(obs.get("used"), obs.get("hdop"), eph):
-            # Schwache Geometrie: weder Referenz noch neuer Sprung (wie „keine Daten“). Ist das Signal
-            # schon aktiv, hält auch ein schwacher Fix außerhalb der Schwelle es aktiv – sonst käme nach
-            # 2 × Haltezeit „wieder unauffällig“, obwohl die falsche Position noch anliegt.
+        detail_flags = {"strict": strict, "strict_geometry": strict_geo}
+        sig = self.signals["position"]
+        threshold = max(POS_JUMP_M, POS_EPH_FACTOR * eph if eph else 0.0)
+
+        def outside_only() -> tuple[bool | None, dict, str]:
+            # Fix, der für den Sprung nicht zählt: weder Referenz noch neuer Sprung (wie „keine Daten“).
+            # Ist das Signal schon aktiv, hält auch er es aktiv, solange er außerhalb der Schwelle liegt –
+            # sonst käme nach 2 × Haltezeit „wieder unauffällig“, obwohl die falsche Position noch anliegt.
             self.last["position_quality"] = "schwach"
-            sig = self.signals["position"]
             if sig.active and self._pos_anchor is not None:
                 deviation = distance_m((lat, lon), self._pos_anchor)
-                threshold = max(POS_JUMP_M, POS_EPH_FACTOR * eph if eph else 0.0)
                 if deviation > threshold:
-                    detail = {"deviation_m": round_m(deviation), "threshold_m": round_m(threshold)}
+                    detail = {"deviation_m": round_m(deviation), "threshold_m": round_m(threshold), **detail_flags}
                     return True, detail, f"Position um {round_m(deviation)} m gesprungen (Empfänger steht fest)"
             return None, {}, ""
-        self.last["position_quality"] = "gut"
-        sig = self.signals["position"]
+
+        # Die Referenz lernt immer mit den normalen Schwellen (Median aus ≥ 30 Fixen in 1 h, robust gegen
+        # kurze Mehrwege-Phasen); die strengeren gelten nur für die Zählung eines Sprungs. Sonst lernte
+        # ein schwacher Empfänger nie eine Referenz – oder als erste die eines sauberen Spoofers.
+        if not good_geometry(obs.get("used"), obs.get("hdop"), eph):
+            return outside_only()
+        countable = not strict_geo or good_geometry(obs.get("used"), obs.get("hdop"), eph, True)
         if not sig.active:   # während eines Sprungs eingefroren (sonst lernt sie den falschen Ort)
             while self._positions and now - self._positions[0][0] > POS_REF_WINDOW:
                 self._positions.popleft()
@@ -653,14 +790,17 @@ class Detector:
                                         self._pos_anchor[1] + (middle[1] - self._pos_anchor[1]) * share)
             self._pos_anchor_t = now
         if self._pos_anchor is None:
+            self.last["position_quality"] = "gut"
             if not sig.active:
                 self._positions.append((now, lat, lon))
             self.last.update(position_learned=False, position_deviation_m=None)
             return False, {}, ""
         ref = self._pos_anchor
         deviation = distance_m((lat, lon), ref)
-        threshold = max(POS_JUMP_M, POS_EPH_FACTOR * eph if eph else 0.0)
         jump = deviation > threshold
+        if jump and not countable:      # Ausreißer mit nur mäßiger Geometrie bei schwachem Empfang
+            return outside_only()
+        self.last["position_quality"] = "gut"
         if jump:
             if (self._jump_since is None or self._jump_last is None
                     or now - self._jump_last > POS_PERSIST_GAP):
@@ -672,13 +812,15 @@ class Detector:
             self._jump_fixes = 0
         # Ein Sprung zählt erst, wenn er über mehrere gute Fixe anhält; ist das Signal schon aktiv,
         # reicht jeder gute Fix außerhalb der Schwelle, damit es aktiv bleibt.
-        persisted = (jump and self._jump_since is not None and now - self._jump_since >= POS_PERSIST_S
-                     and self._jump_fixes >= POS_PERSIST_FIXES)
+        need_s, need_fixes = ((POS_STRICT_PERSIST_S, POS_STRICT_PERSIST_FIXES) if strict
+                              else (POS_PERSIST_S, POS_PERSIST_FIXES))
+        persisted = (jump and self._jump_since is not None and now - self._jump_since >= need_s
+                     and self._jump_fixes >= need_fixes)
         cond = jump if sig.active else persisted
         if not jump and not sig.active:
             self._positions.append((now, lat, lon))
         self.last.update(position_learned=True, position_deviation_m=round_m(deviation))
-        detail = {"deviation_m": round_m(deviation), "threshold_m": round_m(threshold)}
+        detail = {"deviation_m": round_m(deviation), "threshold_m": round_m(threshold), **detail_flags}
         text = f"Position um {round_m(deviation)} m gesprungen (Empfänger steht fest)" if cond else ""
         return cond, detail, text
 
@@ -691,6 +833,7 @@ class Detector:
             self._epoch_good += min(ANCHOR_STEP_MAX, max(0.0, now - self._epoch_t))
         self._epoch_t = now
         self.last["pps_state"] = obs.get("pps_state")
+        self._track_reception(now, obs)
         checks = {
             "cn0_drop": self._check_cn0(now, sats),
             "uniform": self._check_uniform(sats),
@@ -1411,7 +1554,11 @@ class Guard:
                          "baseline": bool(last.get("time_baseline")),
                          "references": last.get("references"), "ref_kind": last.get("ref_kind")},
                 "position": {"learned": bool(last.get("position_learned")),
-                             "deviation_m": last.get("position_deviation_m")},
+                             "deviation_m": last.get("position_deviation_m"),
+                             # Nur die Stufe – keine Satellitenzahlen, kein HDOP nach außen.
+                             "reception": self.detector.reception,
+                             "strict": self.detector.strict,
+                             "strict_geometry": self.detector.strict_geometry},
                 "cn0": {"drop_db": last.get("cn0_drop_db"), "satellites": last.get("cn0_satellites"),
                         "stdev_db": last.get("cn0_stdev_db"), "recurring_shadow": last.get("cn0_recurring")},
                 "lock": self.lock_status(),

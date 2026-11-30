@@ -10,7 +10,7 @@ Melde sie vertraulich über **GitHub Private Vulnerability Reporting**:
 
 Hilfreich sind:
 
-- betroffene Version (z. B. `1.12.0`, steht im Dashboard unten und am Image-Tag),
+- betroffene Version (z. B. `1.12.1`, steht im Dashboard unten und am Image-Tag),
 - was ein Angreifer tun kann und unter welchen Voraussetzungen (z. B. aus dem LAN, mit oder ohne
   Verwaltungspasswort),
 - Schritte zum Nachstellen oder ein kleiner Beweis,

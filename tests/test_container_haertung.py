@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import re
 import shutil
 import stat
@@ -284,6 +285,59 @@ class RootSafeTest(unittest.TestCase):
         body = _functions("data_dir_to_app")
         self.assertIn("rootsafe.py\" chown", body)
         self.assertNotIn("chown -R", body)
+
+    def test_chown_tree_skips_excluded_top_level_names(self):
+        lib = os.path.join(self.tmp, "lib")
+        os.makedirs(os.path.join(lib, "ntp-gui", "sub"))
+        os.makedirs(os.path.join(lib, "nts-certs"))
+        Path(lib, "ntp-gui", "settings.json").write_text("{}", encoding="utf-8")
+        Path(lib, "chrony.drift").write_text("0", encoding="utf-8")
+        changed = []
+
+        def fake_chown(path, uid, gid):
+            changed.append(os.path.realpath(path))
+        uid = os.getuid() + 12345
+        self.rootsafe.chown_tree(lib, uid, uid, chown=fake_chown, exclude=("ntp-gui",))
+        self.assertEqual(sorted(changed), sorted(os.path.realpath(os.path.join(lib, n))
+                                                 for n in ("", "nts-certs", "chrony.drift")))
+
+    def test_chrony_dirs_without_recursive_chown(self):
+        """Startschritt für die Verzeichnisse von chronyd: Laufzeitverzeichnis neu angelegt (nur das
+        Verzeichnis übergeben), Protokolle und Daten über rootsafe.py – Dateien mit weiteren Namen behalten
+        ihren Eigentümer, das Datenverzeichnis des Dashboards bleibt unberührt."""
+        body = _functions("prepare_chrony_dirs")
+        self.assertNotIn("chown -R", body)
+        text = ENTRYPOINT.read_text(encoding="utf-8")
+        self.assertNotIn("chown -R", text)
+        self.assertIn("prepare_chrony_dirs \"$CHRONY_USER\"", text)
+        run, logs, lib = (os.path.join(self.tmp, n) for n in ("run", "log", "lib"))
+        outside = os.path.join(self.tmp, "nur-root")
+        Path(outside).write_text("x", encoding="utf-8")
+        for d in (run, logs, os.path.join(lib, "ntp-gui"), os.path.join(lib, "nts")):
+            os.makedirs(d)
+        os.link(outside, os.path.join(run, "alt.sock"))
+        os.makedirs(os.path.join(run, "sub"))
+        os.link(outside, os.path.join(logs, "measurements.log"))
+        Path(logs, "tracking.log").write_text("", encoding="utf-8")
+        Path(lib, "nts", "ntskeys").write_text("", encoding="utf-8")
+        Path(lib, "ntp-gui", "settings.json").write_text("{}", encoding="utf-8")
+        target = "nobody" if os.geteuid() == 0 else pwd.getpwuid(os.getuid()).pw_name
+        uid = pwd.getpwnam(target).pw_uid
+        out = run_bash(f'APP_DIR={ROOT / "app"}\nprepare_chrony_dirs {target} {run} {logs} {lib}\necho fertig',
+                       "prepare_chrony_dirs")
+        self.assertEqual(out[-1], "fertig")
+        st = os.lstat(run)
+        self.assertTrue(stat.S_ISDIR(st.st_mode))
+        self.assertEqual((stat.S_IMODE(st.st_mode), st.st_uid), (0o770, uid))
+        self.assertEqual(os.listdir(run), [])
+        self.assertEqual(os.stat(outside).st_uid, os.getuid())        # Hardlink: Eigentümer unverändert
+        self.assertEqual(os.stat(outside).st_nlink, 2)                  # nur noch der Name in den Protokollen
+        self.assertEqual(os.stat(os.path.join(logs, "tracking.log")).st_uid, uid)
+        self.assertEqual(os.stat(os.path.join(lib, "nts", "ntskeys")).st_uid, uid)
+        self.assertEqual(os.stat(lib).st_uid, uid)
+        if os.geteuid() == 0:
+            self.assertEqual(os.stat(os.path.join(lib, "ntp-gui", "settings.json")).st_uid, 0)
+            self.assertTrue(any("measurements.log" in line for line in out))
 
 
 @unittest.skipUnless(shutil.which("bash"), "bash fehlt")

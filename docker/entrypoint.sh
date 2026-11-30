@@ -993,6 +993,37 @@ use_run_when_readonly() {
   log main "Dateisystem schreibgeschützt – erzeugte Dateien liegen unter ${conf_dir}:${moved}"
 }
 
+# Verzeichnisse von chronyd vorbereiten: chronyd legt seine Rechte ab; gehören die Verzeichnisse root,
+# schaltet er still den Kommando-Socket ab und das Dashboard sieht nichts mehr. Das Laufzeitverzeichnis
+# enthält nur Kurzlebiges (Kommando-Socket, PID-Datei) und wird beim Start geleert (ist es ein Link oder
+# kein Verzeichnis, wird es ersetzt); nur das Verzeichnis selbst wird übergeben (0770: das Dashboard, Gruppe _chrony, erreicht den Socket, sonst
+# niemand). Protokolle und Daten übernimmt rootsafe.py: ohne Links zu folgen, Dateien mit weiteren Namen
+# (Hardlinks) bleiben unverändert. Das Datenverzeichnis des Dashboards (ntp-gui) bleibt außen vor.
+prepare_chrony_dirs() {  # prepare_chrony_dirs <benutzer> [laufzeit] [protokolle] [daten]
+  local user="$1" run="${2:-/var/run/chrony}" logs="${3:-/var/log/chrony}" lib="${4:-/var/lib/chrony}"
+  local dir skipped
+  if [[ -L "$run" ]] || [[ -e "$run" && ! -d "$run" ]]; then
+    rm -f "$run"
+  fi
+  mkdir -p "$run"
+  find "$run" -mindepth 1 -delete 2>/dev/null || true
+  chown -h "${user}:" "$run"   # Benutzer und seine Gruppe
+  chmod 0770 "$run"
+  for dir in "$logs" "$lib"; do
+    [[ -d "$dir" && ! -L "$dir" ]] || continue
+    if [[ "$dir" == "$lib" ]]; then
+      skipped="$(python3 "${APP_DIR}/rootsafe.py" chown "$dir" "$user" ntp-gui 2>/dev/null)" || skipped=""
+    else
+      skipped="$(python3 "${APP_DIR}/rootsafe.py" chown "$dir" "$user" 2>/dev/null)" || skipped=""
+    fi
+    if [[ -n "$skipped" ]]; then
+      log main "WARNUNG: Dateien mit mehreren Namen (Hardlinks) in ${dir} bleiben unverändert:" \
+               "${skipped//$'\n'/, }"
+    fi
+  done
+  return 0
+}
+
 # Datenverzeichnis dem Benutzer APP_USER übergeben: einmalig nach dem Update von 1.8 (bisher gehörte
 # es root), danach nur, falls root (confgen) etwas angelegt hat. Das Verzeichnis gehört dem Dashboard,
 # darum übernimmt rootsafe.py nur Verzeichnisse und Dateien mit genau einem Namen, über den geöffneten
@@ -1124,22 +1155,18 @@ if ! cap_has 5; then
   "$EMIT_EVENT" service warn "CAP_KILL fehlt – Neustart der Zeitdienste nicht möglich" reason=capabilities
 fi
 
-# chronyd legt seine Rechte ab; gehören die Verzeichnisse root, schaltet er
-# still den Kommando-Socket ab und das Dashboard sieht nichts mehr. Das
-# Datenverzeichnis des Dashboards gehört dem Benutzer ntpgui (prepare_app_user).
+# Verzeichnisse von chronyd (prepare_chrony_dirs). Das Datenverzeichnis des Dashboards gehört dem
+# Benutzer ntpgui (prepare_app_user).
 CHRONY_USER=""
 for candidate in _chrony chrony; do
   if id -u "$candidate" >/dev/null 2>&1; then CHRONY_USER="$candidate"; break; fi
 done
 if [[ -n "$CHRONY_USER" ]]; then
-  chown -R "${CHRONY_USER}:${CHRONY_USER}" /var/run/chrony
-  chown -R "${CHRONY_USER}:${CHRONY_USER}" /var/log/chrony 2>/dev/null || true
-  chown "${CHRONY_USER}:${CHRONY_USER}" /var/lib/chrony
-  find /var/lib/chrony -mindepth 1 -maxdepth 1 ! -name ntp-gui \
-    -exec chown -R "${CHRONY_USER}:${CHRONY_USER}" {} + 2>/dev/null || true
+  prepare_chrony_dirs "$CHRONY_USER"
+else
+  # 0770: Das Dashboard (Gruppe _chrony) erreicht den Kommando-Socket, sonst niemand.
+  chmod 770 /var/run/chrony
 fi
-# 0770: Das Dashboard (Gruppe _chrony) erreicht den Kommando-Socket, sonst niemand.
-chmod 770 /var/run/chrony
 
 rm -f "${RUN_DIR}/config-error"
 apply_config --start || { log main "Ohne gültige Konfiguration kein Start."; exit 1; }
