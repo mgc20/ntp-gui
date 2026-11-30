@@ -4,6 +4,7 @@
     "connecting": "verbinde …",
     "connecting_server": "Verbinde mit dem Server …",
     "no_connection": "keine Verbindung",
+    "tab_offline": "Keine Verbindung",
     "render_error": "Darstellungsfehler: {message}",
     "footer": "ntp-gui {version} · aktualisiert {time} · alle {seconds} s",
     "clock_link_title": "Vollbild-Uhr (Wandmonitor, Tablet)",
@@ -173,6 +174,13 @@
       "label": "Sprache des Dashboards",
       "note": "Gilt nur in diesem Browser; ohne Wahl gilt Deutsch (English ist Beta).",
       "note_more": "Übersetzt sind bisher Navigation, Kopfzeile, das Statusband der Übersicht und die Abschnitte hier – der Rest, die ⓘ-Erklärungen und Meldungen vom Server sind vorerst deutsch."
+    },
+    "tabstate": {
+      "label": "Zustand im Browser-Tab",
+      "on": "an",
+      "off": "aus",
+      "note": "Ampel im Symbol des Tabs und Zahl der Hinweise im Titel. Gilt nur in diesem Browser.",
+      "note_more": "Das Symbol des Tabs zeigt den Zustand als Zeichen: grüner Punkt (in Ordnung), gelbes Dreieck (Warnung), roter Punkt mit Ausrufezeichen (kritisch), grauer durchgestrichener Ring (keine Verbindung zum Server, erst nach 10 s ohne Antwort). Der Titel beginnt mit der Zahl der Hinweise, z. B. „(2) Übersicht“. Das Symbol entsteht im Browser – es geht dafür nichts ins Netz. Ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab; ausgeschaltet bleibt es beim festen Symbol und Titel."
     },
     "tabs_label": "Bereiche der Einstellungen",
     "tab": {

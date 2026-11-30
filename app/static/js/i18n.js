@@ -28,6 +28,7 @@ export const CORE_DE = {
     "connecting": "verbinde …",
     "connecting_server": "Verbinde mit dem Server …",
     "no_connection": "keine Verbindung",
+    "tab_offline": "Keine Verbindung",
     "render_error": "Darstellungsfehler: {message}",
     "footer": "ntp-gui {version} · aktualisiert {time} · alle {seconds} s",
     "clock_link_title": "Vollbild-Uhr (Wandmonitor, Tablet)",

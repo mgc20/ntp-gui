@@ -318,6 +318,14 @@ API-Schlüssel, erlaubte Namen, Update-Hinweis) und **Sichern**. Die Suche oben 
 über alle Reiter (`/` setzt den Cursor hinein), „nur Geänderte“ zeigt nur Werte, die vom Standard
 abweichen.
 
+Unter **Dashboard & Zugang** stehen außerdem zwei Schalter, die nur im jeweiligen Browser gelten: die
+Sprache und **Zustand im Browser-Tab** (Standard an). Dann zeigt das Symbol des Tabs eine Ampel, die sich auch
+ohne Farbe unterscheiden lässt (grüner Punkt, gelbes Dreieck, roter Punkt mit „!“, grauer durchgestrichener
+Ring bei „keine Verbindung“), und der Titel beginnt mit der Zahl der Hinweise, z. B. „(2) Übersicht · ntp-gui“
+oder „⚠ Keine Verbindung · …“. „Keine Verbindung“ kommt erst nach 10 s ohne Antwort und zwei gescheiterten
+Abfragen in Folge. Die Vollbild-Uhr `/clock` zeigt dieselbe Ampel ohne Zahl. Das Symbol entsteht im Browser,
+ohne Netzverbindung; ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab.
+
 Ein Feld trägt nur dann ein Abzeichen, wenn sein Wert vom Standard abweicht: „geändert · zurücksetzen“,
 bei einem Wert aus der Compose-Datei mit dem Namen der Variablen („aus `WEB_TITLE`“). Im Dashboard
 gespeicherte Werte haben Vorrang; Umgebungsvariablen funktionieren also weiter, sind aber nur noch

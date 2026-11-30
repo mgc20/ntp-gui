@@ -4939,6 +4939,231 @@ async function honestChecks(browser) {
   return { found, lines };
 }
 
+// --- Zustand im Browser-Tab (1.13) ---------------------------------------------------------------------------
+// tabStateChecks (einzeln mit TOUR_TABSTATE_ONLY=1): eigener Testserver (Port des Rundgangs + 1 oder TOUR_TABSTATE_PORT)
+// mit dem erfundenen chronyc, dessen Zustand eine Datei umschaltet (NTPGUI_FAKE_CHRONYC_STATE: ok, warn, crit). Die
+// Zustände ok, warn, crit und „keine Verbindung“ (Server gestoppt) ergeben vier verschiedene href von link[rel=icon]
+// und den passenden Titel („(1) Übersicht · …“, „⚠ Keine Verbindung · …“). Eine einzelne gescheiterte Abfrage (Server
+// kurz weg) ändert nichts. Keine CSP-Verletzung. Schalter aus (System → Einstellungen → Dashboard & Zugang): statisches Symbol, alter
+// Titel, auch nach dem Neuladen. /clock: dieselbe Ampel, Titel ohne Zahl. Mit TOUR_SHOTS eine nachgebaute Tab-Leiste
+// mit den vier Zuständen (Headless-Chromium hat keine echte) und der Schalter bei 390 und 1440 px.
+async function tabStateChecks(browser) {
+  const { spawn } = require("child_process");
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const found = [];
+  const lines = [];
+  const port = Number(process.env.TOUR_TABSTATE_PORT || Number(new URL(BASE).port || 80) + 1);
+  const base = `http://127.0.0.1:${port}`;
+  // Unter /dev/shm (eigener Mount): Der Server meldet dann nicht „Einstellungen gehen verloren“ – sonst wäre „ok“
+  // wegen des Testaufbaus nie grün.
+  const parent = fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir();
+  const tmp = fs.mkdtempSync(path.join(parent, "ntpgui-tab-"));
+  for (const dir of ["data", "run", "etc"]) fs.mkdirSync(path.join(tmp, dir));
+  const stateFile = path.join(tmp, "fake-state");
+  const setFake = (word) => fs.writeFileSync(stateFile, `${word}\n`);
+  setFake("ok");
+  const root = path.resolve(__dirname, "../..");
+  let server = null;
+  const logFile = path.join(tmp, "server.log");
+  const up = async () => {
+    for (let i = 0; i < 100; i += 1) {
+      try { if ((await fetch(`${base}/healthz`)).status < 500) return true; } catch { /* startet noch */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+  const start = async () => {
+    const log = fs.openSync(logFile, "a");
+    server = spawn("python3", [path.join(root, "app/server.py")], { stdio: ["ignore", log, log], env: { ...process.env,
+      NTPGUI_DATA_DIR: path.join(tmp, "data"), NTPGUI_RUN_DIR: path.join(tmp, "run"), CHRONY_CONF: path.join(tmp, "etc/chrony.conf"),
+      PTP4L_CONF: path.join(tmp, "etc/ptp4l.conf"), NTPGUI_NTS_CERT_DIR: path.join(tmp, "nts-certs"),
+      NTPGUI_CHRONYC: path.join(__dirname, "fake_chronyc.py"), NTPGUI_FAKE_CHRONYC_STATE: stateFile,
+      WEB_BIND: "127.0.0.1", WEB_PORT: String(port) } });
+    fs.closeSync(log);
+    if (!(await up())) throw new Error(`Testserver auf Port ${port} startet nicht`);
+  };
+  const stop = async () => {
+    if (!server) return;
+    const proc = server;
+    server = null;
+    const gone = new Promise((r) => proc.once("exit", r));
+    proc.kill("SIGTERM");
+    const timer = setTimeout(() => proc.kill("SIGKILL"), 5000);
+    await gone;
+    clearTimeout(timer);
+  };
+  const shots = SHOTS || "";
+  try {
+    await start();
+    await fetch(`${base}/api/setup`, { method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" },
+      body: JSON.stringify({ action: "done" }) });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await ctx.addInitScript(() => {
+      window.__csp = [];
+      document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const page = await ctx.newPage();
+    const msgs = [];
+    page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_CONNECTION_REFUSED/.test(m.text())) msgs.push(m.text()); });
+    page.on("pageerror", (e) => msgs.push(`pageerror: ${e.message}`));
+    // tone: Urteil der Statuspille, badge: Zahl am Eintrag „Übersicht“ – der Titel muss dieselbe Zahl tragen.
+    const tab = () => page.evaluate(() => ({ href: document.querySelector("link[rel~='icon']")?.getAttribute("href"), title: document.title,
+      tone: document.getElementById("sync-pill")?.dataset.state, badge: Number(document.querySelector("#nav [data-badge='overview']")?.textContent || 0),
+      csp: window.__csp.slice() }));
+    // Wartet, bis der Titel passt (Aktualisierung alle 5 s, nach einem Fehler mit Backoff).
+    const until = async (test, ms) => {
+      const end = Date.now() + ms;
+      let last = await tab();
+      while (Date.now() < end) {
+        if (test(last)) return last;
+        await page.waitForTimeout(250);
+        last = await tab();
+      }
+      return test(last) ? last : { ...last, timeout: true };
+    };
+    await page.goto(`${base}/#/`, { waitUntil: "load" });
+    const staticHref = await page.evaluate(() => document.querySelector("link[rel~='icon']")?.getAttribute("href"));
+    const seen = {};
+    // Titel passend zur Zahl der Hinweise (Abzeichen „Übersicht“), Ton passend zum erfundenen Zustand.
+    const titled = (x) => (x.badge ? x.title.startsWith(`(${x.badge}) Übersicht · `) : /^Übersicht · /.test(x.title));
+    const expect = { ok: (x) => x.tone === "good" && !x.badge && titled(x), warn: (x) => x.tone === "warn" && x.badge > 0 && titled(x),
+      crit: (x) => x.tone === "crit" && x.badge > 0 && titled(x) };
+    for (const word of ["ok", "warn", "crit"]) {
+      setFake(word);
+      const got = await until((x) => expect[word](x) && x.href !== staticHref && x.href !== seen.ok?.href
+        && (word !== "crit" || x.href !== seen.warn?.href), 20000);
+      seen[word] = got;
+      lines.push(`tabstate ${word}: title=${got.title} href=${(got.href || "").slice(0, 40)}…${got.timeout ? " (Zeitüberschreitung)" : ""}`);
+      if (got.timeout) found.push(`Tab-Zustand ${word}: Titel „${got.title}“ oder Symbol passt nicht`);
+      if (word === "ok" && /^\(/.test(got.title)) found.push(`Tab-Zustand ok: Zähler im Titel „${got.title}“`);
+    }
+    // Kurzer Abbruch: Server weg, bis genau eine Statusabfrage scheitert, dann sofort wieder da.
+    setFake("warn");
+    const steady = await until((x) => expect.warn(x) && x.href === seen.warn.href, 15000);
+    const failed = page.waitForEvent("requestfailed", { predicate: (r) => r.url().includes("/api/status"), timeout: 15000 }).catch(() => null);
+    await stop();
+    const lost = await failed;
+    await start();
+    const watch = [];
+    const ok = page.waitForResponse((r) => r.url().includes("/api/status") && r.ok(), { timeout: 20000 }).catch(() => null);
+    const watchEnd = Date.now() + 12000;
+    while (Date.now() < watchEnd) { watch.push(await tab()); await page.waitForTimeout(250); }
+    const back = await ok;
+    const changed = watch.filter((x) => x.href !== steady.href || x.title !== steady.title);
+    lines.push(`tabstate kurz weg: abfrage gescheitert=${Boolean(lost)} danach ok=${Boolean(back)} änderungen=${changed.length}`);
+    if (!lost) found.push("Tab-Zustand: kurzer Abbruch nicht geprüft – keine Statusabfrage gescheitert");
+    if (!back) found.push("Tab-Zustand: nach dem kurzen Abbruch keine erfolgreiche Abfrage");
+    if (changed.length) found.push(`Tab-Zustand: kurzer Abbruch ändert Tab (${JSON.stringify(changed[0]).slice(0, 160)})`);
+    // Keine Verbindung: Server gestoppt, bis der Titel umschlägt.
+    const t0 = Date.now();
+    await stop();
+    const offline = await until((x) => /^⚠ Keine Verbindung · Übersicht · /.test(x.title), 30000);
+    seen.offline = offline;
+    const after = Math.round((Date.now() - t0) / 1000);
+    lines.push(`tabstate offline nach ${after} s: title=${offline.title}`);
+    if (offline.timeout) found.push(`Tab-Zustand offline: Titel „${offline.title}“`);
+    if (after < 9) found.push(`Tab-Zustand offline schon nach ${after} s (Entprellung)`);
+    const hrefs = ["ok", "warn", "crit", "offline"].map((k) => seen[k]?.href);
+    if (new Set(hrefs).size !== 4 || hrefs.includes(staticHref)) found.push("Tab-Zustand: keine vier verschiedenen Symbole");
+    if (hrefs.some((h) => !/^data:image\/svg\+xml,/.test(h || ""))) found.push("Tab-Zustand: Symbol ist kein data:-SVG");
+    // Wieder da: zurück zu warn.
+    await start();
+    const again = await until((x) => expect.warn(x) && x.href === seen.warn.href, 40000);
+    if (again.timeout) found.push(`Tab-Zustand: nach Wiederkehr „${again.title}“ statt warn`);
+    // Schalter aus: in den Einstellungen umlegen.
+    await page.goto(`${base}/#/system/einstellungen?s=zugang`, { waitUntil: "load" });
+    await page.waitForSelector("#f-ui-tabstate", { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const onTitle = (await tab()).title;
+    if (!/^\(\d+\) /.test(onTitle)) found.push(`Tab-Zustand: Einstellungen ohne Zähler „${onTitle}“`);
+    if (shots) {
+      for (const w of [1440, 390]) {
+        await page.setViewportSize({ width: w, height: w === 390 ? 844 : 900 });
+        await page.locator("#row-ui-tabstate").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${shots}/tabstate_schalter_${w}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await page.waitForTimeout(300);
+    const off = await tab();
+    if (off.href !== staticHref) found.push("Tab-Zustand: Schalter aus, Symbol nicht statisch");
+    if (/^\(|^⚠/.test(off.title)) found.push(`Tab-Zustand: Schalter aus, Titel „${off.title}“`);
+    await page.reload({ waitUntil: "load" });
+    await page.waitForTimeout(6500);
+    const offReload = await tab();
+    const stored = await page.evaluate(() => localStorage.getItem("ntp-gui-tab-state"));
+    lines.push(`tabstate aus: title=${off.title} nach neu laden=${offReload.title} gespeichert=${stored}`);
+    if (offReload.href !== staticHref || /^\(|^⚠/.test(offReload.title)) found.push("Tab-Zustand: Schalter aus gilt nach dem Neuladen nicht");
+    if (stored !== "false") found.push(`Tab-Zustand: Schalter nicht im localStorage (${stored})`);
+    // Wieder an (für /clock und als Standard für folgende Prüfungen).
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await page.waitForTimeout(300);
+    if ((await tab()).href !== seen.warn.href) found.push("Tab-Zustand: Schalter wieder an, Symbol nicht zurück");
+    const csp = (await tab()).csp;
+    // /clock: dieselbe Ampel, ohne Zahl im Titel.
+    const clock = await ctx.newPage();
+    clock.on("pageerror", (e) => msgs.push(`clock pageerror: ${e.message}`));
+    await clock.goto(`${base}/clock`, { waitUntil: "load" });
+    const clockTab = () => clock.evaluate(() => ({ href: document.querySelector("link[rel~='icon']")?.getAttribute("href"),
+      title: document.title, band: document.getElementById("band")?.dataset.state, csp: window.__csp.slice() }));
+    // Die Uhr zeigt die Ampel ihres eigenen Bands (/api/v1/time): Eine einzelne unerreichbare Zusatzquelle ist dort
+    // grün. „sync“ (chronyd noch nicht synchron) werten Dashboard und Uhr beide als Warnung.
+    const clockExpect = { sync: "warn", ok: "ok", crit: "crit" };
+    for (const word of ["sync", "ok", "crit"]) {
+      setFake(word);
+      const want = seen[clockExpect[word]].href;
+      let got = await clockTab();
+      const end = Date.now() + 25000;
+      while (got.href !== want && Date.now() < end) { await clock.waitForTimeout(250); got = await clockTab(); }
+      lines.push(`tabstate /clock ${word}: band=${got.band} title=${got.title} gleich=${got.href === want}`);
+      if (got.href !== want) found.push(`/clock ${word}: Symbol passt nicht zum Dashboard (Band ${got.band})`);
+      if (/^\(\d|\(\d+\)/.test(got.title)) found.push(`/clock ${word}: Zahl im Titel „${got.title}“`);
+      csp.push(...got.csp);
+    }
+    if (csp.length) found.push(`Tab-Zustand: CSP-Verletzung ${csp.slice(0, 3).join(" | ")}`);
+    if (msgs.length) found.push(`Tab-Zustand: Konsole ${msgs.slice(0, 3).join(" | ")}`);
+    await ctx.close();
+    if (shots) {
+      // Nachgebaute Tab-Leiste: Headless-Chromium zeigt keine Browserleiste, also die vier Symbole und Titel so,
+      // wie ein Browser sie im Tab zeigt.
+      const strip = await browser.newPage({ viewport: { width: 1440, height: 200 } });
+      const tabs = ["ok", "warn", "crit", "offline"].map((k) => ({ href: seen[k].href, title: seen[k].title }));
+      await strip.setContent("<!doctype html><body style='margin:0;font:13px system-ui,sans-serif;background:#dee1e6'></body>");
+      await strip.evaluate((list) => {
+        const bar = document.createElement("div");
+        bar.style.cssText = "display:flex;gap:2px;padding:8px 8px 0";
+        for (const { href, title } of list) {
+          const t = document.createElement("div");
+          t.style.cssText = "display:flex;align-items:center;gap:8px;width:330px;height:34px;padding:0 12px;background:#fff;border-radius:8px 8px 0 0;overflow:hidden;white-space:nowrap";
+          const img = document.createElement("img");
+          img.src = href; img.width = 16; img.height = 16;
+          const span = document.createElement("span");
+          span.textContent = title;
+          t.append(img, span);
+          bar.append(t);
+        }
+        const big = document.createElement("div");
+        big.style.cssText = "display:flex;gap:40px;padding:24px 20px";
+        for (const { href } of list) { const img = document.createElement("img"); img.src = href; img.width = 64; img.height = 64; big.append(img); }
+        document.body.append(bar, big);
+      }, tabs);
+      await strip.waitForTimeout(200);
+      await strip.screenshot({ path: `${shots}/tabstate_tableiste.png` });
+      await strip.close();
+    }
+  } catch (error) {
+    found.push(`Tab-Zustand: Fehler im Ablauf: ${error.message}`);
+  } finally {
+    await stop();
+    if (process.env.TOUR_SERVER_LOG) { try { fs.copyFileSync(logFile, `${process.env.TOUR_SERVER_LOG}.tabstate`); } catch { /* egal */ } }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return { found, lines };
+}
+
 // --- Willkommens-Assistent (1.6, T3) ----------------------------------------------------------------------
 async function apiJson(path, body) {
   const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" },
@@ -5345,7 +5570,7 @@ async function helpChecks(browser) {
       return;
     }
     const setupResult = process.env.TOUR_WORDS_ONLY || process.env.TOUR_PAGES_ONLY || process.env.TOUR_TIMELINE_ONLY
-      || process.env.TOUR_HERO_ONLY || process.env.TOUR_HONEST_ONLY
+      || process.env.TOUR_HERO_ONLY || process.env.TOUR_HONEST_ONLY || process.env.TOUR_TABSTATE_ONLY
       ? (await apiJson("/api/setup", { action: "done" }), { found: [], lines: [] }) : await setupChecks(browser);
     nav.found.push(...setupResult.found);
     nav.lines.push(...setupResult.lines);
@@ -5371,6 +5596,12 @@ async function helpChecks(browser) {
       process.exitCode = result.found.length ? 1 : 0;
       return;
     }
+    if (process.env.TOUR_TABSTATE_ONLY) {
+      const result = await tabStateChecks(browser);
+      console.log(JSON.stringify(result, null, 1));
+      process.exitCode = result.found.length ? 1 : 0;
+      return;
+    }
     if (process.env.TOUR_HONEST_ONLY) {
       const result = await honestChecks(browser);
       console.log(JSON.stringify(result, null, 1));
@@ -5383,6 +5614,9 @@ async function helpChecks(browser) {
       const honest = await honestChecks(browser);
       result.found.push(...honest.found);
       result.lines.push(...honest.lines);
+      const tabState = await tabStateChecks(browser);
+      result.found.push(...tabState.found);
+      result.lines.push(...tabState.lines);
       console.log(JSON.stringify(result, null, 1));
       process.exitCode = result.found.length ? 1 : 0;
       return;
@@ -5405,6 +5639,9 @@ async function helpChecks(browser) {
       const honestResult = await honestChecks(browser);
       nav.found.push(...honestResult.found);
       nav.lines.push(...honestResult.lines);
+      const tabStateResult = await tabStateChecks(browser);
+      nav.found.push(...tabStateResult.found);
+      nav.lines.push(...tabStateResult.lines);
       const clockResult = await clockChecks(browser);
       nav.found.push(...clockResult.found);
       nav.lines.push(...clockResult.lines);

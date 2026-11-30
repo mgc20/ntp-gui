@@ -4,6 +4,7 @@
     "connecting": "connecting …",
     "connecting_server": "Connecting to the server …",
     "no_connection": "no connection",
+    "tab_offline": "No connection",
     "render_error": "Display error: {message}",
     "footer": "ntp-gui {version} · updated {time} · every {seconds} s",
     "clock_link_title": "Full-screen clock (wall monitor, tablet)",
@@ -173,6 +174,13 @@
       "label": "Dashboard language",
       "note": "Applies to this browser only; without a choice German is used (English is in beta).",
       "note_more": "So far the navigation, the header, the status band on the overview and the sections here are translated – everything else, the ⓘ explanations and messages from the server are German for now."
+    },
+    "tabstate": {
+      "label": "Status in the browser tab",
+      "on": "on",
+      "off": "off",
+      "note": "Traffic-light tab icon and number of issues in the title. Applies to this browser only.",
+      "note_more": "The tab icon shows the state as a sign: green dot (fine), yellow triangle (warning), red dot with exclamation mark (critical), grey struck-through ring (no connection to the server, only after 10 s without a reply). The title starts with the number of issues, e.g. “(2) Overview”. The icon is drawn in the browser – nothing goes out to the network. A background tab then polls only the status every 30 s; switched off, the fixed icon and title stay."
     },
     "tabs_label": "Settings areas",
     "tab": {

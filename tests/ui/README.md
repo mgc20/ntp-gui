@@ -95,13 +95,24 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   im Text, aria-label mit Hinweiszahl, bei beiden Breiten gleich); die Holdover-Vorprüfung mit Zeitüberschreitung
   bei laufendem chronyd sagt nicht „chronyd antwortet nicht“. Mit `TOUR_SHOTS` Fotos von Zeitquellen,
   Uhrqualität und Kopfzeile,
+- der Zustand im Browser-Tab (1.13, `tabStateChecks`, einzeln mit `TOUR_TABSTATE_ONLY=1`, in der CI in der Variante
+  `seiten`) mit einem eigenen Testserver auf dem Port des Rundgangs + 1 (oder `TOUR_TABSTATE_PORT`), dessen
+  erfundenes chronyc der Rundgang per Datei umschaltet: Die Zustände ok, warn, crit und „keine Verbindung“
+  (Server gestoppt) ergeben vier verschiedene `href` von `link[rel=icon]` (data:-SVG) und den passenden Titel
+  („(1) Übersicht · …“, „⚠ Keine Verbindung · …“, frühestens nach der Entprellfrist); eine einzelne gescheiterte
+  Statusabfrage (Server kurz weg) ändert nichts; keine CSP-Verletzung; mit dem Schalter in System → Einstellungen →
+  Dashboard aus bleiben das statische Symbol und der Titel ohne Zahl, auch nach dem Neuladen; `/clock` zeigt
+  dieselbe Ampel nach ihrem Band, ohne Zahl im Titel. Mit `TOUR_SHOTS` eine nachgebaute Tab-Leiste mit den vier
+  Zuständen (Headless-Chromium hat keine echte) und der Schalter bei 390 und 1440 px,
 - die sichtbare Wortzahl je Seite (`words` in der Ausgabe: innerText des Inhalts bei 1440 px, hell, ohne
   geschlossene ⓘ-Popover und zugeklappte `<details>`).
 
 ## Dateien
 
 - `fake_chronyc.py` – erfundenes `chronyc` mit leicht schwankenden Werten, nur Beispieladressen aus
-  RFC 5737 (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
+  RFC 5737 (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). `NTPGUI_FAKE_CHRONYC_STATE=<Datei>` schaltet den
+  Zustand um: `ok` (alle Quellen erreichbar), `sync` (noch nicht synchron), `crit` (chronyd antwortet nicht),
+  `warn` bzw. ohne Datei wie bisher (eine unerreichbare Quelle).
 - `tour.js` – der Rundgang (Node, Playwright).
 - `rundgang.sh` – startet den Server mit dem erfundenen `chronyc` in einem Temp-Verzeichnis auf
   127.0.0.1, führt `tour.js` aus und beendet den Server wieder. `TOUR_REQUIRE_PLAYWRIGHT=1` macht fehlendes
@@ -160,8 +171,9 @@ TOUR_ROUTES_ONLY=1 tests/ui/rundgang.sh       # Assistent, Navigation, Einstellu
 TOUR_CLOCK_BASIC_ONLY=1 tests/ui/rundgang.sh  # nur die Designs der Uhr-Werkstatt, Kiosk, E-Ink, Allowlist (CI-Variante „uhr“)
 TOUR_FIXES_ONLY=1 tests/ui/rundgang.sh        # nur die Korrekturen aus 1.9 (Umbruch und Tab-Fokus bei 390 px, kv-Zeilen bei 2000/2560 px)
 TOUR_WORDS_ONLY=1 tests/ui/rundgang.sh        # nur die Wortzahl je Seite messen
-TOUR_PAGES_ONLY=1 tests/ui/rundgang.sh        # nur Clients mit Messwert, Rohdaten der Ereignisse und ehrlicher Zustand (erfundene Antworten)
+TOUR_PAGES_ONLY=1 tests/ui/rundgang.sh        # nur Clients mit Messwert, Rohdaten der Ereignisse, ehrlicher Zustand und Zustand im Tab
 TOUR_HONEST_ONLY=1 tests/ui/rundgang.sh       # nur ehrlicher Zustand: Quelle ohne Messung, Statuspille, Holdover-Grund
+TOUR_TABSTATE_ONLY=1 tests/ui/rundgang.sh     # nur Zustand im Browser-Tab: Favicon-Ampel, Titelzähler, Entprellung, Schalter, /clock
 TOUR_TIMER_ONLY=1 tests/ui/rundgang.sh        # nur Studiouhr C1: Eieruhr, Pomodoro, eigene Countdowns, Nachtmodus, keine Knöpfe in Studio/Kachel/Kiosk/OBS
 TOUR_EXTRAS_ONLY=1 tests/ui/rundgang.sh       # nur Studiouhr C2: Binäruhr, Mondphase, Nerd-Zeile, Fortschrittsbalken
 TOUR_FUN_ONLY=1 tests/ui/rundgang.sh          # nur Studiouhr C3: Spiel „Tippe auf :00“, Zeitzeichen, Ostereier, Konfetti

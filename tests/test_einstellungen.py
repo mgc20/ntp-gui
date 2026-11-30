@@ -505,7 +505,7 @@ console.log(JSON.stringify(out));
                 self.assertEqual(hits, {"label": True, "key": True, "more": True, "info": True, "upper": True})
         ids = {e["id"] for e in self.out["entries"]}
         self.assertTrue(keys <= ids)
-        for extra in ("ui_language", "auth", "api", "backup", "export"):
+        for extra in ("ui_language", "ui_tabstate", "auth", "api", "backup", "export"):
             self.assertIn(extra, ids, "auch Bereiche außerhalb des Schemas sind auffindbar")
         for entry in self.out["entries"]:
             self.assertIn(entry["tab"], self.out["tabs"])
