@@ -307,7 +307,9 @@ export const HELP = {
     title: "Offset der Quelle",
     text: "Wie weit diese Quelle von der eigenen Systemuhr entfernt ist (letzte Messung). "
       + "**Positiv** heißt: die Systemuhr geht gegenüber dieser Quelle vor. Bei einem GPS ohne "
-      + "Kalibrierung ist ein fester Wert von einigen Dutzend Millisekunden typisch.",
+      + "Kalibrierung ist ein fester Wert von einigen Dutzend Millisekunden typisch. Ohne Messung (Letzte 8 "
+      + "leer, nicht erreichbar) steht **–** da und das Diagramm hat ab dem Ausfall eine Lücke – chrony meldet "
+      + "dann zwar 0, das ist aber kein Messwert.",
   },
   jitter: {
     title: "Jitter (Streuung)",

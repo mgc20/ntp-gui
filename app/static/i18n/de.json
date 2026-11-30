@@ -60,6 +60,10 @@
       "stratum": "Stratum {n}",
       "warn_count_one": "{count} Hinweis",
       "warn_count_other": "{count} Hinweise",
+      "hint_count_one": "{count} Hinweis",
+      "hint_count_other": "{count} Hinweise",
+      "no_hints": "keine Hinweise",
+      "pill_aria": "Zustand: {state}",
       "down_title": "Zeitdienst antwortet nicht",
       "down_text": "chronyd läuft nicht – Geräte im LAN bekommen gerade keine Zeit.",
       "down_pill": "chronyd offline",
@@ -67,6 +71,7 @@
       "crit_title_one": "{count} Störung",
       "crit_title_other": "{count} Störungen",
       "crit_pill": "Störung",
+      "crit_pill_short": "Störung",
       "island_title": "Inselbetrieb",
       "island_text": "Keine Zeitquelle erreichbar – die Uhr läuft frei weiter",
       "island_pill_short": "Insel",
@@ -502,6 +507,15 @@
       "where": "Einstellen unter System → Einstellungen → Dashboard & Zugang („Zeitwächter-Ping“).",
       "settings_link": "Zu den Einstellungen →",
       "notify_link": "Zustand und „Jetzt senden“ unter Benachrichtigungen →"
+    },
+    "clockquality": {
+      "holdover_cause": {
+        "unreachable": "chronyd antwortet nicht – ohne den Zeitdienst gibt es keinen Holdover-Test.",
+        "timeout": "chronyd hat die Abfrage der Quellenauswahl nicht rechtzeitig beantwortet. chronyd läuft – gleich noch einmal versuchen.",
+        "unsupported": "Dieses chronyd kennt die Abfrage der Quellenauswahl (selectdata) nicht – dafür braucht es chrony 4.3 oder neuer.",
+        "no_sources": "chrony hat gerade keine Zeitquellen – ohne Quellen gibt es nichts zu testen.",
+        "failed": "Die Quellenauswahl ließ sich gerade nicht abfragen, obwohl chronyd antwortet. Details stehen im Container-Log."
+      }
     }
   },
   "setup": {

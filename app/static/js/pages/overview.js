@@ -134,30 +134,38 @@ export function verdict(status, insights) {
   const issues = crit.length + warn.length;
   const more = issues ? tr("overview.verdict.check_count", { count: issues }) : tr("overview.verdict.no_issues");
   const stratum = isNum(t.stratum) && t.stratum > 0 && t.stratum < 16 ? tr("overview.verdict.stratum", { n: t.stratum }) : null;
-  const withStratum = (text) => (stratum ? `${text} · ${stratum}` : text);
   const synced = tr("overview.verdict.synced");
+  // Kopfzeile (1.13): Die Pille zeigt lang wie kurz dasselbe Urteil – das Stratum steht nur noch im Titel
+  // und im aria-label, das auch die Zahl der Hinweise nennt.
+  const finish = (v) => {
+    const hints = issues ? tr("overview.verdict.hint_count", { count: issues }) : tr("overview.verdict.no_hints");
+    const parts = [v.pill, v.pill.includes(hints) ? null : hints, stratum].filter(Boolean);
+    return { ...v, hints: issues, pillTitle: [v.title, stratum].filter(Boolean).join(" · "),
+      ariaLabel: tr("overview.verdict.pill_aria", { state: parts.join(" · ") }) };
+  };
   if (!status.chrony_running) {
-    return { tone: "crit", title: tr("overview.verdict.down_title"), text: tr("overview.verdict.down_text"),
-      pill: tr("overview.verdict.down_pill"), pillShort: tr("overview.verdict.down_pill_short") };
+    return finish({ tone: "crit", title: tr("overview.verdict.down_title"), text: tr("overview.verdict.down_text"),
+      pill: tr("overview.verdict.down_pill"), pillShort: tr("overview.verdict.down_pill_short") });
   }
   if (crit.length) {
     // Ein einzelner Hinweistitel kommt vom Server und ist vorerst deutsch.
-    return { tone: "crit", title: crit.length === 1 ? crit[0].title : tr("overview.verdict.crit_title", { count: crit.length }), text: more,
-      pill: withStratum(tr("overview.verdict.crit_pill")), pillShort: tr("overview.verdict.crit_pill") };
+    return finish({ tone: "crit", title: crit.length === 1 ? crit[0].title : tr("overview.verdict.crit_title", { count: crit.length }), text: more,
+      pill: tr("overview.verdict.crit_pill"), pillShort: tr("overview.verdict.crit_pill_short") });
   }
   if (!t.synchronised) {
-    return t.local_reference
+    return finish(t.local_reference
       ? { tone: "warn", title: tr("overview.verdict.island_title"), text: `${tr("overview.verdict.island_text")} · ${more}`,
-        pill: withStratum(tr("overview.verdict.island_title")), pillShort: tr("overview.verdict.island_pill_short") }
+        pill: tr("overview.verdict.island_title"), pillShort: tr("overview.verdict.island_pill_short") }
       : { tone: "warn", title: tr("overview.verdict.syncing_title"), text: `${tr("overview.verdict.syncing_text")} · ${more}`,
-        pill: tr("overview.verdict.syncing_title"), pillShort: tr("overview.verdict.syncing_pill_short") };
+        pill: tr("overview.verdict.syncing_title"), pillShort: tr("overview.verdict.syncing_pill_short") });
   }
   if (warn.length) {
-    return { tone: "warn", title: tr("overview.verdict.warn_title"), text: more,
-      pill: `${synced} · ${tr("overview.verdict.warn_count", { count: warn.length })}`, pillShort: stratum || synced };
+    const count = tr("overview.verdict.warn_count", { count: warn.length });
+    return finish({ tone: "warn", title: tr("overview.verdict.warn_title"), text: more,
+      pill: `${synced} · ${count}`, pillShort: count });
   }
-  return { tone: "good", title: tr("overview.verdict.good_title"), text: tr("overview.verdict.good_text"),
-    pill: withStratum(synced), pillShort: stratum || synced };
+  return finish({ tone: "good", title: tr("overview.verdict.good_title"), text: tr("overview.verdict.good_text"),
+    pill: synced, pillShort: synced });
 }
 
 // Zu welcher Kachel gehört ein Hinweis? So färbt sich die betroffene Kachel mit,

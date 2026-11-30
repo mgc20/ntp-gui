@@ -324,6 +324,50 @@ console.log(JSON.stringify({{ none: where(none), withSensor: where(withSensor), 
         self.assertIn("Es wird weiter gesammelt", out["longText"])
 
 
+    # --- 1.13: Kopfzeile zeigt kurz wie lang dasselbe Urteil --------------------------------------
+    def test_pill_short_shows_verdict_not_stratum(self):
+        out = self.run_js(f"""
+const ov = await import({mod("pages/overview.js")});
+const synced = {{ chrony_running: true, tracking: {{ synchronised: true, stratum: 2 }} }};
+const warn = (n) => Array.from({{ length: n }}, (_, i) => ({{ level: "warn", title: `w${{i}}` }}));
+const pick = (v) => ({{ pill: v.pill, short: v.pillShort, title: v.pillTitle, aria: v.ariaLabel, hints: v.hints, tone: v.tone }});
+console.log(JSON.stringify({{
+  good: pick(ov.verdict(synced, [{{ level: "info", title: "i" }}])),
+  warn: pick(ov.verdict(synced, warn(2))),
+  one: pick(ov.verdict(synced, warn(1))),
+  crit: pick(ov.verdict(synced, [{{ level: "crit", title: "Quelle weg" }}, ...warn(1)])),
+  down: pick(ov.verdict({{ chrony_running: false }}, [])),
+}}));
+""")
+        self.assertEqual(out["good"]["short"], "Synchron")
+        self.assertEqual(out["good"]["pill"], "Synchron")
+        self.assertEqual(out["warn"]["short"], "2 Hinweise")
+        self.assertEqual(out["warn"]["pill"], "Synchron · 2 Hinweise")
+        self.assertEqual(out["one"]["short"], "1 Hinweis")
+        self.assertEqual(out["crit"]["short"], "Störung")
+        self.assertEqual(out["crit"]["pill"], "Störung")
+        self.assertEqual(out["down"]["short"], "offline")
+        for name, v in out.items():
+            with self.subTest(state=name):
+                self.assertNotIn("Stratum", v["short"])
+                self.assertNotIn("Stratum", v["pill"])
+                # Kurzform ist Teil der Langform: bei 390 und 1440 px dasselbe Urteil.
+                if name != "down":
+                    self.assertIn(v["short"], v["pill"])
+                self.assertTrue(v["aria"].startswith("Zustand: "))
+        self.assertIn("Stratum 2", out["good"]["title"])
+        self.assertIn("Stratum 2", out["good"]["aria"])
+        self.assertIn("keine Hinweise", out["good"]["aria"])
+        self.assertEqual(out["warn"]["aria"], "Zustand: Synchron · 2 Hinweise · Stratum 2")
+        self.assertIn("2 Hinweise", out["crit"]["aria"])   # Störung + Warnung
+        self.assertEqual(out["crit"]["hints"], 2)
+
+    def test_header_sets_pill_aria_label(self):
+        app = (JS / "app.js").read_text(encoding="utf-8")
+        self.assertIn('pill.setAttribute("aria-label", v.ariaLabel)', app)
+        self.assertIn("pill.title = v.pillTitle", app)
+
+
 class StaticTest(unittest.TestCase):
     # --- F2 ---------------------------------------------------------------------------------
     def test_reconnect_handlers_and_banner(self):

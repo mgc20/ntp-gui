@@ -152,7 +152,7 @@ const OUTCOME = { done: ["fertig", "good"], limit: ["Grenze erreicht", "warn"], 
 const outcomeLabel = (r) => (OUTCOME[r.outcome] || OUTCOME.aborted)[0] + (r.include_network === false ? " (nur ohne GPS/PPS)" : "");
 const HOURS = [1, 2, 6, 12, 24];
 
-function startForm(ctx, data) {
+function startForm(ctx, data, reason) {
   const ui = ctx.uiState;
   const d = data.defaults || {};
   if (!ui.hoHours) ui.hoHours = d.hours || 2;
@@ -185,7 +185,7 @@ function startForm(ctx, data) {
       el("label", { class: "inline-field" }, el("span", {}, "Dauer ", infoButton("holdover_hours", "Dauer")), hours),
       el("label", { class: "inline-field" }, el("span", {}, "Abbruch ab (ms) ", infoButton("holdover_limit", "Abbruchgrenze")), limit)),
     networkSwitch,
-    check.ok === false ? el("div", { class: "callout", "data-tone": "warn", text: check.reason }) : null,
+    check.ok === false ? el("div", { class: "callout holdover-check", "data-tone": "warn", text: reason ? reason(check) : check.reason }) : null,
     kv([["Messreferenzen", isNum(check.references) ? `${fmtNumber(check.references, 0)} erreichbare Netzquellen (mindestens ${fmtNumber(d.min_references || 2, 0)})` : "–", "holdover_refs"]]),
     explainLine("**Achtung:** Während des Tests stellt chrony die Uhr nicht nach – Clients bekommen eine ungenauere Zeit. "
       + "Am besten nachts oder wenn nichts Zeitkritisches läuft.", { class: "card-sub" }),
@@ -242,7 +242,8 @@ function resultsBlock(results) {
         el("td", { class: "num", text: ms(r.deviation_ms) }))))) : null);
 }
 
-export function holdoverCard(ctx) {
+/** opts.reason(check) → Text der Vorprüfung, wenn sie nicht bestanden ist (Uhrqualität: je Fehlerklasse). */
+export function holdoverCard(ctx, opts = {}) {
   const running = ctx.uiState.hoRunning;
   const data = ctx.data("holdover", "/api/holdover", running ? 15 : 60);
   const head = { help: "holdover", sub: "Wie lange hält die Uhr ohne Zeitquelle? Gemessen statt geschätzt: chrony misst die Netzquellen weiter, nutzt sie aber nicht." };
@@ -253,7 +254,7 @@ export function holdoverCard(ctx) {
   const last = results.find((r) => r.include_network !== false && (r.outcome === "done" || r.outcome === "limit"));
   const headBadge = data.active ? badge("läuft", "warn") : last ? badge(`${ms(Math.abs(last.deviation_ms))} in ${span(last.duration_s)}`, "muted") : null;
   return card("Holdover-Test", { ...head, badge: headBadge },
-    data.active && data.run ? runningBlock(ctx, data.run) : startForm(ctx, data),
+    data.active && data.run ? runningBlock(ctx, data.run) : startForm(ctx, data, opts.reason),
     el("h3", { class: "mini-head" }, "Ergebnisse ", infoButton("holdover_result", "Ergebnisse")),
     resultsBlock(results));
 }

@@ -60,6 +60,10 @@
       "stratum": "Stratum {n}",
       "warn_count_one": "{count} note",
       "warn_count_other": "{count} notes",
+      "hint_count_one": "{count} note",
+      "hint_count_other": "{count} notes",
+      "no_hints": "no notes",
+      "pill_aria": "Status: {state}",
       "down_title": "Time service not responding",
       "down_text": "chronyd is not running – devices on the LAN are not getting time right now.",
       "down_pill": "chronyd offline",
@@ -67,6 +71,7 @@
       "crit_title_one": "{count} fault",
       "crit_title_other": "{count} faults",
       "crit_pill": "Fault",
+      "crit_pill_short": "Fault",
       "island_title": "Island mode",
       "island_text": "No time source reachable – the clock is free-running",
       "island_pill_short": "Island",
@@ -502,6 +507,15 @@
       "where": "Configure under System → Settings → Dashboard & access (“Watchdog ping”).",
       "settings_link": "To the settings →",
       "notify_link": "Status and “Send now” under Notifications →"
+    },
+    "clockquality": {
+      "holdover_cause": {
+        "unreachable": "chronyd is not responding – no holdover test without the time service.",
+        "timeout": "chronyd did not answer the source selection query in time. chronyd is running – try again shortly.",
+        "unsupported": "This chronyd does not know the source selection query (selectdata) – it needs chrony 4.3 or newer.",
+        "no_sources": "chrony has no time sources right now – nothing to test without sources.",
+        "failed": "The source selection could not be queried although chronyd responds. Details are in the container log."
+      }
     }
   },
   "setup": {

@@ -783,11 +783,15 @@ export function lineChart(container, opts) {
   const segmentsOf = (points) => {
     const segments = [[]];
     let prev = null;
+    // Lücken auch je Serie (findGaps über ihre eigenen Messzeiten): Fehlt eine Quelle eine Weile, während
+    // die anderen weiter messen (nicht erreichbar, verworfene Punkte ohne Messung), reißt nur ihre Linie ab –
+    // statt die Punkte vor und nach dem Ausfall zu verbinden.
+    const own = findGaps(points.filter((p) => usable(p[1])).map((p) => p[0]));
     for (const p of points) {
       // Abgeschnittene Werte nicht als flaches Stück am Rand zeichnen: Linie unterbrechen, ▲/▼ markiert sie.
       const out = clipped && (p[1] > hi || p[1] < lo);
       if (!usable(p[1]) || out) { if (segments[segments.length - 1].length) segments.push([]); prev = null; continue; }
-      if (prev && inGap(gaps, prev[0], p[0])) segments.push([]);
+      if (prev && (inGap(gaps, prev[0], p[0]) || inGap(own, prev[0], p[0]))) segments.push([]);
       segments[segments.length - 1].push(p);
       prev = p;
     }
@@ -812,7 +816,7 @@ export function lineChart(container, opts) {
       if (area) plot.append(svgEl("path", { d: area, fill: `url(#${id}-fill)`, class: "chart-area" }));
     }
     const d = segments.map((seg) => seg.map(([t, v], i) => `${i ? "L" : "M"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")).join(" ");
-    plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 2, class: "chart-line",
+    plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 2, class: "chart-line", "data-series": series.id,
       "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": dash || null }));
     // Einzelpunkte (zwischen zwei Lücken) als Punkt, sonst wären sie unsichtbar.
     for (const seg of segments) {

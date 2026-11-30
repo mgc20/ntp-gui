@@ -91,7 +91,43 @@ STATE_LABELS = {
 
 
 class ChronyError(RuntimeError):
-    """chronyd could not be queried."""
+    """chronyd could not be queried.
+
+    kind: Fehlerklasse (siehe classify_error) – „timeout“, „unsupported“ (Befehl unbekannt oder
+    von diesem chronyd nicht unterstützt), „unreachable“ (chronyd nicht erreichbar, chronyc fehlt)
+    oder „failed“ (sonstiger Fehler)."""
+
+    def __init__(self, message: str = "", kind: str = "failed"):
+        super().__init__(message)
+        self.kind = kind
+
+
+ERROR_KINDS = ("timeout", "unsupported", "unreachable", "failed")
+
+# Antworten von chronyc (stderr/stdout) je Fehlerklasse; geprüft mit chrony 4.3–4.6.
+_UNREACHABLE_TEXT = ("506 cannot talk to daemon", "cannot talk to daemon", "could not open connection",
+                     "could not open command socket", "connection refused", "no such file or directory")
+_UNSUPPORTED_TEXT = ("unrecognized command", "unrecognised command", "502 invalid command",
+                     "invalid command", "not supported", "unknown command")
+
+
+def classify_error(reason: str | None, text: str | None = "") -> str:
+    """Fehlerklasse einer gescheiterten chronyc-Abfrage.
+
+    reason: providers.ProviderError.reason („timeout“, „missing“, „failed“, „replay“, …),
+    text: was chronyc dazu ausgegeben hat. Wirft nie."""
+    if reason == "timeout":
+        return "timeout"
+    if reason == "missing":
+        return "unreachable"
+    low = str(text or "").lower()
+    if "timed out" in low or "timeout" in low:
+        return "timeout"
+    if any(part in low for part in _UNSUPPORTED_TEXT):
+        return "unsupported"
+    if any(part in low for part in _UNREACHABLE_TEXT):
+        return "unreachable"
+    return "failed"
 
 
 def run(*args: str, timeout: float = 5.0) -> str:
@@ -103,7 +139,8 @@ def run(*args: str, timeout: float = 5.0) -> str:
     try:
         return providers.run("chronyc", list(args), timeout)
     except providers.ProviderError as exc:
-        raise ChronyError(str(exc)) from exc
+        text = " ".join(str(part or "") for part in (exc, exc.stderr, exc.stdout))
+        raise ChronyError(str(exc), kind=classify_error(exc.reason, text)) from exc
 
 
 def _coerce(value: str, kind) -> Any:
@@ -430,6 +467,14 @@ def parse_authdata(text: str) -> list[dict[str, Any]]:
 
 def selectdata() -> list[dict[str, Any]]:
     return _safe(lambda: parse_selectdata(run("-c", "selectdata")), default=[])
+
+
+def selectdata_query() -> tuple[list[dict[str, Any]], str | None]:
+    """Wie selectdata(), nennt aber bei einem Fehler die Fehlerklasse: (Zeilen, None) oder ([], Klasse)."""
+    try:
+        return parse_selectdata(run("-c", "selectdata")), None
+    except ChronyError as exc:
+        return [], exc.kind
 
 
 def ntpdata() -> list[dict[str, Any]]:

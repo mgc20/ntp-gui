@@ -4778,6 +4778,126 @@ async function wordCounts(browser) {
 }
 
 // --- Willkommens-Assistent (1.6, T3) ----------------------------------------------------------------------
+// Ehrlicher Zustand (1.13, honestChecks, einzeln mit TOUR_HONEST_ONLY=1) bei 390 und 1440 px: Die unerreichbare Quelle
+// des erfundenen chronyc (203.0.113.9, Reach 0) zeigt bei Offset und Unsicherheit „–“; im Diagramm „Offset je Quelle“
+// endet ihre Linie mit dem Ausfall (erfundener Verlauf: erst erreichbar, ab der Hälfte „?“ mit Offset 0) statt bei 0
+// weiterzulaufen. Kopfzeile mit zwei erfundenen Warnungen: kurz „2 Hinweise“, lang „Synchron · 2 Hinweise“, kein
+// Stratum im Text, aria-label nennt die Hinweiszahl. Holdover-Vorprüfung mit Zeitüberschreitung bei laufendem
+// chronyd: nicht „chronyd antwortet nicht“. TOUR_SHOTS=<Ordner> legt Fotos von Zeitquellen, Uhrqualität und Kopfzeile ab.
+const DOWN_SOURCE = "203.0.113.9";
+
+function honestHistory() {
+  const now = Math.floor(Date.now() / 1000);
+  const samples = [];
+  for (let i = 0; i < 60; i += 1) {
+    const t = now - 600 + i * 10;
+    const w = Math.sin(i / 6);
+    samples.push({ t, offset: 0.000012 * w, freq: 1.457, skew: 0.029, stratum: 2, served: 1000 + i, clients: 2, sources: {
+      GPS: { o: 0.0000021 * w, s: "*", k: "#" },
+      "192.0.2.1": { o: 0.00015 * w, s: "+", k: "^" },
+      "198.51.100.7": { o: -0.00042 * w, s: "-", k: "^" },
+      [DOWN_SOURCE]: i < 30 ? { o: 0.0003 + 0.00005 * w, s: "+", k: "^" } : { o: 0, s: "?", k: "^" },
+    } });
+  }
+  return { samples };
+}
+
+async function honestChecks(browser) {
+  const found = [];
+  const lines = [];
+  const pills = {};
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/api/history?*", (route) => route.fulfill({ json: honestHistory() }));
+    await page.route("**/api/status*", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.insights = [
+        { level: "warn", key: "honest:a", action: "sources", title: "Erfundene Warnung A", text: "Nur für den Rundgang." },
+        { level: "warn", key: "honest:b", action: "sources", title: "Erfundene Warnung B", text: "Nur für den Rundgang." },
+        { level: "info", key: "honest:c", title: "Erfundene Information", text: "Zählt nicht als Hinweis." }];
+      await route.fulfill({ response, json: body });
+    });
+    await page.route("**/api/holdover", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const body = await response.json();
+      body.active = false;
+      delete body.run;
+      body.check = { ok: false, cause: "timeout", reason: "chronyd hat die Abfrage nicht rechtzeitig beantwortet.", references: 3,
+        refclocks: ["GPS"], network: 3 };
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(`${BASE}/#/quellen`, { waitUntil: "load" });
+    await page.waitForTimeout(2500);
+    const toggle = await page.$("#main .chart-line-toggle");
+    if (toggle) { await toggle.click(); await page.waitForTimeout(500); }
+    const got = await page.evaluate((down) => {
+      const row = document.querySelector(`#main tr.src-row[data-source="${down}"]`);
+      const cell = (col) => row?.querySelector(`td[data-col="${col}"]`)?.textContent.trim() ?? null;
+      const coords = (path) => {
+        if (!path) return null;
+        const d = path.getAttribute("d") || "";
+        const xs = [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => Number(m[1]));
+        return { moves: (d.match(/M/g) || []).length, n: xs.length, min: Math.min(...xs), max: Math.max(...xs) };
+      };
+      const svg = [...document.querySelectorAll("#main svg")].find((s) => s.getAttribute("aria-label") === "Offset je Quelle")
+        || document.querySelector("#main svg[aria-label^='Offset je Quelle']");
+      const scope = svg || document;
+      const pill = document.getElementById("sync-pill");
+      return {
+        offset: cell("offset"), uncertainty: cell("uncertainty"),
+        down: coords(scope.querySelector(`path.chart-line[data-series="${down}"]`)),
+        ref: coords(scope.querySelector('path.chart-line[data-series="192.0.2.1"]')),
+        pill: { visible: document.getElementById("sync-label")?.innerText.trim(),
+          long: pill?.querySelector(".pill-long")?.textContent.trim(), short: pill?.querySelector(".pill-short")?.textContent.trim(),
+          aria: pill?.getAttribute("aria-label"), title: pill?.getAttribute("title") },
+      };
+    }, DOWN_SOURCE);
+    pills[width] = got.pill;
+    lines.push(`honest ${width}: offset=${got.offset} unsicherheit=${got.uncertainty} down=${JSON.stringify(got.down)} ref=${JSON.stringify(got.ref)} pill=${JSON.stringify(got.pill)}`);
+    if (got.offset !== "–") found.push(`${width} Zeitquellen: Offset der unerreichbaren Quelle „${got.offset}“ statt „–“`);
+    if (got.uncertainty !== "–") found.push(`${width} Zeitquellen: Unsicherheit der unerreichbaren Quelle „${got.uncertainty}“ statt „–“`);
+    if (!got.ref || !got.down) {
+      found.push(`${width} Offset je Quelle: Linien fehlen ${JSON.stringify({ ref: got.ref, down: got.down })}`);
+    } else {
+      // Ausfall nach der Hälfte des Verlaufs: Die Linie der Quelle endet dort (ein Abschnitt, 30 Punkte).
+      const half = got.ref.min + (got.ref.max - got.ref.min) / 2;
+      if (got.down.max > half + 2) found.push(`${width} Offset je Quelle: Linie läuft nach dem Ausfall weiter (${got.down.max.toFixed(1)} > ${half.toFixed(1)})`);
+      if (got.down.moves !== 1 || got.down.n !== 30) found.push(`${width} Offset je Quelle: ${got.down.moves} Abschnitte, ${got.down.n} Punkte statt 1/30`);
+    }
+    const expectVisible = width <= 640 ? "2 Hinweise" : "Synchron · 2 Hinweise";
+    if (got.pill.visible !== expectVisible) found.push(`${width} Kopfzeile: sichtbar „${got.pill.visible}“ statt „${expectVisible}“`);
+    if (/Stratum/.test(got.pill.visible || "")) found.push(`${width} Kopfzeile: Stratum im sichtbaren Text`);
+    if (!/2 Hinweise/.test(got.pill.aria || "")) found.push(`${width} Kopfzeile: aria-label ohne Hinweiszahl „${got.pill.aria}“`);
+    if (!/Stratum \d/.test(`${got.pill.aria} ${got.pill.title}`)) found.push(`${width} Kopfzeile: Stratum weder im aria-label noch im Titel`);
+    if (SHOTS) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `${SHOTS}/honest_${width}_quellen.png`, fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/honest_${width}_kopfzeile.png`, clip: { x: 0, y: 0, width, height: 120 } });
+    }
+    await page.goto(`${BASE}/#/uhr/qualitaet`, { waitUntil: "load" });
+    await page.waitForTimeout(2500);
+    const holdover = await page.evaluate(() => document.querySelector("#main .holdover-check")?.textContent.trim() || null);
+    lines.push(`honest ${width} holdover: ${holdover}`);
+    if (!holdover) found.push(`${width} Uhrqualität: kein Hinweis der Holdover-Vorprüfung`);
+    else if (/antwortet nicht/.test(holdover)) found.push(`${width} Uhrqualität: „antwortet nicht“ trotz laufendem chronyd: ${holdover}`);
+    else if (!/nicht rechtzeitig/.test(holdover)) found.push(`${width} Uhrqualität: Text passt nicht zur Zeitüberschreitung: ${holdover}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/honest_${width}_uhrqualitaet.png`, fullPage: true });
+    if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);
+    await ctx.close();
+  }
+  // Dasselbe Urteil bei 390 und 1440 px: die Kurzform steckt in der Langform, das aria-label ist gleich.
+  if (pills[390] && pills[1440]) {
+    if (!(pills[1440].long || "").includes(pills[390].short || "?")) found.push(`Kopfzeile: Kurzform „${pills[390].short}“ nicht in „${pills[1440].long}“`);
+    if (pills[390].aria !== pills[1440].aria) found.push(`Kopfzeile: aria-label 390 „${pills[390].aria}“ ≠ 1440 „${pills[1440].aria}“`);
+  }
+  return { found, lines };
+}
+
 async function apiJson(path, body) {
   const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" },
     body: JSON.stringify(body) };
@@ -5183,7 +5303,7 @@ async function helpChecks(browser) {
       return;
     }
     const setupResult = process.env.TOUR_WORDS_ONLY || process.env.TOUR_PAGES_ONLY || process.env.TOUR_TIMELINE_ONLY
-      || process.env.TOUR_HERO_ONLY
+      || process.env.TOUR_HERO_ONLY || process.env.TOUR_HONEST_ONLY
       ? (await apiJson("/api/setup", { action: "done" }), { found: [], lines: [] }) : await setupChecks(browser);
     nav.found.push(...setupResult.found);
     nav.lines.push(...setupResult.lines);
@@ -5209,8 +5329,18 @@ async function helpChecks(browser) {
       process.exitCode = result.found.length ? 1 : 0;
       return;
     }
+    if (process.env.TOUR_HONEST_ONLY) {
+      const result = await honestChecks(browser);
+      console.log(JSON.stringify(result, null, 1));
+      process.exitCode = result.found.length ? 1 : 0;
+      return;
+    }
     if (process.env.TOUR_PAGES_ONLY) {
+      // CI-Variante „seiten“: dazu der ehrliche Zustand (1.13).
       const result = await pagesChecks(browser);
+      const honest = await honestChecks(browser);
+      result.found.push(...honest.found);
+      result.lines.push(...honest.lines);
       console.log(JSON.stringify(result, null, 1));
       process.exitCode = result.found.length ? 1 : 0;
       return;
@@ -5230,6 +5360,9 @@ async function helpChecks(browser) {
       const pagesResult = await pagesChecks(browser);
       nav.found.push(...pagesResult.found);
       nav.lines.push(...pagesResult.lines);
+      const honestResult = await honestChecks(browser);
+      nav.found.push(...honestResult.found);
+      nav.lines.push(...honestResult.lines);
       const clockResult = await clockChecks(browser);
       nav.found.push(...clockResult.found);
       nav.lines.push(...clockResult.lines);

@@ -195,11 +195,13 @@ function renderHeader() {
   const zone = serverZone(sys) ? sys.timezone || "" : "UTC";
   document.getElementById("clock").textContent = `${fmtServerDateTime(sys, language() === "en" ? "en-GB" : "de-DE")} ${zone}`;
   // Dieselbe Bewertung wie das Statusband der Übersicht – Kopfzeile und Übersicht
-  // dürfen sich nie widersprechen. Schmal: nur Punkt + Kurztext.
+  // dürfen sich nie widersprechen. Schmal: nur Punkt + Kurzform desselben Urteils; Stratum und
+  // Hinweiszahl stehen in title bzw. aria-label.
   const v = overview.verdict(status, status.insights || []);
   pill.dataset.state = v.tone;
   label.replaceChildren(el("span", { class: "pill-long", text: v.pill }), el("span", { class: "pill-short", text: v.pillShort }));
-  pill.title = v.title;
+  pill.title = v.pillTitle;
+  pill.setAttribute("aria-label", v.ariaLabel);
   const serious = (status.insights || []).filter((i) => i.level === "warn" || i.level === "crit");
   // Übersicht zählt alle Probleme, „Hardware“ nur die aus dem Hardware-Check.
   setBadge("overview", serious.length);
@@ -290,6 +292,7 @@ async function refresh() {
     document.body.classList.add("is-stale");
     document.getElementById("sync-pill").dataset.state = "crit";
     document.getElementById("sync-label").textContent = t("app.no_connection");
+    document.getElementById("sync-pill").setAttribute("aria-label", t("app.no_connection"));
     showStale(true);
   }
   // Verborgener Tab: nicht weiter abfragen – visibilitychange holt beim Zurückkehren sofort neu.

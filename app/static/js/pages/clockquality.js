@@ -282,6 +282,28 @@ function clockSection(ctx) {
   ]));
 }
 
+// --- Holdover-Test: Grund, wenn die Vorprüfung die Quellenauswahl nicht bekommt (1.13) -------------
+// Der Text richtet sich nach der Fehlerklasse der Abfrage (check.cause: timeout, unsupported, unreachable,
+// no_sources, failed). „chronyd antwortet nicht“ nur, wenn auch der globale Zustand (status.chrony_running)
+// chronyd als nicht erreichbar führt – sonst wäre es ein Widerspruch zur Kopfzeile.
+export const HOLDOVER_CAUSES = ["unreachable", "timeout", "unsupported", "no_sources", "failed"];
+
+export function holdoverCause(check, status) {
+  if (!check || check.ok !== false) return null;
+  const running = status ? status.chrony_running : undefined;
+  if (running === false) return "unreachable";
+  let cause = HOLDOVER_CAUSES.includes(check.cause) ? check.cause : null;
+  // Ältere Server ohne „cause“ melden eine leere Auswahl als „chronyd antwortet nicht.“
+  if (!cause && /antwortet nicht/.test(check.reason || "")) cause = "unreachable";
+  if (cause === "unreachable" && running === true) return "failed";
+  return cause;
+}
+
+export function holdoverReason(check, status) {
+  const cause = holdoverCause(check, status);
+  return cause ? tr(`pages.clockquality.holdover_cause.${cause}`) : (check && check.reason) || "";
+}
+
 export function render(ctx) {
   const ui = ctx.uiState;
   if (!ui.uqRange) ui.uqRange = 7 * 86400;
@@ -294,7 +316,7 @@ export function render(ctx) {
   return [
     el("div", { class: "toolbar section-head" },
       el("h2", { class: "section-title" }, "Uhrqualität ", infoButton("uq_page", "Uhrqualität"))),
-    holdoverCard(ctx),
+    holdoverCard(ctx, { reason: (check) => holdoverReason(check, ctx.status) }),
     ...temperatureSection(ctx, temp, loadingOr(ctx, "temperature", tempUrl, "Temperaturdaten")),
     adev.node || adev,
     // Schaltsekunden ist meist viel höher als die Vollbild-Uhr – jede Karte in ihrer natürlichen Höhe statt

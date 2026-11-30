@@ -87,6 +87,13 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   keine Überbreite, je Hinweis höchstens eine sichtbare Textzeile, „3 Informationen · 1 in Ordnung“;
   ausgeklappte Infos als kompakte Zeilen wie die Warnungen (nicht höher), Aktionen höchstens 850 px hinter dem
   Textende (so viel wie bei 1440 px); dazu die Uhrqualität bei 2000 px ohne gestreckte Karte (≤ 80 px leer unter Vollbild-Uhr/Schaltsekunden),
+- der ehrliche Zustand (1.13, `honestChecks`, einzeln mit `TOUR_HONEST_ONLY=1`) bei 390 und 1440 px: Die
+  unerreichbare Quelle des erfundenen chronyc (203.0.113.9) zeigt bei Offset und Unsicherheit „–“, im Diagramm
+  „Offset je Quelle“ endet ihre Linie mit dem Ausfall (erfundener Verlauf, ab der Hälfte „?“ mit Offset 0); die
+  Statuspille zeigt mit zwei erfundenen Warnungen kurz „2 Hinweise“ und lang „Synchron · 2 Hinweise“ (kein Stratum
+  im Text, aria-label mit Hinweiszahl, bei beiden Breiten gleich); die Holdover-Vorprüfung mit Zeitüberschreitung
+  bei laufendem chronyd sagt nicht „chronyd antwortet nicht“. Mit `TOUR_SHOTS` Fotos von Zeitquellen,
+  Uhrqualität und Kopfzeile,
 - die sichtbare Wortzahl je Seite (`words` in der Ausgabe: innerText des Inhalts bei 1440 px, hell, ohne
   geschlossene ⓘ-Popover und zugeklappte `<details>`).
 
@@ -152,7 +159,8 @@ TOUR_ROUTES_ONLY=1 tests/ui/rundgang.sh       # Assistent, Navigation, Einstellu
 TOUR_CLOCK_BASIC_ONLY=1 tests/ui/rundgang.sh  # nur die Designs der Uhr-Werkstatt, Kiosk, E-Ink, Allowlist (CI-Variante „uhr“)
 TOUR_FIXES_ONLY=1 tests/ui/rundgang.sh        # nur die Korrekturen aus 1.9 (Umbruch und Tab-Fokus bei 390 px, kv-Zeilen bei 2000/2560 px)
 TOUR_WORDS_ONLY=1 tests/ui/rundgang.sh        # nur die Wortzahl je Seite messen
-TOUR_PAGES_ONLY=1 tests/ui/rundgang.sh        # nur Clients mit Messwert und Rohdaten der Ereignisse (erfundene Antworten)
+TOUR_PAGES_ONLY=1 tests/ui/rundgang.sh        # nur Clients mit Messwert, Rohdaten der Ereignisse und ehrlicher Zustand (erfundene Antworten)
+TOUR_HONEST_ONLY=1 tests/ui/rundgang.sh       # nur ehrlicher Zustand: Quelle ohne Messung, Statuspille, Holdover-Grund
 TOUR_TIMER_ONLY=1 tests/ui/rundgang.sh        # nur Studiouhr C1: Eieruhr, Pomodoro, eigene Countdowns, Nachtmodus, keine Knöpfe in Studio/Kachel/Kiosk/OBS
 TOUR_EXTRAS_ONLY=1 tests/ui/rundgang.sh       # nur Studiouhr C2: Binäruhr, Mondphase, Nerd-Zeile, Fortschrittsbalken
 TOUR_FUN_ONLY=1 tests/ui/rundgang.sh          # nur Studiouhr C3: Spiel „Tippe auf :00“, Zeitzeichen, Ostereier, Konfetti
