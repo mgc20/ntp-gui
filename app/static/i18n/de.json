@@ -324,7 +324,14 @@
     },
     "sources": {
       "steps": "Die vier Schritte im Einzelnen",
-      "steps_line": "Messen → Mehrheit finden → beste wählen → kombinieren."
+      "steps_line": "Messen → Mehrheit finden → beste wählen → kombinieren.",
+      "nts_chain": {
+        "label": "Zertifikatskette",
+        "missing": "nur Blatt-Zertifikat – Zwischenzertifikat fehlt",
+        "self_signed": "selbst signiert",
+        "count_one": "{count} Zertifikat in der Datei",
+        "count_other": "{count} Zertifikate in der Datei"
+      }
     },
     "diagnose": {
       "intro": "Log, Ereignisse und Diagnosepaket für die Fehlersuche – nichts davon wird automatisch hochgeladen.",

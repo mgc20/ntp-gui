@@ -63,6 +63,7 @@ Nur Standardbibliothek. Nichts geht hinaus: Die Sicherung ist ein Download.
 from __future__ import annotations
 
 import contextlib
+import errno
 import gzip
 import hashlib
 import io
@@ -83,9 +84,11 @@ from pathlib import PurePosixPath
 from typing import Any, Callable, Iterable
 
 import egress
+import events
 import history
 import settings
 import store
+import textsafe
 
 FORMAT = "ntp-gui-sicherung"
 FORMAT_VERSION = 1
@@ -798,18 +801,110 @@ def nightly_due(enabled: bool, now: float | None = None) -> bool:
 
 # Ausgang des letzten nächtlichen Versuchs seit dem Start (für /metrics): Wanduhr und ob er gelang.
 NIGHTLY_RESULT: dict[str, Any] = {"t": None, "ok": None}
+# 1.13: Ereignis backup/warn bei Fehlschlag, backup/info „behoben“ beim nächsten Erfolg. Fehlertext ohne Pfad.
+NIGHTLY_FAILED_STATE: dict[str, Any] = {"loaded": False, "failed": False, "error": None, "t": None}
+NIGHTLY_STALE_SECONDS = 48 * 3600       # Hinweis, wenn die jüngste nächtliche Sicherung älter ist
+NIGHTLY_WARN_AGAIN = 20 * 3600          # mehrere Versuche in derselben Nacht ergeben ein Ereignis
+_STARTED = time.time()
+
+_ERRNO_TEXT = {
+    errno.ENOSPC: "Datenträger voll", errno.EDQUOT: "Speicherkontingent erschöpft",
+    errno.EROFS: "Datenträger schreibgeschützt", errno.EACCES: "keine Schreibrechte",
+    errno.EPERM: "keine Schreibrechte", errno.EIO: "Ein-/Ausgabefehler des Datenträgers",
+    errno.ENOENT: "Ordner fehlt",
+}
+
+
+def failure_text(exc: BaseException) -> str:
+    """Fehlertext für Ereignis, Hinweis und Benachrichtigung: Ursache ohne Dateinamen und ohne Pfade."""
+    if isinstance(exc, OSError) and exc.errno in _ERRNO_TEXT:
+        return _ERRNO_TEXT[exc.errno]
+    if isinstance(exc, OSError):
+        raw = exc.strerror or type(exc).__name__
+    else:
+        raw = f"{type(exc).__name__}: {exc}"
+    for base in sorted({settings.DATA_DIR, backup_dir(), os.path.realpath(settings.DATA_DIR)}, key=len,
+                       reverse=True):
+        if base:   # auch Pfade mit Leerzeichen im Datenverzeichnis
+            raw = re.sub(re.escape(base) + r"[^\s'\":,;]*", "…", raw)
+    raw = re.sub(r"(?<![\w.])/[^\s'\":,;]+", "…", raw)   # übrige absolute Pfade
+    return textsafe.clean(raw, 160) or type(exc).__name__
+
+
+def _nightly_state(now: float) -> dict[str, Any]:
+    """Zustand „letzter nächtlicher Versuch fehlgeschlagen“ – nach einem Neustart aus dem Ereignisprotokoll."""
+    state = NIGHTLY_FAILED_STATE
+    if not state["loaded"]:
+        state["loaded"] = True
+        try:
+            rows = events.query(since=now - 30 * 86400, kinds=["backup"], limit=20)
+        except Exception:
+            rows = []
+        for event in rows:
+            data = event.get("data") if isinstance(event.get("data"), dict) else {}
+            if data.get("subject") != "nightly":
+                continue
+            if event.get("level") in ("warn", "crit"):
+                state.update(failed=True, error=data.get("error"), t=event.get("t"))
+            break
+    return state
 
 
 def nightly_attempt(version: str = "", now: float | None = None) -> bool:
     """Eine nächtliche Sicherung anlegen und den Ausgang merken. True bei Erfolg; wirft nie."""
+    wall = time.time()
+    state = _nightly_state(wall)
     try:
         save_local(NIGHTLY_PREFIX, KEEP_NIGHTLY, version, now=now)
     except Exception as exc:  # nie sterben
-        NIGHTLY_RESULT.update(t=time.time(), ok=False)
-        print(f"[backup] Nächtliche Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}", flush=True)
+        NIGHTLY_RESULT.update(t=wall, ok=False)
+        text = failure_text(exc)
+        print(f"[backup] Nächtliche Sicherung fehlgeschlagen: {text}", flush=True)
+        again = not state["failed"] or state["error"] != text or wall - (state["t"] or 0) >= NIGHTLY_WARN_AGAIN
+        state.update(failed=True, error=text)
+        if again:
+            state["t"] = wall
+            events.emit("backup", "warn", f"Nächtliche Sicherung fehlgeschlagen: {text}",
+                        {"subject": "nightly", "error": text})
         return False
-    NIGHTLY_RESULT.update(t=time.time(), ok=True)
+    NIGHTLY_RESULT.update(t=wall, ok=True)
+    if state["failed"]:
+        state.update(failed=False, error=None, t=wall)
+        events.emit("backup", "info", "Nächtliche Sicherung wieder erfolgreich – behoben",
+                    {"subject": "nightly"})
     return True
+
+
+def insights(enabled: bool, now: float | None = None) -> list[dict]:
+    """Hinweise für die Übersicht (nur mit eingeschaltetem Schalter): letzter Versuch fehlgeschlagen oder
+    die jüngste nächtliche Sicherung älter als 48 h. Ohne Pfad und ohne Dateinamen."""
+    if not enabled:
+        return []
+    now = time.time() if now is None else now
+    state = _nightly_state(now)
+    if state["failed"]:
+        return [{"level": "warn", "key": "backup_nightly_failed", "action": "settings",
+                 "title": "Nächtliche Sicherung fehlgeschlagen",
+                 "text": f"Der letzte Versuch ist gescheitert ({state['error'] or 'Ursache unbekannt'}). Prüf den "
+                         "freien Platz und die Schreibrechte im Datenverzeichnis. ntp-gui versucht es in der "
+                         "nächsten Nacht erneut; eine Sicherung zum Herunterladen geht jederzeit unter "
+                         "System → Einstellungen → Sichern."}]
+    nightly = [item for item in stored() if item.get("kind") == "nightly"]
+    newest = nightly[0]["t"] if nightly else None
+    if newest is None:
+        # Gerade eingeschaltet: Die erste Sicherung kommt in der nächsten Nacht – erst nach 48 h Laufzeit warnen.
+        if now - _STARTED < NIGHTLY_STALE_SECONDS:
+            return []
+        age_text = "Es gibt noch keine nächtliche Sicherung"
+    elif now - newest > NIGHTLY_STALE_SECONDS:
+        age_text = f"Die letzte nächtliche Sicherung ist {int((now - newest) // 3600)} Stunden alt"
+    else:
+        return []
+    return [{"level": "warn", "key": "backup_nightly_stale", "action": "settings",
+             "title": "Letzte nächtliche Sicherung älter als 48 h",
+             "text": f"{age_text}, obwohl die nächtliche Sicherung eingeschaltet ist. Sie läuft gegen 3 Uhr "
+                     "(Ortszeit des Servers) – war der Server zu der Zeit aus, fällt sie aus. Läuft er durch, "
+                     "sieh im Container-Log nach „[backup]“."}]
 
 
 def nightly_metrics(enabled: bool, now: float | None = None) -> dict:

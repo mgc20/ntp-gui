@@ -139,7 +139,10 @@ export const HELP_BACKUP = {
     title: "Nächtliche Sicherung",
     text: "Gegen 3 Uhr (Ortszeit des Servers) legt ntp-gui eine Sicherung im Datenverzeichnis ab und behält die "
       + "letzten 7 Nächte. Inhalt wie beim Herunterladen. Standard: aus – jede Sicherung schreibt einige MB auf "
-      + "die SD-Karte. Nichts wird hochgeladen.",
+      + "die SD-Karte. Nichts wird hochgeladen. Schlägt sie fehl (z. B. Datenträger voll), entsteht ein "
+      + "Ereignis der Art „Sicherung“ – und damit eine Benachrichtigung – sowie ein Hinweis in der Übersicht; "
+      + "die nächste gelungene Sicherung meldet „behoben“. Ist die letzte nächtliche Sicherung älter als "
+      + "48 Stunden, weist die Übersicht ebenfalls darauf hin. Der Fehlertext nennt nur die Ursache, keine Pfade.",
   },
 };
 

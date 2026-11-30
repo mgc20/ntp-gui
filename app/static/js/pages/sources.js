@@ -135,9 +135,19 @@ function expiry(nts) {
     return nts.openssl === false ? "unbekannt – openssl fehlt im Image" : `unbekannt${nts.cert_error ? ` (${nts.cert_error})` : ""}`;
   }
   const days = nts.days_left;
-  const tone = days < 0 ? "crit" : days < 14 ? "warn" : "good";
+  const warnDays = isNum(nts.warn_days) ? nts.warn_days : 21;
+  const tone = days < 0 ? "crit" : days < warnDays ? "warn" : "good";
   const label = days < 0 ? `seit ${Math.ceil(-days)} Tagen abgelaufen` : `noch ${Math.floor(days)} Tage`;
   return el("span", {}, `${fmtDate(nts.not_after, { date: "medium", time: false })} `, badge(label, tone));
+}
+
+// 1.13: Zahl der Zertifikate in der Datei – nur das Blatt einer CA heißt: Zwischenzertifikat fehlt.
+export function certChain(nts) {
+  const count = nts.cert_pem_blocks;
+  if (!nts.cert_readable || !isNum(count) || count < 1) return null;
+  if (nts.cert_chain_missing) return badge(tr("pages.sources.nts_chain.missing"), "warn");
+  if (nts.cert_self_signed && count === 1) return badge(tr("pages.sources.nts_chain.self_signed"), "good");
+  return badge(tr("pages.sources.nts_chain.count", { count }), "good");
 }
 
 // Name, unter dem Clients den Server eintragen – passt er nicht zum Zertifikat,
@@ -159,6 +169,7 @@ export function ntsServerCard(nts) {
       ["Zertifikat", el("span", {}, el("span", { class: "mono", text: `${nts.cert || "–"} ` }), fileState(nts.cert_exists, nts.cert_readable)), "nts_server_files"],
       ["Privater Schlüssel", el("span", {}, el("span", { class: "mono", text: `${nts.key || "–"} ` }), fileState(nts.key_exists, nts.key_readable)), "nts_server_files"],
       ["Gültig bis", expiry(nts), "nts_cert_expiry"],
+      certChain(nts) ? [tr("pages.sources.nts_chain.label"), certChain(nts), "nts_cert_chain"] : null,
       ["Name im Zertifikat", (nts.names || []).join(", ") || nts.subject || "–", "nts_cert_subject"],
       nts.name ? ["Servername für Clients", serverName(nts), "nts_server_name"] : null,
       nts.cert_issuer ? ["Aussteller", String(nts.cert_issuer), "nts_cert_issuer"] : null,

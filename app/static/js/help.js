@@ -562,10 +562,24 @@ export const HELP = {
     title: "Gültigkeit des Zertifikats",
     text: "TLS-Zertifikate laufen ab – Let's-Encrypt-Zertifikate nach 90 Tagen. Ist es abgelaufen, "
       + "lehnen die Clients den Schlüsselaustausch ab und bekommen keine abgesicherte Zeit mehr. "
-      + "Das Dashboard warnt 14 Tage vorher. chrony liest das Zertifikat nur beim Start – deshalb "
+      + "ACME-Clients wie certbot, acme.sh, Caddy oder Traefik erneuern, wenn noch etwa ein Drittel der "
+      + "Laufzeit übrig ist – bei 90 Tagen also rund 30 Tage vor Ablauf. Das Dashboard warnt deshalb erst "
+      + "21 Tage vorher (dann ist die Erneuerung schon über eine Woche überfällig), bei kurzlebigen "
+      + "Zertifikaten entsprechend später. Dazu schreibt ntp-gui Ereignisse – und damit Benachrichtigungen – "
+      + "bei 30, 14, 7 und 1 Tag Restlaufzeit sowie bei Ablauf, jede Stufe einmal und höchstens wöchentlich "
+      + "erinnert; ein neues Zertifikat meldet es als behoben. Die 30-Tage-Stufe kommt erst, wenn die "
+      + "planmäßige Erneuerung seit einem Tag fällig ist. chrony liest das Zertifikat nur beim Start – deshalb "
       + "prüft der Container jede Minute, ob Zertifikat oder Schlüssel ersetzt wurden, und lädt "
       + "chronyd dann automatisch neu. Passen die beiden Dateien (noch) nicht zusammen, z. B. mitten "
       + "in der Erneuerung, bleibt das zuletzt gültige Paar aktiv.",
+  },
+  nts_cert_chain: {
+    title: "Zertifikatskette",
+    text: "Wie viele Zertifikate in der Datei stehen. Clients kennen meist nur die Wurzel-CA; das "
+      + "Zwischenzertifikat dazwischen muss der Server im Schlüsselaustausch mitschicken. Steht nur das "
+      + "Zertifikat des Servers in der Datei und ist es nicht selbst signiert, fehlt dieses Glied – viele "
+      + "Clients lehnen den Schlüsselaustausch dann ab. Bei Let's Encrypt nimmst du `fullchain.pem` statt "
+      + "`cert.pem`. ntp-gui zählt dafür nur die Blöcke in der Datei, ohne Netzverbindung.",
   },
   nts_cert_subject: {
     title: "Name im Zertifikat",
@@ -1040,7 +1054,7 @@ export const HELP_GROUPS = [
   { id: "ntp-details", title: "NTP-Details je Server", keys: ["peer_delay", "peer_dispersion", "response_time", "precision",
     "jitter_asymmetry", "ntp_tests", "interleaved", "timestamping", "packets"] },
   { id: "nts", title: "NTS", keys: ["nts", "nts_authenticated", "nts_ke", "nts_cookies", "nocerttimecheck", "nts_server",
-    "nts_server_files", "nts_server_name", "nts_cert_expiry", "nts_cert_subject", "nts_cert_issuer",
+    "nts_server_files", "nts_server_name", "nts_cert_expiry", "nts_cert_chain", "nts_cert_subject", "nts_cert_issuer",
     "nts_ke_server", "nts_auth_packets"] },
   { id: "gps", title: "GPS", keys: ["gps", "gps_value", "gps_offset", "gps_delay", "gps_role", "gps_recalibrate", "pps",
     "fix", "satellites", "dop", "snr", "skyplot", "gnss", "time_error", "cold_start"] },

@@ -57,6 +57,7 @@ import authguard
 import apiv1
 import autocal
 import backup
+import certwatch
 import gnssguard
 import gpsquality
 import holdover
@@ -631,6 +632,18 @@ def leap_check() -> None:
         print(f"[web] Schaltsekunden-Liste nicht geprüft: {exc}", flush=True)
 
 
+# 1.13: Ablauf des NTS-Zertifikats als Ereignis cert/warn|crit (30/14/7/1 Tage, abgelaufen) und „behoben“.
+CERT_WATCH = certwatch.NtsCertWatch(events.emit, lambda since: events.query(since=since, kinds=["cert"], limit=200))
+
+
+def cert_check() -> None:
+    """Ereignis zum Ablauf des NTS-Zertifikats (wirft nie). Ohne chronyc-Aufruf (stats={})."""
+    try:
+        CERT_WATCH.check(chrony.nts_server_status(settings.values(), stats={}))
+    except Exception as exc:
+        print(f"[web] NTS-Zertifikat nicht geprüft: {exc}", flush=True)
+
+
 HARDWARE_FIRST_DELAY = 5.0
 HARDWARE_INTERVAL = 300.0
 
@@ -647,6 +660,7 @@ def hardware_refresher(stop: threading.Event | None = None) -> None:
         except Exception as exc:  # die Prüfung darf das Dashboard nie stören
             print(f"[web] Hardware-Prüfung fehlgeschlagen: {exc}", flush=True)
         leap_check()
+        cert_check()
         if stop.wait(HARDWARE_INTERVAL):
             return
 
@@ -1098,6 +1112,7 @@ def build_status() -> dict:
                                           service_insights(status["services"]),
                                           hardware.cached_insights(cfg),
                                           leap.insights(leap_info),
+                                          backup.insights(bool(cfg.get("backup_nightly"))),
                                           updatecheck.insights(status["update"]),
                                           gpsquality.insights(status.get("gps_summary")),
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),

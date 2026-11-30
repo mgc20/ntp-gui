@@ -324,7 +324,14 @@
     },
     "sources": {
       "steps": "The four steps in detail",
-      "steps_line": "Measure → find the majority → pick the best → combine."
+      "steps_line": "Measure → find the majority → pick the best → combine.",
+      "nts_chain": {
+        "label": "Certificate chain",
+        "missing": "leaf certificate only – intermediate missing",
+        "self_signed": "self-signed",
+        "count_one": "{count} certificate in the file",
+        "count_other": "{count} certificates in the file"
+      }
     },
     "diagnose": {
       "intro": "Log, events and diagnostic bundle for troubleshooting – nothing is uploaded automatically.",

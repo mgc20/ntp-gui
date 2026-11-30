@@ -711,8 +711,19 @@ Zertifikat) und legt Kopien für chronyd an (Zertifikat `root:_chrony` `0640`, S
 `_chrony` `0400` – chronyd darf lesen, aber nicht schreiben; das Dashboard kann den Schlüssel nicht
 lesen). Passt das Paar nicht – typisch mitten in einer Erneuerung –, bleiben die
 letzten gültigen Kopien aktiv; gibt es keine, bleibt der NTS-Server aus, statt chronyd am
-Start zu hindern. Die Seite **Zeitquellen** zeigt Name, Aussteller, Restlaufzeit und ob der
-Name im Zertifikat steht.
+Start zu hindern. Die Seite **Zeitquellen** zeigt Name, Aussteller, Restlaufzeit, ob der
+Name im Zertifikat steht und wie viele Zertifikate die Datei enthält. Steht darin nur das
+Zertifikat des Servers und ist es nicht selbst signiert, meldet die Übersicht „Zwischenzertifikat
+fehlt“ – dann `fullchain.pem` statt `cert.pem` eintragen (ntp-gui zählt nur die PEM-Blöcke, ohne
+Netzverbindung).
+
+**Ablauf im Blick:** Die Übersicht warnt 21 Tage vor Ablauf (ACME-Clients erneuern bei etwa einem
+Drittel Restlaufzeit, bei 90 Tagen also nach rund 60 Tagen; bei kurzlebigen Zertifikaten später). Ins
+Ereignisprotokoll – und damit an deine Benachrichtigungskanäle – kommt bei 30, 14, 7 und 1 Tag
+Restlaufzeit je ein Ereignis „Zertifikat“ (Warnung), bei Ablauf ein kritisches; jede Stufe einmal,
+danach höchstens wöchentlich eine Erinnerung, auch über Neustarts hinweg. Ein neues Zertifikat meldet
+„behoben“. Die 30-Tage-Stufe kommt erst, wenn die planmäßige Erneuerung seit einem Tag fällig ist, und
+ist die Systemuhr nicht plausibel (Pi ohne RTC kurz nach dem Start), meldet ntp-gui nichts.
 
 **Erneuerung ohne Handarbeit:** chrony liest Zertifikate nur beim Start. Deshalb prüft der
 Container jede Minute, ob sich Zertifikat oder Schlüssel geändert haben. Bleibt die Änderung
@@ -1628,7 +1639,11 @@ Wiederherstellen neu ein; die Vorschau nennt es.
 **Nächtliche Sicherung** (Schalter im selben Reiter, Standard aus): gegen 3 Uhr Ortszeit des Servers
 landet eine Sicherung im Datenverzeichnis unter `/var/lib/chrony/ntp-gui/sicherungen/`, die letzten
 7 Nächte bleiben. Unter „Gespeicherte Sicherungen“ kannst du sie herunterladen. Sie liegt auf demselben
-Datenträger wie die Daten – gegen einen Kartendefekt hilft nur eine heruntergeladene Kopie.
+Datenträger wie die Daten – gegen einen Kartendefekt hilft nur eine heruntergeladene Kopie. Schlägt sie
+fehl (z. B. Datenträger voll), schreibt ntp-gui ein Ereignis der Art „Sicherung“ (Warnung, geht an die
+Benachrichtigungskanäle) und zeigt einen Hinweis in der Übersicht; die nächste gelungene Sicherung meldet
+„behoben“. Ist die letzte nächtliche Sicherung älter als 48 Stunden, weist die Übersicht ebenfalls darauf
+hin. Der Fehlertext nennt nur die Ursache, keine Pfade.
 
 **Wiederherstellen in zwei Schritten:** „Wiederherstellen …“ → Datei wählen; ntp-gui prüft sie und zeigt
 eine Vorschau (Zeitraum, Geräte, Regeln, Kanäle, sicherheitsrelevante Einstellungen – Zugang,

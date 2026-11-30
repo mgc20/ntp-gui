@@ -17,6 +17,7 @@ import time
 import subprocess
 from typing import Any
 
+import certwatch
 import providers
 
 CHRONYC = providers.binary("chronyc")
@@ -561,22 +562,25 @@ def _readable(path: str) -> bool:
 def parse_openssl_cert(text: str) -> dict[str, Any]:
     """Ausgabe von `openssl x509 -noout -enddate -subject -ext subjectAltName`.
 
-    Liefert not_after (Unix-Zeit), den CN und die alternativen Namen (SAN).
+    Liefert not_after/not_before (Unix-Zeit), den CN und die alternativen Namen (SAN). subject_dn und
+    issuer_dn (vollständige Namen, nur intern) zeigen, ob das Zertifikat sich selbst ausgestellt hat.
     """
-    info: dict[str, Any] = {"not_after": None, "common_name": None, "alt_names": [],
-                            "issuer": None, "issuer_cn": None}
+    info: dict[str, Any] = {"not_after": None, "not_before": None, "common_name": None, "alt_names": [],
+                            "issuer": None, "issuer_cn": None, "subject_dn": None, "issuer_dn": None}
     lines = text.splitlines()
     for index, line in enumerate(lines):
         stripped = line.strip()
-        if stripped.startswith("notAfter="):
+        if stripped.startswith(("notAfter=", "notBefore=")):
+            field = "not_after" if stripped.startswith("notAfter=") else "not_before"
             raw = " ".join(stripped.split("=", 1)[1].split())
             for fmt in ("%b %d %H:%M:%S %Y %Z", "%b %d %H:%M:%S %Y"):
                 try:
-                    info["not_after"] = calendar.timegm(time.strptime(raw, fmt))
+                    info[field] = calendar.timegm(time.strptime(raw, fmt))
                     break
                 except ValueError:
                     continue
         elif stripped.startswith("issuer="):
+            info["issuer_dn"] = " ".join(stripped.split("=", 1)[1].split()) or None
             # "issuer=C = US, O = Let's Encrypt, CN = R11" (alt: "/C=US/O=.../CN=R11")
             org = re.search(r"(?:^|[,/=]\s*)O\s*=\s*([^,/]+)", stripped.split("=", 1)[1])
             cn = re.search(r"CN\s*=\s*([^,/]+)", stripped)
@@ -584,6 +588,7 @@ def parse_openssl_cert(text: str) -> dict[str, Any]:
             parts = [m.group(1).strip() for m in (org, cn) if m]
             info["issuer"] = " – ".join(dict.fromkeys(parts)) or None
         elif stripped.startswith("subject="):
+            info["subject_dn"] = " ".join(stripped.split("=", 1)[1].split()) or None
             match = re.search(r"CN\s*=\s*([^,/]+)", stripped)
             if match:
                 info["common_name"] = match.group(1).strip()
@@ -595,6 +600,37 @@ def parse_openssl_cert(text: str) -> dict[str, Any]:
                     names.append(value.strip())
             info["alt_names"] = names
     return info
+
+
+PEM_CERT_BEGIN = b"-----BEGIN CERTIFICATE-----"
+PEM_READ_MAX = 256 * 1024   # eine Kette aus Blatt und Zwischenzertifikaten ist wenige KiB groß
+
+
+def pem_blocks(path: str) -> int | None:
+    """Zahl der Zertifikate (PEM-Blöcke) in der Datei – None, wenn sie sich nicht lesen lässt. Nur lokal."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(PEM_READ_MAX).count(PEM_CERT_BEGIN)
+    except OSError:
+        return None
+
+
+def self_signed(info: dict[str, Any]) -> bool | None:
+    """Stellt sich das Zertifikat selbst aus? Vergleicht die vollständigen Namen, sonst die CNs; None = unbekannt."""
+    subject_dn, issuer_dn = info.get("subject_dn"), info.get("issuer_dn")
+    if subject_dn and issuer_dn:
+        return subject_dn == issuer_dn
+    if not info.get("issuer_cn") or not info.get("common_name"):
+        return None
+    return info.get("issuer_cn") == info.get("common_name")
+
+
+def chain_missing(info: dict[str, Any]) -> bool:
+    """Enthält die Datei nur das Blatt-Zertifikat einer CA (ohne Zwischenzertifikat)?
+
+    Clients kennen meist nur die Wurzel-CA; das Zwischenzertifikat muss der Server im Schlüsselaustausch
+    mitschicken (fullchain.pem statt cert.pem). Ein selbst signiertes Zertifikat braucht keine Kette."""
+    return info.get("pem_blocks") == 1 and self_signed(info) is False
 
 
 def _cert_info(path: str) -> dict[str, Any]:
@@ -610,10 +646,10 @@ def _cert_info(path: str) -> dict[str, Any]:
     cached = _CERT_CACHE.get(key)
     if cached and now - cached[0] < _CERT_TTL:
         return cached[1]
-    info: dict[str, Any] = {"openssl": True, "error": None}
+    info: dict[str, Any] = {"openssl": True, "error": None, "pem_blocks": pem_blocks(path)}
     # -ext gibt es erst ab OpenSSL 1.1.1; ohne SAN reicht notfalls auch der CN.
-    for args in (["-enddate", "-subject", "-issuer", "-ext", "subjectAltName"],
-                 ["-enddate", "-subject", "-issuer"]):
+    for args in (["-enddate", "-startdate", "-subject", "-issuer", "-ext", "subjectAltName"],
+                 ["-enddate", "-startdate", "-subject", "-issuer"]):
         try:
             proc = subprocess.run([OPENSSL, "x509", "-noout", *args, "-in", path],
                                   capture_output=True, text=True, timeout=5, check=False)
@@ -705,14 +741,18 @@ def nts_server_status(cfg: dict, stats: dict | None = None) -> dict:
         "openssl": info.get("openssl", bool(OPENSSL)),
         "cert_error": info.get("error"),
         "not_after": not_after,
+        "not_before": info.get("not_before"),
         "days_left": None if not_after is None else round((not_after - time.time()) / 86400, 1),
         "subject": info.get("common_name"),
         "names": list(dict.fromkeys(names)),
         "cert_issuer": info.get("issuer"),
         # Selbst signiert: Clients brauchen das Zertifikat dann als vertrauenswürdige CA.
-        "cert_self_signed": (None if not info.get("issuer_cn") or not info.get("common_name")
-                             else info.get("issuer_cn") == info.get("common_name")),
+        "cert_self_signed": self_signed(info),
+        # 1.13: Datei nur mit dem Blatt-Zertifikat einer CA – Clients fehlt dann das Zwischenzertifikat.
+        "cert_chain_missing": chain_missing(info),
+        "cert_pem_blocks": info.get("pem_blocks"),
     })
+    result["warn_days"] = certwatch.warn_days(result.get("not_before"), not_after)
     # Clients prüfen den Namen gegen die SAN-Einträge; nur ohne SAN zählt der CN.
     match_names = info.get("alt_names") or ([info["common_name"]] if info.get("common_name") else [])
     result["name_matches_cert"] = (cert_covers_name(name, match_names)

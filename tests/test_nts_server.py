@@ -188,8 +188,9 @@ class NtsServerInsightTest(unittest.TestCase):
         self.assertEqual(self.levels(self.ok(key_readable=False)), {"nts_server_files": "warn"})
 
     def test_expiry(self):
-        self.assertEqual(self.levels(self.ok(days_left=13.5)), {"nts_cert_expiring": "warn"})
-        self.assertEqual(self.levels(self.ok(days_left=14.0)), {})
+        # 1.13: Schwelle 21 statt 14 Tage
+        self.assertEqual(self.levels(self.ok(days_left=20.5)), {"nts_cert_expiring": "warn"})
+        self.assertEqual(self.levels(self.ok(days_left=21.0)), {})
         self.assertEqual(self.levels(self.ok(days_left=-2.0)), {"nts_cert_expired": "crit"})
 
     def test_part_of_build(self):
