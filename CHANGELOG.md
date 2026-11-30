@@ -6,6 +6,31 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.12.1] – 2026-11-30
+
+Schwerpunkt: weniger Fehlalarme der GNSS-Erkennung bei schwachem Empfang. Ohne freie Himmelssicht meldete
+die Positionsprüfung gelegentlich „Position gesprungen“, obwohl nur Mehrwegeempfang die Position verschob.
+Gute Empfänger behalten die bisherige Empfindlichkeit.
+
+### Behoben
+- **GNSS-Erkennung: strengere Positionsprüfung bei schwachem Empfang.** Ohne freie Himmelssicht lösten kurze
+  Mehrwege-Phasen (5 Satelliten, HDOP 3–4, Position 150–230 m daneben) Fehlalarme „Position gesprungen“
+  aus. Die Erkennung stuft den Empfang jetzt über die letzten 3 Stunden ein (nur im Arbeitsspeicher). Bei
+  schwachem Empfang zählen nur Fixe mit mindestens 6 Satelliten und HDOP höchstens 2, und ein Sprung muss
+  mindestens 120 s anhalten. Ein guter Empfänger behält die bisherigen Werte. Die Einstufung hat eine
+  Hysterese und bleibt während eines Positionsbefunds eingefroren: Ein Spoofer mit sauberem Signal fällt
+  nach etwa 2 Minuten auf. Die Einstufung steht auf der GPS-Seite und in `/api/gnss`
+  (`position.reception`, `position.strict`).
+  - Die Empfangsgüte wird nur über den Median der genutzten Satelliten (< 7) und den Median-HDOP (> 2) der
+    letzten 3 h eingestuft. Fix-Verluste und 3D-Anteil zählen nicht, weil sie sich durch Jamming erzeugen
+    lassen.
+  - Die Referenzposition lernt weiter mit 5 Satelliten / HDOP 4. Ein Empfänger, der seit dem Start schon
+    „normal“ war, behält nach einer Herabstufung die Geometrie 5 / 4 (nur 120 s statt 50 s).
+  - Die Hysterese ist symmetrisch: auf „schwach“ nach 1 h am Stück, zurück nach 30 min am Stück nicht
+    schwach. Bei einem Positionsbefund, einem starken Signal oder einem C/N0-Einbruch ist die Einstufung
+    eingefroren.
+  - Neu in `/api/gnss`: `position.strict_geometry` (Boolean).
+
 ## [1.12.0] – 2026-11-24
 
 Schwerpunkt: Zuverlässigkeit. Automatische Neustarts von chronyd gehen jetzt über einen gemeinsamen
@@ -2172,6 +2197,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.12.1]: https://github.com/mgc20/ntp-gui/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/mgc20/ntp-gui/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/mgc20/ntp-gui/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/mgc20/ntp-gui/compare/v1.9.0...v1.10.0
