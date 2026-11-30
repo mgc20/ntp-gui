@@ -223,6 +223,10 @@ STATE_FORMAT = 2              # 1.9–1.11 speicherten den Zustand ohne Hülle u
 # Stromausfall die Quelle ihr „gemeldet“ vergessen, während der Kanal den Betreff noch offen hält – dann
 # käme nie „behoben“, und jeder spätere Ausfall gälte als „schon gemeldet“.
 ROUTER_STATE_MAX_AGE = STATE_MAX_AGE - 3 * STATE_REFRESH
+# Nach einem Neustart übernommene offene Betreffe warten so lange auf eine erneute Problem-Meldung ihrer
+# Quelle. Kommt keine (die Quelle übernimmt einen gesunden Ausgangszustand ohne „behoben“), wird der Betreff
+# still geschlossen – sonst gälte jeder spätere Ausfall desselben Betreffs als „schon gemeldet“.
+ROUTER_RESTORE_GRACE = 3600.0
 TARGET_KEY = "target_key"     # notify_meta: lokaler Zufallsschlüssel für die Ziel-Kennungen (target_id)
 
 
@@ -856,7 +860,8 @@ class ChannelRouter:
     def import_state(self, saved: Any) -> int:
         """Gesicherten Zustand übernehmen (nach einem Neustart). Unbrauchbare Einträge werden übersprungen.
         Eine Sperrzeit läuft in Uhrzeit weiter; liegt ihr Beginn in der Zukunft (Uhr gestellt), gilt sie ab
-        jetzt."""
+        jetzt. Offene Betreffe bleiben ROUTER_RESTORE_GRACE lang offen; meldet ihre Quelle das Problem bis
+        dahin nicht erneut, schließt tick() sie still."""
         if not isinstance(saved, dict):
             return 0
         clock, wall = self.clock(), self.wall()
@@ -875,6 +880,8 @@ class ChannelRouter:
                 "sent_level": _lvl(item.get("sent_level")),
                 "resolved_sent": item.get("resolved_sent") is True,
             }
+            if self.state[key]["open_since"] is not None:
+                self.state[key]["restored_until"] = clock + ROUTER_RESTORE_GRACE
             count += 1
         return count
 
@@ -936,6 +943,8 @@ class ChannelRouter:
                 st["resolved_sent"] = True
             st.update(open_since=None, notified=None, pending=None, suppressed=0)
             return out
+        if problem:
+            st.pop("restored_until", None)  # Quelle meldet das Problem weiter: übernommener Betreff bleibt offen
         if not self._matches(event, ignore_level=forced):
             return []
         window = self._window()
@@ -982,6 +991,14 @@ class ChannelRouter:
         out = []
         window = self._window()
         for st in self.state.values():
+            restored = st.get("restored_until")
+            if restored is not None and now >= restored:
+                # Nach einem Neustart übernommen, ohne dass die Quelle das Problem erneut gemeldet hat: still
+                # schließen (die Quelle meldet für einen gesunden Ausgangszustand kein „behoben“).
+                del st["restored_until"]
+                if st["open_since"] is not None:
+                    st.update(open_since=None, notified=None, pending=None, suppressed=0)
+                continue
             pending = st["pending"]
             if pending is None or st["open_since"] is None:
                 continue

@@ -171,6 +171,44 @@ class RouterImportTest(unittest.TestCase):
         out = router.tick()
         self.assertIn("besteht seit 0 s", out[0]["title"])
 
+    def _restored(self, now):
+        """Betreff vor dem Neustart offen und gemeldet; neuer Router mit verstellbarer Uhr."""
+        before = notify.ChannelRouter(self.CHANNEL, clock=lambda: 10.0, wall=lambda: 1000.0)
+        out = before.offer({"id": 1, "t": 1000.0, "kind": "service", "level": "warn",
+                            "title": "chronyd nicht erreichbar", "data": {"subject": "chronyd"}})
+        self.assertEqual(len(out), 1)
+        router = notify.ChannelRouter(self.CHANNEL, clock=lambda: now[0], wall=lambda: 1000.0 + now[0])
+        router.import_state(before.export_state())
+        return router
+
+    def outage(self, eid):
+        return {"id": eid, "t": 1000.0 + eid, "kind": "service", "level": "warn",
+                "title": "chronyd nicht erreichbar", "data": {"subject": "chronyd"}}
+
+    def test_restored_subject_without_new_problem_closes_quietly(self):
+        """Nach dem Neustart meldet die Quelle den gesunden Ausgangszustand nicht: Der übernommene Betreff
+        wird nach der Frist still geschlossen, ein späterer Ausfall geht wieder hinaus."""
+        now = [100.0]
+        router = self._restored(now)
+        self.assertEqual(router.tick(), [])
+        now[0] += notify.ROUTER_RESTORE_GRACE + 1
+        self.assertEqual(router.tick(), [])                           # still: kein „behoben“
+        self.assertNotIn("service:chronyd", router.state)
+        now[0] += 600
+        out = router.offer(self.outage(5))
+        self.assertEqual([m["title"] for m in out], ["chronyd nicht erreichbar"])
+
+    def test_restored_subject_reported_again_stays_open(self):
+        """Meldet die Quelle das Problem innerhalb der Frist erneut, bleibt es offen – ohne doppelte Meldung."""
+        now = [100.0]
+        router = self._restored(now)
+        self.assertEqual(router.offer(self.outage(2)), [])
+        now[0] += notify.ROUTER_RESTORE_GRACE + 1
+        self.assertEqual(router.tick(), [])
+        self.assertIsNotNone(router.state["service:chronyd"]["open_since"])
+        self.assertEqual(router.offer(self.outage(3)), [])            # weiter „schon gemeldet“
+        self.assertNotIn("restored_until", router.export_state()["service:chronyd"])
+
 
 def ev_wait(notifier, count, captured, timeout=10.0):
     end = time.monotonic() + timeout

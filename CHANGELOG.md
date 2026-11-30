@@ -30,6 +30,16 @@ Gute Empfänger behalten die bisherige Empfindlichkeit.
     schwach. Bei einem Positionsbefund, einem starken Signal oder einem C/N0-Einbruch ist die Einstufung
     eingefroren.
   - Neu in `/api/gnss`: `position.strict_geometry` (Boolean).
+- **Benachrichtigungen nach einem Neustart.** Ein Problem, das vor dem Neustart offen und gemeldet war und
+  sich bis zum Start erledigt hatte, blieb in den Kanälen offen, weil die Quelle für einen gesunden
+  Ausgangszustand kein „behoben“ meldet. Ein späterer Ausfall desselben Betreffs galt dann als „schon
+  gemeldet“ und ging nicht hinaus. Übernommene offene Betreffe werden jetzt nach einer Stunde still
+  geschlossen, wenn ihre Quelle das Problem bis dahin nicht erneut meldet; meldet sie es erneut, bleibt es
+  ohne doppelte Meldung offen.
+- **Rechte beim Start.** Das Laufzeitverzeichnis von chronyd wird beim Start geleert und neu angelegt; nur
+  das Verzeichnis selbst geht an den Benutzer von chronyd (0770). Protokoll- und Datenverzeichnis von
+  chronyd übernimmt der Supervisor wie das Datenverzeichnis des Dashboards über `rootsafe.py`: ohne Links zu
+  folgen, Dateien mit mehreren Namen (Hardlinks) bleiben unverändert und werden im Protokoll genannt.
 
 ## [1.12.0] – 2026-11-24
 
