@@ -7,6 +7,11 @@ rotate() lässt sich jederzeit eine neue ziehen – dann ist die Instanz für
 spätere, freiwillige Gemeinschaftsfunktionen nicht mehr mit früheren Daten
 verknüpfbar. Sie wird nur unter /api/v1/instance angezeigt und verlässt die
 Instanz nie von selbst.
+
+Ist DATA_DIR nicht beschreibbar, gilt eine nur im Speicher gehaltene Kennung für
+diesen Lauf. rotate() ersetzt sie dann ebenfalls nur im Speicher. Liegt dagegen
+schon eine gültige Kennung auf der Festplatte, scheitert rotate() mit RotateError,
+wenn die neue nicht geschrieben werden kann – die bisherige bliebe sonst aktiv.
 """
 
 from __future__ import annotations
@@ -21,7 +26,13 @@ import settings
 
 FILE_NAME = "instance-id"
 _LOCK = threading.Lock()
-_MEMORY: dict[str, str] = {}  # nur, wenn DATA_DIR nicht schreibbar ist
+# Nur, wenn DATA_DIR nicht schreibbar ist: {"id": Kennung, "since": Unix-Zeit der Erzeugung}.
+_MEMORY: dict = {}
+_MAX_READ = 4096
+
+
+class RotateError(Exception):
+    """Die neue Kennung ließ sich nicht speichern; die bisherige gespeicherte bleibt gültig."""
 
 
 def _path() -> str:
@@ -33,6 +44,24 @@ def _valid(text: str) -> bool:
         return str(uuid.UUID(text)) == text and uuid.UUID(text).version == 4
     except (ValueError, TypeError):
         return False
+
+
+def _read() -> str | None:
+    """Die gespeicherte Kennung oder None (fehlt, unlesbar, kein UTF-8, keine UUID4)."""
+    try:
+        with open(_path(), "rb") as handle:
+            raw = handle.read(_MAX_READ)
+        value = raw.decode("utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return value if _valid(value) else None
+
+
+def _stored_since(fallback: int) -> int:
+    try:
+        return int(os.stat(_path()).st_mtime)
+    except OSError:
+        return fallback
 
 
 def _write(value: str) -> None:
@@ -49,38 +78,55 @@ def _write(value: str) -> None:
             os.unlink(tmp)
 
 
+def _current() -> tuple[str, int]:
+    """(Kennung, Zeitpunkt der Erzeugung); erzeugt bei Bedarf eine neue. Nur unter _LOCK aufrufen."""
+    stored = _read()
+    if stored:
+        return stored, _stored_since(int(time.time()))
+    if _MEMORY.get("id"):
+        return _MEMORY["id"], _MEMORY["since"]
+    value, now = str(uuid.uuid4()), int(time.time())
+    try:
+        _write(value)
+    except OSError:
+        _MEMORY.update(id=value, since=now)
+        return value, now
+    return value, _stored_since(now)
+
+
 def get() -> str:
     """Die Kennung; beim ersten Aufruf erzeugt. Ohne schreibbares Volume: nur für diesen Lauf."""
     with _LOCK:
-        try:
-            with open(_path(), encoding="utf-8") as handle:
-                value = handle.read().strip()
-            if _valid(value):
-                return value
-        except OSError:
-            pass
-        if _MEMORY.get("id"):
-            return _MEMORY["id"]
-        value = str(uuid.uuid4())
-        try:
-            _write(value)
-        except OSError:
-            _MEMORY["id"] = _MEMORY.get("id") or value
-            return _MEMORY["id"]
-        return value
+        return _current()[0]
 
 
 def rotate() -> str:
-    """Zieht eine neue Kennung. Die alte ist danach nirgends mehr gespeichert."""
+    """Zieht eine neue Kennung. Die alte ist danach nirgends mehr gespeichert.
+
+    Liegt eine gültige Kennung auf der Festplatte und lässt sich die neue nicht schreiben,
+    wirft das RotateError: Die bisherige bleibt dann unverändert aktiv, und es entsteht kein
+    Ereignis. War die Kennung bisher nur im Speicher (DATA_DIR nicht beschreibbar), gilt
+    die neue ebenso nur für diesen Lauf."""
     with _LOCK:
+        persisted = _read() is not None
         value = str(uuid.uuid4())
         try:
             _write(value)
-        except OSError:
-            _MEMORY["id"] = value
+        except OSError as exc:
+            if persisted:
+                # Nur Art und Ursache ins Log, ohne Pfad (str(exc) enthielte den Dateinamen).
+                print(f"[instance] Neue Kennung nicht gespeichert: {type(exc).__name__}: "
+                      f"{exc.strerror or 'unbekannte Ursache'}", flush=True)
+                raise RotateError("Neue Instanz-Kennung nicht gespeichert (Details im Log). "
+                                  "Die bisherige Kennung bleibt gültig.") from exc
+            _MEMORY.update(id=value, since=int(time.time()))
+            detail = {"note": "Nur für diesen Lauf: Das Datenverzeichnis ist nicht beschreibbar."}
+        else:
+            _MEMORY.clear()
+            detail = None
     try:
         import events
-        events.emit("settings", "info", "Instanz-Kennung neu erzeugt", None)
+        events.emit("settings", "info", "Instanz-Kennung neu erzeugt", detail)
     except Exception:
         pass
     return value
@@ -88,14 +134,8 @@ def rotate() -> str:
 
 def info() -> dict:
     """Für /api/v1/instance."""
-    created = None
-    try:
-        created = int(os.stat(_path()).st_mtime)
-    except OSError:
-        pass
-    value = get()
-    if created is None:
-        created = int(time.time())
+    with _LOCK:
+        value, created = _current()
     return {"instance_id": value, "since": created,
             "note": "Zufällige Kennung, nicht aus der Hardware abgeleitet. Sie verlässt die "
                     "Instanz nie von selbst und lässt sich jederzeit neu erzeugen."}

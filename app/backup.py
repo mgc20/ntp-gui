@@ -63,6 +63,7 @@ Nur Standardbibliothek. Nichts geht hinaus: Die Sicherung ist ein Download.
 from __future__ import annotations
 
 import contextlib
+import errno
 import gzip
 import hashlib
 import io
@@ -73,6 +74,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import threading
@@ -83,9 +85,11 @@ from pathlib import PurePosixPath
 from typing import Any, Callable, Iterable
 
 import egress
+import events
 import history
 import settings
 import store
+import textsafe
 
 FORMAT = "ntp-gui-sicherung"
 FORMAT_VERSION = 1
@@ -143,10 +147,21 @@ BACKUP_DIR = "sicherungen"               # unter DATA_DIR
 STAGING_DIR = ".wiederherstellen"        # unter DATA_DIR, privat (0700)
 AUTO_PREFIX = "vor-wiederherstellung-"
 NIGHTLY_PREFIX = "nacht-"
+UPDATE_PREFIX = "vor-update-"            # 1.13: Ordner mit Kopie von settings.json und ntp-gui.db vor einem Update
 KEEP_AUTO = 5
 KEEP_NIGHTLY = 7
+KEEP_UPDATE = 3
 NIGHTLY_HOUR = 3                         # Ortszeit des Servers
-_STORED_RE = re.compile(r"^(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?\.tar\.gz\Z")
+_UPDATE_VERSION = r"(?:[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:[-+][0-9A-Za-z.]{1,20})?|unbekannt)"
+_UPDATE_RE = re.compile(r"^vor-update-(?P<version>" + _UPDATE_VERSION + r")-(?P<stamp>\d{8}-\d{6})\Z")
+# Archive vor einer Wiederherstellung und nachts: <Präfix><Datum>[-<Uhrzeit>][-n<laufende Nummer>].tar.gz.
+# Die Nummer (seit 1.13) macht den Namen eindeutig und gibt die Reihenfolge fürs Rotieren vor; Namen ohne
+# Nummer (ältere Versionen, auch nach einem Downgrade) ordnet die Rotation nach ihrer Änderungszeit zwischen die
+# nummerierten ein; sie bleiben lesbar. Nummern über _ORDER_MAX gelten wie Namen ohne Nummer.
+_LOCAL_RE = re.compile(r"^(?P<prefix>vor-wiederherstellung-|nacht-)(?P<stamp>\d{8}(?:-\d{6})?)"
+                       r"(?:-n(?P<order>[1-9]\d{0,9}))?\.tar\.gz\Z")
+_STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?(?:-n[1-9]\d{0,9})?\.tar\.gz"
+                        r"|vor-update-" + _UPDATE_VERSION + r"-\d{8}-\d{6})\Z")
 
 # Einstellungen, die Geheimnisse enthalten können – nie sichern: DoH-Pfad, DoT-Name und feste Adressen
 # tragen bei NextDNS die persönliche Konto-Kennung (<id>.dns.nextdns.io). Beim Wiederherstellen bleibt
@@ -191,7 +206,7 @@ _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "ro
                          "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z"})
 _SAMPLE_GPS = frozenset({"used", "seen", "hdop", "snr", "mode", "cn4"})
 _SAMPLE_PTP = frozenset({"offset_ns", "delay_ns", "freq_ppb", "rms_ns"})
-_SAMPLE_SOURCE = frozenset({"o", "s", "k", "j"})
+_SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n"})  # 1.13: „n“ = ohne Messung
 _SAMPLE_Z = frozenset({"g", "w", "c", "h"})
 _SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z}
 
@@ -736,29 +751,113 @@ def backup_dir() -> str:
     return os.path.join(settings.DATA_DIR, BACKUP_DIR)
 
 
-def _rotate(prefix: str, keep: int) -> None:
+_SAVE_LOCK = threading.Lock()
+
+
+def _local_order(name: str) -> tuple[int, str, str]:
+    """Rotationsreihenfolge eines Archivs: laufende Nummer (0 ohne oder über _ORDER_MAX), dann Zeit im Namen."""
+    match = _LOCAL_RE.match(name)
+    order = int(match.group("order") or 0) if match else 0
+    return (order if order <= _ORDER_MAX else 0), match.group("stamp") if match else "", name
+
+
+def _mtime(name: str) -> float:
     try:
-        names = sorted(n for n in os.listdir(backup_dir()) if n.startswith(prefix) and _STORED_RE.match(n))
+        return os.lstat(os.path.join(backup_dir(), name)).st_mtime
     except OSError:
-        return
-    for name in names[:-keep] if keep > 0 else names:
+        return 0.0
+
+
+def _local_names(prefix: str) -> list[str]:
+    """Archive mit diesem Präfix, älteste zuerst – nach laufender Nummer, nicht nach der Uhrzeit im Namen.
+    Ein Name ohne Nummer steht hinter allen nummerierten, die vor ihm geändert wurden (Downgrade und zurück).
+    Liegt seine Änderungszeit in der Zukunft (Uhr stand vor), taugt sie nicht zur Einordnung: Er gilt dann
+    als ältestes Archiv, statt jede neue Sicherung zu überholen und nie rotiert zu werden."""
+    try:
+        names = [n for n in os.listdir(backup_dir()) if (m := _LOCAL_RE.match(n)) and m.group("prefix") == prefix]
+    except OSError:
+        return []
+    keys = {n: _local_order(n) for n in names}
+    now = time.time()
+    numbered = [(_mtime(n), keys[n][0]) for n in names if keys[n][0]]
+    for name in names:
+        order, stamp, _ = keys[name]
+        if not order:
+            mtime = _mtime(name)
+            order = 0 if mtime > now else max((o for t, o in numbered if t <= mtime), default=0)
+            keys[name] = (order, 1, stamp, name)
+        else:
+            keys[name] = (order, 0, stamp, name)
+    return sorted(names, key=keys.__getitem__)
+
+
+def _next_serial(prefix: str) -> int:
+    return min(max((_local_order(n)[0] for n in _local_names(prefix)), default=0) + 1, _ORDER_MAX)
+
+
+def _rotate(prefix: str, keep: int, current: str | None = None) -> None:
+    """Ältere über keep hinaus weg; current (gerade angelegt) bleibt immer, auch nach einem Rücksprung der Uhr."""
+    names = [n for n in _local_names(prefix) if n != current]
+    keep_others = max(keep - (1 if current else 0), 0)
+    for name in names[:-keep_others] if keep_others > 0 else names:
         with contextlib.suppress(OSError):
             os.unlink(os.path.join(backup_dir(), name))
 
 
+def _publish(tmp: str, folder: str, base: str, serial: int) -> str:
+    """tmp unter <base>-n<Nummer>.tar.gz ablegen, ohne eine vorhandene Datei zu überschreiben: harter Link
+    (schlägt bei einem vorhandenen Namen fehl); wo das Dateisystem keine Links kennt, den Namen mit O_EXCL
+    belegen und dann ersetzen. Ist die Nummer vergeben, die nächste."""
+    for _ in range(1000):
+        name = f"{base}-n{serial}.tar.gz"
+        dest = os.path.join(folder, name)
+        try:
+            os.link(tmp, dest)
+            return name
+        except FileExistsError:
+            pass
+        except OSError:
+            try:
+                os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            except FileExistsError:
+                pass
+            else:
+                try:
+                    os.replace(tmp, dest)
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        os.unlink(dest)
+                    raise
+                return name
+        if serial >= _ORDER_MAX:
+            break
+        serial += 1
+    raise OSError(errno.EEXIST, "Name schon vergeben")
+
+
 def save_local(prefix: str, keep: int, version: str = "", now: float | None = None) -> str:
-    """Sicherung nach DATA_DIR/sicherungen/<prefix><Zeit>.tar.gz; ältere über keep hinaus weg."""
+    """Sicherung nach DATA_DIR/sicherungen/<prefix><Zeit>-n<Nummer>.tar.gz; ältere (nach laufender Nummer)
+    über keep hinaus weg, die gerade angelegte bleibt. Nachts nur das Datum als Zeit (nightly_due)."""
     now = time.time() if now is None else now
     stamp = time.strftime("%Y%m%d" if prefix == NIGHTLY_PREFIX else "%Y%m%d-%H%M%S", time.localtime(now))
-    name = f"{prefix}{stamp}.tar.gz"
-    os.makedirs(backup_dir(), mode=0o700, exist_ok=True)
-    create(os.path.join(backup_dir(), name), version)
-    _rotate(prefix, keep)
+    folder = backup_dir()
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    with _SAVE_LOCK:
+        fd, tmp = tempfile.mkstemp(prefix=".sicherung-neu-", suffix=".tar.gz", dir=folder)
+        os.close(fd)
+        try:
+            create(tmp, version)
+            name = _publish(tmp, folder, f"{prefix}{stamp}", _next_serial(prefix))
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+        _rotate(prefix, keep, current=name)
     return name
 
 
 def stored() -> list[dict]:
-    """Gespeicherte Sicherungen, neueste zuerst."""
+    """Gespeicherte Sicherungen, neueste zuerst. „update“ (1.13) ist ein Ordner vor-update-<alt>-<Zeit> mit den
+    rohen Dateien – nur im Datenverzeichnis, nicht zum Herunterladen (enthält Geheimnisse und Position)."""
     out = []
     try:
         names = os.listdir(backup_dir())
@@ -769,20 +868,203 @@ def stored() -> list[dict]:
             continue
         path = os.path.join(backup_dir(), name)
         try:
-            stat = os.stat(path)
+            info = os.lstat(path)
         except OSError:
             continue
-        out.append({"name": name, "size": stat.st_size, "t": stat.st_mtime,
-                    "kind": "nightly" if name.startswith(NIGHTLY_PREFIX) else "auto"})
+        match = _UPDATE_RE.match(name)
+        if match:
+            if not os.path.isdir(path) or os.path.islink(path):
+                continue
+            out.append({"name": name, "size": _folder_size(path), "t": info.st_mtime, "kind": "update",
+                        "from_version": match.group("version"), "download": False})
+            continue
+        if not info.st_size:
+            continue   # Platzhalter beim Ablegen ohne harte Links, noch nicht gefüllt
+        out.append({"name": name, "size": info.st_size, "t": info.st_mtime,
+                    "kind": "nightly" if name.startswith(NIGHTLY_PREFIX) else "auto", "download": True})
     return sorted(out, key=lambda item: item["t"], reverse=True)
 
 
 def stored_path(name: str) -> str | None:
-    """Pfad einer gespeicherten Sicherung – nur Namen nach festem Muster, nie ein Pfad aus der Anfrage."""
-    if not isinstance(name, str) or not _STORED_RE.match(name):
+    """Pfad einer gespeicherten Sicherung – nur Namen nach festem Muster, nie ein Pfad aus der Anfrage.
+    Ordner vor einem Update gibt es hier nie: Sie enthalten die rohen Dateien samt Geheimnissen."""
+    if not isinstance(name, str) or not _STORED_RE.match(name) or _UPDATE_RE.match(name):
         return None
     path = os.path.join(backup_dir(), name)
-    return path if os.path.isfile(path) and not os.path.islink(path) else None
+    return path if os.path.isfile(path) and not os.path.islink(path) and os.path.getsize(path) else None
+
+
+def _folder_size(path: str) -> int:
+    total = 0
+    with contextlib.suppress(OSError):
+        for entry in os.scandir(path):
+            with contextlib.suppress(OSError):
+                if entry.is_file(follow_symlinks=False):
+                    total += entry.stat(follow_symlinks=False).st_size
+    return total
+
+
+# ---------------------------------------------------------------------------
+# Sicherung vor einem Update (1.13): rohe Kopie, günstig, vor jeder Migration
+# ---------------------------------------------------------------------------
+# Beim Start mit einer anderen Version als beim letzten Lauf (versionwatch.py) – noch bevor Einstellungen
+# und Datenbank migriert werden. Kein gefilterter Abzug wie create(), sondern eine Kopie: settings.json
+# unverändert und ntp-gui.db über die Backup-API von SQLite (konsistent, samt WAL). Das ist schnell und
+# genau der Stand, den die alte Version zurück braucht. Weil die Kopie Geheimnisse (Passwort-Hash,
+# API-Schlüssel-Hashes, Kanal-Tokens) und die gespeicherte GPS-Position enthalten kann, bleibt sie im
+# Datenverzeichnis (0700/0600) und lässt sich nicht herunterladen; zurückspielen beschreibt die README.
+#
+# Reihenfolge: Jeder Ordner bekommt eine laufende Nummer (Datei UPDATE_ORDER, höchste vorhandene + 1).
+# Danach – nicht nach der Uhrzeit im Namen – rotiert _rotate_update: Beim Start eines Zeitservers kann die
+# Systemuhr falsch gehen (Pi ohne RTC, falsche RTC), und eine Sicherung mit falschem Datum soll weder die
+# gerade angelegte noch eine echte ältere verdrängen. Die gerade angelegte wird nie gelöscht.
+
+UPDATE_SETTINGS = "settings.json"
+UPDATE_ORDER = "reihenfolge.txt"
+UPDATE_TMP_PREFIX = ".vor-update-"
+_ORDER_MAX = 10 ** 9
+
+
+def update_label(version: Any) -> str:
+    text = str(version or "")
+    return text if _VERSION_RE.fullmatch(text) else "unbekannt"
+
+
+def _copy_regular(source: str, dest: str) -> bool:
+    """Reguläre Datei kopieren, ohne einem Link zu folgen. False, wenn es sie nicht gibt."""
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return False
+    with os.fdopen(fd, "rb") as src:
+        if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "keine reguläre Datei")
+        out = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(out, "wb") as dst:
+            shutil.copyfileobj(src, dst, CHUNK)
+    return True
+
+
+def regular_file(path: str) -> bool:
+    """True für eine reguläre Datei, False, wenn es nichts gibt; wirft bei einem Link oder etwas anderem
+    (wie O_NOFOLLOW in _copy_regular: einem Link wird nicht gefolgt)."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    if stat.S_ISLNK(mode):
+        raise OSError(errno.ELOOP, "Link statt Datei")
+    if not stat.S_ISREG(mode):
+        raise OSError(errno.EINVAL, "keine reguläre Datei")
+    return True
+
+
+def _copy_db(source: str, dest: str) -> bool:
+    """Datenbank über die Backup-API kopieren (liest nur). False, wenn es keine gibt; wirft bei einem Link."""
+    if not regular_file(source):
+        return False
+    try:
+        src = sqlite3.connect(f"file:{urllib.parse.quote(source)}?mode=ro", uri=True, timeout=10.0)
+        src.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except sqlite3.Error:
+        # Einziger bekannter Fall: WAL-Datenbank mit -wal, aber ohne -shm (nach einem harten Abbruch). Die lässt
+        # sich nicht nur lesend öffnen; sqlite muss -shm anlegen. Das Datenverzeichnis gehört dem Webdienst
+        # (ohne root), und die Migration direkt danach öffnet die Datei ohnehin beschreibbar. Sonst: Fehler.
+        if not (regular_file(source + "-wal") and not os.path.lexists(source + "-shm")):
+            raise
+        src = sqlite3.connect(f"file:{urllib.parse.quote(source)}", uri=True, timeout=10.0)
+    try:
+        dst = sqlite3.connect(dest)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    os.chmod(dest, 0o600)
+    return True
+
+
+def update_order(name: str) -> int:
+    """Laufende Nummer eines Ordners vor einem Update; 0 ohne (gilt dann als älter als jede nummerierte)."""
+    path = os.path.join(backup_dir(), name, UPDATE_ORDER)
+    try:
+        if os.path.islink(path):
+            return 0
+        with open(path, encoding="ascii") as handle:
+            text = handle.read(16).strip()
+    except (OSError, ValueError):
+        return 0
+    return int(text) if text.isdigit() and 0 < int(text) <= _ORDER_MAX else 0
+
+
+def _update_names() -> list[str]:
+    """Ordner vor einem Update, älteste zuerst (laufende Nummer, dann Zeit im Namen)."""
+    try:
+        names = [n for n in os.listdir(backup_dir()) if _UPDATE_RE.match(n)]
+    except OSError:
+        return []
+    names.sort(key=lambda n: (update_order(n), _UPDATE_RE.match(n).group("stamp"), n))
+    return names
+
+
+def _rotate_update(keep: int, current: str | None = None) -> None:
+    names = [n for n in _update_names() if n != current]
+    keep_others = max(keep - (1 if current else 0), 0)
+    for name in names[:-keep_others] if keep_others > 0 else names:
+        path = os.path.join(backup_dir(), name)
+        with contextlib.suppress(OSError):
+            if os.path.islink(path) or not os.path.isdir(path):
+                os.unlink(path)
+            else:
+                shutil.rmtree(path)
+
+
+def _cleanup_update_tmp() -> None:
+    with contextlib.suppress(OSError):
+        for name in os.listdir(backup_dir()):
+            if name.startswith(UPDATE_TMP_PREFIX):
+                shutil.rmtree(os.path.join(backup_dir(), name), ignore_errors=True)
+
+
+def save_update(old_version: Any, now: float | None = None, keep: int = KEEP_UPDATE) -> str:
+    """Ordner sicherungen/vor-update-<alt>-<Zeit>/ mit settings.json, ntp-gui.db und der laufenden Nummer;
+    ältere (nach laufender Nummer, nicht nach Uhrzeit) über keep hinaus weg. Gibt den Namen zurück, wirft bei Fehlern (der Aufrufer protokolliert und zeigt einen Hinweis)."""
+    now = time.time() if now is None else now
+    folder = backup_dir()
+    if os.path.lexists(folder) and not os.path.isdir(folder):
+        raise NotADirectoryError(errno.ENOTDIR, "kein Ordner")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    _cleanup_update_tmp()
+    db = store.path()
+    need = 0
+    for path in (settings.SETTINGS_FILE, db, db + "-wal"):
+        with contextlib.suppress(OSError):
+            need += os.path.getsize(path)
+    if shutil.disk_usage(folder).free < need + DISK_RESERVE:
+        raise OSError(errno.ENOSPC, "zu wenig Platz")
+    label = update_label(old_version)
+    for step in range(60):
+        name = f"{UPDATE_PREFIX}{label}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(now + step))}"
+        if not os.path.lexists(os.path.join(folder, name)):
+            break
+    else:
+        raise OSError(errno.EEXIST, "Name schon vergeben")
+    order = min(max((update_order(n) for n in _update_names()), default=0) + 1, _ORDER_MAX)
+    work = tempfile.mkdtemp(prefix=UPDATE_TMP_PREFIX, dir=folder)
+    try:
+        os.chmod(work, 0o700)
+        _copy_regular(settings.SETTINGS_FILE, os.path.join(work, UPDATE_SETTINGS))
+        _copy_db(db, os.path.join(work, store.DB_NAME))
+        with open(os.path.join(work, UPDATE_ORDER), "w", encoding="ascii") as handle:
+            handle.write(f"{order}\n")
+        os.chmod(os.path.join(work, UPDATE_ORDER), 0o600)
+        os.rename(work, os.path.join(folder, name))
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    _rotate_update(keep, current=name)   # die gerade angelegte bleibt immer
+    return name
 
 
 def nightly_due(enabled: bool, now: float | None = None) -> bool:
@@ -792,24 +1074,144 @@ def nightly_due(enabled: bool, now: float | None = None) -> bool:
     local = time.localtime(now)
     if local.tm_hour != NIGHTLY_HOUR:
         return False
-    name = time.strftime(f"{NIGHTLY_PREFIX}%Y%m%d.tar.gz", local)
-    return not os.path.exists(os.path.join(backup_dir(), name))
+    day = time.strftime("%Y%m%d", local)
+    return not any(_LOCAL_RE.match(n).group("stamp")[:8] == day and stored_path(n)
+                   for n in _local_names(NIGHTLY_PREFIX))
 
 
 # Ausgang des letzten nächtlichen Versuchs seit dem Start (für /metrics): Wanduhr und ob er gelang.
 NIGHTLY_RESULT: dict[str, Any] = {"t": None, "ok": None}
+# 1.13: Ereignis backup/warn bei Fehlschlag, backup/info „behoben“ beim nächsten Erfolg. Fehlertext ohne Pfad.
+NIGHTLY_FAILED_STATE: dict[str, Any] = {"loaded": False, "failed": False, "error": None, "t": None}
+NIGHTLY_STALE_SECONDS = 48 * 3600       # Hinweis, wenn die jüngste nächtliche Sicherung älter ist
+NIGHTLY_WARN_AGAIN = 20 * 3600          # mehrere Versuche in derselben Nacht ergeben ein Ereignis
+# Seit wann (time.monotonic) der Schalter in diesem Prozess eingeschaltet gesehen wird – Schonfrist für den
+# Hinweis „älter als 48 h“: Nach dem Einschalten (oder Wiedereinschalten) kommt die erste Sicherung erst
+# in der nächsten Nacht. Monoton, damit ein Stellen der Wanduhr die Frist nicht verkürzt.
+_ENABLED_SINCE: dict[str, float | None] = {"mono": None}
+
+
+def note_enabled(enabled: bool, mono: float | None = None) -> None:
+    """Schalterstand merken (aus nightly_runner und insights); beim Einschalten beginnt die Schonfrist."""
+    if not enabled:
+        _ENABLED_SINCE["mono"] = None
+    elif _ENABLED_SINCE["mono"] is None:
+        _ENABLED_SINCE["mono"] = time.monotonic() if mono is None else mono
+
+_ERRNO_TEXT = {
+    errno.ENOSPC: "Datenträger voll", errno.EDQUOT: "Speicherkontingent erschöpft",
+    errno.EROFS: "Datenträger schreibgeschützt", errno.EACCES: "keine Schreibrechte",
+    errno.EPERM: "keine Schreibrechte", errno.EIO: "Ein-/Ausgabefehler des Datenträgers",
+    errno.ENOENT: "Ordner fehlt", errno.ENOTDIR: "Ordner für Sicherungen ist keiner",
+}
+
+
+def failure_text(exc: BaseException) -> str:
+    """Fehlertext für Ereignis, Hinweis und Benachrichtigung: Ursache ohne Dateinamen und ohne Pfade."""
+    if isinstance(exc, OSError) and exc.errno in _ERRNO_TEXT:
+        return _ERRNO_TEXT[exc.errno]
+    if isinstance(exc, sqlite3.Error):
+        # Der Datenbank-Abzug scheitert zuerst, wenn der Datenträger voll ist (SQLITE_FULL, „disk is full“).
+        code = getattr(exc, "sqlite_errorcode", None)
+        message = str(exc).lower()
+        if code == getattr(sqlite3, "SQLITE_FULL", 13) or "disk is full" in message:
+            return _ERRNO_TEXT[errno.ENOSPC]
+        if "readonly" in message or "read-only" in message:
+            return _ERRNO_TEXT[errno.EROFS]
+        if "disk i/o error" in message:
+            return _ERRNO_TEXT[errno.EIO]
+    if isinstance(exc, OSError):
+        raw = exc.strerror or type(exc).__name__
+    else:
+        raw = f"{type(exc).__name__}: {exc}"
+    for base in sorted({settings.DATA_DIR, backup_dir(), os.path.realpath(settings.DATA_DIR)}, key=len,
+                       reverse=True):
+        if base:   # auch Pfade mit Leerzeichen im Datenverzeichnis
+            raw = re.sub(re.escape(base) + r"[^\s'\":,;]*", "…", raw)
+    raw = re.sub(r"(?<![\w.])/[^\s'\":,;]+", "…", raw)   # übrige absolute Pfade
+    return textsafe.clean(raw, 160) or type(exc).__name__
+
+
+def _nightly_state(now: float) -> dict[str, Any]:
+    """Zustand „letzter nächtlicher Versuch fehlgeschlagen“ – nach einem Neustart aus dem Ereignisprotokoll."""
+    state = NIGHTLY_FAILED_STATE
+    if not state["loaded"]:
+        state["loaded"] = True
+        try:
+            rows = events.query(since=now - 30 * 86400, kinds=["backup"], limit=20)
+        except Exception:
+            rows = []
+        for event in rows:
+            data = event.get("data") if isinstance(event.get("data"), dict) else {}
+            if data.get("subject") != "nightly":
+                continue
+            if event.get("level") in ("warn", "crit"):
+                state.update(failed=True, error=data.get("error"), t=event.get("t"))
+            break
+    return state
 
 
 def nightly_attempt(version: str = "", now: float | None = None) -> bool:
     """Eine nächtliche Sicherung anlegen und den Ausgang merken. True bei Erfolg; wirft nie."""
+    wall = time.time()
+    state = _nightly_state(wall)
     try:
         save_local(NIGHTLY_PREFIX, KEEP_NIGHTLY, version, now=now)
     except Exception as exc:  # nie sterben
-        NIGHTLY_RESULT.update(t=time.time(), ok=False)
-        print(f"[backup] Nächtliche Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}", flush=True)
+        NIGHTLY_RESULT.update(t=wall, ok=False)
+        text = failure_text(exc)
+        print(f"[backup] Nächtliche Sicherung fehlgeschlagen: {text}", flush=True)
+        again = not state["failed"] or state["error"] != text or wall - (state["t"] or 0) >= NIGHTLY_WARN_AGAIN
+        state.update(failed=True, error=text)
+        if again:
+            state["t"] = wall
+            # remind: neue Ursache oder erneuter Fehlschlag geht trotz offenem Problem an die Kanäle.
+            events.emit("backup", "warn", f"Nächtliche Sicherung fehlgeschlagen: {text}",
+                        {"subject": "nightly", "error": text, "remind": True})
         return False
-    NIGHTLY_RESULT.update(t=time.time(), ok=True)
+    NIGHTLY_RESULT.update(t=wall, ok=True)
+    if state["failed"]:
+        state.update(failed=False, error=None, t=wall)
+        events.emit("backup", "info", "Nächtliche Sicherung wieder erfolgreich – behoben",
+                    {"subject": "nightly"})
     return True
+
+
+def insights(enabled: bool, now: float | None = None, mono: float | None = None) -> list[dict]:
+    """Hinweise für die Übersicht (nur mit eingeschaltetem Schalter): letzter Versuch fehlgeschlagen oder
+    die jüngste nächtliche Sicherung älter als 48 h. Ohne Pfad und ohne Dateinamen."""
+    mono = time.monotonic() if mono is None else mono
+    note_enabled(enabled, mono)
+    if not enabled:
+        return []
+    now = time.time() if now is None else now
+    state = _nightly_state(now)
+    if state["failed"]:
+        return [{"level": "warn", "key": "backup_nightly_failed", "action": "settings",
+                 "title": "Nächtliche Sicherung fehlgeschlagen",
+                 "text": f"Der letzte Versuch ist gescheitert ({state['error'] or 'Ursache unbekannt'}). Prüf den "
+                         "freien Platz und die Schreibrechte im Datenverzeichnis. ntp-gui versucht es in der "
+                         "nächsten Nacht erneut; eine Sicherung zum Herunterladen geht jederzeit unter "
+                         "System → Einstellungen → Sichern."}]
+    nightly = [item for item in stored() if item.get("kind") == "nightly"]
+    newest = nightly[0]["t"] if nightly else None
+    since = _ENABLED_SINCE["mono"]
+    if newest is None or now - newest > NIGHTLY_STALE_SECONDS:
+        # Gerade (wieder) eingeschaltet oder neu gestartet: Die nächste Sicherung kommt in der nächsten Nacht –
+        # erst warnen, wenn der Schalter seit 48 h eingeschaltet ist.
+        if since is None or mono - since < NIGHTLY_STALE_SECONDS:
+            return []
+    if newest is None:
+        age_text = "Es gibt noch keine nächtliche Sicherung"
+    elif now - newest > NIGHTLY_STALE_SECONDS:
+        age_text = f"Die letzte nächtliche Sicherung ist {int((now - newest) // 3600)} Stunden alt"
+    else:
+        return []
+    return [{"level": "warn", "key": "backup_nightly_stale", "action": "settings",
+             "title": "Letzte nächtliche Sicherung älter als 48 h",
+             "text": f"{age_text}, obwohl die nächtliche Sicherung eingeschaltet ist. Sie läuft gegen 3 Uhr "
+                     "(Ortszeit des Servers) – war der Server zu der Zeit aus, fällt sie aus. Läuft er durch, "
+                     "sieh im Container-Log nach „[backup]“."}]
 
 
 def nightly_metrics(enabled: bool, now: float | None = None) -> dict:
@@ -830,7 +1232,9 @@ def nightly_runner(cfg: Callable[[], dict], version: str = "", stop: threading.E
         try:
             cleanup_staging()
             cleanup_downloads()
-            if nightly_due(bool(cfg().get("backup_nightly"))):
+            enabled = bool(cfg().get("backup_nightly"))
+            note_enabled(enabled)
+            if nightly_due(enabled):
                 nightly_attempt(version)
         except Exception as exc:  # nie sterben
             print(f"[backup] Nächtliche Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}", flush=True)

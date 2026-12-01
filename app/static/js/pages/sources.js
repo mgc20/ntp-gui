@@ -38,11 +38,44 @@ export function reasonCell(source) {
   return el("span", { class: "reason" }, el("span", { text }), infoButton(SELECT_STATE_HELP[key], text));
 }
 
+/**
+ * Hat chrony für diese Quelle gerade einen Messwert? Nein bei Reach 0 („Letzte 8“ leer) und bei „?“/„x“
+ * ohne Messreihe – dann meldet chronyc weiter Offset 0 und Fehler 0, und „0 s“/„± 0 s“ sähe aus wie
+ * eine perfekte Quelle. Angezeigt wird dann „–“ (Tabelle, Details, Diagramm). Nur Darstellung: API und
+ * Metriken bleiben, wie chrony es meldet.
+ */
+export function hasMeasurement(source) {
+  if (!source) return false;
+  if (isNum(source.reach) && source.reach === 0) return false;
+  if ((source.state === "?" || source.state === "x") && !(isNum(source.samples) && source.samples > 0)) return false;
+  return true;
+}
+
+/**
+ * Offset eines Verlaufspunkts der Quelle (history[].sources[name]) oder null, wenn er keine Messung ist:
+ * Kennzeichen „n“ (Reach 0 bzw. „?“/„x“ ohne Messreihe, wie hasMeasurement) oder – bei älteren
+ * Punkten – „?“/„x“ mit genau 0 (chronyc ohne Messung). „?“ mit echtem Offset (z. B. nach dem Start, bis
+ * chrony genug Messungen hat) bleibt stehen, wie in der Tabelle. So reißt die Linie im Diagramm „Offset je
+ * Quelle“ ab dem Ausfall ab, statt auf 0 weiterzulaufen. Verdichtete Punkte ohne Messung haben o = null.
+ */
+export function historyOffset(point) {
+  if (!point || !isNum(point.o)) return null;
+  if (point.n) return null;
+  if ((point.s === "?" || point.s === "x") && point.o === 0) return null;
+  return point.o;
+}
+
 function lastRx(source) {
+  if (!hasMeasurement(source) && !source.last_rx) return "–";
   return isNum(source.last_rx) ? `vor ${fmtDuration(source.last_rx)}` : "noch nie";
 }
 
+function offsetText(source) {
+  return hasMeasurement(source) && isNum(source.offset) ? fmtSeconds(source.offset, 3, true) : "–";
+}
+
 function uncertainty(source) {
+  if (!hasMeasurement(source)) return "–";
   if (isNum(source.interval_low) && isNum(source.interval_high)) {
     return `± ${fmtSeconds((source.interval_high - source.interval_low) / 2)}`;
   }
@@ -56,7 +89,7 @@ function details(source) {
   blocks.push(el("div", { class: "detail-block" }, el("h3", { text: "Auswahl durch chrony" }), kv([
     ["Zustand", stateBadge(source)],
     reasonDiffers(source) ? ["Grund", reasonCell(source), "select_reason"] : null,
-    ["Vertrauensbereich", isNum(source.interval_low) ? `${fmtSeconds(source.interval_low, 3, true)} … ${fmtSeconds(source.interval_high, 3, true)}` : "–", "interval"],
+    ["Vertrauensbereich", hasMeasurement(source) && isNum(source.interval_low) ? `${fmtSeconds(source.interval_low, 3, true)} … ${fmtSeconds(source.interval_high, 3, true)}` : "–", "interval"],
     ["Bewertung", isNum(source.score) ? fmtNumber(source.score, 2) : "–", "score"],
     ["Optionen", (source.effective_options || []).join(", ") || "keine", "select_options"],
     ["Messwerte", isNum(source.samples) ? `${source.samples} über ${fmtDuration(source.span)}` : "–", "samples"],
@@ -102,9 +135,19 @@ function expiry(nts) {
     return nts.openssl === false ? "unbekannt – openssl fehlt im Image" : `unbekannt${nts.cert_error ? ` (${nts.cert_error})` : ""}`;
   }
   const days = nts.days_left;
-  const tone = days < 0 ? "crit" : days < 14 ? "warn" : "good";
+  const warnDays = isNum(nts.warn_days) ? nts.warn_days : 21;
+  const tone = days < 0 ? "crit" : days < warnDays ? "warn" : "good";
   const label = days < 0 ? `seit ${Math.ceil(-days)} Tagen abgelaufen` : `noch ${Math.floor(days)} Tage`;
   return el("span", {}, `${fmtDate(nts.not_after, { date: "medium", time: false })} `, badge(label, tone));
+}
+
+// 1.13: Zahl der Zertifikate in der Datei – nur das Blatt einer CA heißt: Zwischenzertifikat fehlt.
+export function certChain(nts) {
+  const count = nts.cert_pem_blocks;
+  if (!nts.cert_readable || !isNum(count) || count < 1) return null;
+  if (nts.cert_chain_missing) return badge(tr("pages.sources.nts_chain.missing"), "warn");
+  if (nts.cert_self_signed && count === 1) return badge(tr("pages.sources.nts_chain.self_signed"), "good");
+  return badge(tr("pages.sources.nts_chain.count", { count }), "good");
 }
 
 // Name, unter dem Clients den Server eintragen – passt er nicht zum Zertifikat,
@@ -126,6 +169,7 @@ export function ntsServerCard(nts) {
       ["Zertifikat", el("span", {}, el("span", { class: "mono", text: `${nts.cert || "–"} ` }), fileState(nts.cert_exists, nts.cert_readable)), "nts_server_files"],
       ["Privater Schlüssel", el("span", {}, el("span", { class: "mono", text: `${nts.key || "–"} ` }), fileState(nts.key_exists, nts.key_readable)), "nts_server_files"],
       ["Gültig bis", expiry(nts), "nts_cert_expiry"],
+      certChain(nts) ? [tr("pages.sources.nts_chain.label"), certChain(nts), "nts_cert_chain"] : null,
       ["Name im Zertifikat", (nts.names || []).join(", ") || nts.subject || "–", "nts_cert_subject"],
       nts.name ? ["Servername für Clients", serverName(nts), "nts_server_name"] : null,
       nts.cert_issuer ? ["Aussteller", String(nts.cert_issuer), "nts_cert_issuer"] : null,
@@ -151,7 +195,7 @@ export function render(ctx) {
     const label = source.hostname || source.name;
     const toggle = () => { if (open) expanded.delete(source.name); else expanded.add(source.name); ctx.rerender(); };
     const nts = source.auth && source.auth.mode === "NTS";
-    rows.push(el("tr", { class: `src-row${open ? " is-open" : ""}`, tabindex: 0, "aria-expanded": open ? "true" : "false",
+    rows.push(el("tr", { class: `src-row${open ? " is-open" : ""}`, "data-source": source.name, tabindex: 0, "aria-expanded": open ? "true" : "false",
       onclick: (e) => { if (!e.target.closest("button.info")) toggle(); },
       onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
       el("td", {}, el("div", { class: "src-name" }, el("span", { class: "chev", "aria-hidden": "true", text: open ? "▾" : "▸" }),
@@ -162,9 +206,9 @@ export function render(ctx) {
       el("td", { class: "num", text: source.stratum ?? "–" }),
       el("td", { class: "num", text: fmtLogInterval(source.poll) }),
       el("td", {}, reachRegister(source.reach || 0)),
-      el("td", { class: "num", text: fmtSeconds(source.offset, 3, true) }),
-      el("td", { class: "num", text: isNum(source.std_dev) ? fmtSeconds(source.std_dev) : "–" }),
-      el("td", { class: "num", text: uncertainty(source) }),
+      el("td", { class: "num", "data-col": "offset", text: offsetText(source) }),
+      el("td", { class: "num", text: hasMeasurement(source) && isNum(source.std_dev) ? fmtSeconds(source.std_dev) : "–" }),
+      el("td", { class: "num", "data-col": "uncertainty", text: uncertainty(source) }),
       el("td", {}, stateBadge(source)),
       showReason ? el("td", {}, reasonCell(source)) : null));
     if (open) rows.push(el("tr", { class: "src-detail" }, el("td", { colspan: columns }, details(source))));
@@ -191,7 +235,7 @@ export function render(ctx) {
   // Farbe fest je Quelle (charts.colorFor), Referenzuhren (GPS/PPS) in der Signalfarbe.
   const isRefclock = (name) => (sources.find((s) => s.name === name) || {}).mode === "#";
   const offsetSeries = names.map((name) => ({ id: name, label: labelOf(name), short: shared(name) ? name : null, signal: isRefclock(name),
-    points: history.map((s) => [s.t, (s.sources || {})[name]?.o ?? null]) }));
+    points: history.map((s) => [s.t, historyOffset((s.sources || {})[name])]) }));
   // Noch kein Verlauf → eine Zeile „sammelt seit …“ statt einer leeren Fläche. Nie „flach“:
   // Offsets mehrerer Quellen sind auch bei kleiner Spannweite aussagekräftig.
   const offsetCard = chartCard(ctx, {
@@ -205,6 +249,7 @@ export function render(ctx) {
       ariaLabel: "Offset je Quelle",
       onToggle: (id) => { if (hidden.has(id)) hidden.delete(id); else hidden.add(id); ctx.rerender(); },
       emptyText: "Noch zu wenige Messwerte – der Verlauf füllt sich alle paar Sekunden",
+      emptyLabel: tr("pages.sources.no_measurement"),
     }),
   });
 

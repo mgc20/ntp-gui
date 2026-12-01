@@ -119,7 +119,8 @@ import * as link from "./clocklink.js";
 import * as tc from "./clocktc.js";
 import * as world from "./clockworld.js";
 import * as fx from "./clockextras.js";
-import { copyText } from "./util.js";
+import { copyText, storageGet } from "./util.js";
+import { createTabState, enabledFrom, STORAGE_KEY as TAB_STATE_KEY } from "./tabstate.js";
 
 const BURST = 5;
 const BURST_GAP_MS = 250;
@@ -1576,6 +1577,25 @@ function renderBand() {
   setText($("band-detail"), detail.join(" · "));
   setText($("band-wake"), state.wakeText);
   setAttr(band, "title", t("clock.band_title"));
+  renderTabState(tone);
+}
+
+// 1.13: Ampel im Symbol des Browser-Tabs wie im Dashboard (tabstate.js), aber ohne Zahl und ohne Änderung am
+// Fenstertitel. Schalter „Zustand im Browser-Tab“ aus den Einstellungen des Dashboards (gleicher Browser).
+const favicon = document.querySelector("link[rel~='icon']");
+const tabState = createTabState({
+  enabled: () => enabledFrom(storageGet(TAB_STATE_KEY, true)),
+  staticHref: favicon?.getAttribute("href") || null,
+  setIcon: (href) => favicon?.setAttribute("href", href),
+  counter: false,
+});
+window.addEventListener("storage", (event) => { if (event.key === TAB_STATE_KEY || event.key === null) tabState.apply(); });
+
+/** Band-Ton → Tab-Symbol. „stale“ ist schon entprellt (STALE_MS); ein Fehler vor der ersten Antwort zählt erst danach. */
+function renderTabState(tone) {
+  if (tone === "good" || tone === "warn" || tone === "crit") tabState.ok(tone, 0);
+  else if (tone === "stale") tabState.offline();
+  else if (state.error) tabState.fail();
 }
 
 /**

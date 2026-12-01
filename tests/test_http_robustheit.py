@@ -199,6 +199,116 @@ class HeaderTest(_Base):
         self.assertNotIn(b"Python", out)
 
 
+class RequestLineErrorTest(_Base):
+    """Früh abgewiesene Anfragezeilen: immer Statuszeile, Schutzköpfe und Verbindungsende.
+
+    Gilt unabhängig von der Python-Version – ältere http.server-Fassungen schickten hier nur HTML.
+    """
+
+    def until_close(self, data: bytes) -> bytes:
+        """Senden und bis zum Schließen durch den Server lesen; ein Timeout heißt: nicht geschlossen."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
+            sock.sendall(data)
+            out = b""
+            while chunk := sock.recv(65536):
+                out += chunk
+            return out
+
+    def assert_error_response(self, out: bytes, codes: tuple, label: str) -> None:
+        head, sep, _ = out.partition(b"\r\n\r\n")
+        self.assertTrue(sep, f"{label}: keine Köpfe – {out[:80]!r}")
+        lines = head.decode("latin-1").split("\r\n")
+        self.assertRegex(lines[0], r"^HTTP/1\.[01] \d{3} ", label)
+        self.assertIn(int(lines[0].split()[1]), codes, label)
+        fields = {}
+        for line in lines[1:]:
+            key, _, value = line.partition(":")
+            fields.setdefault(key.strip().lower(), []).append(value.strip())
+        self.assertEqual(fields.get("server"), ["ntp-gui"], label)
+        self.assertEqual(fields.get("connection"), ["close"], label)
+        self.assertEqual(fields.get("x-content-type-options"), ["nosniff"], label)
+        self.assertEqual(fields.get("x-frame-options"), ["DENY"], label)
+        self.assertIn("default-src 'self'", (fields.get("content-security-policy") or [""])[0], label)
+        self.assertNotIn(b"Python", out, label)
+
+    def test_invalid_or_unsupported_version(self):
+        cases = {
+            b"GET / HTTP/9.9\r\n\r\n": (505,),
+            b"GET / HTTP/2.0\r\n\r\n": (505,),
+            b"GET / HTTP/1.x\r\n\r\n": (400,),
+            b"GET / FOO/1.0\r\n\r\n": (400,),
+            b"GET /a b c\r\n\r\n": (400,),
+            b"GET / HTTP/1.1 x\r\n\r\n": (400,),
+        }
+        for request, codes in cases.items():
+            self.assert_error_response(self.until_close(request), codes, repr(request))
+
+    def test_error_before_version_known_has_headers(self):
+        # Wie http.server in Fassungen, die eine ungültige Version abweisen, bevor request_version gesetzt
+        # ist: send_error mit dem HTTP/0.9-Vorgabewert. Prüft den Handler direkt, unabhängig davon, wie die
+        # laufende Python-Version parse_request ablaufen lässt.
+        handler = server.Handler.__new__(server.Handler)
+        handler.client_address = ("127.0.0.1", 0)
+        handler.server = self.httpd
+        handler.wfile = io.BytesIO()
+        handler.command = None
+        handler.requestline = "GET / HTTP/9.9"
+        handler.request_version = handler.default_request_version
+        handler.close_connection = False
+        with mock.patch.object(handler, "log_message"):
+            handler.send_error(505, "Invalid HTTP version (9.9)")
+        out = handler.wfile.getvalue()
+        self.assert_error_response(out, (505,), "send_error ohne erkannte Version")
+        self.assertTrue(handler.close_connection)
+
+    def test_http09_request_is_refused_with_headers(self):
+        # Echte HTTP/0.9-Anfrage („Methode Pfad“ ohne Version): bewusst abgewiesen statt Inhalt ohne
+        # Köpfe auszuliefern – auch ohne Leerzeile danach sofort beantwortet.
+        for request in (b"GET /\r\n", b"GET /healthz\r\n\r\n", b"GET /api/status\r\n", b"POST /\r\n\r\n",
+                        b"HEAD /\r\n\r\n", b"GET / HTTP/0.9\r\n\r\n", b"GET /healthz HTTP/0.9\r\n\r\n",
+                        b"GET /api/status HTTP/0.9\r\n\r\n", b"GET /nix HTTP/0.9\r\n\r\n"):
+            out = self.until_close(request)
+            self.assert_error_response(out, (505,), repr(request))
+            self.assertNotIn(b"data-theme", out, repr(request))
+            self.assertNotIn(b'"status"', out, repr(request))
+            self.assertNotIn(b'"system"', out, repr(request))
+
+    def test_http09_after_keep_alive_request(self):
+        # Ausdrückliches HTTP/0.9 als zweite Anfrage auf einer HTTP/1.1-Verbindung: eigene Fehlerantwort
+        # mit Köpfen, kein kopfloser Inhalt hinter der ersten Antwort.
+        out = self.until_close(b"GET /static/app.css HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+                               b"GET / HTTP/0.9\r\n\r\n")
+        self.assertTrue(out.startswith(b"HTTP/1.1 200 OK\r\n"), out[:40])
+        head, _, rest = out.partition(b"\r\n\r\n")
+        length = int(next(line.split(b":", 1)[1] for line in head.split(b"\r\n")
+                          if line.lower().startswith(b"content-length:")))
+        second = rest[length:]
+        self.assert_error_response(second, (505,), "zweite Anfrage")
+        self.assertNotIn(b"data-theme", second)
+
+    def test_regular_http1_unchanged(self):
+        # HTTP/1.1: Keep-alive bleibt, zwei Anfragen auf einer Verbindung.
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
+            stream = sock.makefile("rb")
+            for _ in range(2):
+                sock.sendall(b"GET /static/app.css HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                status = stream.readline()
+                self.assertEqual(status, b"HTTP/1.1 200 OK\r\n")
+                length = None
+                while (line := stream.readline()) not in (b"\r\n", b""):
+                    key, _, value = line.decode("latin-1").partition(":")
+                    if key.lower() == "content-length":
+                        length = int(value)
+                    self.assertNotEqual(key.lower(), "connection", "HTTP/1.1 ohne Connection-Kopf")
+                self.assertIsNotNone(length)
+                self.assertEqual(len(stream.read(length)), length)
+            stream.close()
+        # HTTP/1.0: Statuszeile und Köpfe, danach geschlossen.
+        out = self.until_close(b"GET /static/app.css HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+        self.assertTrue(out.startswith(b"HTTP/1.1 200 OK\r\n"), out[:40])
+        self.assertIn(b"\r\nServer: ntp-gui\r\n", out)
+
+
 def _fake_create(dest, version=""):
     with open(dest, "wb") as handle:
         handle.write(b"\x1f\x8b sicherung")

@@ -1,9 +1,10 @@
-import { el, rich, apiPost, apiGet, apiUpload, logout, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum } from "../util.js";
+import { el, rich, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen } from "../ui.js";
 import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
 import { route } from "../routes.js";
 import { heartbeatRows, heartbeatError } from "./notify.js";
+import { enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "../tabstate.js";
 
 export const live = false; // nicht bei jedem Refresh neu aufbauen – Eingaben bleiben stehen
 
@@ -65,6 +66,26 @@ function languageRow() {
           { title: t("settings.language.label"), text: t("settings.language.note_more") }))),
     select,
     el("p", { class: "field-help", text: t("settings.language.note") })));
+}
+
+// 1.13: Zustand im Browser-Tab (Favicon-Ampel, Zahl der Hinweise im Titel) – wie die Sprache nur in diesem Browser.
+// Wirkt sofort (Ereignis an app.js), ohne Speichern; auch für die Vollbild-Uhr im selben Browser.
+function tabStateRow() {
+  const on = enabledFrom(storageGet(TAB_STATE_KEY, true));
+  const input = el("input", { type: "checkbox", id: "f-ui-tabstate", checked: on, role: "switch" });
+  const text = el("span", { class: "switch-text", text: on ? t("settings.tabstate.on") : t("settings.tabstate.off") });
+  input.addEventListener("change", () => {
+    storageSet(TAB_STATE_KEY, input.checked);
+    text.textContent = input.checked ? t("settings.tabstate.on") : t("settings.tabstate.off");
+    window.dispatchEvent(new Event(TAB_STATE_EVENT));
+  });
+  return el("div", { class: "fields" }, el("div", { class: "field", id: "row-ui-tabstate" },
+    el("div", { class: "field-head" },
+      el("span", { class: "field-label" }, el("label", { for: "f-ui-tabstate", text: t("settings.tabstate.label") }), " ",
+        infoButton("ui_tabstate", t("settings.tabstate.label"),
+          { title: t("settings.tabstate.label"), text: t("settings.tabstate.note_more") }))),
+    el("label", { class: "switch" }, input, el("span", { class: "switch-track", "aria-hidden": "true" }), text),
+    el("p", { class: "field-help", text: t("settings.tabstate.note") })));
 }
 
 // Datum und Uhrzeit, ohne Wert „nie“.
@@ -493,14 +514,20 @@ function backupCard(ctx, readonly, rows = []) {
   body.push(el("h3", { class: "mini-head" }, "Gespeicherte Sicherungen ", infoButton("backup_stored", "Gespeicherte Sicherungen")));
   body.push(list.length
     ? el("ul", { class: "backup-list" }, list.map((item) => el("li", {},
-      el("a", { href: `/api/backup?name=${encodeURIComponent(item.name)}`, download: "", text: item.name }),
-      el("span", { class: "muted", text: ` · ${item.kind === "nightly" ? "nächtlich" : "vor einer Wiederherstellung"} · ${backupDate(ctx, item.t)} · ${fmtSize(item.size)}` }))))
+      // 1.13: Ordner „vor-update-…“ enthalten die rohen Dateien samt Geheimnissen – nur im Datenverzeichnis.
+      item.kind === "update" ? el("code", { text: item.name })
+        : el("a", { href: `/api/backup?name=${encodeURIComponent(item.name)}`, download: "", text: item.name }),
+      el("span", { class: "muted", text: ` · ${BACKUP_KIND[item.kind] || BACKUP_KIND.auto} · ${backupDate(ctx, item.t)} · ${fmtSize(item.size)}` }),
+      item.kind === "update" ? el("span", { class: "muted", text: " · nur im Datenverzeichnis " }) : null,
+      item.kind === "update" ? infoButton("backup_update", "Sicherung vor einem Update") : null)))
     : emptyState(stored?.nightly ? "Noch keine – die erste nächtliche Sicherung entsteht gegen 3 Uhr."
       : "Keine. Die nächtliche Sicherung schaltest du oben mit dem Schalter **Nächtliche Sicherung** ein."));
   return card("Sichern", { id: "s-backup", help: "backup",
     sub: "Alles außer Position und Geheimnissen in einer Datei – für eine neue SD-Karte oder einen neuen Container." }, body);
 }
 
+
+const BACKUP_KIND = { nightly: "nächtlich", auto: "vor einer Wiederherstellung", update: "vor einem Update" };
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -560,6 +587,8 @@ function normalize(text) {
 const EXTRA_ENTRIES = [
   { id: "ui_language", tab: "zugang", target: "row-ui-language", labelKey: "settings.language.label",
     words: "Sprache Language Deutsch English Beta" },
+  { id: "ui_tabstate", tab: "zugang", target: "row-ui-tabstate", labelKey: "settings.tabstate.label",
+    words: "Browser Tab Reiter Favicon Symbol Ampel Titel Zähler" },
   { id: "auth", tab: "zugang", target: "s-auth", label: "Zugang zum Dashboard", words: "Passwort Benutzer Anmeldung Schutz" },
   { id: "api", tab: "zugang", target: "s-api", label: "API-Schlüssel und Instanz",
     words: "API Schlüssel Token Bearer Instanz-Kennung Skripte" },
@@ -1009,6 +1038,7 @@ export function render(ctx) {
     !st.onlyChanged && section.key === "dns" ? dnsStatus(ctx, dns) : null,
     !st.onlyChanged && section.key === "web" ? updateStatus(update) : null,
     !st.onlyChanged && section.key === "web" ? languageRow() : null,
+    !st.onlyChanged && section.key === "web" ? tabStateRow() : null,
     el("div", { class: "fields" }, basic.map(fieldRow)),
     showAdv ? el("div", { class: "fields fields-advanced" }, advanced.map(fieldRow)) : null);
   }

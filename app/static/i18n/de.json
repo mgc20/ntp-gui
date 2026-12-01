@@ -4,6 +4,7 @@
     "connecting": "verbinde …",
     "connecting_server": "Verbinde mit dem Server …",
     "no_connection": "keine Verbindung",
+    "tab_offline": "Keine Verbindung",
     "render_error": "Darstellungsfehler: {message}",
     "footer": "ntp-gui {version} · aktualisiert {time} · alle {seconds} s",
     "clock_link_title": "Vollbild-Uhr (Wandmonitor, Tablet)",
@@ -60,6 +61,10 @@
       "stratum": "Stratum {n}",
       "warn_count_one": "{count} Hinweis",
       "warn_count_other": "{count} Hinweise",
+      "hint_count_one": "{count} Hinweis",
+      "hint_count_other": "{count} Hinweise",
+      "no_hints": "keine Hinweise",
+      "pill_aria": "Zustand: {state}",
       "down_title": "Zeitdienst antwortet nicht",
       "down_text": "chronyd läuft nicht – Geräte im LAN bekommen gerade keine Zeit.",
       "down_pill": "chronyd offline",
@@ -67,6 +72,7 @@
       "crit_title_one": "{count} Störung",
       "crit_title_other": "{count} Störungen",
       "crit_pill": "Störung",
+      "crit_pill_short": "Störung",
       "island_title": "Inselbetrieb",
       "island_text": "Keine Zeitquelle erreichbar – die Uhr läuft frei weiter",
       "island_pill_short": "Insel",
@@ -168,6 +174,13 @@
       "label": "Sprache des Dashboards",
       "note": "Gilt nur in diesem Browser; ohne Wahl gilt Deutsch (English ist Beta).",
       "note_more": "Übersetzt sind bisher Navigation, Kopfzeile, das Statusband der Übersicht und die Abschnitte hier – der Rest, die ⓘ-Erklärungen und Meldungen vom Server sind vorerst deutsch."
+    },
+    "tabstate": {
+      "label": "Zustand im Browser-Tab",
+      "on": "an",
+      "off": "aus",
+      "note": "Ampel im Symbol des Tabs und Zahl der Hinweise im Titel. Gilt nur in diesem Browser.",
+      "note_more": "Das Symbol des Tabs zeigt den Zustand als Zeichen: grüner Punkt (in Ordnung), gelbes Dreieck (Warnung), roter Punkt mit Ausrufezeichen (kritisch), grauer durchgestrichener Ring (keine Verbindung zum Server, erst nach 10 s ohne Antwort – die Seite selbst meldet den Abbruch sofort). Der Titel beginnt mit der Zahl der Hinweise, z. B. „(2) Übersicht“. Das Symbol entsteht im Browser – es geht dafür nichts ins Netz. Ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab; ausgeschaltet bleibt es beim festen Symbol und Titel."
     },
     "tabs_label": "Bereiche der Einstellungen",
     "tab": {
@@ -311,7 +324,15 @@
     },
     "sources": {
       "steps": "Die vier Schritte im Einzelnen",
-      "steps_line": "Messen → Mehrheit finden → beste wählen → kombinieren."
+      "steps_line": "Messen → Mehrheit finden → beste wählen → kombinieren.",
+      "no_measurement": "keine Messung im Zeitraum",
+      "nts_chain": {
+        "label": "Zertifikatskette",
+        "missing": "nur Blatt-Zertifikat – Zwischenzertifikat fehlt",
+        "self_signed": "selbst signiert",
+        "count_one": "{count} Zertifikat in der Datei",
+        "count_other": "{count} Zertifikate in der Datei"
+      }
     },
     "diagnose": {
       "intro": "Log, Ereignisse und Diagnosepaket für die Fehlersuche – nichts davon wird automatisch hochgeladen.",
@@ -322,11 +343,11 @@
     "more": "Mehr dazu",
     "timeline": {
       "title": "Heute – letzte 24 Stunden",
-      "sub": "Eine Farbe je 5 Minuten. Tippe auf eine Stelle oder wähle sie mit den Pfeiltasten und Enter – dann siehst du, wie es dort aussah.",
+      "sub": "Eine Farbe und ein Muster je 5 Minuten. Tippe auf eine Stelle oder wähle sie mit den Pfeiltasten und Enter – dann siehst du, wie es dort aussah.",
       "what": "die Zeitleiste",
       "band_label": "Zustand der letzten 24 Stunden",
       "band_hint": "Pfeiltasten: 5 Minuten weiter, Bild auf/ab: eine Stunde, Pos1/Ende: Anfang/Ende, Enter: so sah es dort aus.",
-      "legend_label": "Farben im Band",
+      "legend_label": "Farben und Muster im Band",
       "now": "jetzt",
       "state": {
         "good": "synchron",
@@ -343,6 +364,7 @@
         "warn": "Warnung"
       },
       "filter_label": "Ereignisse in Band und Diagrammen",
+      "series_until": "bis {time}",
       "marker_more_one": "und {count} weiteres",
       "marker_more_other": "und {count} weitere",
       "events_count_one": "{count} Ereignis",
@@ -502,6 +524,16 @@
       "where": "Einstellen unter System → Einstellungen → Dashboard & Zugang („Zeitwächter-Ping“).",
       "settings_link": "Zu den Einstellungen →",
       "notify_link": "Zustand und „Jetzt senden“ unter Benachrichtigungen →"
+    },
+    "clockquality": {
+      "holdover_cause": {
+        "unreachable": "chronyd antwortet nicht – ohne den Zeitdienst gibt es keinen Holdover-Test.",
+        "timeout": "chronyd hat die Abfrage der Quellenauswahl nicht rechtzeitig beantwortet. chronyd läuft – gleich noch einmal versuchen.",
+        "unsupported": "Dieses chronyd kennt die Abfrage der Quellenauswahl (selectdata) nicht – dafür braucht es chrony 4.3 oder neuer.",
+        "no_sources": "chrony hat gerade keine Zeitquellen – ohne Quellen gibt es nichts zu testen.",
+        "empty_select": "Die Quellenauswahl kam leer zurück, obwohl chrony Zeitquellen führt (laut Quellenliste: {n}). chronyd läuft – gleich noch einmal versuchen.",
+        "failed": "Die Quellenauswahl ließ sich gerade nicht abfragen, obwohl chronyd antwortet. Details stehen im Container-Log."
+      }
     }
   },
   "setup": {
@@ -1107,5 +1139,21 @@
     "egg_dst_forward": "Heute wird die Uhr um {min} Minuten vorgestellt – weniger Schlaf.",
     "egg_dst_back": "Heute wird die Uhr um {min} Minuten zurückgestellt – geschenkte Zeit.",
     "egg_konami": "↑ ↑ ↓ ↓ ← → ← → B A – Binäruhr freigeschaltet, bis zum Neuladen."
+  },
+  "update_note": {
+    "title_up": "Was ist neu in {to}",
+    "title_down": "Ältere Version gestartet: {to}",
+    "text_up": "ntp-gui läuft jetzt mit {to} (vorher {from}).",
+    "text_unknown": "ntp-gui läuft jetzt mit {to}.",
+    "backup": "Vor dem Update hat ntp-gui Einstellungen und Datenbank gesichert: „{name}“ im Ordner „sicherungen“ (die letzten {keep} bleiben).",
+    "backup_failed": "Die Sicherung vor dem Update ist fehlgeschlagen ({error}); der Start lief trotzdem weiter. Lade am besten jetzt eine Sicherung herunter.",
+    "backup_disabled": "Die Sicherung vor dem Update ist abgeschaltet (BACKUP_BEFORE_UPDATE=false).",
+    "down_text": "Diese Version ist älter als die zuletzt gelaufene Version {from}. Die neuere Version kann Einstellungen und Datenbank schon umgestellt haben – manches funktioniert dann nicht wie erwartet.",
+    "down_restore": "Den Stand von {to} vor dem Update enthält „{name}“ im Ordner „sicherungen“.",
+    "down_none": "Eine Sicherung mit dem Stand von {to} vor dem Update gibt es nicht – besser wieder die neuere Version starten.",
+    "open": "Wo steht, was neu ist →",
+    "open_down": "Zurückspielen – so geht’s →",
+    "backups": "Sicherungen",
+    "close": "Hinweis zum Versionswechsel schließen"
   }
 }

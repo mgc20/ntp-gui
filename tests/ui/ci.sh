@@ -6,7 +6,7 @@
 # Variante startet über rundgang.sh einen eigenen Testserver mit frischem Datenverzeichnis. Fehlendes
 # Playwright ist ein Fehler, kein stilles Überspringen. Je Variante landen im Ausgabeordner:
 #   <variante>.json (Ausgabe von tour.js), <variante>.err (Fehlerausgabe), <variante>-server.log und,
-#   Bildschirmfotos unter <variante>-fotos/ – nur bei routen, statusband und hilfe; die übrigen Varianten
+#   Bildschirmfotos unter <variante>-fotos/ – nur bei routen, kontrast, statusband und hilfe; die übrigen Varianten
 #   haben keine Fotofunktion und liefern nur JSON und Protokolle.
 # Rückgabecode 0, wenn alle Varianten ohne Befund durchliefen, sonst 1.
 set -uo pipefail
@@ -19,12 +19,13 @@ LIMIT="${TOUR_CI_LIMIT:-900}"
 
 # Variante → Umgebung für tour.js. Die Studiouhr-Prüfungen in Echtzeit (Long Tasks, Bildschleife) und die
 # großen Flächenmatrizen der Uhr bleiben lokal: Sie dauern lange und hängen von der Rechenleistung ab.
-CI_VARIANTS="routen seiten zeitleiste statusband hilfe korrekturen uhr"
+CI_VARIANTS="routen seiten zeitleiste kontrast statusband hilfe korrekturen uhr"
 env_for() {
   case "$1" in
     routen) echo "TOUR_ROUTES_ONLY=1 TOUR_SHOTS=$OUT/routen-fotos" ;;   # Assistent, Navigation, Einstellungen, Routen
     hilfe) echo "TOUR_HELP_ONLY=1 TOUR_SHOTS=$OUT/hilfe-fotos" ;;
     zeitleiste) echo "TOUR_TIMELINE_ONLY=1" ;;
+    kontrast) echo "TOUR_CONTRAST_ONLY=1 TOUR_SHOTS=$OUT/kontrast-fotos" ;;   # mehr Kontrast, Kontrastmodus, Muster
     statusband) echo "TOUR_HERO_ONLY=1 TOUR_HERO_SHOTS=$OUT/statusband-fotos" ;;
     seiten) echo "TOUR_PAGES_ONLY=1" ;;
     korrekturen) echo "TOUR_FIXES_ONLY=1" ;;

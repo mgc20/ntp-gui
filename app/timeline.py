@@ -16,8 +16,8 @@ Ereignisprotokoll (events.py) liegen schon vor – dieses Modul legt sie überei
   nie der Rohverlauf; so bleibt die Antwort auch mit 30 Tagen Verlauf auf einem Pi weit unter 500 ms.
   Ein Fenster bekommt den schlimmsten Zustand, der mindestens ein Viertel seiner Messpunkte
   ausmacht (Fehler vor Holdover vor Warnung) – ein einzelner Ausreißer färbt nicht 5 Minuten rot.
-* **Ereignismarker** (markers): Quellenwechsel, GPS-Ausfall, Neustart, Pi-Spannung und übrige
-  Warnungen aus dem Ereignisprotokoll – nur Zeit, Art, Stufe und Titel, nie die Daten dahinter.
+* **Ereignismarker** (markers): Quellenwechsel, GPS-Ausfall, Neustart (auch Versionswechsel), Pi-Spannung
+  und übrige Warnungen aus dem Ereignisprotokoll – nur Zeit, Art, Stufe und Titel, nie die Daten dahinter.
 * **Tagesbericht** (daily_report): gestern (00–24 Uhr Ortszeit des Servers) aus dem Rohverlauf, **im
   Hintergrund** gerechnet (die Messschleife wärmt ihn vor, warm_report; höchstens eine Rechnung gleichzeitig)
   und für den Rest des Tages zwischengespeichert. /api/timeline wartet nie länger als REPORT_WAIT darauf –
@@ -136,6 +136,8 @@ def marker_group(kind: str, level: str, title: str = "", data: dict | None = Non
         return "gps"
     if kind == "startup":
         return "restart"
+    if kind == "update" and data.get("subject") == "version_change":
+        return "restart"   # 1.13: „Update von X auf Y“ – ab hier läuft die neue Version
     if kind == "service" and level != "info":
         return "restart"
     if kind == "reload" and data.get("result") == "done":
@@ -153,6 +155,7 @@ def marker_group(kind: str, level: str, title: str = "", data: dict | None = Non
 _GPS_LOST = "GPS-Fix verloren"
 _MARKER_SQL = (
     "(kind = 'source' OR kind = 'startup' OR level IN ('warn', 'crit')"
+    " OR (kind = 'update' AND CASE WHEN json_valid(data) THEN json_extract(data, '$.subject') END = 'version_change')"
     " OR (kind IN ('gps', 'pps') AND (level <> 'info' OR substr(title, 1, length(:lost)) = :lost))"
     " OR (kind IN ('service', 'pi') AND level <> 'info')"
     " OR (kind = 'reload' AND CASE WHEN json_valid(data) THEN json_extract(data, '$.result') END = 'done'))")

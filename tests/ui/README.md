@@ -87,13 +87,46 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   keine Überbreite, je Hinweis höchstens eine sichtbare Textzeile, „3 Informationen · 1 in Ordnung“;
   ausgeklappte Infos als kompakte Zeilen wie die Warnungen (nicht höher), Aktionen höchstens 850 px hinter dem
   Textende (so viel wie bei 1440 px); dazu die Uhrqualität bei 2000 px ohne gestreckte Karte (≤ 80 px leer unter Vollbild-Uhr/Schaltsekunden),
+- der ehrliche Zustand (1.13, `honestChecks`, einzeln mit `TOUR_HONEST_ONLY=1`) bei 390 und 1440 px: Die
+  unerreichbare Quelle des erfundenen chronyc (203.0.113.9) zeigt bei Offset und Unsicherheit „–“, im Diagramm
+  „Offset je Quelle“ endet ihre Linie mit dem Ausfall (erfundener Verlauf, ab der Hälfte „?“ mit Offset 0), ihre
+  Endbeschriftung ist als veraltet markiert („bis hh:mm“) und der Tooltip nennt sie danach mit „–“; die
+  Statuspille zeigt mit zwei erfundenen Warnungen kurz „2 Hinweise“ und lang „Synchron · 2 Hinweise“ (kein Stratum
+  im Text, aria-label mit Hinweiszahl, bei beiden Breiten gleich); die Holdover-Vorprüfung mit Zeitüberschreitung
+  bei laufendem chronyd sagt nicht „chronyd antwortet nicht“. Mit `TOUR_SHOTS` Fotos von Zeitquellen,
+  Uhrqualität und Kopfzeile,
+- mehr Kontrast und Kontrastmodus (1.13, `contrastChecks`, einzeln mit `TOUR_CONTRAST_ONLY=1`, in der CI Variante
+  `kontrast`) bei 390 und 1440 px, je mit emuliertem `prefers-contrast: more` (hell und dunkel) und mit
+  `forced-colors: active`: acht Routen ohne Überbreite, Bedienelemente mit mindestens 24 px Tippfläche (ⓘ über
+  `infoHitCheck`), unter „mehr Kontrast“ jede sichtbare Schrift mindestens 7:1 auf ihrer tatsächlichen Fläche
+  (ausgenommen gesperrte Bedienelemente und Text auf Mustern). Auf der Übersicht ein erfundenes Band mit allen
+  Zuständen: im Band und in der Legende synchron flach, Warnung, Fehler und Holdover mit drei verschiedenen Mustern;
+  in Graustufen (Filter am `body`, Bildpunkte der Abschnitte ausgewertet) ist synchron flach und jedes Muster von den
+  anderen unterscheidbar, „keine Daten“ bleibt gestreift (auch im Kontrastmodus); der Tooltip zeigt Muster und
+  Zustand als Wort und liegt an 51 Stellen des Bands ganz im Bildschirm, ohne Überbreite. Die Zustandschips
+  (`stateBadge`, `contrastChips`) werden in Graustufen bei Bildschirmauflösung ausgewertet: synchron flach, die drei
+  Muster paarweise unterscheidbar. Mit `TOUR_SHOTS` Fotos der Übersicht je Modus, das Graustufenbild der Zeitleiste
+  (`kontrast-zeitleiste-grau-<modus>-<breite>.png`) und der Chips (`kontrast-chips-grau-<modus>-<breite>.png`),
+- der Zustand im Browser-Tab (1.13, `tabStateChecks`, einzeln mit `TOUR_TABSTATE_ONLY=1`, in der CI in der Variante
+  `seiten`) mit einem eigenen Testserver auf dem Port des Rundgangs + 1 (oder `TOUR_TABSTATE_PORT`), dessen
+  erfundenes chronyc der Rundgang per Datei umschaltet: Die Zustände ok, warn, crit und „keine Verbindung“
+  (Server gestoppt) ergeben vier verschiedene `href` von `link[rel=icon]` (data:-SVG) und den passenden Titel
+  („(1) Übersicht · …“, „⚠ Keine Verbindung · …“, frühestens nach der Entprellfrist); eine einzelne gescheiterte
+  Statusabfrage (Server kurz weg) ändert nichts; keine CSP-Verletzung; mit dem Schalter in System → Einstellungen →
+  Dashboard aus bleiben das statische Symbol und der Titel ohne Zahl, auch nach dem Neuladen; ein verborgener Tab,
+  dessen Schalter ein anderer Tab einschaltet, zeigt nicht den Zustand von vor dem Verbergen, sondern fragt sofort
+  ab (Ausschalten: wieder statisch); `/clock` zeigt
+  dieselbe Ampel nach ihrem Band, ohne Zahl im Titel. Mit `TOUR_SHOTS` eine nachgebaute Tab-Leiste mit den vier
+  Zuständen (Headless-Chromium hat keine echte) und der Schalter bei 390 und 1440 px,
 - die sichtbare Wortzahl je Seite (`words` in der Ausgabe: innerText des Inhalts bei 1440 px, hell, ohne
   geschlossene ⓘ-Popover und zugeklappte `<details>`).
 
 ## Dateien
 
 - `fake_chronyc.py` – erfundenes `chronyc` mit leicht schwankenden Werten, nur Beispieladressen aus
-  RFC 5737 (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
+  RFC 5737 (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). `NTPGUI_FAKE_CHRONYC_STATE=<Datei>` schaltet den
+  Zustand um: `ok` (alle Quellen erreichbar), `sync` (noch nicht synchron), `crit` (chronyd antwortet nicht),
+  `warn` bzw. ohne Datei wie bisher (eine unerreichbare Quelle).
 - `tour.js` – der Rundgang (Node, Playwright).
 - `rundgang.sh` – startet den Server mit dem erfundenen `chronyc` in einem Temp-Verzeichnis auf
   127.0.0.1, führt `tour.js` aus und beendet den Server wieder. `TOUR_REQUIRE_PLAYWRIGHT=1` macht fehlendes
@@ -111,7 +144,7 @@ Prüfsummen festgelegt; beim Anheben beide Dateien mit `npm install --package-lo
    `test_live_eingaben`, `test_ptp_gm`) mit `NTPGUI_WERKZEUGE_PFLICHT=1`: Fehlt ein Werkzeug, scheitern sie,
    statt übersprungen zu werden;
 2. `tests/ui/ci.sh` mit den Varianten `routen` (`TOUR_ROUTES_ONLY=1`: Assistent, Navigation, Einstellungen,
-   Clients und alle Routen in beiden Themen und Breiten), `seiten`, `zeitleiste`, `statusband`, `hilfe`,
+   Clients und alle Routen in beiden Themen und Breiten), `seiten`, `zeitleiste`, `kontrast`, `statusband`, `hilfe`,
    `korrekturen` (`TOUR_FIXES_ONLY=1`) und `uhr` (`TOUR_CLOCK_BASIC_ONLY=1`: jedes Design mit fester Serverzeit,
    Rotlicht, Kiosk, E-Ink und unzulässige Parameter). Jede Variante hat eine Höchstdauer (`TOUR_CI_LIMIT`,
    Standard 900 s): Danach endet sie mit Rückgabecode 124, ihr Testserver wird beendet und die nächste
@@ -152,11 +185,14 @@ TOUR_ROUTES_ONLY=1 tests/ui/rundgang.sh       # Assistent, Navigation, Einstellu
 TOUR_CLOCK_BASIC_ONLY=1 tests/ui/rundgang.sh  # nur die Designs der Uhr-Werkstatt, Kiosk, E-Ink, Allowlist (CI-Variante „uhr“)
 TOUR_FIXES_ONLY=1 tests/ui/rundgang.sh        # nur die Korrekturen aus 1.9 (Umbruch und Tab-Fokus bei 390 px, kv-Zeilen bei 2000/2560 px)
 TOUR_WORDS_ONLY=1 tests/ui/rundgang.sh        # nur die Wortzahl je Seite messen
-TOUR_PAGES_ONLY=1 tests/ui/rundgang.sh        # nur Clients mit Messwert und Rohdaten der Ereignisse (erfundene Antworten)
+TOUR_PAGES_ONLY=1 tests/ui/rundgang.sh        # nur Clients mit Messwert, Rohdaten der Ereignisse, ehrlicher Zustand und Zustand im Tab
+TOUR_HONEST_ONLY=1 tests/ui/rundgang.sh       # nur ehrlicher Zustand: Quelle ohne Messung, Statuspille, Holdover-Grund
+TOUR_TABSTATE_ONLY=1 tests/ui/rundgang.sh     # nur Zustand im Browser-Tab: Favicon-Ampel, Titelzähler, Entprellung, Schalter, /clock
 TOUR_TIMER_ONLY=1 tests/ui/rundgang.sh        # nur Studiouhr C1: Eieruhr, Pomodoro, eigene Countdowns, Nachtmodus, keine Knöpfe in Studio/Kachel/Kiosk/OBS
 TOUR_EXTRAS_ONLY=1 tests/ui/rundgang.sh       # nur Studiouhr C2: Binäruhr, Mondphase, Nerd-Zeile, Fortschrittsbalken
 TOUR_FUN_ONLY=1 tests/ui/rundgang.sh          # nur Studiouhr C3: Spiel „Tippe auf :00“, Zeitzeichen, Ostereier, Konfetti
 TOUR_CLOCK_ONLY=1 tests/ui/rundgang.sh        # nur die Uhr-Werkstatt /clock (Designs, Kiosk, E-Ink, Ruhe zwischen den Minuten, Leiste bei offenem Panel)
+TOUR_CONTRAST_ONLY=1 tests/ui/rundgang.sh     # nur mehr Kontrast und Kontrastmodus: Überbreite, Tippflächen, 7:1, Muster in Graustufen
 TOUR_TIMELINE_ONLY=1 tests/ui/rundgang.sh     # nur „Heute“-Zeitleiste: Band, Marker, Tagesbericht, Tastatur (erfundener Tag)
 TOUR_HERO_ONLY=1 tests/ui/rundgang.sh         # nur das Statusband der Übersicht (TOUR_HERO_SHOTS=<Ordner> für Fotos)
 ```

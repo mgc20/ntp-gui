@@ -457,7 +457,8 @@ class SeitenregelnTest(unittest.TestCase):
         self.assertNotRegex(binary, r"setTimeout|setInterval|requestAnimationFrame|innerHTML|\.style\b")
         self.assertIn("renderExtras(now.getTime(), { day, offset: zoned ? foreign : null,", self.body("function render("))
         public = [p for p in server.CLOCK_PUBLIC_PATHS if p.endswith(".js")]
-        self.assertEqual(len(public), 11, "keine neue öffentliche Datei")
+        # 11 bis 1.12; 1.13 kam tabstate.js (Ampel im Tab-Symbol) dazu.
+        self.assertEqual(len(public), 12, "keine neue öffentliche Datei")
 
     def test_show_aufgeteilt_nach_dem_profil(self):
         start = self.body("async function start()")

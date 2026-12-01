@@ -23,6 +23,8 @@
   --good-ink: #3fb950; --warn-ink: #d29922; --crit-ink: #ff7b72; --info-ink: #58a6ff;
   /* Schrift auf gefüllten Statuspunkten (✓ ! ✕, Zähler) */
   --on-status: #0d1117;
+  /* Musterstriche auf Zustandsflächen (Warnung, Fehler, Holdover) */
+  --pattern-ink: #0d1117b8;
 }
 :root[data-theme="light"] {
   --bg: #f4f6f9;
@@ -46,6 +48,7 @@
   --code-bg: #f6f8fa;
   --good-ink: #116329; --warn-ink: #7d5400; --crit-ink: #b31d28; --info-ink: #0757b8;
   --on-status: #ffffff;
+  --pattern-ink: #ffffffc4;
 }
 
 * { box-sizing: border-box; }
@@ -396,6 +399,8 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .lang-toggle { font-size: 12px; font-weight: 600; letter-spacing: .04em; min-width: 36px; }
 .chip { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+/* Knöpfe im Linkstil (Details, Erweitert, Tastenkürzel): mindestens 24 px Tippfläche (WCAG 2.5.8) */
+button.link { min-height: 24px; }
 .link:hover { text-decoration: underline; }
 .range-group { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .range { padding: 5px 10px; font-size: 12.5px; color: var(--ink-2); }
@@ -473,6 +478,8 @@ td .badge { margin-left: 6px; }
 .chart-zero { stroke: var(--ink-muted); stroke-dasharray: 3 4; opacity: .55; }
 .chart-label { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart-end-label { fill: var(--ink-2); font-size: 11.5px; }
+.chart-end-label.is-stale { fill: var(--ink-muted); font-style: italic; }
+.tt-row.tt-none b { color: var(--ink-muted); font-weight: 400; }
 .chart-empty-pill { fill: var(--surface-2); stroke: var(--border-soft); }
 .chart-empty-text { fill: var(--ink-muted); font-size: 13px; }
 .chart-empty.is-loading { animation: chart-pulse 1.4s ease-in-out infinite; }
@@ -504,6 +511,8 @@ td .badge { margin-left: 6px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; color: var(--ink-2);
   background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: 999px; padding: 3px 10px; cursor: pointer; }
 .legend-item.is-off { opacity: .45; text-decoration: line-through; }
+.legend-item.is-empty { border-style: dashed; }
+.legend-note { color: var(--ink-muted); }
 .swatch { width: 12px; height: 4px; border-radius: 2px; background: var(--c); display: inline-block; flex: none; }
 .swatch.dashed { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 6px); }
 .tooltip { position: absolute; top: 8px; pointer-events: none; background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -828,7 +837,7 @@ input[type="search"] { max-width: 320px; }
   background: var(--surface-2); padding: 8px 12px; }
 details.enforce-names { margin-top: 10px; }
 .enforce-explain summary, details.enforce-names summary { cursor: pointer; font-size: 13.5px; font-weight: 600;
-  display: flex; align-items: center; gap: 6px; }
+  display: flex; align-items: center; gap: 6px; min-height: 24px; }
 .enforce-explain p { margin: 6px 0 2px; color: var(--ink-2); font-size: 13.5px; }
 
 /* System-Auswahl */
@@ -1250,6 +1259,9 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .setup-checklist-items li[data-ok="true"] .setup-mark { background: var(--good-soft); border-color: transparent; color: var(--good-ink); }
 .setup-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; padding-bottom: 10px; }
 .setup-note-text { margin: 0; font-size: 14px; min-width: 0; }
+/* 1.13: Hinweis nach einem Versionswechsel – Warnung (Downgrade, Sicherung fehlgeschlagen) mit Randstreifen und ⚠ */
+.update-note[data-level="warn"] { border-left: 4px solid var(--warn); }
+.update-note-mark { color: var(--warn-ink); }
 
 /* ---------- „Heute“-Zeitleiste und Ereignismarker (1.6, T7) ---------- */
 /* Marker in Diagrammen: dünne Linie (SVG) und ein runder Knopf mit Symbol darüber – 24 px Tippfläche. */
@@ -1286,9 +1298,11 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .timeline-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .timeline-seg { position: absolute; top: 0; bottom: 0; }
 .timeline-seg[data-state="good"], .timeline-swatch[data-state="good"] { background: color-mix(in srgb, var(--good) 72%, var(--surface)); }
-.timeline-seg[data-state="warn"], .timeline-swatch[data-state="warn"] { background: var(--warn); }
-.timeline-seg[data-state="crit"], .timeline-swatch[data-state="crit"] { background: var(--crit); }
-.timeline-seg[data-state="holdover"], .timeline-swatch[data-state="holdover"] { background: var(--info); }
+.timeline-seg[data-state="warn"], .timeline-swatch[data-state="warn"] { background-color: var(--warn); background-image: var(--pat-warn); }
+.timeline-seg[data-state="crit"], .timeline-swatch[data-state="crit"] { background-color: var(--crit); background-image: var(--pat-crit); }
+.timeline-seg[data-state="holdover"], .timeline-swatch[data-state="holdover"] { background-color: var(--info); background-image: var(--pat-hold); }
+.timeline-seg[data-state="crit"] { background-size: 10px 10px; }
+.timeline-seg[data-state="holdover"] { background-size: 7px 7px; }
 .timeline-seg[data-state="none"] { background: transparent; }
 .timeline-swatch[data-state="none"] { background: repeating-linear-gradient(135deg, var(--surface-2) 0 3px, var(--surface-3) 3px 6px);
   border: 1px solid var(--border); }
@@ -1303,7 +1317,12 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .timeline-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px;
   font-size: 12.5px; color: var(--ink-2); }
 .timeline-legend li { display: inline-flex; align-items: center; gap: 6px; }
-.timeline-swatch { display: inline-block; width: 14px; height: 10px; border-radius: 3px; flex: none; }
+.timeline-swatch { display: inline-block; width: 18px; height: 12px; border-radius: 3px; flex: none; }
+.timeline-swatch[data-state="crit"] { background-size: 6px 6px; }
+.timeline-swatch[data-state="holdover"] { background-size: 6px 6px; background-position: 1px 0; }
+/* Tooltip des Bands: Muster und Zustand als Wort */
+.timeline-tip .timeline-swatch { margin-right: 6px; vertical-align: -1px; }
+.timeline-tip b { font-weight: 600; }
 /* Dialog „So sah es um … aus“ */
 .moment-dialog { width: min(460px, calc(100vw - 32px)); }
 .moment-events { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
@@ -1315,7 +1334,10 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .daily-line { margin: 0; font-size: 14.5px; line-height: 1.6; }
 .daily-part { white-space: nowrap; }
 @media (forced-colors: active) {
-  .timeline-seg, .timeline-swatch, .chart-event-glyph { forced-color-adjust: none; }
+  .timeline-seg, .timeline-swatch, .chart-event-glyph, .badge::before, .pill .dot { forced-color-adjust: none; }
+  /* „Keine Daten“ im Band wie in der Legende: grau gestreift und umrandet, nicht als Lücke im Seitenhintergrund. */
+  .timeline-track { forced-color-adjust: none; outline: 1px solid CanvasText; outline-offset: -1px; }
+  .timeline-track:focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
 }
 /* Link-Baukasten der Vollbild-Uhr (clocklink.js): Reiter „Anzeigen“ und Panel „Anpassen“ auf /clock */
 .link-form { display: grid; gap: 12px; margin: 8px 0; }
@@ -1353,3 +1375,61 @@ input.link-output { max-width: none; }
 .ts-result .verdict p + p { margin-top: 6px; }
 .ts-links { font-size: 13.5px; }
 .ts-checks { margin-top: 8px; }
+
+/* --- Zustände nicht nur über Farbe (1.13) ---------------------------------------------------------------
+   Synchron flach, Warnung schraffiert, Fehler kariert, Holdover gepunktet, keine Daten wie bisher (graue
+   Streifen). Gilt für das Band „Heute“ mit Legende und Tooltip, die Zustandschips (.badge mit Ton) und den
+   Punkt der Statuspille – auch in Graustufen und im Windows-Kontrastmodus unterscheidbar. */
+:root {
+  --pat-warn: repeating-linear-gradient(135deg, var(--pattern-ink) 0 2px, transparent 2px 5px);
+  --pat-crit: repeating-conic-gradient(var(--pattern-ink) 0 25%, transparent 0 50%);
+  --pat-hold: radial-gradient(circle, var(--pattern-ink) 0 1.3px, transparent 1.8px);
+  --pat-hold-chip: radial-gradient(circle, var(--pattern-ink) 0 .8px, transparent 1.2px);
+}
+.badge[data-tone="good"]::before, .badge[data-tone="warn"]::before, .badge[data-tone="crit"]::before,
+.badge[data-state="holdover"]::before { content: ""; flex: none; width: 9px; height: 9px; margin: 0 5px 0 -2px; border-radius: 2px; }
+.badge[data-tone="good"]::before { background: var(--good); }
+.badge[data-tone="warn"]::before { background-color: var(--warn); background-image: var(--pat-warn); }
+.badge[data-tone="crit"]::before { background-color: var(--crit); background-image: var(--pat-crit); background-size: 4px 4px; }
+/* Chip 9 px: kleine, freistehende Punkte in größerer Kachel – sonst verschmelzen sie zu einem Gitter (wie „kariert“). */
+.badge[data-state="holdover"]::before { background-color: var(--info);
+  background-image: var(--pat-hold-chip); background-size: 5px 5px;
+  background-position: 0 0; }
+.pill .dot { width: 10px; height: 10px; flex: none; }
+.pill[data-state="warn"] .dot { background-color: var(--warn); background-image: var(--pat-warn); }
+.pill[data-state="crit"] .dot { background-color: var(--crit); background-image: var(--pat-crit); background-size: 4px 4px; }
+
+/* --- Mehr Kontrast (prefers-contrast: more, 1.13) --------------------------------------------------------
+   Schrift mindestens 7:1 auf allen Flächen (auch auf gefüllten Statuspunkten), kräftige Ränder, keine getönten Soft-Flächen (Zustandschips
+   bekommen stattdessen einen Rand in ihrer Schriftfarbe), Diagrammlinien mindestens 2 px (charts.js liest
+   --chart-line-width). */
+@media (prefers-contrast: more) {
+  :root[data-theme="dark"] {
+    --ink: #f2f6fb; --ink-2: #d0d9e4; --ink-muted: #bcc6d2;
+    --border: #8b98a9; --border-soft: #6b7787;
+    --accent: #79c0ff; --accent-soft: transparent;
+    --good-soft: transparent; --warn-soft: transparent; --crit-soft: transparent; --info-soft: transparent;
+    --good-ink: #56d364; --warn-ink: #e3b341; --crit-ink: #ffa198; --info-ink: #79c0ff;
+    /* Gefüllte Statuspunkte (Zähler, ! und i) tragen Schrift: mit --on-status mindestens 7:1 */
+    --crit: #ff7b72; --info: #79c0ff;
+    --grid: #ffffff2e; --pattern-ink: #0d1117e6;
+  }
+  :root[data-theme="light"] {
+    --ink: #0b1117; --ink-2: #26313c; --ink-muted: #34404d;
+    --border: #5f6b79; --border-soft: #7d8896;
+    --accent: #044289; --accent-soft: transparent;
+    --good-soft: transparent; --warn-soft: transparent; --crit-soft: transparent; --info-soft: transparent;
+    --good-ink: #0a4a1f; --warn-ink: #5c3d00; --crit-ink: #86181d; --info-ink: #0a3f8a;
+    --good: #116329; --warn: #704b00; --crit: #a40e26; --info: #0550ae;
+    --grid: #0f172a2e; --pattern-ink: #ffffffeb;
+  }
+  :root { --chart-line-width: 2; }
+  .badge[data-tone="good"], .badge[data-tone="warn"], .badge[data-tone="crit"], .badge[data-tone="info"] { border-color: currentColor; }
+  .pill, .chip[aria-pressed="true"], .legend-item { border-color: currentColor; }
+  .chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; font-weight: 600; }
+  .tooltip, .popover { background: var(--surface); backdrop-filter: none; border-color: var(--ink-muted); }
+  .chart-axis, .chart-tick { stroke: var(--ink-muted); }
+  .timeline-track { box-shadow: inset 0 0 0 1px var(--border); }
+  .timeline-swatch[data-state="good"], .timeline-swatch[data-state="none"] { border: 1px solid var(--ink-muted); }
+  :focus-visible { outline-width: 3px; }
+}

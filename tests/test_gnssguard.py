@@ -55,10 +55,10 @@ def offset_pos(metres_north: float, metres_east: float = 0.0) -> tuple[float, fl
 
 def outdoor(t: float, rng: random.Random, cn0_shift: float = 0.0, time_shift: float = 0.0,
             pos_shift: float = 0.0) -> dict:
-    """Eine Beobachtung „draußen“: 3D-Fix, 9 Satelliten, GPS ± 2 ms um drei NTS-Quellen."""
+    """Eine Beobachtung „draußen“: 3D-Fix, 9 genutzte Satelliten (HDOP 1), GPS ± 2 ms um drei NTS-Quellen."""
     sats = {f"GPS:{i + 1}": max(0.0, v + rng.uniform(-1.0, 1.0) + cn0_shift) for i, v in enumerate(SKY)}
     pos = offset_pos(rng.gauss(0, 3) + pos_shift, rng.gauss(0, 3))
-    return {"t": t, "mode": 3, "sats": sats, "pos": (pos[0], pos[1], 6.0),
+    return {"t": t, "mode": 3, "used": len(SKY), "hdop": 1.0, "sats": sats, "pos": (pos[0], pos[1], 6.0),
             "gps_offset": 0.001 + rng.uniform(-0.002, 0.002) + time_shift, "gps_state": "+",
             "refs": [0.0005, 0.001, 0.0015], "ref_kind": "nts"}
 
@@ -2031,3 +2031,177 @@ class CalibrationHoldWarnungTest(LockCase):
             fresh.tick(cfg, obs=OffsetResetReplayTest.obs(None, self.mono[0], rng, 0.051, "x"), select=self.chrony.select())
         self.assertEqual(fresh.stage, "hinweis")
         self.assertFalse([e for e in self.events if e[1] == "crit"])
+
+
+class ReceptionWithoutQualityTest(unittest.TestCase):
+    """Ohne Satellitenzahl und HDOP (gpsd ohne SKY) lässt sich der Empfang nicht einstufen: Er bleibt
+    „unbekannt“, und ein Positionssprung muss die längere Bestätigung durchlaufen."""
+
+    def feed(self, extra: dict, seconds: float = 30 * 60.0) -> gnssguard.Detector:
+        rng = random.Random(21)
+        det = gnssguard.Detector()
+        t = 0.0
+        while t < seconds:
+            obs = outdoor(t, rng)
+            obs.pop("used", None)
+            obs.pop("hdop", None)
+            det.update(dict(obs, **extra))
+            t += 10.0
+        return det
+
+    def test_fix_without_used_and_hdop_stays_unknown(self):
+        det = self.feed({})
+        self.assertEqual(det.reception, "unbekannt")
+        self.assertTrue(det.strict)
+        self.assertFalse(det.strict_geometry)
+
+    def test_single_quality_value_still_classifies(self):
+        self.assertEqual(self.feed({"used": 9}).reception, "normal")
+        self.assertEqual(self.feed({"hdop": 1.0}).reception, "normal")
+        self.assertEqual(self.feed({"used": 4}).reception, "schwach")
+        self.assertEqual(self.feed({"hdop": 3.0}).reception, "schwach")
+
+    def test_jump_without_used_and_hdop_needs_long_confirmation(self):
+        det = self.feed({}, seconds=3600.0)
+        self.assertTrue(det.last.get("position_learned"))
+        rng = random.Random(22)
+        t0 = t = 3600.0
+        hit = None
+        while t < t0 + 400.0:
+            obs = outdoor(t, rng, pos_shift=1000.0)
+            obs.pop("used", None)
+            obs.pop("hdop", None)
+            det.update(obs)
+            if det.signals["position"].active:
+                hit = t - t0
+                break
+            t += 10.0
+        self.assertIsNotNone(hit)
+        self.assertGreaterEqual(hit, gnssguard.POS_STRICT_PERSIST_S)
+        self.assertLessEqual(hit, gnssguard.POS_STRICT_PERSIST_S + 30.0)
+
+    @staticmethod
+    def drive(det, t, seconds, used=None, hdop=None):
+        rng = random.Random(int(t))
+        end = t + seconds
+        while t < end:
+            obs = outdoor(t, rng)
+            obs.pop("used", None)
+            obs.pop("hdop", None)
+            if used is not None:
+                obs["used"] = used
+            if hdop is not None:
+                obs["hdop"] = hdop
+            det.update(obs)
+            t += 10.0
+        return t
+
+    def test_classification_lapses_without_quality_values(self):
+        # Erst „normal“, danach über das ganze Fenster weder Satellitenzahl noch HDOP: Die alte
+        # Einstufung gilt nicht weiter, der Sprung braucht wieder die längere Bestätigung.
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 1800.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "normal")
+        t = self.drive(det, t, gnssguard.RECEPTION_WINDOW + 600.0)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assertTrue(det.strict)
+        self.assertFalse(det.strict_geometry)
+        # Kommen die Messwerte zurück, wird erst nach der Mindestbeobachtung neu eingestuft.
+        t = self.drive(det, t, 10.0, used=4, hdop=3.0)
+        self.assertEqual(det.reception, "unbekannt")
+        t = self.drive(det, t, gnssguard.RECEPTION_MIN_S + 60.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "normal")
+
+    def assert_needs_min_observation(self, det, t):
+        # Nach einer Strecke ohne Messwerte stuft ein einzelner Fix mit Werten nicht um; erst wenn
+        # Messwerte die Mindestbeobachtung lang vorliegen, wird eingestuft.
+        t = self.drive(det, t, 10.0, used=12, hdop=0.7)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assertTrue(det.strict)
+        t = self.drive(det, t, gnssguard.RECEPTION_MIN_S - 60.0, used=12, hdop=0.7)
+        self.assertEqual(det.reception, "unbekannt")
+        t = self.drive(det, t, 120.0, used=12, hdop=0.7)
+        self.assertEqual(det.reception, "normal")
+
+    def test_long_gap_after_lapse_needs_min_observation(self):
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 1800.0, used=9, hdop=1.0)
+        t = self.drive(det, t, gnssguard.RECEPTION_WINDOW + 600.0)
+        self.assertEqual(det.reception, "unbekannt")
+        t = self.drive(det, t, 1800.0)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assert_needs_min_observation(det, t)
+
+    def test_start_without_quality_values_needs_min_observation(self):
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 7200.0)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assert_needs_min_observation(det, t)
+
+    def test_recovery_clock_restarts_after_gap_without_quality_values(self):
+        # „schwach“, danach kurz gut, dann über 3 h ohne Messwerte: Während die schwachen Werte aus
+        # dem Fenster fallen, beginnt die Erholungsuhr, ohne die volle Zeit zu erreichen. Ein guter
+        # Fix nach der Lücke stuft nicht sofort hoch, die Erholung braucht wieder die volle Zeit.
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 1800.0, used=4, hdop=3.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, 600.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, gnssguard.RECEPTION_WINDOW + 600.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, 10.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, gnssguard.RECEPTION_RECOVER_S - 120.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, 300.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "normal")
+
+
+class DatelinePositionTest(unittest.TestCase):
+    """Fixe beiderseits von ±180° Länge liegen nebeneinander, nicht eine Erdumrundung auseinander
+    (synthetische Punkte am Äquator)."""
+
+    EAST = (0.0, 179.99999)
+    WEST = (0.0, -179.99999)
+
+    def test_distance_across_dateline(self):
+        self.assertLess(gnssguard.distance_m(self.EAST, self.WEST), 3.0)
+        self.assertLess(gnssguard.distance_m(self.WEST, self.EAST), 3.0)
+        self.assertLess(gnssguard.distance_m((0.0, 180.0), (0.0, -180.0)), 0.01)
+        self.assertAlmostEqual(gnssguard.distance_m((0.0, 170.0), (0.0, -170.0)),
+                               gnssguard.distance_m((0.0, 0.0), (0.0, 20.0)), delta=1.0)
+
+    @staticmethod
+    def fix(t: float, point: tuple[float, float]) -> dict:
+        return {"t": t, "mode": 3, "used": 9, "hdop": 1.0, "pos": (point[0], point[1], 6.0)}
+
+    def run_fixes(self, det, t, seconds, choose):
+        stages = []
+        end = t + seconds
+        while t < end:
+            stages.append(det.update(self.fix(t, choose(t)))["stage"])
+            self.assertFalse(det.signals["position"].active, t)
+            t += 10.0
+        return t, stages
+
+    def test_alternating_sides_learn_and_no_jump(self):
+        det = gnssguard.Detector()
+        t, stages = self.run_fixes(det, 0.0, 3600.0,
+                                   lambda t: self.EAST if int(t // 10) % 2 else self.WEST)
+        self.assertTrue(det.last.get("position_learned"))
+        self.assertLess(det.last["position_deviation_m"], 3)
+        t, more = self.run_fixes(det, t, 600.0, lambda _t: self.WEST)
+        self.assertNotIn("stoerung", stages + more)
+        self.assertLess(det.last["position_deviation_m"], 3)
+
+    def test_reference_follows_across_dateline(self):
+        # Referenz östlich gelernt, danach liegen die Fixe über Stunden westlich: Die Nachführung
+        # wandert über die Datumsgrenze, nicht einmal um die Erde.
+        det = gnssguard.Detector()
+        t, stages = self.run_fixes(det, 0.0, 1800.0, lambda _t: self.EAST)
+        self.assertTrue(det.last.get("position_learned"))
+        t, more = self.run_fixes(det, t, 3 * 3600.0, lambda _t: self.WEST)
+        self.assertNotIn("stoerung", stages + more)
+        self.assertLess(det.last["position_deviation_m"], 3)
+        self.assertLessEqual(abs(det._pos_anchor[1]), 180.0)
+        self.assertGreater(abs(det._pos_anchor[1]), 179.9)

@@ -6,6 +6,177 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.13.0] – 2026-12-01
+
+Schwerpunkt: ehrlicher Zustand und Wächter. Das Dashboard zeigt nur noch, was es weiß: Quellen ohne Messung
+stehen mit „–“ statt „0 s“, die Statuspille nennt auf jeder Breite dasselbe Urteil, und das Browser-Tab
+zeigt den Zustand auch im Hintergrund. Neue Wächter melden den Ablauf des NTS-Zertifikats und Fehlschläge
+der nächtlichen Sicherung, und vor jedem Update legt ntp-gui eine Sicherung an. Dazu kommen ein Modus für
+mehr Kontrast und Zustände, die nicht nur über Farbe unterscheidbar sind. Lies vor dem Update die
+Update-Hinweise „Von 1.12 auf 1.13“ in der [README](README.md#von-112-auf-113).
+
+### Hinzugefügt
+- **Zustand im Browser-Tab:** Das Symbol des Tabs zeigt eine Ampel, die sich auch ohne Farbe unterscheiden
+  lässt: grüner Punkt, gelbes Dreieck, roter Punkt mit „!“, grauer durchgestrichener Ring bei „keine
+  Verbindung“. Der Titel beginnt mit der Zahl der Hinweise, z. B. „(2) Übersicht · ntp-gui“ oder „⚠ Keine
+  Verbindung · …“. Die Vollbild-Uhr `/clock` zeigt dieselbe Ampel ohne Zahl. Das Symbol entsteht im
+  Browser, es gibt keine Netzverbindung nach außen.
+  - „Keine Verbindung“ erscheint erst nach 10 s ohne Antwort und zwei gescheiterten Abfragen in Folge; kurze
+    Aussetzer ändern nichts. Die Frist läuft auf der monotonen Uhr des Browsers, ein Sprung der Geräteuhr
+    verlängert oder verkürzt sie nicht. Die Seite selbst zeigt einen Verbindungsabbruch weiter sofort an.
+  - Schalter „Zustand im Browser-Tab“ unter System → Einstellungen → Dashboard & Zugang. Er gilt nur im
+    jeweiligen Browser und ist standardmäßig an. Ausgeschaltet bleiben das feste Symbol und der Titel ohne
+    Zahl.
+- **Ablaufwächter für das NTS-Zertifikat:** Er meldet bei 30, 14, 7 und 1 Tag Restlaufzeit je ein Ereignis
+  „Zertifikat“ (Warnung) und nach dem Ablauf ein kritisches, jeweils auch an die Benachrichtigungskanäle.
+  Jede Stufe kommt einmal, danach höchstens wöchentlich eine Erinnerung, auch über Neustarts hinweg. Ein
+  neues Zertifikat meldet „behoben“.
+  - Stufen vor der planmäßigen ACME-Erneuerung entfallen, solange die Laufzeit bekannt ist: Bei 90 Tagen
+    kommt die erste Warnung bei 29 Tagen, bei 47 Tagen ab 14 Tagen, bei 6 Tagen nur am letzten Tag.
+  - Der Wächter meldet nur, wenn chrony die Systemuhr ausdrücklich als synchron meldet. Stellt sich ein
+    „abgelaufen“ nach einer Uhrkorrektur als falsch heraus, wird es als „behoben“ geschlossen.
+- **Prüfung der Zertifikatskette:** Enthält die Zertifikatsdatei des NTS-Servers nur das Blatt-Zertifikat
+  einer öffentlichen CA, zeigt die Übersicht „Zwischenzertifikat fehlt“ (Tipp: fullchain.pem). Bei einer
+  eigenen CA, die direkt mit der Wurzel signiert (z. B. mkcert), ist ein einzelnes Zertifikat vollständig.
+  Die Zeitquellen-Seite zeigt eine Zeile „Zertifikatskette“. ntp-gui zählt dafür nur die PEM-Blöcke in der
+  Datei, ohne Netzverbindung.
+- **Die nächtliche Sicherung meldet Fehlschläge:** Ereignis „Sicherung“ (Warnung, auch an die
+  Benachrichtigungskanäle, ebenso erneute Fehlschläge) mit der Ursache ohne Pfade, zum Beispiel
+  „Datenträger voll“, dazu ein Hinweis in der Übersicht. Die nächste gelungene Sicherung meldet „behoben“.
+  Ein weiterer Hinweis erscheint, wenn die letzte nächtliche Sicherung älter als 48 Stunden ist, frühestens
+  48 Stunden nach dem Einschalten der nächtlichen Sicherung.
+- **Sicherung vor einem Update:** Beim ersten Start einer anderen Version kopiert ntp-gui `settings.json` und
+  `ntp-gui.db` (SQLite-Backup-API), bevor Einstellungen und Datenbank umgestellt werden. Ziel ist
+  `sicherungen/vor-update-<alte Version>-<Zeit>/`, die letzten 3 bleiben. Die Kopie steht in der Liste
+  „Gespeicherte Sicherungen“, ist aber nicht herunterladbar, weil sie roh ist und Geheimnisse sowie die
+  gespeicherte Position enthält. Schlägt sie fehl, startet ntp-gui trotzdem und nennt die Ursache im Log und
+  in der Übersicht. `BACKUP_BEFORE_UPDATE=false` schaltet sie ab. Auf dem Testsystem dauerte die Kopie mit
+  30 Tagen Verlauf (73 MiB) 0,2 s.
+  - Die Ordner tragen eine laufende Nummer (`reihenfolge.txt`). Welche drei bleiben, richtet sich nach der
+    Reihenfolge des Anlegens, nicht nach der Uhrzeit im Namen; die gerade angelegte bleibt immer, auch wenn
+    die Systemuhr beim Start falsch geht.
+  - Eine Datenbank oder `settings.json`, die ein symbolischer Link ist, wird nicht kopiert.
+  - Die Version des letzten Laufs steht in `versionswechsel.json` im Datenverzeichnis. Beim ersten Update auf
+    1.13 kommt sie aus dem letzten Start-Ereignis im Protokoll; Zwischenläufe einer älteren Version werden
+    an der Ereignis-Nummer erkannt, nicht an der Uhr. Ist die Vorversion unbekannt (mehr als 90 Tage ohne
+    Neustart), heißt der Ordner `vor-update-unbekannt-…`.
+  - README und Hilfe erklären das Zurückspielen und wie man die Ordner mit alten Passwort-Hashes, Schlüsseln
+    und Kanal-Tokens von Hand entfernt. Die Hilfe zu API-Schlüsseln sagt, dass nach dem Widerrufen eines
+    Schlüssels oder einem Passwortwechsel die alten Werte in diesen Ordnern bleiben, bis neuere sie
+    verdrängen.
+- **Ereignis „Update von X auf Y“** im Ereignisprotokoll, mit Marker „Neustart“ in der Zeitleiste. Es hat
+  einen eigenen Betreff und geht an keinen Benachrichtigungskanal; es ist kein „Neue Version verfügbar“.
+- **Hinweis „Was ist neu“:** Die Übersicht zeigt ihn einmal nach einem Update, mit dem Namen der Sicherung
+  und dem Link „Wo steht, was neu ist →“ in die Hilfe (ohne Netzabfrage), die auf die Update-Hinweise der
+  README und die Release-Notizen verweist. ✕ schließt ihn für alle (`POST /api/version/notice`,
+  Verwaltungsrecht).
+- **Warnung beim Start einer älteren Version:** Die Übersicht warnt deutlich („Diese Version ist älter als …“)
+  und nennt die Sicherung mit dem Stand dieser Version vor dem Update. Wie man sie zurückspielt, steht in
+  der Hilfe und in der README.
+- **Mehr Kontrast:** Wünscht das System mehr Kontrast (`prefers-contrast: more`), hat Schrift mindestens 7:1
+  auf jeder Fläche, auch Zähler und Symbole auf gefüllten Statuspunkten. Ränder sind kräftiger, getönte
+  Flächen entfallen (Zustandschips bekommen einen Rand in ihrer Farbe), Tooltips sind deckend und
+  Diagrammlinien mindestens 2 px stark.
+- **Zustände nicht nur über Farbe:** In der Zeitleiste „Heute“, ihrer Legende und ihrem Tooltip, auf den
+  Zustandschips und am Punkt der Statuspille ist synchron flach, Warnung schraffiert, Fehler kariert und
+  Holdover gepunktet, auch auf dem kleinen Chip. Das bleibt in Graustufen und im Kontrastmodus des Systems
+  (`forced-colors`) unterscheidbar; dort sind Abschnitte ohne Daten grau gestreift und umrandet wie in der
+  Legende.
+- **Offset je Quelle:** Eine Quelle ohne einen einzigen Messwert im gewählten Zeitraum steht in der Legende
+  gestrichelt mit „keine Messung im Zeitraum“, statt als Eintrag ohne Linie.
+- Metrik `ntpgui_nts_server_cert_warn_days`: Ab dieser Restlaufzeit warnt ntp-gui vor dem Ablauf des
+  NTS-Zertifikats (21 Tage, bei kurzlebigen Zertifikaten weniger).
+- Rundgang: neue Variante „kontrast“ (`TOUR_CONTRAST_ONLY=1`) mit emuliertem `prefers-contrast: more` und
+  `forced-colors: active` bei 390 und 1440 px. Sie prüft Überbreite, Tippflächen, 7:1 für Schrift, die
+  Muster in Graustufen und das Zustandswort im Tooltip.
+- Messblatt für den Pi: Abschnitt 5, Startverzögerung durch die Sicherung vor einem Update.
+
+### Geändert
+- **Kopfzeile:** Die Statuspille zeigt auf jeder Breite dasselbe Urteil – breit „Synchron · 2 Hinweise“, auf
+  dem Handy kurz „2 Hinweise“ (sonst „Synchron“, „Störung“, „offline“). Bisher stand dort auf schmalen
+  Bildschirmen das Stratum, auch bei offenen Hinweisen. Das Stratum steht nur noch im Tooltip und im Text
+  für Screenreader; dieser nennt auch die Zahl der Hinweise.
+- **Holdover-Test:** Startet er nicht, nennt die Vorprüfung den tatsächlichen Grund: Zeitüberschreitung der
+  Abfrage, Abfrage von diesem chronyd nicht unterstützt (selectdata ab chrony 4.3), keine Quellen, leere
+  Quellenauswahl trotz Quellen (`empty_select`, mit der Zahl der Quellen) oder sonstiger Fehler. Dafür gibt
+  es in `GET /api/holdover` das zusätzliche Feld `check.cause`. Die Vorprüfung ruft chronyc tracking nur
+  noch auf, wenn es für den Grund nötig ist, und antwortet im Fehlerfall dadurch schneller.
+- **Zeitquellen, Diagramm „Offset je Quelle“:** Endet die Linie einer Quelle deutlich vor den anderen (keine
+  Messung mehr), steht ihre Endbeschriftung abgeschwächt mit „bis hh:mm“ am Rand und nicht mehr wie ein
+  aktueller Wert. Im Tooltip steht die Quelle nach dem Ausfall mit „–“, statt zu fehlen.
+- **Verlauf:** Messpunkte einer Quelle ohne Messung sind gekennzeichnet (Feld `n` je Quelle in
+  `/api/history`). In längeren, verdichteten Zeiträumen geht der Offset nur aus echten Messungen in den
+  Mittelwert ein. Ein Fenster ganz ohne Messung hat den Offset `null`.
+- **NTS-Zertifikat:** Der Hinweis „läuft bald ab“ kommt jetzt 21 statt 14 Tage vorher, bei kurzlebigen
+  Zertifikaten später. Das ⓘ erklärt, wann ACME-Clients erneuern. Die Prometheus-Regel
+  `NtpGuiNtsCertExpiring` vergleicht mit `ntpgui_nts_server_cert_warn_days` statt mit einer festen Zahl.
+- „Selbst signiert“ wird jetzt über den vollständigen Namen von Aussteller und Inhaber erkannt und
+  funktioniert damit auch bei Zertifikaten ohne CN.
+- Ein Dashboard-Tab im Hintergrund fragt bei eingeschaltetem Tab-Zustand alle 30 s nur den Status ab, damit
+  Symbol und Titel stimmen; wird der Schalter in einem anderen Tab eingeschaltet, sofort. Ist der Schalter
+  aus, fragt ein verborgener Tab wie bisher nicht ab.
+- `/api/backup/list` nennt zusätzlich `keep_update` und je Eintrag `download`; Sicherungen vor einem Update
+  haben die Art `update`.
+- Zeitleiste: Der Tooltip über dem Band „Heute“ zeigt das Muster des Zustands und den Zustand als Wort. Er
+  wird je nach Platz rechts oder links neben dem Zeiger angelegt und bleibt immer in der Breite des Bands.
+  Der Zustandschip im Dialog „So sah es um … aus“ trägt sein Muster.
+- Knöpfe im Linkstil (Details, Erweitert, Tastenkürzel) und die aufklappbaren Erklärungen auf der
+  Clients-Seite haben mindestens 24 px Tippfläche.
+
+### Behoben
+- **Zeitquellen:** Eine nicht erreichbare oder ungültige Quelle ohne Messung („Letzte 8“ leer, Zustand ?/x)
+  zeigte „0 s“ bzw. „± 0 s“, als wäre sie perfekt. Tabelle und Detailzeile zeigen jetzt „–“, und im
+  Diagramm „Offset je Quelle“ reißt die Linie ab dem Ausfall ab, statt auf 0 weiterzulaufen. Nur die
+  Darstellung ändert sich; API und Prometheus-Metriken geben weiter aus, was chrony meldet.
+- **GPS-Seite:** Ein GPS-Refclock ohne Messung zeigt bei Offset und Jitter „–“ statt „0 ns“, wie die Seite
+  Zeitquellen.
+- Diagramm „Offset je Quelle“: Punkte mit Zustand „?“ und echtem Offset, etwa kurz nach dem Start, fehlen
+  nicht mehr. Bisher zeigte die Tabelle sie an, das Diagramm aber nicht.
+- In verdichteten Zeiträumen zogen Ausfälle oder Erholungen innerhalb eines Fensters den Offset Richtung 0.
+- Uhrqualität: „chronyd antwortet nicht“ erschien schon, wenn nur die Abfrage der Quellenauswahl scheiterte.
+  Jetzt erscheint es nur noch, wenn chronyd auch insgesamt nicht antwortet (wie in der Kopfzeile). Nur die
+  Darstellung ändert sich; Prometheus-Metriken bleiben unverändert.
+- Holdover-Vorprüfung: Sie meldete „chrony hat gerade keine Zeitquellen“, obwohl chrony Quellen hatte und
+  nur die Quellenauswahl leer zurückkam.
+- **GNSS-Wächter:** Liefert gpsd weder Satellitenzahl noch HDOP (z. B. ältere Versionen ohne SKY-Daten),
+  bleibt die Empfangsgüte „unbekannt“, statt allein wegen eines 3D-Fixes „normal“ zu zeigen, und ein
+  Positionssprung braucht die längere Bestätigung (120 s / 10 Fixe). Ein einzelner vorhandener Messwert
+  (nur Satellitenzahl oder nur HDOP) wird weiter zur Einstufung genutzt. Fehlen beide Messwerte drei Stunden
+  lang, fällt auch eine bestehende Einstufung „normal“ auf „unbekannt“ zurück; „schwach“ bleibt erhalten.
+  Eingestuft wird erst wieder, wenn Messwerte 20 min lang vorliegen – ein einzelner Messwert nach einer
+  Lücke oder nach einem Start ohne Messwerte stuft nicht sofort um.
+- **GNSS-Wächter:** Fixe beiderseits der Datumsgrenze (±180° Länge) gelten nicht mehr als Positionssprung
+  über den Erdumfang. Abstand, Lernen und Nachführen der Positionsreferenz rechnen über ±180° mit dem
+  kürzesten Winkel.
+- **Lokale Sicherungen:** Sicherungen vor einer Wiederherstellung und nächtliche Sicherungen tragen eine
+  laufende Nummer im Namen (`…-n<Nummer>.tar.gz`) und werden nie über eine vorhandene Datei geschrieben.
+  Zwei Sicherungen in derselben Sekunde oder bei wiederholter Ortszeit (Zeitumstellung, Uhrkorrektur)
+  bleiben beide erhalten. Ältere Namen ohne Nummer lassen sich weiter auflisten, herunterladen und
+  wiederherstellen.
+- **Lokale Sicherungen:** Die Aufbewahrung richtet sich nach der Reihenfolge der Erstellung statt nach der
+  Uhrzeit im Namen, und die gerade angelegte Sicherung bleibt immer erhalten. Nach einem Rücksprung der
+  Systemuhr löscht die Rotation nicht mehr den eben erzeugten Wiederherstellungspunkt. Sicherungen ohne
+  laufende Nummer (nach Downgrade und erneutem Upgrade) werden nach ihrem Alter rotiert, statt die jüngsten
+  zuerst zu löschen; liegt ihre Änderungszeit in der Zukunft, gelten sie als älteste und belegen keinen
+  Platz auf Dauer. Eine ungültig hohe laufende Nummer im Ordner blockiert keine weiteren Sicherungen mehr.
+  Leere Archive werden weder angeboten noch als nächtliche Sicherung des Tages gezählt.
+- **Instanz-Kennung:** Ließ sich eine neue Kennung nicht speichern (zum Beispiel bei einem nur lesbaren
+  Datenverzeichnis oder vollem Datenträger), meldete „Neu erzeugen“ trotzdem Erfolg und schrieb ein
+  Ereignis, obwohl die bisherige Kennung aktiv blieb. Jetzt antwortet die Rotation mit einem Fehler, den die
+  Einstellungsseite anzeigt, und es entsteht kein Ereignis; die Meldung nennt keine pauschale Ursache, Art
+  und Ursache des Schreibfehlers stehen ohne Pfad im Log. Eine Kennung, die nur im Speicher liegt, wird wie
+  bisher nur für den laufenden Betrieb ersetzt.
+- **Instanz-Kennung:** Eine `instance-id`-Datei ohne gültiges UTF-8 brach das Lesen der Kennung ab. Sie wird
+  jetzt wie eine ungültige Kennung neu erzeugt. Nach einer Neuerzeugung zeigt „Seit“ den Zeitpunkt der neuen
+  Kennung statt des Zeitpunkts der alten Datei.
+- **HTTP:** Anfragen mit ungültiger oder nicht unterstützter HTTP-Version (etwa HTTP/9.9 oder HTTP/2.0) oder
+  kaputter Anfragezeile erhalten unabhängig von der Python-Version, auch im Container, eine vollständige
+  Fehlerantwort mit Statuszeile, Schutzköpfen und `Connection: close` statt nur einer HTML-Seite ohne Köpfe.
+- **HTTP:** Anfragen im HTTP/0.9-Format – „GET /pfad“ ohne Version wie auch mit ausdrücklich angegebenem
+  „HTTP/0.9“ – werden einheitlich mit 505 abgewiesen. Vorher lieferte der Server je nach Python-Version
+  Dashboard, Status oder andere Inhalte ohne Statuszeile und Schutzköpfe aus (auch als Folgeanfrage auf
+  einer Keep-alive-Verbindung), wartete bis zur Lesefrist oder schloss die Verbindung ohne Antwort.
+
 ## [1.12.1] – 2026-11-30
 
 Schwerpunkt: weniger Fehlalarme der GNSS-Erkennung bei schwachem Empfang. Ohne freie Himmelssicht meldete
@@ -2209,6 +2380,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.13.0]: https://github.com/mgc20/ntp-gui/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/mgc20/ntp-gui/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/mgc20/ntp-gui/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/mgc20/ntp-gui/compare/v1.10.0...v1.11.0

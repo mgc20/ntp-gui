@@ -291,6 +291,143 @@ console.log(JSON.stringify({{ th, differs: {json.dumps(sources)}.map((s) => src.
         self.assertTrue([h for h in out["th"] if h.startswith("Grund")])
 
 
+class EhrlicherZustandTest(NodeTest):
+    """1.13: Eine Quelle ohne Messung (Reach 0, „?“/„x“ ohne Messreihe) zeigt „–“ statt „0 s“/„± 0 s“;
+    Verlaufspunkte ohne Messung fallen aus dem Diagramm „Offset je Quelle“."""
+
+    SOURCES = [
+        {"name": "192.0.2.1", "state": "*", "mode": "^", "reach": 255, "offset": 0.00012, "error": 0.0001,
+         "std_dev": 0.00005, "samples": 10, "last_rx": 20},
+        {"name": "203.0.113.9", "state": "?", "mode": "^", "reach": 0, "offset": 0.0, "error": 0.0,
+         "std_dev": None, "samples": None, "last_rx": 0, "interval_low": 0.0, "interval_high": 0.0},
+        {"name": "198.51.100.7", "state": "x", "mode": "^", "reach": 255, "offset": 0.0, "error": 0.0,
+         "samples": None, "last_rx": 0},
+    ]
+
+    def render_sources(self):
+        history = [{"t": 1783000000 + 10 * i, "sources": {
+            "192.0.2.1": {"o": 0.0001, "s": "*", "k": "^"},
+            "203.0.113.9": {"o": 0.0002, "s": "+", "k": "^"} if i < 5 else {"o": 0.0, "s": "?", "k": "^"},
+        }} for i in range(10)]
+        return self.run_js(f"""
+const src = await import({mod("pages/sources.js")});
+const status = {{ system: {{ time: 1783000100 }}, sources: {json.dumps(self.SOURCES)} }};
+const c = ctx({{ status, history: {json.dumps(history)} }});
+c.uiState.expandedSources = new Set(["203.0.113.9"]);
+const nodes = src.render(c);
+const cells = {{}};
+const rows = [];
+const walk = (n) => {{ if (!n) return;
+  if (n.tagName === "TR" && n.attrs["data-source"]) rows.push(n);
+  for (const ch of n.childNodes || []) walk(ch); }};
+[].concat(nodes).forEach(walk);
+for (const row of rows) {{
+  const tds = row.childNodes.filter((x) => x.tagName === "TD");
+  cells[row.attrs["data-source"]] = {{ offset: tds.find((x) => x.attrs["data-col"] === "offset").textContent,
+    uncertainty: tds.find((x) => x.attrs["data-col"] === "uncertainty").textContent }};
+}}
+const detail = text(nodes);
+console.log(JSON.stringify({{ cells,
+  measured: {json.dumps(self.SOURCES)}.map((s) => src.hasMeasurement(s)),
+  history: [src.historyOffset({{ o: 0.0, s: "?" }}), src.historyOffset({{ o: 0.0, s: "x" }}), src.historyOffset({{ o: 0.001, s: "x" }}),
+    src.historyOffset({{ o: 0.0, s: "*" }}), src.historyOffset(null),
+    src.historyOffset({{ o: 0.002, s: "?" }}), src.historyOffset({{ o: 0.002, s: "?", n: 1 }}),
+    src.historyOffset({{ o: null, s: "*" }})],
+  detail }}));
+""")
+
+    def test_unerreichbare_quelle_zeigt_strich(self):
+        out = self.render_sources()
+        self.assertEqual(out["measured"], [True, False, False])
+        self.assertEqual(out["cells"]["203.0.113.9"], {"offset": "–", "uncertainty": "–"})
+        self.assertEqual(out["cells"]["198.51.100.7"], {"offset": "–", "uncertainty": "–"})
+        self.assertNotEqual(out["cells"]["192.0.2.1"]["offset"], "–")
+        self.assertTrue(out["cells"]["192.0.2.1"]["uncertainty"].startswith("± "))
+        # Detailzeile der unerreichbaren Quelle: kein „0 s … 0 s“ und kein „vor 0 s“.
+        self.assertNotIn("0 s … 0 s", out["detail"])
+        self.assertNotIn("vor 0 s", out["detail"])
+
+    def test_verlaufspunkte_ohne_messung_fallen_weg(self):
+        out = self.render_sources()
+        self.assertEqual(out["history"], [None, None, 0.001, 0.0, None, 0.002, None, None])
+
+    def render_gps(self, source):
+        return self.run_js(f"""
+const gps = await import({mod("pages/gps.js")});
+const status = {{ system: {{ time: 1783000100 }}, config: {{ gps_refid: "GPS", gps_select: "auto" }},
+  gps: {{ enabled: true, running: true, has_fix: true, mode_label: "3D", satellites_used: 8, satellites_seen: 12 }},
+  sources: [{json.dumps(source)}] }};
+const nodes = gps.render(ctx({{ status, history: [] }}));
+const all = text(nodes);
+const after = (label) => {{ const m = all.match(new RegExp(label + "i([^A-ZÄÖÜ]*)")); return m ? m[1] : null; }};
+console.log(JSON.stringify({{ all, offset: after("Offset der letzten Messung"), jitter: after("Jitter") }}));
+""")
+
+    def test_gps_ohne_messung_wie_zeitquellen(self):
+        none = {"name": "GPS", "state": "?", "mode": "#", "reach": 0, "offset": 0.0, "error": 0.0,
+                "std_dev": 0.0, "samples": 0, "last_rx": 0}
+        out = self.render_gps(none)
+        self.assertIn("keine Daten", out["all"])
+        self.assertIn("Offset –", out["all"])                 # Kachel „In chrony“
+        self.assertNotRegex(out["all"], r"Offset [+−-]?0 ns")
+        self.assertEqual(out["offset"], "–", out)
+        self.assertEqual(out["jitter"], "–", out)
+        live = dict(none, state="*", reach=255, samples=8, offset=2.5e-7, std_dev=1e-7)
+        out = self.render_gps(live)
+        self.assertNotIn("Offset –", out["all"])
+        self.assertNotEqual(out["offset"], "–", out)
+        self.assertNotEqual(out["jitter"], "–", out)
+
+    def test_legende_offset_je_quelle_nennt_fehlende_messung(self):
+        source = (JS / "pages" / "sources.js").read_text(encoding="utf-8")
+        self.assertIn('emptyLabel: tr("pages.sources.no_measurement")', source)
+        for lang in ("de", "en"):
+            catalog = json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+            self.assertTrue(catalog["pages"]["sources"]["no_measurement"])
+
+    def test_diagramm_luecke_je_serie(self):
+        charts = (JS / "charts.js").read_text(encoding="utf-8")
+        self.assertIn("const own = findGaps(", charts)
+        self.assertIn("inGap(own, prev[0], p[0])", charts)
+        self.assertIn('"data-series": series.id', charts)
+
+
+class HoldoverGrundTest(NodeTest):
+    """1.13: Der Text der Holdover-Vorprüfung richtet sich nach der Fehlerklasse; „chronyd antwortet nicht“
+    nur, wenn auch der globale Zustand chronyd als nicht erreichbar führt."""
+
+    def test_text_je_klasse(self):
+        de = json.loads((STATIC / "i18n" / "de.json").read_text(encoding="utf-8"))
+        out = self.run_js(f"""
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {json.dumps(de)} }});
+const cq = await import({mod("pages/clockquality.js")});
+const up = {{ chrony_running: true }};
+const down = {{ chrony_running: false }};
+const res = {{}};
+for (const cause of ["timeout", "unsupported", "unreachable", "no_sources", "empty_select", "failed"]) {{
+  const check = {{ ok: false, cause, reason: "x", sources: 4 }};
+  res[cause] = {{ up: cq.holdoverReason(check, up), upCause: cq.holdoverCause(check, up), down: cq.holdoverReason(check, down) }};
+}}
+res.legacy = cq.holdoverCause({{ ok: false, reason: "chronyd antwortet nicht." }}, up);
+res.ok = cq.holdoverCause({{ ok: true }}, up);
+console.log(JSON.stringify(res));
+""")
+        for cause in ("timeout", "unsupported", "no_sources", "empty_select", "failed"):
+            with self.subTest(cause=cause):
+                self.assertEqual(out[cause]["upCause"], cause)
+                self.assertNotIn("antwortet nicht", out[cause]["up"])
+                self.assertIn("antwortet nicht", out[cause]["down"])
+        self.assertEqual(out["unreachable"]["upCause"], "failed")      # globaler Zustand: chronyd läuft
+        self.assertNotIn("antwortet nicht", out["unreachable"]["up"])
+        self.assertIn("nicht rechtzeitig", out["timeout"]["up"])
+        self.assertIn("4.3", out["unsupported"]["up"])
+        self.assertIn("4", out["empty_select"]["up"])
+        self.assertNotIn("keine Zeitquellen", out["empty_select"]["up"])
+        self.assertEqual(out["legacy"], "failed")
+        self.assertIsNone(out["ok"])
+
+
 class ErklaerzeileTest(NodeTest):
     def test_split_verliert_nichts(self):
         texts = [

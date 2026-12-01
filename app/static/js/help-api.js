@@ -10,7 +10,9 @@ export const HELP_API = {
       + "benutzt, und lässt sich einzeln widerrufen, ohne dass sich für die anderen etwas ändert. "
       + "Gespeichert wird nur ein Hash (wie beim Passwort) – den Schlüssel selbst siehst du **genau einmal**, "
       + "direkt nach dem Anlegen. Solange kein Passwort gesetzt ist, ist das Dashboard ohnehin offen; "
-      + "Schlüssel werden erst mit Passwort wirklich gebraucht.",
+      + "Schlüssel werden erst mit Passwort wirklich gebraucht. "
+      + "Widerrufen (und ein neues Passwort) wirkt sofort, die alten Hashes stehen aber noch in den Ordnern "
+      + "`vor-update-…` der Sicherung vor einem Update, bis neuere sie verdrängen – siehe „Sicherung vor einem Update“.",
   },
   api_key_scope: {
     title: "Recht eines Schlüssels",

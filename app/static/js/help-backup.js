@@ -131,15 +131,36 @@ export const HELP_BACKUP = {
   backup_stored: {
     title: "Gespeicherte Sicherungen",
     text: "Sicherungen im Datenverzeichnis (`/var/lib/chrony/ntp-gui/sicherungen`): automatisch vor jeder "
-      + "Wiederherstellung (die letzten 5) und – mit dem Schalter „Nächtliche Sicherung“ – jede Nacht (die "
-      + "letzten 7). Sie liegen auf derselben Karte wie die Daten; gegen einen Kartendefekt hilft nur eine "
+      + "Wiederherstellung (die letzten 5), vor einem Update (die letzten 3, nur im Datenverzeichnis) und – mit dem "
+      + "Schalter „Nächtliche Sicherung“ – jede Nacht (die letzten 7). Sie liegen auf derselben Karte wie die Daten; gegen einen Kartendefekt hilft nur eine "
       + "heruntergeladene Kopie.",
+  },
+  backup_update: {
+    title: "Sicherung vor einem Update",
+    text: "Startet ntp-gui mit einer anderen Version als beim letzten Mal, kopiert es **vor** jeder Umstellung "
+      + "die Einstellungsdatei (settings.json) und die Datenbank `ntp-gui.db` unverändert in einen Ordner `vor-update-<alte Version>-<Zeit>` "
+      + "unter `sicherungen`; die letzten 3 bleiben. Das geht schnell und ist genau der Stand, den die alte Version "
+      + "braucht, falls du zurück willst. Weil die Kopie roh ist (Passwort-Hash, Schlüssel, Tokens der Kanäle, "
+      + "gespeicherte Position), lässt sie sich **nicht herunterladen** – sie bleibt im Datenverzeichnis, nur für den "
+      + "Dienst lesbar. Zurückspielen: siehe „Ältere Version gestartet“ in der Hilfe zum Update. Schlägt die Kopie "
+      + "fehl (z. B. Datenträger voll), startet ntp-gui trotzdem und zeigt einen Hinweis. Abschalten: "
+      + "`BACKUP_BEFORE_UPDATE=false`. Welche bleiben, geht nach der Reihenfolge des Anlegens, nicht nach der Uhrzeit "
+      + "im Namen; die gerade angelegte bleibt immer. "
+      + "**Alte Werte leben darin weiter:** Nach einem Passwortwechsel, einem widerrufenen API-Schlüssel oder einem "
+      + "gelöschten Kanal stehen die alten Werte noch in diesen Ordnern. Das Dashboard löscht sie nicht; entfernen "
+      + "kannst du sie von Hand mit `docker compose exec ntp-gui sh -c 'rm -rf "
+      + "/var/lib/chrony/ntp-gui/sicherungen/vor-update-*'` (danach gibt es keinen Rückweg mit dem alten Stand mehr).",
   },
   backup_nightly: {
     title: "Nächtliche Sicherung",
     text: "Gegen 3 Uhr (Ortszeit des Servers) legt ntp-gui eine Sicherung im Datenverzeichnis ab und behält die "
       + "letzten 7 Nächte. Inhalt wie beim Herunterladen. Standard: aus – jede Sicherung schreibt einige MB auf "
-      + "die SD-Karte. Nichts wird hochgeladen.",
+      + "die SD-Karte. Nichts wird hochgeladen. Schlägt sie fehl (z. B. Datenträger voll), entsteht ein "
+      + "Ereignis der Art „Sicherung“ – und damit eine Benachrichtigung – sowie ein Hinweis in der Übersicht; "
+      + "die nächste gelungene Sicherung meldet „behoben“. Ist die letzte nächtliche Sicherung älter als "
+      + "48 Stunden, weist die Übersicht ebenfalls darauf hin (frühestens 48 Stunden nach dem Einschalten). "
+      + "Der Fehlertext nennt nur die Ursache, keine Pfade. Ist der Datenträger ganz voll, kommt die "
+      + "Benachrichtigung erst, wenn wieder Platz ist; der Hinweis in der Übersicht erscheint sofort.",
   },
 };
 
@@ -148,5 +169,5 @@ export const HELP_GROUP_BACKUP = {
   title: "Sichern und wiederherstellen",
   keys: ["backup", "backup_privacy", "backup_contents", "backup_excluded", "backup_restore", "backup_created",
     "backup_history", "backup_devices", "backup_groups", "backup_events", "backup_calibration", "backup_channels",
-    "backup_settings", "backup_security", "backup_changes", "backup_reenter", "backup_busy", "backup_stored", "backup_nightly"],
+    "backup_settings", "backup_security", "backup_changes", "backup_reenter", "backup_busy", "backup_stored", "backup_update", "backup_nightly"],
 };

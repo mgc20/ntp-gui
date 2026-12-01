@@ -21,6 +21,7 @@ import { NAV, resolve, route, tabsOf, navOf, stampEntry, hashChange } from "./ro
 import { pageTopic, topicHref } from "./helpnav.js";
 import { createShortcuts, shortcutList } from "./shortcuts.js";
 import { captureFocus, restoreFocus, renderGate } from "./focus.js";
+import { createTabState, enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "./tabstate.js";
 
 // Routentabelle, alte Routen und Reiter stehen in routes.js (ohne DOM, in Node getestet).
 const MODULES = { overview, sources, gps, clients, clockquality, hardware, ptp, displays, diagnose, notify, settings, setup, help, muster };
@@ -50,6 +51,31 @@ const state = {
 
 const main = document.getElementById("main");
 const nav = document.getElementById("nav");
+
+// 1.13: Zustand im Browser-Tab – Favicon-Ampel und Zahl der Hinweise im Titel (tabstate.js). Schalter unter
+// System → Einstellungen → Dashboard & Zugang, nur in diesem Browser; „keine Verbindung“ erst nach der Entprellfrist.
+const favicon = document.querySelector("link[rel~='icon']");
+const tabStateOn = () => enabledFrom(storageGet(TAB_STATE_KEY, true));
+const tabState = createTabState({
+  enabled: tabStateOn,
+  staticHref: favicon?.getAttribute("href") || null,
+  setIcon: (href) => favicon?.setAttribute("href", href),
+  setTitle: (text) => { document.title = text; },
+  offlineText: () => t("app.tab_offline"),
+});
+// Schalter umgelegt (hier oder in einem anderen Tab): Ein verborgener Tab holt eingeschaltet sofort den Status und
+// fragt dann alle 30 s weiter ab; ausgeschaltet hört er auf. Den Zustand vom Verbergen zeigt er nicht wieder an.
+function tabStateChanged() {
+  tabState.apply();
+  if (!document.hidden) return;
+  if (tabStateOn()) refresh();
+  else clearTimeout(state.timer);
+}
+window.addEventListener(TAB_STATE_EVENT, tabStateChanged);
+window.addEventListener("storage", (event) => { if (event.key === TAB_STATE_KEY || event.key === null) tabStateChanged(); });
+// Verborgener Tab mit eingeschaltetem Zustand im Tab: nur noch der Status, alle 30 s – damit Symbol und Titel
+// auch im Hintergrund stimmen. Ohne den Schalter fragt ein verborgener Tab wie bisher gar nicht ab.
+const HIDDEN_REFRESH_MS = 30_000;
 
 // #/<seite>/<unterpfad> – der Unterpfad (z. B. die Adresse auf #/clients/192.0.2.5) geht als
 // ctx.subpath an die Seite. Alte Routen löst resolve() zu ihrem Ziel auf; die Adresszeile stellt
@@ -134,7 +160,7 @@ function render({ background = false } = {}) {
   const route = currentRoute();
   const page = currentPage();
   state.shown = page;
-  document.title = `${pageTitle(page)} · ${state.status?.system?.title || "ntp-gui"}`;
+  tabState.base(`${pageTitle(page)} · ${state.status?.system?.title || "ntp-gui"}`);
   markActive(page);
   renderTabs(page);
   if (!state.status && !["help", "settings", "muster"].includes(page.id)) {
@@ -195,11 +221,13 @@ function renderHeader() {
   const zone = serverZone(sys) ? sys.timezone || "" : "UTC";
   document.getElementById("clock").textContent = `${fmtServerDateTime(sys, language() === "en" ? "en-GB" : "de-DE")} ${zone}`;
   // Dieselbe Bewertung wie das Statusband der Übersicht – Kopfzeile und Übersicht
-  // dürfen sich nie widersprechen. Schmal: nur Punkt + Kurztext.
+  // dürfen sich nie widersprechen. Schmal: nur Punkt + Kurzform desselben Urteils; Stratum und
+  // Hinweiszahl stehen in title bzw. aria-label.
   const v = overview.verdict(status, status.insights || []);
   pill.dataset.state = v.tone;
   label.replaceChildren(el("span", { class: "pill-long", text: v.pill }), el("span", { class: "pill-short", text: v.pillShort }));
-  pill.title = v.title;
+  pill.title = v.pillTitle;
+  pill.setAttribute("aria-label", v.ariaLabel);
   const serious = (status.insights || []).filter((i) => i.level === "warn" || i.level === "crit");
   // Übersicht zählt alle Probleme, „Hardware“ nur die aus dem Hardware-Check.
   setBadge("overview", serious.length);
@@ -211,6 +239,7 @@ function renderHeader() {
   document.getElementById("footer-note").textContent =
     t("app.footer", { version: sys.version || "", time: fmtTime(sys.time, true, serverZone(sys) ? sys : 0),
       seconds: sys.refresh_seconds });
+  return { tone: v.tone, count: serious.length };
 }
 
 // --- Update-Hinweis (opt-in) ---------------------------------------------------
@@ -266,10 +295,11 @@ function paintBadges() {
 async function refresh() {
   clearTimeout(state.timer);
   const page = currentPage();
+  const hidden = document.hidden;
   try {
     const [status, history] = await Promise.all([
       apiGet("/api/status"),
-      page.history ? apiGet(`/api/history?range=${state.range}&points=600`) : Promise.resolve(null),
+      page.history && !hidden ? apiGet(`/api/history?range=${state.range}&points=600`) : Promise.resolve(null),
     ]);
     state.status = status;
     openSetupOnce(status);
@@ -279,7 +309,9 @@ async function refresh() {
     state.clock = serverClock(status?.system?.time) || state.clock;
     document.body.classList.remove("is-stale");
     showStale(false);
-    renderHeader();
+    const header = renderHeader();
+    tabState.ok(header.tone, header.count);
+    if (hidden) { scheduleHidden(); return; } // Seite erst beim Zurückkehren neu zeichnen (visibilitychange)
     // Offene Erklärung nicht wegreißen: dann nur die Kopfzeile aktualisieren. Seiten mit live = false nur dann
     // neu aufbauen, wenn #main selbst bloß den Platzhalter zeigt – nicht wegen eines leeren Hinweises in einer
     // Karte (sonst klappte z. B. die Diagnose alle paar Sekunden alles zu und verlöre den Fokus).
@@ -290,13 +322,22 @@ async function refresh() {
     document.body.classList.add("is-stale");
     document.getElementById("sync-pill").dataset.state = "crit";
     document.getElementById("sync-label").textContent = t("app.no_connection");
+    document.getElementById("sync-pill").setAttribute("aria-label", t("app.no_connection"));
     showStale(true);
+    tabState.fail();
   }
-  // Verborgener Tab: nicht weiter abfragen – visibilitychange holt beim Zurückkehren sofort neu.
-  if (document.hidden) return;
+  // Verborgener Tab: nicht weiter abfragen – visibilitychange holt beim Zurückkehren sofort neu. Mit dem
+  // Zustand im Tab langsam weiter (nur der Status).
+  if (document.hidden) { scheduleHidden(); return; }
   const every = Math.max(1, state.status?.system?.refresh_seconds || 5) * 1000;
   clearTimeout(state.timer); // zwei überlappende Abfragen (online + Timer) dürfen keine zweite Kette starten
   state.timer = setTimeout(refresh, state.failed ? Math.min(30000, every * (state.failed + 1)) : every);
+}
+
+function scheduleHidden() {
+  clearTimeout(state.timer);
+  if (tabStateOn()) state.timer = setTimeout(refresh, HIDDEN_REFRESH_MS);
+  else tabState.forget(); // ohne Abfrage im Hintergrund veraltet der Zustand – nicht später wieder anzeigen
 }
 
 // 1.6 (T3): Erststart (frische Installation, Einrichtung nicht abgeschlossen) – der Willkommens-Assistent
@@ -328,7 +369,7 @@ function showStale(stale) {
 // Netz wieder da oder Tab wieder sichtbar: sofort abfragen statt bis zu 30 s Backoff abzuwarten.
 window.addEventListener("online", () => { state.failed = 0; refresh(); });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) clearTimeout(state.timer);
+  if (document.hidden) scheduleHidden();
   else refresh();
 });
 

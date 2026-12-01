@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.12.1-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.13.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -80,6 +80,26 @@ LAN-Server · GPS · PTP · Dashboard & Zugang · Sichern) und Einrichtung (Will
 **Hilfe** (Glossar und Entscheidungshilfe). Dazu die **Vollbild-Uhr** unter `/clock` mit
 Uhr-Werkstatt (`?design=`, `?kiosk=1`, `?eink=1`, `?tz=`, siehe
 [Uhrqualität](#uhrqualität-temperatur-schaltsekunden-vollbild-uhr)).
+
+Die Statuspille oben rechts zeigt auf jeder Breite dasselbe Urteil wie das Statusband – breit z. B.
+„Synchron · 2 Hinweise“, auf dem Handy kurz „2 Hinweise“ (oder „Synchron“, „Störung“). Das Stratum steht
+im Tooltip und, zusammen mit der Zahl der Hinweise, im Text für Screenreader. Eine Zeitquelle ohne Messung
+(„Letzte 8“ leer, nicht erreichbar) zeigt bei Offset und Unsicherheit „–“ statt „0 s“, und ihre Linie in
+„Offset je Quelle“ reißt ab dem Ausfall ab; ihre Endbeschriftung steht abgeschwächt mit „bis hh:mm“ da, und
+der Tooltip nennt sie danach mit „–“. Hatte sie im gewählten Zeitraum gar keine Messung, steht ihr Eintrag
+in der Legende gestrichelt mit „keine Messung im Zeitraum“ da. Die GPS-Seite zeigt für den GPS-Refclock ohne
+Messung ebenso „–“ bei Offset und Jitter. Der Verlauf merkt sich solche Punkte (Feld `n` je Quelle), damit sie auch
+in verdichteten Zeiträumen (6 h und länger) nicht in den Mittelwert eingehen; ein Fenster ganz ohne Messung hat
+den Offset `null`. API und Prometheus-Metriken geben weiter aus, was chrony meldet.
+
+Zustände hängen nicht an der Farbe allein: In der „Heute“-Zeitleiste, ihrer Legende und ihrem Tooltip (dort
+mit dem Zustand als Wort), auf den Zustandschips und am Punkt der Statuspille ist **synchron flach**,
+**Warnung schraffiert**, **Fehler kariert** und **Holdover gepunktet**; ohne Daten bleibt es grau gestreift
+(im Kontrastmodus mit Rand um das Band). Das bleibt in Graustufen und im Windows-Kontrastmodus (`forced-colors`)
+unterscheidbar. Wünscht das System **mehr Kontrast** (`prefers-contrast: more`), hat Schrift mindestens 7:1 auf jeder Fläche (auch Zähler und
+Symbole auf gefüllten Statuspunkten), Ränder sind kräftiger, getönte Flächen entfallen (Zustandschips
+bekommen einen Rand in ihrer Farbe) und Diagrammlinien sind mindestens 2 px stark. Knöpfe im Linkstil und
+aufklappbare Erklärungen haben mindestens 24 px Tippfläche.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sources-dark.png">
@@ -308,6 +328,17 @@ ntp-gui), **LAN-Server**, **GPS**, **PTP**, **Dashboard & Zugang** (Darstellung,
 API-Schlüssel, erlaubte Namen, Update-Hinweis) und **Sichern**. Die Suche oben findet jede Einstellung
 über alle Reiter (`/` setzt den Cursor hinein), „nur Geänderte“ zeigt nur Werte, die vom Standard
 abweichen.
+
+Unter **Dashboard & Zugang** stehen außerdem zwei Schalter, die nur im jeweiligen Browser gelten: die
+Sprache und **Zustand im Browser-Tab** (Standard an). Dann zeigt das Symbol des Tabs eine Ampel, die sich auch
+ohne Farbe unterscheiden lässt (grüner Punkt, gelbes Dreieck, roter Punkt mit „!“, grauer durchgestrichener
+Ring bei „keine Verbindung“), und der Titel beginnt mit der Zahl der Hinweise, z. B. „(2) Übersicht · ntp-gui“
+oder „⚠ Keine Verbindung · …“. „Keine Verbindung“ kommt erst nach 10 s ohne Antwort und zwei gescheiterten
+Abfragen in Folge; die Seite selbst (Statuspille, Band „Keine Verbindung“) zeigt einen Abbruch schon beim
+ersten Fehlschlag, das Tab bewusst erst nach dieser Frist, damit ein kurzer Aussetzer es nicht flackern lässt.
+Gemessen wird auf der monotonen Uhr des Browsers, ein Sprung der Geräteuhr verschiebt die Frist nicht. Die Vollbild-Uhr `/clock` zeigt dieselbe Ampel ohne Zahl. Das Symbol entsteht im Browser,
+ohne Netzverbindung; ein Tab im Hintergrund fragt dafür alle 30 s nur den Status ab. Wird der Schalter in einem anderen Tab
+eingeschaltet, fragt ein Tab im Hintergrund sofort ab; einen Zustand von vor dem Verbergen zeigt er nicht wieder an.
 
 Ein Feld trägt nur dann ein Abzeichen, wenn sein Wert vom Standard abweicht: „geändert · zurücksetzen“,
 bei einem Wert aus der Compose-Datei mit dem Namen der Variablen („aus `WEB_TITLE`“). Im Dashboard
@@ -691,8 +722,26 @@ Zertifikat) und legt Kopien für chronyd an (Zertifikat `root:_chrony` `0640`, S
 `_chrony` `0400` – chronyd darf lesen, aber nicht schreiben; das Dashboard kann den Schlüssel nicht
 lesen). Passt das Paar nicht – typisch mitten in einer Erneuerung –, bleiben die
 letzten gültigen Kopien aktiv; gibt es keine, bleibt der NTS-Server aus, statt chronyd am
-Start zu hindern. Die Seite **Zeitquellen** zeigt Name, Aussteller, Restlaufzeit und ob der
-Name im Zertifikat steht.
+Start zu hindern. Die Seite **Zeitquellen** zeigt Name, Aussteller, Restlaufzeit, ob der
+Name im Zertifikat steht und wie viele Zertifikate die Datei enthält. Steht darin nur das
+Zertifikat des Servers und stammt es von einer öffentlichen CA (Let's Encrypt, ZeroSSL, Google Trust
+Services, Buypass …), meldet die Übersicht „Zwischenzertifikat fehlt“ – dann `fullchain.pem` statt
+`cert.pem` eintragen (ntp-gui zählt nur die PEM-Blöcke und liest den Aussteller, ohne
+Netzverbindung). Bei einer eigenen CA, die direkt mit der Wurzel signiert (z. B. mkcert), ist ein
+einzelnes Zertifikat vollständig; dort gibt es keinen Hinweis.
+
+**Ablauf im Blick:** Die Übersicht warnt 21 Tage vor Ablauf (ACME-Clients erneuern bei etwa einem
+Drittel Restlaufzeit, bei 90 Tagen also nach rund 60 Tagen; bei kurzlebigen Zertifikaten später). Ins
+Ereignisprotokoll – und damit an deine Benachrichtigungskanäle – kommt bei 30, 14, 7 und 1 Tag
+Restlaufzeit je ein Ereignis „Zertifikat“ (Warnung), bei Ablauf ein kritisches; jede Stufe einmal,
+danach höchstens wöchentlich eine Erinnerung, auch über Neustarts hinweg. Jede Stufe und jede
+Erinnerung geht an die Kanäle, obwohl die Warnung noch offen ist; ein neues Zertifikat meldet einmal
+„behoben“. Ist die Laufzeit bekannt, gilt eine Stufe erst, wenn die planmäßige Erneuerung seit einem Tag
+fällig ist, und Stufen oberhalb des Erneuerungszeitpunkts entfallen: Bei 90 Tagen kommt die erste
+Warnung bei 29 Tagen, bei 47 Tagen beginnt es mit 14 Tagen, bei 6 Tagen gibt es nur „weniger als
+einem Tag“ und „abgelaufen“. Hat chrony die Systemuhr (noch) nicht als synchron gemeldet – etwa beim Pi
+ohne RTC kurz nach dem Start –, meldet ntp-gui nichts; stellt sich ein gemeldetes „abgelaufen“ nach
+einer Uhrkorrektur als falsch heraus, schließt ntp-gui es als „behoben“.
 
 **Erneuerung ohne Handarbeit:** chrony liest Zertifikate nur beim Start. Deshalb prüft der
 Container jede Minute, ob sich Zertifikat oder Schlüssel geändert haben. Bleibt die Änderung
@@ -1174,7 +1223,7 @@ environment:
 
 **`lock`:** ntp-gui wählt GPS (und PPS) per `chronyc selectopts GPS +noselect` ab. chrony nimmt dann die Netzquellen. Automatisch gesperrt wird nur, wenn mindestens zwei andere auswählbare Netzquellen bleiben – ein reiner GPS-Server läuft also nie wegen eines Fehlalarms frei. Nach 30 min ohne Befund gibt ntp-gui das GPS wieder frei, höchstens dreimal hintereinander, danach nur von Hand. Sperren und Freigeben geht auch von Hand auf der GPS-Seite oder per API (`POST /api/v1/gnss {"action":"lock"|"unlock"}`). Solange das GPS gesperrt ist, steht es in `DATA_DIR/noselect.list`; der Supervisor wählt es direkt nach jedem chronyd-Start (auch nach dem Speichern von Einstellungen) wieder ab.
 
-**Holdover-Test (Seite Uhrqualität):** Wie lange hält die Uhr ohne Zeitquelle? Auf Knopfdruck werden GPS/PPS und alle Netzquellen für 1–24 h abgewählt. chrony misst die Netzquellen weiter und nutzt sie als Messlatte. Das Ergebnis lautet z. B. „Die Uhr hält 3,6 ms in 2 h“. Über 10 ms Abweichung, bei einem Neustart von chronyd oder per Knopf bricht der Test ab, danach sind alle Quellen automatisch wieder auswählbar. Während des Tests bekommen Clients eine ungenauere Zeit – am besten nachts laufen lassen. API: `GET/POST /api/v1/holdover`.
+**Holdover-Test (Seite Uhrqualität):** Wie lange hält die Uhr ohne Zeitquelle? Auf Knopfdruck werden GPS/PPS und alle Netzquellen für 1–24 h abgewählt. chrony misst die Netzquellen weiter und nutzt sie als Messlatte. Das Ergebnis lautet z. B. „Die Uhr hält 3,6 ms in 2 h“. Über 10 ms Abweichung, bei einem Neustart von chronyd oder per Knopf bricht der Test ab, danach sind alle Quellen automatisch wieder auswählbar. Während des Tests bekommen Clients eine ungenauere Zeit – am besten nachts laufen lassen. API: `GET/POST /api/v1/holdover`. Startet der Test nicht, nennt die Vorprüfung den Grund (`check.cause`): Zeitüberschreitung der Abfrage, eine Abfrage, die dieses chronyd nicht kennt (selectdata ab chrony 4.3), keine Quellen, eine leere Quellenauswahl, obwohl chrony Quellen führt (`empty_select`) – „chronyd antwortet nicht“ nur, wenn chronyd auch insgesamt nicht antwortet.
 
 ## Uhrqualität: Temperatur, Schaltsekunden, Vollbild-Uhr
 
@@ -1608,7 +1657,42 @@ Wiederherstellen neu ein; die Vorschau nennt es.
 **Nächtliche Sicherung** (Schalter im selben Reiter, Standard aus): gegen 3 Uhr Ortszeit des Servers
 landet eine Sicherung im Datenverzeichnis unter `/var/lib/chrony/ntp-gui/sicherungen/`, die letzten
 7 Nächte bleiben. Unter „Gespeicherte Sicherungen“ kannst du sie herunterladen. Sie liegt auf demselben
-Datenträger wie die Daten – gegen einen Kartendefekt hilft nur eine heruntergeladene Kopie.
+Datenträger wie die Daten – gegen einen Kartendefekt hilft nur eine heruntergeladene Kopie. Schlägt sie
+fehl (z. B. Datenträger voll), schreibt ntp-gui ein Ereignis der Art „Sicherung“ (Warnung, geht an die
+Benachrichtigungskanäle) und zeigt einen Hinweis in der Übersicht; die nächste gelungene Sicherung meldet
+„behoben“; jeder weitere Fehlschlag mit neuer Ursache oder in einer späteren Nacht meldet sich erneut. Ist
+die letzte nächtliche Sicherung älter als 48 Stunden, weist die Übersicht ebenfalls darauf hin – frühestens
+48 Stunden nach dem Einschalten bzw. Start. Der Fehlertext nennt nur die Ursache, keine Pfade. Ist der
+Datenträger wirklich voll, kann ntp-gui auch das Ereignis nicht speichern: Der Hinweis in der Übersicht
+und `ntpgui_backup_nightly_failed` erscheinen sofort, die Benachrichtigung erst, wenn wieder Platz ist
+(startet der Container vorher neu, entfällt sie).
+
+**Sicherung vor einem Update** (seit 1.13, Standard an): Startet ntp-gui mit einer anderen Version als beim
+letzten Lauf, kopiert es noch **vor** jeder Umstellung `settings.json` und `ntp-gui.db` unverändert nach
+`sicherungen/vor-update-<alte Version>-<Datum>-<Uhrzeit>/`; die letzten 3 bleiben. Die Datenbank kopiert
+die Backup-Funktion von SQLite, also in sich stimmig. Das ist schnell (auf dem Testsystem mit 4 Kernen und
+SSD 0,2 s für 30 Tage Verlauf mit 73 MiB, rund 1 s für 396 MiB; auf einem Pi misst du es mit dem
+[Messblatt](docs/messblatt-pi.md#5-startverzögerung-durch-die-sicherung-vor-einem-update)) und genau der
+Stand, den die alte Version braucht, falls du zurück willst. Weil es eine rohe Kopie ist – mit
+Passwort-Hash, Schlüssel-Hashes, Tokens der Kanäle und gespeicherter Position –, steht sie unter
+„Gespeicherte Sicherungen“ nur als Name, lässt sich **nicht herunterladen** und bleibt im Datenverzeichnis
+(nur für den Dienst lesbar). Schlägt sie fehl (z. B. Datenträger voll), startet ntp-gui trotzdem; das Log
+und der Hinweis in der Übersicht nennen die Ursache. `BACKUP_BEFORE_UPDATE=false` schaltet sie ab.
+Welche Ordner bleiben, richtet sich nach der Reihenfolge des Anlegens (Datei `reihenfolge.txt` im Ordner),
+nicht nach der Uhrzeit im Namen – eine beim Start falsch gehende Uhr verdrängt so keine Sicherung, und die
+gerade angelegte bleibt immer. Zurückspielen: siehe [Von 1.12 auf 1.13](#von-112-auf-113).
+
+**Alte Werte leben in diesen Ordnern weiter:** Änderst du das Passwort, widerrufst einen API-Schlüssel oder
+löschst einen Kanal, stehen die alten Werte noch in den `vor-update-…`-Ordnern, bis drei weitere
+Versionswechsel sie verdrängt haben. Dashboard und API löschen sie bewusst nicht; brauchst du sie nicht mehr,
+entferne sie von Hand:
+
+```sh
+docker compose exec ntp-gui sh -c 'rm -rf /var/lib/chrony/ntp-gui/sicherungen/vor-update-*'
+```
+
+Danach gibt es keinen Rückweg auf die alte Version mit ihrem Stand von damals mehr; lade vorher eine
+Sicherung herunter, wenn du eine willst (die enthält diese Geheimnisse nicht).
 
 **Wiederherstellen in zwei Schritten:** „Wiederherstellen …“ → Datei wählen; ntp-gui prüft sie und zeigt
 eine Vorschau (Zeitraum, Geräte, Regeln, Kanäle, sicherheitsrelevante Einstellungen – Zugang,
@@ -1902,11 +1986,12 @@ PHC-Refclock dient ihm als Referenz für Stratum und Statistik.
 | `TRUSTED_PROXIES` | – (niemandem trauen) | Adressen deiner Reverse Proxys, siehe [HTTPS fürs Dashboard](#https-fürs-dashboard) |
 | `TEMP_SENSOR` | `auto` | Temperatursensor für die Seite [Uhrqualität](#uhrqualität-temperatur-schaltsekunden-vollbild-uhr) (`auto`, `off` oder Kennung aus dem Hardware-Check) |
 | `CLOCK_PUBLIC` | `false` | `true` = `/clock` und `/api/v1/time` ohne Anmeldung und über jeden Host-Namen (nur Zeit und Status; alle anderen Seiten bleiben gegen DNS-Rebinding geprüft). Nicht einschalten, wenn das Dashboard aus dem Internet erreichbar ist |
+| `BACKUP_BEFORE_UPDATE` | `true` | Beim ersten Start einer anderen Version `settings.json` und `ntp-gui.db` vorher nach `sicherungen/vor-update-…` kopieren (die letzten 3 bleiben), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `UPDATE_CHECK` | `false` | Einmal am Tag bei GitHub nach einer neuen Version fragen, siehe [Update-Hinweis](#update-hinweis-opt-in) |
 | `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
 
 Nur per Umgebung (sie betreffen den Start selbst oder sind Expertenwerte): `WEB_PORT`,
-`WEB_BIND`, `WEB_READONLY`, `WEB_USER`/`WEB_PASSWORD`/`WEB_PASSWORD_FILE`, `WEB_REQUIRE_AUTH`, `WEB_ALLOWED_HOSTS`, `WEB_ACCESS_LOG`, `WEB_MAX_CONNECTIONS`, `OUTBOUND_TARGETS`, `HISTORY_SIZE`,
+`WEB_BIND`, `WEB_READONLY`, `WEB_USER`/`WEB_PASSWORD`/`WEB_PASSWORD_FILE`, `WEB_REQUIRE_AUTH`, `WEB_ALLOWED_HOSTS`, `WEB_ACCESS_LOG`, `WEB_MAX_CONNECTIONS`, `OUTBOUND_TARGETS`, `HISTORY_SIZE`, `BACKUP_BEFORE_UPDATE`,
 `HISTORY_DAYS`, `NTPGUI_LOGTEE`, `NTPGUI_REPLAY`/`NTPGUI_REPLAY_SPEED`,
 `DISABLE_CLOCK_CONTROL`, `EXTRA_CHRONY_CONF`, `EXTRA_PTP4L_CONF`, `CHRONY_LOG`,
 `CLIENTLOGLIMIT`, `MAXUPDATESKEW`, `CUSTOM_CHRONY_CONF`, `CUSTOM_PTP4L_CONF`, `GPS_OPTIONS`,
@@ -2195,6 +2280,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/backup`, `/api/backup/list` | Sicherung als `.tar.gz` (ohne Position und Geheimnisse) bzw. die gespeicherten Sicherungen im Datenverzeichnis; nur mit Verwaltungsrecht, siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `/api/restore/preview`, `/apply`, `/cancel` | `POST` mit Verwaltungsrecht: Sicherung hochladen und prüfen (Vorschau, schreibt nichts), übernehmen bzw. verwerfen |
 | `/api/settings/notes` | Hinweise der Einstellungs-Migration; `POST /api/settings/notes/ack` markiert sie als gelesen |
+| `/api/version/notice` | `POST {"action": "close"}` mit Verwaltungsrecht: Hinweis „Was ist neu“ nach einem Versionswechsel schließen (steht in `/api/status` unter `ui.version_change`), siehe [Von 1.12 auf 1.13](#von-112-auf-113) |
 | `/api/auth` | `POST`: Dashboard-Passwort setzen oder entfernen |
 | `/api/reload` | Stand des letzten Dienst-Neustarts; `POST` löst einen aus |
 | `/api/devices` | Serielle/PPS-/PTP-Geräte, Netzwerkkarten, PTP-Voraussetzungen |
@@ -2227,7 +2313,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |
@@ -2379,6 +2465,66 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 - **Verlauf:** Ein vorhandenes `history.json.gz` (bis 1.2) wird beim ersten Start in
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
+
+### Von 1.12 auf 1.13
+
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Am Verhalten ändert sich Folgendes:
+
+- **Zustand im Browser-Tab ist standardmäßig an:** Symbol und Titel des Dashboard-Tabs zeigen den Zustand
+  (Ampel, Zahl der Hinweise). Dafür fragt ein Tab im Hintergrund alle 30 s den Status ab; bisher fragte ein
+  verborgener Tab gar nicht ab. Abschalten je Browser unter System → Einstellungen → Dashboard & Zugang,
+  Schalter „Zustand im Browser-Tab“. Das Symbol entsteht im Browser, nichts geht nach außen.
+- **NTS-Zertifikat: früher gewarnt, auch über die Kanäle:** Der Hinweis „läuft bald ab“ kommt 21 statt 14 Tage
+  vorher (bei kurzlebigen Zertifikaten später). Neu meldet ein Ablaufwächter Stufen bei 30, 14, 7 und 1 Tag
+  Restlaufzeit und den Ablauf als Ereignis „Zertifikat“ – diese gehen wie andere Warnungen an deine
+  Benachrichtigungskanäle. Die Beispielregel `NtpGuiNtsCertExpiring` vergleicht jetzt mit der neuen Metrik
+  `ntpgui_nts_server_cert_warn_days`; hast du sie kopiert, übernimm sie neu.
+- **Nächtliche Sicherung meldet Fehlschläge:** Ereignis „Sicherung“ (Warnung, auch an die Kanäle) und ein
+  Hinweis in der Übersicht; ein weiterer Hinweis erscheint, wenn die letzte nächtliche Sicherung älter als
+  48 Stunden ist.
+- **Sicherung vor einem Update ist standardmäßig an** (siehe unten); `BACKUP_BEFORE_UPDATE=false` schaltet sie
+  ab.
+
+Neu beim Update selbst:
+
+- **Sicherung vor dem Update:** Beim ersten Start von 1.13 kopiert ntp-gui `settings.json` und
+  `ntp-gui.db` vor jeder Umstellung nach `sicherungen/vor-update-1.12.1-<Zeit>/` (bei jedem weiteren
+  Versionswechsel ebenso, die letzten 3 bleiben; siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen)).
+  Die Version des letzten Laufs merkt sich ntp-gui ab jetzt in `versionswechsel.json` im Datenverzeichnis; beim
+  ersten Update auf 1.13 nimmt es sie aus dem letzten Start-Ereignis im Protokoll. Das Protokoll behält
+  Ereignisse 90 Tage: Lief 1.12 länger ohne Neustart des Containers, ist die Vorversion unbekannt – der
+  Ordner heißt dann `vor-update-unbekannt-<Zeit>/` (der Inhalt ist derselbe), und der Hinweis nennt keine
+  Vorversion. In den Befehlen unten setzt du dann diesen Namen ein.
+- **Ereignis und Hinweis:** Im Ereignisprotokoll und als Marker in der Zeitleiste steht „Update von 1.12.1 auf
+  1.13.0“. Es geht an keinen Benachrichtigungskanal und hat einen eigenen Betreff – es ist kein „Neue Version
+  verfügbar“. Die Übersicht zeigt einmal den Hinweis „Was ist neu“; der Link „Wo steht, was neu ist“ führt
+  in die Hilfe (Thema Update-Hinweis), die auf diesen Abschnitt der README und die Release-Notizen verweist –
+  die Neuerungen selbst stehen hier, nicht im Dashboard. ✕ schließt den Hinweis für alle. Er fragt nirgends
+  nach.
+- **Zurück auf eine ältere Version:** Startest du (ab 1.13) eine ältere Version als die zuletzt gelaufene, warnt
+  die Übersicht deutlich und nennt den Ordner mit dem Stand dieser Version vor dem Update. 1.12.x selbst kennt
+  das noch nicht und warnt nicht. Zurückspielen, hier zurück auf 1.12.1 (der Stand von damals; spätere
+  Änderungen fehlen danach):
+
+  ```sh
+  docker compose stop
+  docker compose run --rm --no-deps --entrypoint sh ntp-gui -c 'cd /var/lib/chrony/ntp-gui \
+    && cp sicherungen/vor-update-1.12.1-<Zeit>/settings.json . \
+    && cp sicherungen/vor-update-1.12.1-<Zeit>/ntp-gui.db . \
+    && rm -f ntp-gui.db-wal ntp-gui.db-shm'
+  docker compose up -d
+  ```
+
+  Heißt der Ordner `vor-update-unbekannt-<Zeit>` (siehe oben), nimm diesen Namen.
+
+  Vorher in der Compose-Datei das Image der älteren Version eintragen; Ordnernamen und Dienstnamen (`ntp-gui`)
+  wie bei dir einsetzen. `versionswechsel.json` bleibt liegen und schadet 1.12.x nicht; beim nächsten Update
+  erkennt 1.13 den Zwischenlauf am Start-Ereignis.
+
+  Sicherungen vor einer Wiederherstellung und nächtliche Sicherungen, die 1.13 angelegt hat
+  (`…-n<Nummer>.tar.gz`), bleiben in `sicherungen/` liegen. 1.12.x zeigt sie aber nicht unter „Gespeicherte
+  Sicherungen“, liefert sie nicht aus und rotiert sie nicht; zurückspielen lassen sie sich dort nur über das
+  Dateisystem. Nach dem nächsten Update auf 1.13 erscheinen sie wieder.
 
 ### Von 1.11 auf 1.12
 
@@ -2579,7 +2725,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.12.1 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.13.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository

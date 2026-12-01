@@ -134,30 +134,38 @@ export function verdict(status, insights) {
   const issues = crit.length + warn.length;
   const more = issues ? tr("overview.verdict.check_count", { count: issues }) : tr("overview.verdict.no_issues");
   const stratum = isNum(t.stratum) && t.stratum > 0 && t.stratum < 16 ? tr("overview.verdict.stratum", { n: t.stratum }) : null;
-  const withStratum = (text) => (stratum ? `${text} · ${stratum}` : text);
   const synced = tr("overview.verdict.synced");
+  // Kopfzeile (1.13): Die Pille zeigt lang wie kurz dasselbe Urteil – das Stratum steht nur noch im Titel
+  // und im aria-label, das auch die Zahl der Hinweise nennt.
+  const finish = (v) => {
+    const hints = issues ? tr("overview.verdict.hint_count", { count: issues }) : tr("overview.verdict.no_hints");
+    const parts = [v.pill, v.pill.includes(hints) ? null : hints, stratum].filter(Boolean);
+    return { ...v, hints: issues, pillTitle: [v.title, stratum].filter(Boolean).join(" · "),
+      ariaLabel: tr("overview.verdict.pill_aria", { state: parts.join(" · ") }) };
+  };
   if (!status.chrony_running) {
-    return { tone: "crit", title: tr("overview.verdict.down_title"), text: tr("overview.verdict.down_text"),
-      pill: tr("overview.verdict.down_pill"), pillShort: tr("overview.verdict.down_pill_short") };
+    return finish({ tone: "crit", title: tr("overview.verdict.down_title"), text: tr("overview.verdict.down_text"),
+      pill: tr("overview.verdict.down_pill"), pillShort: tr("overview.verdict.down_pill_short") });
   }
   if (crit.length) {
     // Ein einzelner Hinweistitel kommt vom Server und ist vorerst deutsch.
-    return { tone: "crit", title: crit.length === 1 ? crit[0].title : tr("overview.verdict.crit_title", { count: crit.length }), text: more,
-      pill: withStratum(tr("overview.verdict.crit_pill")), pillShort: tr("overview.verdict.crit_pill") };
+    return finish({ tone: "crit", title: crit.length === 1 ? crit[0].title : tr("overview.verdict.crit_title", { count: crit.length }), text: more,
+      pill: tr("overview.verdict.crit_pill"), pillShort: tr("overview.verdict.crit_pill_short") });
   }
   if (!t.synchronised) {
-    return t.local_reference
+    return finish(t.local_reference
       ? { tone: "warn", title: tr("overview.verdict.island_title"), text: `${tr("overview.verdict.island_text")} · ${more}`,
-        pill: withStratum(tr("overview.verdict.island_title")), pillShort: tr("overview.verdict.island_pill_short") }
+        pill: tr("overview.verdict.island_title"), pillShort: tr("overview.verdict.island_pill_short") }
       : { tone: "warn", title: tr("overview.verdict.syncing_title"), text: `${tr("overview.verdict.syncing_text")} · ${more}`,
-        pill: tr("overview.verdict.syncing_title"), pillShort: tr("overview.verdict.syncing_pill_short") };
+        pill: tr("overview.verdict.syncing_title"), pillShort: tr("overview.verdict.syncing_pill_short") });
   }
   if (warn.length) {
-    return { tone: "warn", title: tr("overview.verdict.warn_title"), text: more,
-      pill: `${synced} · ${tr("overview.verdict.warn_count", { count: warn.length })}`, pillShort: stratum || synced };
+    const count = tr("overview.verdict.warn_count", { count: warn.length });
+    return finish({ tone: "warn", title: tr("overview.verdict.warn_title"), text: more,
+      pill: `${synced} · ${count}`, pillShort: count });
   }
-  return { tone: "good", title: tr("overview.verdict.good_title"), text: tr("overview.verdict.good_text"),
-    pill: withStratum(synced), pillShort: stratum || synced };
+  return finish({ tone: "good", title: tr("overview.verdict.good_title"), text: tr("overview.verdict.good_text"),
+    pill: synced, pillShort: synced });
 }
 
 // Zu welcher Kachel gehört ein Hinweis? So färbt sich die betroffene Kachel mit,
@@ -604,6 +612,47 @@ export function setupCard(ctx, brief) {
     item.optional ? el("span", { class: "muted", text: ` (${tr("setup.checklist.optional")})` }) : null))));
 }
 
+// --- Versionswechsel (1.13) ------------------------------------------------------------
+// Einmal nach einem Update „Was ist neu“ mit Link in die Hilfe (lokal, keine Netzabfrage) und dem Namen der Sicherung
+// vor dem Update; nach einem Downgrade eine deutliche Warnung mit Verweis auf die passende Sicherung. ✕ quittiert.
+async function closeVersionNote(ctx) {
+  try {
+    await apiPost("/api/version/notice", { action: "close" });
+    document.getElementById("main")?.focus({ preventScroll: true });
+    ctx.refresh();
+  } catch (error) { toast(error.message, "crit"); }
+}
+
+export function versionNote(ctx, note) {
+  if (!note || ctx.readonly || !note.to) return null;
+  const down = note.direction === "down";
+  const warn = down || Boolean(note.backup_error);
+  const parts = [];
+  if (down) {
+    parts.push(tr("update_note.down_text", { from: note.from || "?", to: note.to }));
+    parts.push(note.previous_backup ? tr("update_note.down_restore", { to: note.to, name: note.previous_backup })
+      : tr("update_note.down_none", { to: note.to }));
+  } else {
+    parts.push(note.from ? tr("update_note.text_up", { from: note.from, to: note.to }) : tr("update_note.text_unknown", { to: note.to }));
+  }
+  if (note.backup_error) parts.push(tr("update_note.backup_failed", { error: note.backup_error }));
+  else if (note.backup_disabled) parts.push(tr("update_note.backup_disabled"));
+  else if (note.backup && !down) parts.push(tr("update_note.backup", { name: note.backup, keep: note.keep ?? 3 }));
+  // Titel und Text mit Gedankenstrich trennen: Der Titel endet mit der Version, sonst lese sich „1.12.1 1.12.1 …“.
+  const title = down ? tr("update_note.title_down", { to: note.to }) : tr("update_note.title_up", { to: note.to });
+  return el("section", { class: "card setup-note update-note", "data-level": warn ? "warn" : "info", "aria-label": title,
+    role: down ? "alert" : null },
+  el("p", { class: "setup-note-text" },
+    down ? el("span", { class: "update-note-mark", "aria-hidden": "true", text: "⚠ " }) : null,
+    el("strong", { text: title }), " – ", el("span", { text: parts.join(" ") }), " ",
+    el("a", { href: down ? "#/hilfe/update/update_downgrade" : "#/hilfe/update/update_whatsnew",
+      text: tr(down ? "update_note.open_down" : "update_note.open") }),
+    note.backup || note.previous_backup || note.backup_error ? [" · ",
+      el("a", { href: route("settings", "", "s=sichern"), text: tr("update_note.backups") })] : null),
+  el("button", { type: "button", class: "icon-button", text: "✕", "aria-label": tr("update_note.close"),
+    onclick: () => closeVersionNote(ctx) }));
+}
+
 export function render(ctx) {
   const { status, history } = ctx;
   const t = status.tracking || {};
@@ -705,6 +754,7 @@ export function render(ctx) {
 
   return [
     hero,
+    versionNote(ctx, status.ui?.version_change),
     setupCard(ctx, status.ui?.setup),
     // 1.6 (T7): „Was war um 03:12?“ – Zustandsband der letzten 24 h mit Ereignismarkern, darunter der Tagesbericht.
     timelineCard(ctx),

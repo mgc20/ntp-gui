@@ -88,7 +88,7 @@ KIND_LABELS = {
     "gps": "GPS", "pps": "PPS", "calibration": "Kalibrierung", "cert": "Zertifikat",
     "leap": "Schaltsekunde", "startup": "Start", "clients": "Clients", "api": "API", "dns": "DNS für ntp-gui",
     "update": "Update-Hinweis", "pi": "Pi-Zustand", "access": "Zugang", "heartbeat": "Zeitwächter-Ping",
-    "other": "Sonstiges",
+    "backup": "Sicherung", "other": "Sonstiges",
 }
 # Seite im Dashboard, auf die der Link einer Meldung zeigt – Pfade wie die Routen in
 # app/static/js/routes.js (seit 1.6; alte Pfade leitet das Dashboard weiter).
@@ -96,7 +96,8 @@ KIND_PAGES = {"gps": "gps", "pps": "gps", "calibration": "gps", "source": "quell
               "service": "system/diagnose", "reload": "system/diagnose", "cert": "system/einstellungen",
               "settings": "system/einstellungen", "leap": "quellen", "dns": "system/einstellungen",
               "update": "system/einstellungen", "pi": "uhr/hardware",
-              "access": "system/einstellungen", "heartbeat": "system/benachrichtigungen"}
+              "access": "system/einstellungen", "heartbeat": "system/benachrichtigungen",
+              "backup": "system/einstellungen"}
 
 MAX_CHANNELS = 10
 QUEUE_MAX = 50                     # Meldungen je Kanal; bei Überlauf fällt die älteste weg
@@ -755,7 +756,8 @@ def _record(channel_id: str, ok: bool, error: str | None = None, dropped: int = 
 # Arten, deren info-Ereignisse wirklich ein vorheriges Problem beenden („wieder da“, „läuft wieder“,
 # „erneuert“, „wieder im Rahmen“ …). Andere Arten (Kalibrierung, Einstellungen, Sonstiges) haben keine
 # solchen Paare. Neue Quellen können data.resolves = true/false setzen, ohne hier etwas zu ändern.
-RESOLVING_KINDS = ("gps", "pps", "service", "source", "reload", "cert", "clients", "dns", "pi", "heartbeat")
+RESOLVING_KINDS = ("gps", "pps", "service", "source", "reload", "cert", "clients", "dns", "pi", "heartbeat",
+                   "backup")
 # Arten, deren Ereignisse für sich stehen: auch „warn“ ist kein offenes Problem. „Neue Version 1.5.0 –
 # Achtung beim Update“ darf weder die nächste Achtung-Version unterdrücken noch von einem späteren
 # Info-Ereignis als „behoben … – Dauer 30 Tage“ geschlossen werden.
@@ -962,6 +964,13 @@ class ChannelRouter:
                 if _level_rank(level) > _level_rank(st["notified"]):
                     st.update(notified=level, last_sent=now, sent_level=level, resolved_sent=False)  # sofort
                     return [self._message(event, event.get("title") or "", suppressed=st["suppressed"])]
+                if data.get("remind") is True and not recent:
+                    # data.remind (1.13): neue Stufe bzw. Erinnerung zu einem offenen Problem (z. B. „NTS-Zertifikat
+                    # läuft in 7 Tagen ab“, „Sicherung erneut fehlgeschlagen“). Geht hinaus, obwohl der Betreff schon
+                    # gemeldet ist; das Problem bleibt offen, ein späteres „behoben“ schließt es einmal.
+                    suppressed = st["suppressed"]
+                    st.update(last_sent=now, pending=None, resolved_sent=False, suppressed=0)
+                    return [self._message(event, event.get("title") or "", suppressed=suppressed)]
                 st["suppressed"] += 1
                 return []
             if recent and not self._urgent(st, level):
