@@ -26,7 +26,7 @@
 //
 // Dazu die Clients (clientsChecks: Karten bei 390 px, Name direkt bearbeiten mit Enter/Esc) und die sichtbare
 // Wortzahl je Seite (wordCounts, Ausgabe „words“; TOUR_WORDS_ONLY=1 misst nur sie). Dazu pagesChecks mit erfundenen
-// Antworten: Clients mit Messwert (Zellen, ⓘ auf dem Handy) und Rohdaten der Ereignisse (TOUR_PAGES_ONLY=1). Dazu die
+// Antworten: Clients mit Messwert (Zellen, ⓘ auf dem Handy) und Rohdaten der Ereignisse sowie (1.13) Versionshinweis, „vor-update-…“-Eintrag und Zeile „Zertifikatskette“ (TOUR_PAGES_ONLY=1). Dazu die
 // Uhr-Werkstatt (clockChecks, TOUR_CLOCK_ONLY=1): jedes /clock-Design mit fester Serverzeit bei 390 und 1440 px, auch im
 // Rotlicht-Modus, dazu Kiosk, E-Ink, zweite Zeitzone und unzulässige Parameter ohne Überbreite; E-Ink ohne Änderungen
 // zwischen den Minuten, Leiste bleibt bei offenem Ton-Panel, #tone-status nicht im Sekundentakt (clockQuietChecks);
@@ -708,6 +708,115 @@ async function pagesChecks(browser) {
     if (!after.open || !after.focus) found.push(`Diagnose: Rohdaten nach dem Neuladen ${JSON.stringify(after)}`);
   }
   await ctx.close();
+  const release = await releaseNoteChecks(browser);
+  found.push(...release.found);
+  lines.push(...release.lines);
+  return { found, lines };
+}
+
+// 1.13 (Teil von pagesChecks): Hinweis zum Versionswechsel auf der Übersicht (Update, Downgrade, Sicherung
+// fehlgeschlagen), Eintrag „vor-update-…“ in System → Einstellungen → Sichern (Name ohne Download-Link) und Zeile
+// „Zertifikatskette“ des eigenen NTS-Servers auf „Zeitquellen“ – mit erfundenen Antworten bei 390 und 1440 px.
+// Geprüft: keine Überbreite, keine Konsolenfehler, ✕ mindestens 24 px, Titel und Text getrennt, Hilfelink landet
+// auf update_whatsnew bzw. update_downgrade. Dazu: Legendeneintrag ohne Messung im Zeitraum nennt das.
+async function releaseNoteChecks(browser) {
+  const found = [];
+  const lines = [];
+  const notes = {
+    up: { from: "1.12.1", to: "1.13.0", direction: "up", backup: "vor-update-1.12.1-20261201-101500", backup_error: null,
+      backup_disabled: false, keep: 3, previous_backup: null },
+    down: { from: "1.13.0", to: "1.12.1", direction: "down", backup: null, backup_error: null, backup_disabled: false, keep: 3,
+      previous_backup: "vor-update-1.12.1-20261130-120000" },
+    upfail: { from: "1.12.1", to: "1.13.0", direction: "up", backup: null, backup_error: "Datenträger voll", backup_disabled: false,
+      keep: 3, previous_backup: null },
+  };
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    for (const variant of Object.keys(notes)) {
+      const ctx = await browser.newContext({ viewport: { width, height } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("ntp-gui-setup-opened", "true"); } catch { /* egal */ } });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(String(e)));
+      page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
+      await page.route("**/api/status*", async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        const now = body.system?.time || Math.floor(Date.now() / 1000);
+        body.ui = { ...(body.ui || {}), version_change: notes[variant] };
+        body.nts_server = { ...(body.nts_server || {}), enabled: true, cert: "/etc/ntp-gui/nts/fullchain.pem",
+          key: "/etc/ntp-gui/nts/privkey.pem", cert_exists: true, cert_readable: true, key_exists: true, key_readable: true,
+          not_after: now + 18 * 86400, not_before: now - 72 * 86400, days_left: 18, warn_days: 21, subject: "zeit.example.org",
+          names: ["zeit.example.org"], cert_issuer: "Beispiel-CA", cert_self_signed: false, cert_chain_missing: true,
+          cert_pem_blocks: 1, name: "zeit.example.org", name_matches_cert: true };
+        await route.fulfill({ response, json: body });
+      });
+      await page.route("**/api/backup/list*", (route) => route.fulfill({ json: { backups: [
+        { name: "vor-update-1.12.1-20261201-101500", size: 5242880, t: Date.now() / 1000 - 3600, kind: "update", from_version: "1.12.1", download: false },
+        { name: "nachts-20261201-030000.ntpgui-backup", size: 120000, t: Date.now() / 1000 - 40000, kind: "nightly", download: true },
+      ], nightly: true, keep_nightly: 7, keep_auto: 3, keep_update: 3 } }));
+      const tag = `release ${width} ${variant}`;
+      const overflow = async (where) => {
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (over > 0) found.push(`${tag} ${where}: ${over} px Überbreite`);
+      };
+      await page.goto(`${BASE}/#/`, { waitUntil: "load" });
+      await page.waitForSelector(".update-note", { timeout: 15000 }).catch(() => null);
+      await overflow("Übersicht");
+      const note = page.locator(".update-note");
+      if (!(await note.count())) {
+        found.push(`${tag}: kein Hinweis zum Versionswechsel`);
+      } else {
+        const info = await note.evaluate((n) => {
+          const b = n.querySelector("button").getBoundingClientRect();
+          return { text: n.innerText.replace(/\s+/g, " "), level: n.dataset.level, bw: b.width, bh: b.height,
+            links: [...n.querySelectorAll("a")].map((a) => a.getAttribute("href")) };
+        });
+        lines.push(`${tag}: level=${info.level} ✕=${Math.round(info.bw)}x${Math.round(info.bh)} links=${info.links.join(",")}`);
+        if (info.bw < 24 || info.bh < 24) found.push(`${tag}: ✕ nur ${info.bw}x${info.bh} px`);
+        const v = notes[variant];
+        if (/(\d+\.\d+\.\d+) \1/.test(info.text)) found.push(`${tag}: Titel und Text ohne Trennung „${info.text.slice(0, 80)}“`);
+        if (variant === "down" && (info.level !== "warn" || !info.text.includes(v.previous_backup))) found.push(`${tag}: Downgrade-Warnung „${info.text.slice(0, 120)}“`);
+        if (variant === "up" && !info.text.includes(v.backup)) found.push(`${tag}: Name der Sicherung fehlt`);
+        if (variant === "upfail" && (info.level !== "warn" || !info.text.includes(v.backup_error))) found.push(`${tag}: Fehler der Sicherung nicht genannt`);
+        if (SHOTS) { await note.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/release_${width}_${variant}.png` }); }
+        await note.locator("a").first().click();
+        await page.waitForTimeout(1200);
+        const want = variant === "down" ? "update_downgrade" : "update_whatsnew";
+        const hash = await page.evaluate(() => location.hash);
+        if (!hash.includes(want)) found.push(`${tag}: Hilfelink landet auf „${hash}“ statt ${want}`);
+        await overflow("Hilfe");
+      }
+      if (variant === "up") {
+        await page.goto(`${BASE}/#/system/einstellungen?s=sichern`, { waitUntil: "load" });
+        await page.waitForSelector(".backup-list li", { timeout: 15000 }).catch(() => null);
+        await overflow("Sichern");
+        const entry = await page.evaluate(() => {
+          const li = [...document.querySelectorAll(".backup-list li")].find((x) => x.textContent.includes("vor-update-"));
+          return li ? { code: Boolean(li.querySelector("code")), links: [...li.querySelectorAll("a")].map((a) => a.getAttribute("href") || ""),
+            info: Boolean(li.querySelector("button.info")) } : null;
+        });
+        lines.push(`${tag} Sichern: ${JSON.stringify(entry)}`);
+        if (!entry) found.push(`${tag}: Eintrag „vor-update-…“ fehlt in der Sicherungsliste`);
+        else if (!entry.code || entry.links.some((h) => h.includes("/api/backup")) || !entry.info) found.push(`${tag}: Eintrag „vor-update-…“ ${JSON.stringify(entry)}`);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/release_${width}_sichern.png`, fullPage: true });
+        await page.goto(`${BASE}/#/quellen`, { waitUntil: "load" });
+        await page.waitForTimeout(2500);
+        await overflow("Zeitquellen");
+        const chain = await page.evaluate(() => {
+          const text = document.querySelector("#main")?.innerText || "";
+          const m = text.match(/Zertifikatskette\s*[\s\S]{0,80}/);
+          const empty = [...document.querySelectorAll("#main .legend-item.is-empty")].map((b) => b.textContent);
+          return { row: m ? m[0].replace(/\s+/g, " ") : null, empty };
+        });
+        lines.push(`${tag} Zeitquellen: ${JSON.stringify(chain)}`);
+        if (!chain.row || !chain.row.includes("Zwischenzertifikat fehlt")) found.push(`${tag}: Zeile „Zertifikatskette“ fehlt oder warnt nicht (${chain.row})`);
+        for (const item of chain.empty) if (!item.includes("keine Messung im Zeitraum")) found.push(`${tag}: Legende ohne Messung „${item}“`);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/release_${width}_quellen.png`, fullPage: true });
+      }
+      if (errs.length) found.push(`${tag}: Konsole ${errs.slice(0, 3).join(" | ")}`);
+      await ctx.close();
+    }
+  }
   return { found, lines };
 }
 
@@ -4505,6 +4614,342 @@ async function timelineChecks(browser) {
   return { found, lines };
 }
 
+// --- Mehr Kontrast und Kontrastmodus (1.13) -----------------------------------------------------------------
+// TOUR_CONTRAST_ONLY=1. Bei 390 und 1440 px je mit emuliertem prefers-contrast: more (hell und dunkel) und mit
+// forced-colors: active: ausgewählte Routen ohne Überbreite, Bedienelemente mit mindestens 24 px Tippfläche (ⓘ prüft
+// infoHitCheck), unter „mehr Kontrast“ jede sichtbare Schrift mindestens 7:1 auf ihrer tatsächlichen Fläche. Auf der
+// Übersicht ein erfundenes Band mit allen Zuständen: Muster je Zustand (synchron flach, Warnung schraffiert, Fehler
+// kariert, Holdover gepunktet) auch in Graustufen unterscheidbar (Pixelstatistik der Abschnitte), Tooltip mit Muster und
+// dem Zustand als Wort. TOUR_SHOTS: Bildschirmfotos und das Graustufenbild des Bands (kontrast-zeitleiste-grau-*.png).
+const CONTRAST_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/uhr/qualitaet", "/#/system/diagnose",
+  "/#/system/einstellungen", "/#/hilfe"];
+const CONTRAST_MODES = [
+  { name: "mehr-hell", theme: "light", contrast: "more", forcedColors: "none" },
+  { name: "mehr-dunkel", theme: "dark", contrast: "more", forcedColors: "none" },
+  { name: "kontrastmodus", theme: "light", contrast: "no-preference", forcedColors: "active" },
+];
+
+// Läuft im Browser: Überbreite, zu kleine Bedienelemente, Schrift unter dem Mindestkontrast.
+function contrastState(min) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1; canvas.height = 1;
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  // Jede CSS-Farbe (auch color-mix, oklab) über die Leinwand in RGBA wandeln.
+  const rgba = (color) => {
+    g.clearRect(0, 0, 1, 1);
+    g.fillStyle = "rgba(0,0,0,0)";
+    g.fillStyle = color;
+    g.fillRect(0, 0, 1, 1);
+    const [r, gg, b, a] = g.getImageData(0, 0, 1, 1).data;
+    return [r, gg, b, a / 255];
+  };
+  const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat(1);
+  const lum = ([r, gg, b]) => {
+    const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b);
+  };
+  const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // Fläche hinter einem Element: Hintergrundfarben der Vorfahren von unten nach oben übereinander.
+  const ground = (node) => {
+    const stack = [];
+    for (let n = node; n && n.nodeType === 1; n = n.parentElement) {
+      const style = getComputedStyle(n);
+      if (style.backgroundImage !== "none" && !/^(html|body)$/i.test(n.tagName)) return null;   // Muster/Verlauf: nicht messbar
+      const c = rgba(style.backgroundColor);
+      if (c[3] > 0) { stack.push(c); if (c[3] >= 1) break; }
+    }
+    let bg = [255, 255, 255, 1];
+    if (!stack.length || stack[stack.length - 1][3] < 1) bg = rgba(getComputedStyle(document.body).backgroundColor);
+    for (const c of stack.reverse()) bg = over(c, bg);
+    return bg;
+  };
+  const visible = (n) => {
+    const r = n.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const style = getComputedStyle(n);
+    return style.visibility !== "hidden" && parseFloat(style.opacity) > 0.05;
+  };
+  const low = [];
+  if (min) {
+    const seen = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      const node = t.parentElement;
+      if (!node || seen.has(node) || !t.textContent.trim()) continue;
+      seen.add(node);
+      if (!visible(node) || node.closest("[hidden], [aria-hidden='true'] .sr-only, .sr-only, .visually-hidden, script, style, noscript")) continue;
+      if (node.closest("button:disabled, input:disabled, select:disabled, [aria-disabled='true']")) continue;   // WCAG: ausgenommen
+      // Opazität der Vorfahren (abgeschwächte Zeilen) mit einrechnen.
+      let alpha = 1;
+      for (let n = node; n; n = n.parentElement) alpha *= parseFloat(getComputedStyle(n).opacity);
+      const style = getComputedStyle(node);
+      const svg = node instanceof SVGElement;
+      const fg = rgba(svg ? style.fill : style.color);
+      fg[3] *= alpha;
+      const bg = ground(svg ? node.ownerSVGElement || node : node);
+      if (!bg || fg[3] === 0) continue;
+      const value = ratio(over(fg, bg), bg);
+      if (value < min) low.push(`„${t.textContent.trim().slice(0, 28)}“ ${value.toFixed(2)}:1 (${node.tagName.toLowerCase()}.${String(node.className?.baseVal ?? node.className).split(" ")[0]})`);
+    }
+  }
+  const small = [];
+  const controls = "button:not(.info), a.button, .chip, select, input:not([type=hidden]), summary, [role=slider], [role=tab], "
+    + "nav a, #bottombar a, .tabs a, .help-toc a";
+  for (const node of document.querySelectorAll(controls)) {
+    if (!visible(node) || node.closest("[hidden], dialog:not([open])")) continue;
+    // Kästchen in einem <label>: Die Beschriftung ist Teil der Tippfläche.
+    const target = node.matches("input[type=checkbox], input[type=radio]") && node.closest("label") || node;
+    const r = target.getBoundingClientRect();
+    if (r.width < 24 || r.height < 24) {
+      small.push(`${node.tagName.toLowerCase()} „${(node.textContent || node.getAttribute("aria-label") || node.name || "").trim().slice(0, 24)}“ ${Math.round(r.width)}×${Math.round(r.height)}`);
+    }
+  }
+  return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, low, small,
+    media: { more: matchMedia("(prefers-contrast: more)").matches, forced: matchMedia("(forced-colors: active)").matches } };
+}
+
+async function contrastChecks(browser) {
+  const found = [];
+  const lines = [];
+  const now = Math.floor(Date.now() / 1000);
+  const end = (Math.floor(now / 300) + 1) * 300;
+  const start = end - 288 * 300;
+  // Je 48 Abschnitte (4 h): synchron, Warnung, Fehler, Holdover, keine Daten, synchron.
+  const order = ["g", "w", "c", "h", "n", "g"];
+  const states = order.map((s) => s.repeat(48)).join("");
+  const timeline = { now, start, end, bucket: 300, states, runs: [], markers: [],
+    report: { day: "2026-11-08", samples: 8640, covered_s: 86400, synced_pct: 99.84, worst_offset: 0.0012, devices: 12,
+      gps_hours: 21, pi_state: 0 } };
+  for (const width of [390, 1440]) {
+    for (const mode of CONTRAST_MODES) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: mode.theme,
+        contrast: mode.contrast, forcedColors: mode.forcedColors });
+      await ctx.addInitScript((t) => {
+        window.__csp = [];
+        try { localStorage.setItem("ntp-gui-theme", JSON.stringify(t)); } catch (e) { /* egal */ }
+        document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+      }, mode.theme);
+      const tag = `${width} ${mode.name}`;
+      for (const route of CONTRAST_ROUTES) {
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/api/timeline", (r) => r.fulfill({ json: timeline }));
+        await page.route("**/api/timeline/markers*", (r) => r.fulfill({ json: { markers: [] } }));
+        await page.goto(BASE + route, { waitUntil: "load" });
+        await page.waitForTimeout(2200);
+        const st = await page.evaluate(contrastState, mode.contrast === "more" ? 7 : 0);
+        const info = await page.evaluate(infoHitCheck);
+        const csp = await page.evaluate(() => window.__csp);
+        lines.push(`kontrast ${tag} ${route}: ovf=${st.overflow} klein=${st.small.length} schwach=${st.low.length} info=${info.hitOk}/${info.count}`);
+        if (!st.media.more && mode.contrast === "more") found.push(`${tag}: prefers-contrast: more nicht emuliert`);
+        if (!st.media.forced && mode.forcedColors === "active") found.push(`${tag}: forced-colors nicht emuliert`);
+        if (st.overflow > 0) found.push(`${tag} ${route}: Überbreite ${st.overflow}`);
+        if (st.small.length) found.push(`${tag} ${route}: Tippfläche < 24 px: ${[...new Set(st.small)].slice(0, 5).join(" | ")}`);
+        if (st.low.length) found.push(`${tag} ${route}: Schrift unter 7:1: ${[...new Set(st.low)].slice(0, 6).join(" | ")}`);
+        if (info.hitOk < info.count) found.push(`${tag} ${route}: ⓘ-Tippfläche ${info.hitOk}/${info.count}`);
+        if (csp.length) found.push(`${tag} ${route}: CSP ${csp.slice(0, 2).join(" | ")}`);
+        if (errors.length) found.push(`${tag} ${route}: ${errors.slice(0, 2).join(" | ")}`);
+        if (SHOTS && route === "/#/") await page.screenshot({ path: `${SHOTS}/kontrast-${mode.name}-${width}.png`, fullPage: true });
+        if (route === "/#/") await contrastBand(page, tag, mode, width, found, lines);
+        await page.close();
+      }
+      await ctx.close();
+    }
+  }
+  return { found, lines };
+}
+
+// Band „Heute“ mit allen Zuständen: Muster im Band, in der Legende und im Tooltip; Graustufenbild unterscheidbar.
+async function contrastBand(page, tag, mode, width, found, lines) {
+  const track = page.locator(".timeline-track");
+  if (!(await track.count())) { found.push(`${tag}: kein Band „Heute“`); return; }
+  // Die Übersicht zeichnet regelmäßig neu: nur per evaluate scrollen, Knoten nicht festhalten.
+  await page.evaluate(() => document.querySelector(".timeline-track").scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(150);
+  const looks = await page.evaluate(() => {
+    const look = (n) => { const s = getComputedStyle(n); return n ? `${s.backgroundImage}|${s.backgroundSize}` : null; };
+    const out = { seg: {}, swatch: {} };
+    for (const state of ["good", "warn", "crit", "holdover", "none"]) {
+      const seg = document.querySelector(`.timeline-seg[data-state="${state}"]`);
+      const sw = document.querySelector(`.timeline-legend .timeline-swatch[data-state="${state}"]`);
+      out.seg[state] = seg ? look(seg) : null;
+      out.swatch[state] = sw ? look(sw) : null;
+    }
+    return out;
+  });
+  for (const where of ["seg", "swatch"]) {
+    const v = looks[where];
+    if (!v.good || !v.warn || !v.crit || !v.holdover) { found.push(`${tag}: ${where} fehlt ${JSON.stringify(v)}`); continue; }
+    if (!v.good.startsWith("none")) found.push(`${tag}: ${where} synchron nicht flach`);
+    const patterned = [v.warn, v.crit, v.holdover];
+    if (patterned.some((x) => x.startsWith("none"))) found.push(`${tag}: ${where} ohne Muster ${JSON.stringify(patterned)}`);
+    if (new Set(patterned).size !== 3) found.push(`${tag}: ${where} Muster nicht verschieden`);
+  }
+  // Tooltip über dem Warnabschnitt (zweites Sechstel): Muster und Zustand als Wort.
+  const box = await page.evaluate(() => { const r = document.querySelector(".timeline-track").getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+  for (const [i, word, state] of [[1, "Warnung", "warn"], [2, "Fehler", "crit"], [3, "Holdover", "holdover"], [0, "synchron", "good"]]) {
+    await page.mouse.move(box.x + box.width * (i + 0.5) / 6, box.y + box.height / 2);
+    await page.waitForTimeout(80);
+    const tip = await page.evaluate(() => {
+      const t = document.querySelector(".timeline-tip:not([hidden])");
+      return t ? { text: t.textContent, swatch: t.querySelector(".timeline-swatch")?.dataset.state,
+        word: t.querySelector(".timeline-tip-state")?.textContent } : null;
+    });
+    if (!tip || tip.swatch !== state || !tip.word || !tip.word.includes(word)) {
+      found.push(`${tag}: Tooltip über „${word}“ ${JSON.stringify(tip)}`);
+    }
+  }
+  // Tooltip bleibt an jeder Stelle des Bands ganz im Bildschirm (auch mit Musterfeld und fettem Zustandswort),
+  // die Seite bekommt beim Überfahren keine Überbreite.
+  const outside = [];
+  for (let k = 0; k <= 50; k += 1) {
+    const f = 0.005 + 0.99 * k / 50;
+    const probe = () => page.evaluate(() => {
+      const t = document.querySelector(".timeline-tip:not([hidden])");
+      if (!t) return null;
+      const b = t.getBoundingClientRect();
+      const doc = document.documentElement;
+      return { left: b.left, right: b.right, vw: doc.clientWidth, ovf: doc.scrollWidth - doc.clientWidth };
+    });
+    let r = null;
+    // Die Übersicht zeichnet zwischendurch neu (Tooltip dann kurz weg): einmal nachfassen.
+    for (let attempt = 0; attempt < 2 && !r; attempt += 1) {
+      await page.mouse.move(box.x + box.width * f + attempt, box.y + box.height / 2);
+      await page.waitForTimeout(30 + attempt * 120);
+      r = await probe();
+    }
+    if (!r) { outside.push(`f=${f.toFixed(2)} kein Tooltip`); continue; }
+    if (r.left < 0 || r.right > r.vw + 0.5 || r.ovf > 0) {
+      outside.push(`f=${f.toFixed(2)} links=${Math.round(r.left)} rechts=${Math.round(r.right)} vw=${r.vw} ovf=${r.ovf}`);
+    }
+  }
+  if (outside.length) found.push(`${tag}: Tooltip ragt über den Rand: ${outside.slice(0, 4).join(" | ")}`);
+  await page.mouse.move(0, 0);
+  await contrastChips(page, tag, mode, found, lines);
+  // Graustufen: Karte mit Band und Legende als Bild (Filter am body – übersteht das Neuzeichnen der Übersicht),
+  // Abschnitte des Bands statistisch vergleichen (Mittel, Streuung, Anteil dunkler Bildpunkte).
+  await page.evaluate(() => { document.body.style.filter = "grayscale(1)"; });
+  await page.waitForTimeout(150);
+  const geo = await page.evaluate(() => {
+    const track = document.querySelector(".timeline-track").getBoundingClientRect();
+    const wrap = document.querySelector(".timeline-wrap");
+    const card = (wrap.closest(".card") || wrap.parentElement).getBoundingClientRect();
+    const r = (b) => ({ x: b.left, y: b.top, width: b.width, height: b.height });
+    return { track: r(track), card: r(card) };
+  });
+  const clip = { x: Math.max(0, geo.card.x), y: Math.max(0, geo.card.y), width: Math.min(geo.card.width, width),
+    height: Math.min(geo.card.height, 900 - Math.max(0, geo.card.y)) };
+  const shot = await page.screenshot({ clip });
+  if (SHOTS) await page.screenshot({ clip, path: `${SHOTS}/kontrast-zeitleiste-grau-${mode.name}-${width}.png` });
+  await page.evaluate(() => { document.body.style.filter = ""; });
+  const stats = await page.evaluate(async ({ data, geo, clip }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const scale = img.width / clip.width;
+    const y0 = Math.round((geo.track.y - clip.y) * scale) + 2;
+    const y1 = Math.round((geo.track.y + geo.track.height - clip.y) * scale) - 2;
+    const out = [];
+    for (let k = 0; k < 6; k += 1) {
+      const x0 = Math.round((geo.track.x - clip.x + geo.track.width * k / 6) * scale) + 4;
+      const x1 = Math.round((geo.track.x - clip.x + geo.track.width * (k + 1) / 6) * scale) - 4;
+      const px = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      const ys = [];
+      for (let i = 0; i < px.length; i += 4) ys.push(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+      const mean = ys.reduce((p, q) => p + q, 0) / ys.length;
+      const sd = Math.sqrt(ys.reduce((p, q) => p + (q - mean) ** 2, 0) / ys.length);
+      const dark = ys.filter((v) => v < mean).length / ys.length;
+      out.push({ mean: Math.round(mean), sd: Math.round(sd * 10) / 10, dark: Math.round(dark * 100) / 100 });
+    }
+    return out;
+  }, { data: shot.toString("base64"), geo, clip });
+  const names = ["synchron", "Warnung", "Fehler", "Holdover", "keine Daten"];
+  lines.push(`kontrast ${tag} grau: ${names.map((n, i) => `${n}=${JSON.stringify(stats[i])}`).join(" ")}`);
+  if (stats[0].sd > 4) found.push(`${tag} grau: synchron nicht flach (Streuung ${stats[0].sd})`);
+  // „Keine Daten“ bleibt gestreift (auch im Kontrastmodus), nicht flach wie der Seitenhintergrund.
+  if (stats[4].sd < 1.5) found.push(`${tag} grau: keine Daten ohne Streifen (Streuung ${stats[4].sd})`);
+  for (const i of [1, 2, 3]) if (stats[i].sd < 12) found.push(`${tag} grau: ${names[i]} ohne erkennbares Muster (Streuung ${stats[i].sd})`);
+  // Je zwei Muster unterscheiden sich in mindestens einem Merkmal deutlich.
+  for (let a = 1; a <= 3; a += 1) {
+    for (let b = a + 1; b <= 3; b += 1) {
+      const p = stats[a]; const q = stats[b];
+      if (Math.abs(p.mean - q.mean) < 12 && Math.abs(p.sd - q.sd) < 8 && Math.abs(p.dark - q.dark) < 0.12) {
+        found.push(`${tag} grau: ${names[a]} und ${names[b]} kaum zu unterscheiden`);
+      }
+    }
+  }
+}
+
+// Zustandschips (stateBadge) für alle Zustände: Muster des Punkts in Graustufen bei Bildschirmauflösung. Synchron
+// flach, Warnung/Fehler/Holdover gemustert und paarweise unterscheidbar (Holdover nicht wie „kariert“).
+async function contrastChips(page, tag, mode, found, lines) {
+  const spots = await page.evaluate(async () => {
+    const tl = await import("/static/js/timeline.js");
+    const host = document.createElement("div");
+    host.id = "tour-chips";
+    // Graufilter am Kasten selbst: am body würde er position: fixed an den (gescrollten) body binden.
+    host.style.cssText = "position:fixed;left:8px;top:8px;z-index:9999;display:flex;gap:8px;padding:8px;"
+      + "background:var(--surface);filter:grayscale(1)";
+    for (const s of ["good", "warn", "crit", "holdover"]) host.append(tl.stateBadge(s));
+    document.body.append(host);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return [...host.children].map((chip) => {
+      const r = chip.getBoundingClientRect();
+      const st = getComputedStyle(chip);
+      const before = getComputedStyle(chip, "::before");
+      const x = r.left + parseFloat(st.borderLeftWidth) + parseFloat(st.paddingLeft) + parseFloat(before.marginLeft);
+      const size = parseFloat(before.width);
+      return { x, y: r.top + (r.height - size) / 2, size };
+    });
+  });
+  const pad = 4;
+  const clip = { x: Math.max(0, Math.floor(spots[0].x) - pad), y: Math.max(0, Math.floor(spots[0].y) - pad),
+    width: Math.ceil(spots[3].x - spots[0].x + spots[3].size) + 2 * pad, height: Math.ceil(spots[0].size) + 2 * pad };
+  const shot = await page.screenshot({ clip });
+  if (SHOTS) await page.screenshot({ clip, path: `${SHOTS}/kontrast-chips-grau-${mode.name}-${tag.split(" ")[0]}.png` });
+  await page.evaluate(() => { document.getElementById("tour-chips")?.remove(); });
+  const stats = await page.evaluate(async ({ data, spots, clip }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const scale = img.width / clip.width;
+    return spots.map((s) => {
+      // Innenfläche ohne die gerundeten Ecken.
+      const x0 = Math.round((s.x - clip.x + 1) * scale); const y0 = Math.round((s.y - clip.y + 1) * scale);
+      const n = Math.max(1, Math.round((s.size - 2) * scale));
+      const px = g.getImageData(x0, y0, n, n).data;
+      const ys = [];
+      for (let i = 0; i < px.length; i += 4) ys.push(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+      const mean = ys.reduce((p, q) => p + q, 0) / ys.length;
+      const sd = Math.sqrt(ys.reduce((p, q) => p + (q - mean) ** 2, 0) / ys.length);
+      const dark = ys.filter((v) => v < mean).length / ys.length;
+      return { mean: Math.round(mean), sd: Math.round(sd * 10) / 10, dark: Math.round(dark * 100) / 100 };
+    });
+  }, { data: shot.toString("base64"), spots, clip });
+  const names = ["synchron", "Warnung", "Fehler", "Holdover"];
+  lines.push(`kontrast ${tag} chips grau: ${names.map((n, i) => `${n}=${JSON.stringify(stats[i])}`).join(" ")}`);
+  if (stats[0].sd > 4) found.push(`${tag} chips: synchron nicht flach (Streuung ${stats[0].sd})`);
+  for (const i of [1, 2, 3]) if (stats[i].sd < 10) found.push(`${tag} chips: ${names[i]} ohne erkennbares Muster (Streuung ${stats[i].sd})`);
+  for (let a = 1; a <= 3; a += 1) {
+    for (let b = a + 1; b <= 3; b += 1) {
+      const p = stats[a]; const q = stats[b];
+      if (Math.abs(p.mean - q.mean) < 12 && Math.abs(p.sd - q.sd) < 8 && Math.abs(p.dark - q.dark) < 0.15) {
+        found.push(`${tag} chips: ${names[a]} und ${names[b]} kaum zu unterscheiden ${JSON.stringify([p, q])}`);
+      }
+    }
+  }
+}
+
 // Sichtbare Wortzahl je Seite (1.6, T2 „Seiten entschlacken“): innerText des Inhalts bei 1440 px, helles Thema.
 // Geschlossene ⓘ-Popover stehen nicht im DOM, zugeklappte <details> zählt innerText nicht mit (nur die Zusammenfassung).
 // Wort = Folge ohne Leerraum mit mindestens einem Buchstaben oder einer Ziffer.
@@ -4775,6 +5220,461 @@ async function wordCounts(browser) {
   }
   await ctx.close();
   return counts;
+}
+
+// --- Ehrlicher Zustand (1.13) -----------------------------------------------------------------------------
+// honestChecks (einzeln mit TOUR_HONEST_ONLY=1), einzeln mit TOUR_HONEST_ONLY=1) bei 390 und 1440 px: Die unerreichbare Quelle
+// des erfundenen chronyc (203.0.113.9, Reach 0) zeigt bei Offset und Unsicherheit „–“; im Diagramm „Offset je Quelle“
+// endet ihre Linie mit dem Ausfall (erfundener Verlauf: erst erreichbar, ab der Hälfte „?“ mit Offset 0) statt bei 0
+// weiterzulaufen; ihre Endbeschriftung ist als veraltet markiert („bis hh:mm“, abgeschwächt), und der Tooltip nennt
+// sie nach dem Ausfall mit „–“. Kopfzeile mit zwei erfundenen Warnungen: kurz „2 Hinweise“, lang „Synchron · 2 Hinweise“, kein
+// Stratum im Text, aria-label nennt die Hinweiszahl. Holdover-Vorprüfung mit Zeitüberschreitung bei laufendem
+// chronyd: nicht „chronyd antwortet nicht“. TOUR_SHOTS=<Ordner> legt Fotos von Zeitquellen, Uhrqualität und Kopfzeile ab.
+const DOWN_SOURCE = "203.0.113.9";
+
+function honestHistory() {
+  const now = Math.floor(Date.now() / 1000);
+  const samples = [];
+  for (let i = 0; i < 60; i += 1) {
+    const t = now - 600 + i * 10;
+    const w = Math.sin(i / 6);
+    samples.push({ t, offset: 0.000012 * w, freq: 1.457, skew: 0.029, stratum: 2, served: 1000 + i, clients: 2, sources: {
+      GPS: { o: 0.0000021 * w, s: "*", k: "#" },
+      "192.0.2.1": { o: 0.00015 * w, s: "+", k: "^" },
+      "198.51.100.7": { o: -0.00042 * w, s: "-", k: "^" },
+      [DOWN_SOURCE]: i < 30 ? { o: 0.0003 + 0.00005 * w, s: "+", k: "^" } : { o: 0, s: "?", k: "^" },
+    } });
+  }
+  return { samples };
+}
+
+async function honestChecks(browser) {
+  const found = [];
+  const lines = [];
+  const pills = {};
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/api/history?*", (route) => route.fulfill({ json: honestHistory() }));
+    // Umgeschriebene Antworten: route.fetch kann scheitern, wenn der Kontext gerade schließt (Statusabfrage im
+    // Flug) – dann still aufgeben statt den Rundgang mit einer unbehandelten Ausnahme abzubrechen.
+    const rewrite = (change) => async (route) => {
+      try {
+        if (route.request().method() !== "GET") { await route.continue(); return; }
+        const response = await route.fetch();
+        const body = await response.json();
+        change(body);
+        await route.fulfill({ response, json: body });
+      } catch {
+        await route.abort().catch(() => {});
+      }
+    };
+    await page.route("**/api/status*", rewrite((body) => {
+      body.insights = [
+        { level: "warn", key: "honest:a", action: "sources", title: "Erfundene Warnung A", text: "Nur für den Rundgang." },
+        { level: "warn", key: "honest:b", action: "sources", title: "Erfundene Warnung B", text: "Nur für den Rundgang." },
+        { level: "info", key: "honest:c", title: "Erfundene Information", text: "Zählt nicht als Hinweis." }];
+    }));
+    await page.route("**/api/holdover", rewrite((body) => {
+      body.active = false;
+      delete body.run;
+      body.check = { ok: false, cause: "timeout", reason: "chronyd hat die Abfrage nicht rechtzeitig beantwortet.", references: 3,
+        refclocks: ["GPS"], network: 3 };
+    }));
+    await page.goto(`${BASE}/#/quellen`, { waitUntil: "load" });
+    await page.waitForTimeout(2500);
+    const toggle = await page.$("#main .chart-line-toggle");
+    if (toggle) { await toggle.click(); await page.waitForTimeout(500); }
+    const got = await page.evaluate((down) => {
+      const row = document.querySelector(`#main tr.src-row[data-source="${down}"]`);
+      const cell = (col) => row?.querySelector(`td[data-col="${col}"]`)?.textContent.trim() ?? null;
+      const coords = (path) => {
+        if (!path) return null;
+        const d = path.getAttribute("d") || "";
+        const xs = [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => Number(m[1]));
+        return { moves: (d.match(/M/g) || []).length, n: xs.length, min: Math.min(...xs), max: Math.max(...xs) };
+      };
+      const svg = [...document.querySelectorAll("#main svg")].find((s) => s.getAttribute("aria-label") === "Offset je Quelle")
+        || document.querySelector("#main svg[aria-label^='Offset je Quelle']");
+      const scope = svg || document;
+      const pill = document.getElementById("sync-pill");
+      const endLabels = [...(svg ? svg.querySelectorAll("text.chart-end-label") : [])]
+        .map((t) => ({ text: t.textContent.trim(), stale: t.classList.contains("is-stale") }));
+      return {
+        ends: endLabels,
+        offset: cell("offset"), uncertainty: cell("uncertainty"),
+        down: coords(scope.querySelector(`path.chart-line[data-series="${down}"]`)),
+        ref: coords(scope.querySelector('path.chart-line[data-series="192.0.2.1"]')),
+        pill: { visible: document.getElementById("sync-label")?.innerText.trim(),
+          long: pill?.querySelector(".pill-long")?.textContent.trim(), short: pill?.querySelector(".pill-short")?.textContent.trim(),
+          aria: pill?.getAttribute("aria-label"), title: pill?.getAttribute("title") },
+      };
+    }, DOWN_SOURCE);
+    pills[width] = got.pill;
+    lines.push(`honest ${width}: offset=${got.offset} unsicherheit=${got.uncertainty} down=${JSON.stringify(got.down)} ref=${JSON.stringify(got.ref)} pill=${JSON.stringify(got.pill)}`);
+    if (got.offset !== "–") found.push(`${width} Zeitquellen: Offset der unerreichbaren Quelle „${got.offset}“ statt „–“`);
+    if (got.uncertainty !== "–") found.push(`${width} Zeitquellen: Unsicherheit der unerreichbaren Quelle „${got.uncertainty}“ statt „–“`);
+    if (!got.ref || !got.down) {
+      found.push(`${width} Offset je Quelle: Linien fehlen ${JSON.stringify({ ref: got.ref, down: got.down })}`);
+    } else {
+      // Ausfall nach der Hälfte des Verlaufs: Die Linie der Quelle endet dort (ein Abschnitt, 30 Punkte).
+      const half = got.ref.min + (got.ref.max - got.ref.min) / 2;
+      if (got.down.max > half + 2) found.push(`${width} Offset je Quelle: Linie läuft nach dem Ausfall weiter (${got.down.max.toFixed(1)} > ${half.toFixed(1)})`);
+      if (got.down.moves !== 1 || got.down.n !== 30) found.push(`${width} Offset je Quelle: ${got.down.moves} Abschnitte, ${got.down.n} Punkte statt 1/30`);
+    }
+    // Endbeschriftung: die ausgefallene Quelle als veraltet („bis hh:mm“), die anderen als aktuell.
+    lines.push(`honest ${width} ends: ${JSON.stringify(got.ends)}`);
+    const downEnd = got.ends.find((e) => e.text.startsWith(DOWN_SOURCE));
+    if (!downEnd) found.push(`${width} Offset je Quelle: keine Endbeschriftung für ${DOWN_SOURCE}`);
+    else if (!downEnd.stale || !/bis \d/.test(downEnd.text)) found.push(`${width} Offset je Quelle: Endbeschriftung „${downEnd.text}“ wirkt aktuell`);
+    const staleOthers = got.ends.filter((e) => e.stale && !e.text.startsWith(DOWN_SOURCE));
+    if (staleOthers.length) found.push(`${width} Offset je Quelle: aktuelle Quellen als veraltet markiert ${JSON.stringify(staleOthers)}`);
+    // Tooltip am rechten Rand (nach dem Ausfall): die Quelle mit „–“ statt weggelassen.
+    const box = await page.evaluate(() => {
+      const svg = [...document.querySelectorAll("#main svg")].find((s) => (s.getAttribute("aria-label") || "").startsWith("Offset je Quelle"));
+      if (!svg) return null;
+      svg.scrollIntoView({ block: "center" });
+      const r = svg.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, vb: svg.viewBox.baseVal.width || r.width };
+    });
+    if (box && got.ref) {
+      // Kurz vor dem letzten Punkt der Referenzlinie: dort hat 203.0.113.9 schon keine Messung mehr.
+      await page.mouse.move(box.x + ((got.ref.max - 2) * box.w) / box.vb, box.y + box.h / 2);
+      await page.waitForTimeout(200);
+      const tip = await page.evaluate((down) => {
+        const tt = [...document.querySelectorAll("#main .tooltip")].find((t) => !t.hidden);
+        if (!tt) return null;
+        const row = [...tt.querySelectorAll(".tt-row")].find((r) => (r.querySelector(".tt-label")?.textContent || "").includes(down));
+        return { text: tt.innerText.replace(/\s+/g, " "), down: row ? row.querySelector("b").textContent : null };
+      }, DOWN_SOURCE);
+      lines.push(`honest ${width} tooltip: ${JSON.stringify(tip)}`);
+      if (!tip) found.push(`${width} Offset je Quelle: kein Tooltip`);
+      else if (tip.down !== "–") found.push(`${width} Offset je Quelle: Tooltip nach dem Ausfall zeigt ${DOWN_SOURCE} als „${tip.down}“ statt „–“`);
+      await page.mouse.move(0, 0);
+    } else found.push(`${width} Offset je Quelle: Diagramm nicht gefunden`);
+    const expectVisible = width <= 640 ? "2 Hinweise" : "Synchron · 2 Hinweise";
+    if (got.pill.visible !== expectVisible) found.push(`${width} Kopfzeile: sichtbar „${got.pill.visible}“ statt „${expectVisible}“`);
+    if (/Stratum/.test(got.pill.visible || "")) found.push(`${width} Kopfzeile: Stratum im sichtbaren Text`);
+    if (!/2 Hinweise/.test(got.pill.aria || "")) found.push(`${width} Kopfzeile: aria-label ohne Hinweiszahl „${got.pill.aria}“`);
+    if (!/Stratum \d/.test(`${got.pill.aria} ${got.pill.title}`)) found.push(`${width} Kopfzeile: Stratum weder im aria-label noch im Titel`);
+    if (SHOTS) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `${SHOTS}/honest_${width}_quellen.png`, fullPage: true });
+      await page.screenshot({ path: `${SHOTS}/honest_${width}_kopfzeile.png`, clip: { x: 0, y: 0, width, height: 120 } });
+    }
+    await page.goto(`${BASE}/#/uhr/qualitaet`, { waitUntil: "load" });
+    await page.waitForTimeout(2500);
+    const holdover = await page.evaluate(() => document.querySelector("#main .holdover-check")?.textContent.trim() || null);
+    lines.push(`honest ${width} holdover: ${holdover}`);
+    if (!holdover) found.push(`${width} Uhrqualität: kein Hinweis der Holdover-Vorprüfung`);
+    else if (/antwortet nicht/.test(holdover)) found.push(`${width} Uhrqualität: „antwortet nicht“ trotz laufendem chronyd: ${holdover}`);
+    else if (!/nicht rechtzeitig/.test(holdover)) found.push(`${width} Uhrqualität: Text passt nicht zur Zeitüberschreitung: ${holdover}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/honest_${width}_uhrqualitaet.png`, fullPage: true });
+    if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await ctx.close();
+  }
+  // Dasselbe Urteil bei 390 und 1440 px: die Kurzform steckt in der Langform, das aria-label ist gleich.
+  if (pills[390] && pills[1440]) {
+    if (!(pills[1440].long || "").includes(pills[390].short || "?")) found.push(`Kopfzeile: Kurzform „${pills[390].short}“ nicht in „${pills[1440].long}“`);
+    if (pills[390].aria !== pills[1440].aria) found.push(`Kopfzeile: aria-label 390 „${pills[390].aria}“ ≠ 1440 „${pills[1440].aria}“`);
+  }
+  return { found, lines };
+}
+
+// --- Zustand im Browser-Tab (1.13) ---------------------------------------------------------------------------
+// tabStateChecks (einzeln mit TOUR_TABSTATE_ONLY=1): eigener Testserver (Port des Rundgangs + 1 oder TOUR_TABSTATE_PORT)
+// mit dem erfundenen chronyc, dessen Zustand eine Datei umschaltet (NTPGUI_FAKE_CHRONYC_STATE: ok, warn, crit). Die
+// Zustände ok, warn, crit und „keine Verbindung“ (Server gestoppt) ergeben vier verschiedene href von link[rel=icon]
+// und den passenden Titel („(1) Übersicht · …“, „⚠ Keine Verbindung · …“). Eine einzelne gescheiterte Abfrage (Server
+// kurz weg) ändert nichts. Keine CSP-Verletzung. Schalter aus (System → Einstellungen → Dashboard & Zugang): statisches Symbol, alter
+// Titel, auch nach dem Neuladen. /clock: dieselbe Ampel, Titel ohne Zahl. Mit TOUR_SHOTS eine nachgebaute Tab-Leiste
+// mit den vier Zuständen (Headless-Chromium hat keine echte) und der Schalter bei 390 und 1440 px.
+async function tabStateChecks(browser) {
+  const { spawn } = require("child_process");
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const found = [];
+  const lines = [];
+  const port = Number(process.env.TOUR_TABSTATE_PORT || Number(new URL(BASE).port || 80) + 1);
+  const base = `http://127.0.0.1:${port}`;
+  // Unter /dev/shm (eigener Mount): Der Server meldet dann nicht „Einstellungen gehen verloren“ – sonst wäre „ok“
+  // wegen des Testaufbaus nie grün.
+  const parent = fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir();
+  const tmp = fs.mkdtempSync(path.join(parent, "ntpgui-tab-"));
+  for (const dir of ["data", "run", "etc"]) fs.mkdirSync(path.join(tmp, dir));
+  const stateFile = path.join(tmp, "fake-state");
+  const setFake = (word) => fs.writeFileSync(stateFile, `${word}\n`);
+  setFake("ok");
+  const root = path.resolve(__dirname, "../..");
+  let server = null;
+  const logFile = path.join(tmp, "server.log");
+  const up = async () => {
+    for (let i = 0; i < 100; i += 1) {
+      try { if ((await fetch(`${base}/healthz`)).status < 500) return true; } catch { /* startet noch */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+  const start = async () => {
+    const log = fs.openSync(logFile, "a");
+    server = spawn("python3", [path.join(root, "app/server.py")], { stdio: ["ignore", log, log], env: { ...process.env,
+      NTPGUI_DATA_DIR: path.join(tmp, "data"), NTPGUI_RUN_DIR: path.join(tmp, "run"), CHRONY_CONF: path.join(tmp, "etc/chrony.conf"),
+      PTP4L_CONF: path.join(tmp, "etc/ptp4l.conf"), NTPGUI_NTS_CERT_DIR: path.join(tmp, "nts-certs"),
+      NTPGUI_CHRONYC: path.join(__dirname, "fake_chronyc.py"), NTPGUI_FAKE_CHRONYC_STATE: stateFile,
+      WEB_BIND: "127.0.0.1", WEB_PORT: String(port) } });
+    fs.closeSync(log);
+    if (!(await up())) throw new Error(`Testserver auf Port ${port} startet nicht`);
+  };
+  const stop = async () => {
+    if (!server) return;
+    const proc = server;
+    server = null;
+    const gone = new Promise((r) => proc.once("exit", r));
+    proc.kill("SIGTERM");
+    const timer = setTimeout(() => proc.kill("SIGKILL"), 5000);
+    await gone;
+    clearTimeout(timer);
+  };
+  const shots = SHOTS || "";
+  try {
+    await start();
+    await fetch(`${base}/api/setup`, { method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" },
+      body: JSON.stringify({ action: "done" }) });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await ctx.addInitScript(() => {
+      window.__csp = [];
+      document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const page = await ctx.newPage();
+    const msgs = [];
+    page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_CONNECTION_REFUSED/.test(m.text())) msgs.push(m.text()); });
+    page.on("pageerror", (e) => msgs.push(`pageerror: ${e.message}`));
+    // tone: Urteil der Statuspille, badge: Zahl am Eintrag „Übersicht“ – der Titel muss dieselbe Zahl tragen.
+    const tab = () => page.evaluate(() => ({ href: document.querySelector("link[rel~='icon']")?.getAttribute("href"), title: document.title,
+      tone: document.getElementById("sync-pill")?.dataset.state, badge: Number(document.querySelector("#nav [data-badge='overview']")?.textContent || 0),
+      csp: window.__csp.slice() }));
+    // Wartet, bis der Titel passt (Aktualisierung alle 5 s, nach einem Fehler mit Backoff).
+    const until = async (test, ms) => {
+      const end = Date.now() + ms;
+      let last = await tab();
+      while (Date.now() < end) {
+        if (test(last)) return last;
+        await page.waitForTimeout(250);
+        last = await tab();
+      }
+      return test(last) ? last : { ...last, timeout: true };
+    };
+    await page.goto(`${base}/#/`, { waitUntil: "load" });
+    const staticHref = await page.evaluate(() => document.querySelector("link[rel~='icon']")?.getAttribute("href"));
+    const seen = {};
+    // Titel passend zur Zahl der Hinweise (Abzeichen „Übersicht“), Ton passend zum erfundenen Zustand.
+    const titled = (x) => (x.badge ? x.title.startsWith(`(${x.badge}) Übersicht · `) : /^Übersicht · /.test(x.title));
+    const expect = { ok: (x) => x.tone === "good" && !x.badge && titled(x), warn: (x) => x.tone === "warn" && x.badge > 0 && titled(x),
+      crit: (x) => x.tone === "crit" && x.badge > 0 && titled(x) };
+    // Hinweise mit warn/crit laut Server (key: Titel) – nennt die Ursache, wenn ein Zustand nicht passt.
+    const serverWarnings = async () => {
+      try {
+        const status = await (await fetch(`${base}/api/status`)).json();
+        return (status.insights || []).filter((i) => i.level === "warn" || i.level === "crit").map((i) => `${i.key || "?"}: ${i.title}`);
+      } catch (err) { return [`/api/status nicht lesbar (${err.message})`]; }
+    };
+    // „ok“ ist nur grün, wenn der Rechner selbst nichts meldet (z. B. Datenträger fast voll, Last). Meldet der Server im
+    // Zustand ok trotzdem warn/crit, ist das Umgebung, nicht Code: dann muss der Tab genau das zeigen (Zahl = Hinweise
+    // des Servers, Ton warn/crit), und die Prüfungen, die ein grünes ok brauchen, entfallen – mit Ursache in den lines.
+    let okFromHost = null;
+    for (const word of ["ok", "warn", "crit"]) {
+      setFake(word);
+      const greenOk = seen.ok && !okFromHost;
+      let got = await until((x) => expect[word](x) && x.href !== staticHref && (!greenOk || x.href !== seen.ok.href)
+        && (word !== "crit" || x.href !== seen.warn?.href), 20000);
+      if (word === "ok" && got.timeout) {
+        const extra = await serverWarnings();
+        if (extra.length) {
+          got = await until((x) => (x.tone === "warn" || x.tone === "crit") && x.badge === extra.length && titled(x), 10000);
+          okFromHost = extra;
+          lines.push(`tabstate ok: Server meldet ohne Zutun des Tests ${extra.length} Hinweis(e) – ${extra.join("; ")}; `
+            + "Prüfungen für ein grünes ok übersprungen");
+        }
+      }
+      seen[word] = got;
+      lines.push(`tabstate ${word}: title=${got.title} href=${(got.href || "").slice(0, 40)}…${got.timeout ? " (Zeitüberschreitung)" : ""}`);
+      if (got.timeout) {
+        found.push(`Tab-Zustand ${word}: Titel „${got.title}“ oder Symbol passt nicht`);
+        lines.push(`tabstate ${word}: Hinweise des Servers mit warn/crit: ${(await serverWarnings()).join("; ") || "keine"}`);
+      }
+      if (word === "ok" && !okFromHost && /^\(/.test(got.title)) found.push(`Tab-Zustand ok: Zähler im Titel „${got.title}“`);
+    }
+    // Kurzer Abbruch: Server weg, bis genau eine Statusabfrage scheitert, dann sofort wieder da.
+    setFake("warn");
+    const steady = await until((x) => expect.warn(x) && x.href === seen.warn.href, 15000);
+    const failed = page.waitForEvent("requestfailed", { predicate: (r) => r.url().includes("/api/status"), timeout: 15000 }).catch(() => null);
+    await stop();
+    const lost = await failed;
+    await start();
+    const watch = [];
+    const ok = page.waitForResponse((r) => r.url().includes("/api/status") && r.ok(), { timeout: 20000 }).catch(() => null);
+    const watchEnd = Date.now() + 12000;
+    while (Date.now() < watchEnd) { watch.push(await tab()); await page.waitForTimeout(250); }
+    const back = await ok;
+    const changed = watch.filter((x) => x.href !== steady.href || x.title !== steady.title);
+    lines.push(`tabstate kurz weg: abfrage gescheitert=${Boolean(lost)} danach ok=${Boolean(back)} änderungen=${changed.length}`);
+    if (!lost) found.push("Tab-Zustand: kurzer Abbruch nicht geprüft – keine Statusabfrage gescheitert");
+    if (!back) found.push("Tab-Zustand: nach dem kurzen Abbruch keine erfolgreiche Abfrage");
+    if (changed.length) found.push(`Tab-Zustand: kurzer Abbruch ändert Tab (${JSON.stringify(changed[0]).slice(0, 160)})`);
+    // Keine Verbindung: Server gestoppt, bis der Titel umschlägt.
+    const t0 = Date.now();
+    await stop();
+    const offline = await until((x) => /^⚠ Keine Verbindung · Übersicht · /.test(x.title), 30000);
+    seen.offline = offline;
+    const after = Math.round((Date.now() - t0) / 1000);
+    lines.push(`tabstate offline nach ${after} s: title=${offline.title}`);
+    if (offline.timeout) found.push(`Tab-Zustand offline: Titel „${offline.title}“`);
+    if (after < 9) found.push(`Tab-Zustand offline schon nach ${after} s (Entprellung)`);
+    const kinds = okFromHost ? ["warn", "crit", "offline"] : ["ok", "warn", "crit", "offline"];
+    const hrefs = kinds.map((k) => seen[k]?.href);
+    if (new Set(hrefs).size !== kinds.length || hrefs.includes(staticHref)) found.push(`Tab-Zustand: keine ${kinds.length} verschiedenen Symbole`);
+    if (hrefs.some((h) => !/^data:image\/svg\+xml,/.test(h || ""))) found.push("Tab-Zustand: Symbol ist kein data:-SVG");
+    // Wieder da: zurück zu warn.
+    await start();
+    const again = await until((x) => expect.warn(x) && x.href === seen.warn.href, 40000);
+    if (again.timeout) found.push(`Tab-Zustand: nach Wiederkehr „${again.title}“ statt warn`);
+    // Schalter aus: in den Einstellungen umlegen.
+    await page.goto(`${base}/#/system/einstellungen?s=zugang`, { waitUntil: "load" });
+    await page.waitForSelector("#f-ui-tabstate", { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const onTitle = (await tab()).title;
+    if (!/^\(\d+\) /.test(onTitle)) found.push(`Tab-Zustand: Einstellungen ohne Zähler „${onTitle}“`);
+    if (shots) {
+      for (const w of [1440, 390]) {
+        await page.setViewportSize({ width: w, height: w === 390 ? 844 : 900 });
+        await page.locator("#row-ui-tabstate").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${shots}/tabstate_schalter_${w}.png` });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await page.waitForTimeout(300);
+    const off = await tab();
+    if (off.href !== staticHref) found.push("Tab-Zustand: Schalter aus, Symbol nicht statisch");
+    if (/^\(|^⚠/.test(off.title)) found.push(`Tab-Zustand: Schalter aus, Titel „${off.title}“`);
+    await page.reload({ waitUntil: "load" });
+    await page.waitForTimeout(6500);
+    const offReload = await tab();
+    const stored = await page.evaluate(() => localStorage.getItem("ntp-gui-tab-state"));
+    lines.push(`tabstate aus: title=${off.title} nach neu laden=${offReload.title} gespeichert=${stored}`);
+    if (offReload.href !== staticHref || /^\(|^⚠/.test(offReload.title)) found.push("Tab-Zustand: Schalter aus gilt nach dem Neuladen nicht");
+    if (stored !== "false") found.push(`Tab-Zustand: Schalter nicht im localStorage (${stored})`);
+    // Wieder an (für /clock und als Standard für folgende Prüfungen).
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await page.waitForTimeout(300);
+    if ((await tab()).href !== seen.warn.href) found.push("Tab-Zustand: Schalter wieder an, Symbol nicht zurück");
+    // Verborgener Tab, Schalter in einem anderen Tab umgelegt: Tab A (Übersicht) wird mit Schalter aus verborgen,
+    // der Server wechselt auf crit, dann schaltet die Einstellungsseite den Schalter ein. A darf den alten Zustand
+    // (warn) nicht wieder zeigen und muss sofort selbst abfragen; ausgeschaltet zeigt A wieder das feste Symbol.
+    const hiddenTab = await ctx.newPage();
+    hiddenTab.on("pageerror", (e) => msgs.push(`hidden pageerror: ${e.message}`));
+    await hiddenTab.goto(`${base}/#/`, { waitUntil: "load" });
+    const aTab = () => hiddenTab.evaluate(() => ({ href: document.querySelector("link[rel~='icon']")?.getAttribute("href"), title: document.title }));
+    let aGot = await aTab();
+    for (let i = 0; i < 40 && aGot.href !== seen.warn.href; i += 1) { await hiddenTab.waitForTimeout(250); aGot = await aTab(); }
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await hiddenTab.waitForTimeout(300);
+    await hiddenTab.evaluate(() => {
+      Object.defineProperty(document, "hidden", { get: () => true, configurable: true });
+      Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    setFake("crit");
+    const aRequests = [];
+    hiddenTab.on("request", (r) => { if (r.url().includes("/api/status")) aRequests.push(Date.now()); });
+    await hiddenTab.waitForTimeout(1000);
+    const aIdle = aRequests.length;
+    await page.locator("#row-ui-tabstate label.switch").click();
+    const aSeen = [];
+    const aEnd = Date.now() + 8000;
+    while (Date.now() < aEnd) {
+      aGot = await aTab();
+      aSeen.push(aGot);
+      if (aGot.href === seen.crit.href) break;
+      await hiddenTab.waitForTimeout(100);
+    }
+    const stale = aSeen.filter((x) => x.href === seen.warn.href);
+    lines.push(`tabstate verborgen, Schalter im anderen Tab an: abfragen=${aRequests.length - aIdle} title=${aGot.title} alt=${stale.length}`);
+    if (aIdle) found.push(`Tab-Zustand: verborgener Tab fragt mit Schalter aus ab (${aIdle})`);
+    if (aRequests.length <= aIdle) found.push("Tab-Zustand: verborgener Tab fragt nach dem Einschalten im anderen Tab nicht ab");
+    if (aGot.href !== seen.crit.href || !/^\(\d+\) Übersicht · /.test(aGot.title)) found.push(`Tab-Zustand: verborgener Tab zeigt nach dem Einschalten „${aGot.title}“ statt crit`);
+    if (stale.length) found.push("Tab-Zustand: verborgener Tab zeigt den Zustand von vor dem Verbergen");
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await hiddenTab.waitForTimeout(300);
+    if ((await aTab()).href !== staticHref) found.push("Tab-Zustand: verborgener Tab, Schalter aus, Symbol nicht statisch");
+    await page.locator("#row-ui-tabstate label.switch").click();
+    await page.waitForTimeout(300);
+    await hiddenTab.close();
+    setFake("warn");
+    const csp = (await tab()).csp;
+    // /clock: dieselbe Ampel, ohne Zahl im Titel.
+    const clock = await ctx.newPage();
+    clock.on("pageerror", (e) => msgs.push(`clock pageerror: ${e.message}`));
+    await clock.goto(`${base}/clock`, { waitUntil: "load" });
+    const clockTab = () => clock.evaluate(() => ({ href: document.querySelector("link[rel~='icon']")?.getAttribute("href"),
+      title: document.title, band: document.getElementById("band")?.dataset.state, csp: window.__csp.slice() }));
+    // Die Uhr zeigt die Ampel ihres eigenen Bands (/api/v1/time): Eine einzelne unerreichbare Zusatzquelle ist dort
+    // grün. „sync“ (chronyd noch nicht synchron) werten Dashboard und Uhr beide als Warnung.
+    const clockExpect = { sync: "warn", ok: "ok", crit: "crit" };
+    for (const word of ["sync", "ok", "crit"]) {
+      setFake(word);
+      const want = seen[clockExpect[word]].href;
+      let got = await clockTab();
+      const end = Date.now() + 25000;
+      while (got.href !== want && Date.now() < end) { await clock.waitForTimeout(250); got = await clockTab(); }
+      lines.push(`tabstate /clock ${word}: band=${got.band} title=${got.title} gleich=${got.href === want}`);
+      if (got.href !== want) found.push(`/clock ${word}: Symbol passt nicht zum Dashboard (Band ${got.band})`);
+      if (/^\(\d|\(\d+\)/.test(got.title)) found.push(`/clock ${word}: Zahl im Titel „${got.title}“`);
+      csp.push(...got.csp);
+    }
+    if (csp.length) found.push(`Tab-Zustand: CSP-Verletzung ${csp.slice(0, 3).join(" | ")}`);
+    if (msgs.length) found.push(`Tab-Zustand: Konsole ${msgs.slice(0, 3).join(" | ")}`);
+    await ctx.close();
+    if (shots) {
+      // Nachgebaute Tab-Leiste: Headless-Chromium zeigt keine Browserleiste, also die vier Symbole und Titel so,
+      // wie ein Browser sie im Tab zeigt.
+      const strip = await browser.newPage({ viewport: { width: 1440, height: 200 } });
+      const tabs = ["ok", "warn", "crit", "offline"].map((k) => ({ href: seen[k].href, title: seen[k].title }));
+      await strip.setContent("<!doctype html><body style='margin:0;font:13px system-ui,sans-serif;background:#dee1e6'></body>");
+      await strip.evaluate((list) => {
+        const bar = document.createElement("div");
+        bar.style.cssText = "display:flex;gap:2px;padding:8px 8px 0";
+        for (const { href, title } of list) {
+          const t = document.createElement("div");
+          t.style.cssText = "display:flex;align-items:center;gap:8px;width:330px;height:34px;padding:0 12px;background:#fff;border-radius:8px 8px 0 0;overflow:hidden;white-space:nowrap";
+          const img = document.createElement("img");
+          img.src = href; img.width = 16; img.height = 16;
+          const span = document.createElement("span");
+          span.textContent = title;
+          t.append(img, span);
+          bar.append(t);
+        }
+        const big = document.createElement("div");
+        big.style.cssText = "display:flex;gap:40px;padding:24px 20px";
+        for (const { href } of list) { const img = document.createElement("img"); img.src = href; img.width = 64; img.height = 64; big.append(img); }
+        document.body.append(bar, big);
+      }, tabs);
+      await strip.waitForTimeout(200);
+      await strip.screenshot({ path: `${shots}/tabstate_tableiste.png` });
+      await strip.close();
+    }
+  } catch (error) {
+    found.push(`Tab-Zustand: Fehler im Ablauf: ${error.message}`);
+  } finally {
+    await stop();
+    if (process.env.TOUR_SERVER_LOG) { try { fs.copyFileSync(logFile, `${process.env.TOUR_SERVER_LOG}.tabstate`); } catch { /* egal */ } }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return { found, lines };
 }
 
 // --- Willkommens-Assistent (1.6, T3) ----------------------------------------------------------------------
@@ -5183,7 +6083,7 @@ async function helpChecks(browser) {
       return;
     }
     const setupResult = process.env.TOUR_WORDS_ONLY || process.env.TOUR_PAGES_ONLY || process.env.TOUR_TIMELINE_ONLY
-      || process.env.TOUR_HERO_ONLY
+      || process.env.TOUR_CONTRAST_ONLY || process.env.TOUR_HERO_ONLY || process.env.TOUR_HONEST_ONLY || process.env.TOUR_TABSTATE_ONLY
       ? (await apiJson("/api/setup", { action: "done" }), { found: [], lines: [] }) : await setupChecks(browser);
     nav.found.push(...setupResult.found);
     nav.lines.push(...setupResult.lines);
@@ -5193,6 +6093,12 @@ async function helpChecks(browser) {
     }
     if (process.env.TOUR_TIMELINE_ONLY) {
       const result = await timelineChecks(browser);
+      console.log(JSON.stringify(result, null, 1));
+      process.exitCode = result.found.length ? 1 : 0;
+      return;
+    }
+    if (process.env.TOUR_CONTRAST_ONLY) {
+      const result = await contrastChecks(browser);
       console.log(JSON.stringify(result, null, 1));
       process.exitCode = result.found.length ? 1 : 0;
       return;
@@ -5209,8 +6115,27 @@ async function helpChecks(browser) {
       process.exitCode = result.found.length ? 1 : 0;
       return;
     }
+    if (process.env.TOUR_TABSTATE_ONLY) {
+      const result = await tabStateChecks(browser);
+      console.log(JSON.stringify(result, null, 1));
+      process.exitCode = result.found.length ? 1 : 0;
+      return;
+    }
+    if (process.env.TOUR_HONEST_ONLY) {
+      const result = await honestChecks(browser);
+      console.log(JSON.stringify(result, null, 1));
+      process.exitCode = result.found.length ? 1 : 0;
+      return;
+    }
     if (process.env.TOUR_PAGES_ONLY) {
+      // CI-Variante „seiten“: dazu der ehrliche Zustand (1.13).
       const result = await pagesChecks(browser);
+      const honest = await honestChecks(browser);
+      result.found.push(...honest.found);
+      result.lines.push(...honest.lines);
+      const tabState = await tabStateChecks(browser);
+      result.found.push(...tabState.found);
+      result.lines.push(...tabState.lines);
       console.log(JSON.stringify(result, null, 1));
       process.exitCode = result.found.length ? 1 : 0;
       return;
@@ -5230,6 +6155,12 @@ async function helpChecks(browser) {
       const pagesResult = await pagesChecks(browser);
       nav.found.push(...pagesResult.found);
       nav.lines.push(...pagesResult.lines);
+      const honestResult = await honestChecks(browser);
+      nav.found.push(...honestResult.found);
+      nav.lines.push(...honestResult.lines);
+      const tabStateResult = await tabStateChecks(browser);
+      nav.found.push(...tabStateResult.found);
+      nav.lines.push(...tabStateResult.lines);
       const clockResult = await clockChecks(browser);
       nav.found.push(...clockResult.found);
       nav.lines.push(...clockResult.lines);

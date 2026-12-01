@@ -370,9 +370,11 @@ class BackupMetricsTest(unittest.TestCase):
         self.saved = settings.DATA_DIR
         settings.DATA_DIR = self.tmp
         backup.NIGHTLY_RESULT.update(t=None, ok=None)
+        backup.NIGHTLY_FAILED_STATE.update(loaded=False, failed=False, error=None, t=None)
 
     def tearDown(self):
         backup.NIGHTLY_RESULT.update(t=None, ok=None)
+        backup.NIGHTLY_FAILED_STATE.update(loaded=False, failed=False, error=None, t=None)
         store.close_all()
         settings.DATA_DIR = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)

@@ -1035,7 +1035,8 @@ class DarstellungsregelnTest(unittest.TestCase):
             "/clock", "/api/v1/time", "/api/v1/clock/profile", "/static/app.css", "/static/clock.css", "/static/js/clock.js",
             "/static/js/clocksync.js", "/static/js/clockkit.js", "/static/js/clockfaces.js", "/static/js/clockcount.js",
             "/static/js/clocklink.js", "/static/js/clocktc.js", "/static/js/clockworld.js", "/static/js/clockextras.js",
-            "/static/js/util.js", "/static/js/i18n.js", "/static/i18n/de.json", "/static/i18n/en.json"})
+            "/static/js/tabstate.js", "/static/js/util.js", "/static/js/i18n.js", "/static/i18n/de.json",
+            "/static/i18n/en.json"})
         self.assertIn('import * as faces from "./clockfaces.js";', self.js)
         self.assertIn('import * as cd from "./clockcount.js";', self.js)
 

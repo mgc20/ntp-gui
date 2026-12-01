@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import certwatch
 import numfmt
 
 
@@ -17,7 +18,10 @@ def _ms(seconds: float | None) -> str:
     return numfmt.seconds(seconds, 2, empty="?")
 
 
-NTS_CERT_WARN_DAYS = 14
+# 1.13: 21 statt 14 Tage – ACME-Clients erneuern bei etwa 30 Tagen Restlaufzeit; drei Wochen vor Ablauf ist
+# also schon über eine Woche lang etwas schiefgegangen. Bei kurzer Laufzeit gilt die Schwelle aus
+# chrony.nts_server_status (warn_days), damit die planmäßige Erneuerung nicht als Warnung erscheint.
+NTS_CERT_WARN_DAYS = certwatch.WARN_DAYS
 
 
 def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
@@ -76,12 +80,20 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
                 "Zertifikat ablegen – ntp-gui bemerkt die geänderte Datei innerhalb von etwa einer "
                 "Minute und startet chronyd neu, damit er es lädt.",
                 "nts_cert_expired")
-        elif days < NTS_CERT_WARN_DAYS:
+        elif days < (nts.get("warn_days") if isinstance(nts.get("warn_days"), (int, float))
+                     else NTS_CERT_WARN_DAYS):
             add("warn", "NTS-Zertifikat läuft bald ab",
                 f"Das Zertifikat des NTS-Servers ist nur noch {numfmt.number(days)} Tage gültig. Danach lehnen "
                 "die Clients den Schlüsselaustausch ab. Rechtzeitig erneuern – sobald sich die Datei "
                 "ändert, startet ntp-gui chronyd automatisch neu (chrony liest Zertifikate nur "
-                "beim Start).", "nts_cert_expiring")
+                "beim Start). Erneuert dein ACME-Client (certbot, acme.sh, Caddy, Traefik) sonst rund 30 Tage vor "
+                "Ablauf, ist dort etwas schiefgegangen – sieh in sein Protokoll.", "nts_cert_expiring")
+    if nts.get("cert_chain_missing") and not missing and not unreadable:
+        add("warn", "Zwischenzertifikat fehlt",
+            "Die Zertifikatsdatei enthält nur das Zertifikat des Servers, nicht das Zwischenzertifikat der "
+            "ausstellenden CA. Die meisten Clients kennen nur die Wurzel-CA und lehnen den Schlüsselaustausch "
+            "dann ab. Trag die Datei mit der ganzen Kette ein – bei Let's Encrypt fullchain.pem statt cert.pem.",
+            "nts_cert_chain")
     return out
 
 

@@ -27,6 +27,32 @@ function stateLabel(state) {
   return tr(`pages.timeline.state.${STATE_NAMES[state] ? STATE_NAMES[state] : state}`);
 }
 
+/** Zustandschip im Dialog: Ton für die Farbe, data-state für das Muster (Holdover gepunktet). */
+export function stateBadge(state) {
+  const name = STATE_NAMES[state] || (STATE_TONE[state] ? state : "none");
+  const chip = badge(stateLabel(name), STATE_TONE[name]);
+  chip.setAttribute("data-state", name);
+  return chip;
+}
+
+/** Inhalt des Tooltips über dem Band: Muster wie im Band, Zeitraum und der Zustand als Wort. */
+export function tipContent(from, to, code) {
+  const state = STATE_NAMES[code] || "none";
+  return [el("span", { class: "timeline-swatch", "data-state": state, "aria-hidden": "true" }), `${from}–${to}: `,
+    el("b", { class: "timeline-tip-state", text: stateLabel(state) })];
+}
+
+/**
+ * Linke Kante des Tooltips (px in .timeline-wrap): bevorzugt rechts neben dem Zeiger, sonst links davon; passt
+ * beides nicht, an den Rand geschoben – der Tooltip bleibt immer in der Breite des Bands (kein Überstand bei 390 px).
+ */
+export function tipLeft(x, tipWidth, wrapWidth, gap = 10) {
+  if (!(wrapWidth > 0) || !(tipWidth >= 0)) return 0;
+  if (x + gap + tipWidth <= wrapWidth) return x + gap;
+  if (x - gap - tipWidth >= 0) return x - gap - tipWidth;
+  return Math.max(0, Math.min(wrapWidth - tipWidth, x - tipWidth / 2));
+}
+
 // --- Dialog „so sah es um … aus“ ------------------------------------------------------------------------
 let momentDialog = null;
 
@@ -41,7 +67,7 @@ function momentBody(result, zone) {
   else {
     const sats = sample.satellites;
     rows.push(kv([
-      [tr("pages.timeline.moment.state"), badge(stateLabel(sample.state), STATE_TONE[sample.state] || "muted"), "timeline"],
+      [tr("pages.timeline.moment.state"), stateBadge(sample.state), "timeline"],
       [tr("pages.timeline.moment.source"), sample.source || tr("pages.timeline.moment.no_source"), "overview_best_source"],
       [tr("pages.timeline.moment.offset"), fmtSeconds(sample.offset, 3, true), "system_offset"],
       [tr("pages.timeline.moment.bound"), isNum(sample.bound) ? `± ${fmtSeconds(sample.bound)}` : "–", "uncertainty"],
@@ -143,11 +169,13 @@ function band(ctx, data) {
   };
   track.addEventListener("pointermove", (event) => {
     const i = indexFrom(event);
-    hover.textContent = describe(i);
-    const left = ((i + 0.5) / count) * 100;
-    hover.style.left = `${left}%`;
-    hover.style.transform = left > 60 ? "translate(calc(-100% - 10px), 0)" : "translate(10px, 0)";
+    hover.replaceChildren(...tipContent(clock(timeAt(i), zone), clock(timeAt(i + 1), zone), states[i] || "n"));
+    // Erst mit Inhalt messen, dann anlegen: Breite hängt von Sprache, Schrift und Zustandswort ab.
+    hover.style.left = "0px";
     hover.hidden = false;
+    const wrapWidth = host.clientWidth;
+    const x = ((i + 0.5) / count) * track.getBoundingClientRect().width;
+    hover.style.left = `${Math.round(tipLeft(x, hover.getBoundingClientRect().width, wrapWidth))}px`;
   });
   track.addEventListener("pointerleave", () => { hover.hidden = true; });
   track.addEventListener("click", (event) => { const i = setIndex(indexFrom(event)); open(i); });

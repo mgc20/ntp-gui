@@ -396,5 +396,52 @@ console.log(JSON.stringify({ legend: byClass(root, "legend-item").map((n) => n.t
         self.assertEqual(sorted(out["ends"]), ["192.0.2.1", "192.0.2.2", "198.51.100.3", "ptbtime1"])
 
 
+
+# --------------------------------------------------------------------------- Ehrlicher Zustand (1.13)
+class VeraltetesEndeTest(NodeTest):
+    """Endet eine Serie deutlich vor den anderen (Quelle ohne Messung), ist ihre Endbeschriftung als veraltet
+    markiert („bis hh:mm“, Klasse is-stale) – die laufenden Serien nicht."""
+
+    def test_endbeschriftung_veraltet(self):
+        out = self.run_js(r"""
+const ch = await import(JS + "/charts.js");
+const t = (i) => 1_800_000_000 + i * 10;
+const live = { id: "a", label: "a", points: Array.from({ length: 60 }, (_, i) => [t(i), 1e-4]) };
+const gone = { id: "b", label: "b", points: Array.from({ length: 60 }, (_, i) => [t(i), i < 30 ? 2e-4 : null]) };
+const host = document.createElement("div");
+ch.lineChart(host, { series: [live, gone], events: false });
+const ends = byClass(host, "chart-end-label").map((n) => ({ text: n.textContent,
+  stale: String(n.attrs?.class || n.getAttribute?.("class") || "").includes("is-stale") }));
+console.log(JSON.stringify(ends));
+""")
+        by = {e["text"].split(" ")[0]: e for e in out}
+        self.assertFalse(by["a"]["stale"], out)
+        self.assertTrue(by["b"]["stale"], out)
+        self.assertIn("bis ", by["b"]["text"])
+        self.assertNotIn("bis ", by["a"]["text"])
+
+
+    def test_legende_nennt_serie_ohne_messung(self):
+        out = self.run_js(r"""
+const ch = await import(JS + "/charts.js");
+const t = (i) => 1_800_000_000 + i * 10;
+const live = { id: "a", label: "a", points: Array.from({ length: 60 }, (_, i) => [t(i), 1e-4]) };
+const none = { id: "b", label: "b", points: Array.from({ length: 60 }, (_, i) => [t(i), null]) };
+const legend = (opts) => { const host = document.createElement("div");
+  ch.lineChart(host, { series: [live, none], events: false, ...opts });
+  return byClass(host, "legend-item").map((n) => ({ text: n.textContent,
+    empty: String(n.attrs?.class || "").includes("is-empty") })); };
+console.log(JSON.stringify({ with: legend({ emptyLabel: "keine Messung im Zeitraum" }), without: legend({}) }));
+""")
+        by = {e["text"][:1]: e for e in out["with"]}
+        self.assertFalse(by["a"]["empty"], out)
+        self.assertNotIn("keine Messung", by["a"]["text"])
+        self.assertTrue(by["b"]["empty"], out)
+        self.assertIn("keine Messung im Zeitraum", by["b"]["text"])
+        # Ohne emptyLabel (andere Diagramme) bleibt die Legende wie bisher.
+        self.assertEqual([e["text"] for e in out["without"]], ["a", "b"])
+        self.assertFalse(any(e["empty"] for e in out["without"]))
+
+
 if __name__ == "__main__":
     unittest.main()

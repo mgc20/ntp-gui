@@ -53,11 +53,40 @@ export const HELP_UPDATE = {
     text: "Die für heute bzw. morgen ausgewürfelte Uhrzeit. Nach einem Neustart des Containers wird neu gewürfelt; "
       + "eine schon erledigte Prüfung des Tages zählt trotzdem.",
   },
+  update_whatsnew: {
+    title: "Was ist neu nach dem Update",
+    text: "Nach dem ersten Start einer neuen Version zeigt die Übersicht einmal den Hinweis „Was ist neu“; ✕ blendet "
+      + "ihn aus (für alle, nicht nur in diesem Browser). **Was sich je Version ändert, steht nicht hier**, sondern in "
+      + "der README im Abschnitt **Update-Hinweise** (je Versionssprung ein Abschnitt „Von … auf …“: was du tun musst "
+      + "und was sich am Verhalten ändert) und in den Release-Notizen auf GitHub; ntp-gui lädt beides nicht nach. "
+      + "Geänderte gespeicherte Einstellungen nennt die Einstellungsseite unter „Was sich beim Update geändert hat“. "
+      + "Der Hinweis selbst fragt nirgends nach – er kommt allein aus dem Vergleich mit der Version des letzten Laufs. "
+      + "Vor dem ersten Start einer neuen Version sichert ntp-gui Einstellungen und Datenbank in "
+      + "`sicherungen/vor-update-<alte Version>-<Zeit>` (siehe „Sicherung vor einem Update“); im Ereignisprotokoll und "
+      + "in der Zeitleiste (Marker „Neustart“) steht „Update von X auf Y“. Das geht an keinen Benachrichtigungskanal. "
+      + "Die Version des letzten Laufs steht in `versionswechsel.json`; fehlt die Datei (die alte Version kannte sie "
+      + "noch nicht), nimmt ntp-gui sie aus dem letzten Start-Ereignis. Das Protokoll behält Ereignisse 90 Tage: Lief "
+      + "die alte Version länger ohne Neustart, heißt der Ordner `vor-update-unbekannt-<Zeit>` und der Hinweis nennt "
+      + "keine Vorversion – die Sicherung ist trotzdem da.",
+  },
+  update_downgrade: {
+    title: "Ältere Version gestartet",
+    text: "Die laufende Version ist älter als die zuletzt gelaufene. Die neuere hat Einstellungen und Datenbank "
+      + "womöglich schon umgestellt; eine ältere Version liest das meist, kennt aber neue Werte nicht. Sauber zurück "
+      + "geht es mit dem Ordner `vor-update-<diese Version>-<Zeit>` unter `sicherungen` – er entstand beim Update von "
+      + "dieser Version und enthält ihren Stand von damals (spätere Änderungen fehlen dann). So spielst du ihn zurück: "
+      + "Container stoppen (`docker compose stop`), dann `docker compose run --rm --no-deps --entrypoint sh ntp-gui -c "
+      + "'cd /var/lib/chrony/ntp-gui && cp sicherungen/vor-update-…/settings.json . && cp "
+      + "sicherungen/vor-update-…/ntp-gui.db . && rm -f ntp-gui.db-wal ntp-gui.db-shm'` (Ordnernamen einsetzen, Dienstname "
+      + "wie in deiner Compose-Datei) und wieder starten (`docker compose up -d`). Beim Downgrade selbst hat ntp-gui "
+      + "den neueren Stand ebenfalls gesichert (`vor-update-<neuere Version>-…`).",
+  },
 };
 
 export const HELP_GROUP_UPDATE = {
   id: "update",
   title: "Update-Hinweis",
   keys: ["update_check", "update_banner", "update_attention", "update_current", "update_latest", "update_last",
-    "update_next"],
+    "update_next", "update_whatsnew", "update_downgrade"],
 };
+

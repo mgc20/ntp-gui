@@ -57,6 +57,7 @@ import authguard
 import apiv1
 import autocal
 import backup
+import certwatch
 import gnssguard
 import gpsquality
 import holdover
@@ -94,6 +95,7 @@ import thermal
 import timeline
 import troubleshoot
 import updatecheck
+import versionwatch
 import webtransport
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -102,7 +104,11 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.12.1")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.13.0")
+if __name__ == "__main__":
+    # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
+    # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
+    versionwatch.prepare(VERSION)
 EVENTS_INTERVAL = 5.0          # so oft liest der Server die Supervisor-Ereignisse ein
 CALIBRATION_DEFAULT_WINDOW = 86400.0  # /api/gps/calibration ohne window: letzte 24 h
 CALIBRATION_MAX_WINDOW = 7 * 86400.0  # … und höchstens 7 Tage (0 = „so viel wie möglich“ = 7 Tage)
@@ -406,6 +412,12 @@ apiv1.endpoint("POST", "/setup", "/api/setup", "admin",
                "oder \"reset\" (wieder anzeigen). Ändert keine Einstellungen.",
                ["install", "done", "hint_closed", "checklist_closed"])
 
+# 1.13: Hinweis „Was ist neu“ nach einem Versionswechsel quittieren (steht in /api/status unter ui.version_change).
+apiv1.endpoint("POST", "/version/notice", "/api/version/notice", "admin",
+               "Hinweis „Was ist neu“ nach einem Versionswechsel schließen. Body: {\"action\": \"close\"}. "
+               "Ändert keine Einstellungen.",
+               ["closed"])
+
 apiv1.endpoint("GET", "/update", "/api/update", "read",
                "Update-Hinweis (opt-in, Einstellung update_check): installierte und neueste Version auf GitHub, "
                "ob ein Update da ist, Markierung „Achtung beim Update“, Zeitpunkt der letzten und nächsten "
@@ -420,10 +432,12 @@ apiv1.endpoint("GET", "/update", "/api/update", "read",
 # Studiouhr A6: Profile lesen (/api/v1/clock/profile, nur Allowlist-Felder) und der Link-Baukasten (clocklink.js).
 # Studiouhr B1: Rechnungen der Timecode-Anzeige (clocktc.js) – nur Code.
 # Studiouhr C: Spielereien (clockextras.js: Eieruhr, Pomodoro, eingebaute Countdowns, Nachtmodus) – nur Code.
+# 1.13: Ampel im Symbol des Browser-Tabs (tabstate.js) – nur Code.
 CLOCK_PUBLIC_PATHS = {"/clock", "/api/v1/time", "/api/v1/clock/profile", "/static/app.css", "/static/clock.css",
                       "/static/js/clock.js", "/static/js/clocksync.js", "/static/js/clockkit.js",
                       "/static/js/clockfaces.js", "/static/js/clockcount.js", "/static/js/clocklink.js",
                       "/static/js/clocktc.js", "/static/js/clockworld.js", "/static/js/clockextras.js",
+                      "/static/js/tabstate.js",
                       "/static/js/util.js", "/static/js/i18n.js", "/static/i18n/de.json", "/static/i18n/en.json"}
 
 CONTENT_TYPES = {
@@ -465,8 +479,13 @@ def collect_sample() -> dict:
     for source in chrony.merged_sources():
         name = source.get("name")
         if name:
-            sample["sources"][name] = {"o": source.get("offset"), "s": source.get("state"),
-                                       "k": source.get("mode"), "j": source.get("std_dev")}
+            entry = {"o": source.get("offset"), "s": source.get("state"),
+                     "k": source.get("mode"), "j": source.get("std_dev")}
+            # 1.13: „n“ = ohne Messung (Reach 0 bzw. „?“/„x“ ohne Messreihe) – der Offset ist dann
+            # chronycs 0 bzw. ein alter Wert und darf weder ins Diagramm noch in Mittelwerte.
+            if not historymod.source_has_measurement(source):
+                entry["n"] = 1
+            sample["sources"][name] = entry
     try:
         temp = thermal.MONITOR.sample(settings.values().get("temp_sensor"))
     except Exception:  # Sensor weg – der Messpunkt entsteht trotzdem
@@ -624,6 +643,18 @@ def leap_check() -> None:
         print(f"[web] Schaltsekunden-Liste nicht geprüft: {exc}", flush=True)
 
 
+# 1.13: Ablauf des NTS-Zertifikats als Ereignis cert/warn|crit (30/14/7/1 Tage, abgelaufen) und „behoben“.
+CERT_WATCH = certwatch.NtsCertWatch(events.emit, lambda since: events.query(since=since, kinds=["cert"], limit=200))
+
+
+def cert_check() -> None:
+    """Ereignis zum Ablauf des NTS-Zertifikats (wirft nie). Ohne chronyc-Aufruf (stats={})."""
+    try:
+        CERT_WATCH.check(chrony.nts_server_status(settings.values(), stats={}))
+    except Exception as exc:
+        print(f"[web] NTS-Zertifikat nicht geprüft: {exc}", flush=True)
+
+
 HARDWARE_FIRST_DELAY = 5.0
 HARDWARE_INTERVAL = 300.0
 
@@ -640,6 +671,7 @@ def hardware_refresher(stop: threading.Event | None = None) -> None:
         except Exception as exc:  # die Prüfung darf das Dashboard nie stören
             print(f"[web] Hardware-Prüfung fehlgeschlagen: {exc}", flush=True)
         leap_check()
+        cert_check()
         if stop.wait(HARDWARE_INTERVAL):
             return
 
@@ -1060,6 +1092,8 @@ def build_status() -> dict:
             "reload": reload_status(),
             # 1.6 (T3): Assistent von selbst öffnen (Erststart) bzw. Hinweis „Einrichtung prüfen“ (Update).
             "setup": onboarding.brief(env_flag("WEB_READONLY")),
+            # 1.13: einmaliger Hinweis „Was ist neu“ nach einem Versionswechsel (Downgrade: Warnung).
+            "version_change": versionwatch.brief(env_flag("WEB_READONLY")),
         },
     }
     # GPS-Seite: wirklich aktiver PPS-Refclock und der Delay, den chrony nutzt (gemessen/Standard).
@@ -1091,6 +1125,7 @@ def build_status() -> dict:
                                           service_insights(status["services"]),
                                           hardware.cached_insights(cfg),
                                           leap.insights(leap_info),
+                                          backup.insights(bool(cfg.get("backup_nightly"))),
                                           updatecheck.insights(status["update"]),
                                           gpsquality.insights(status.get("gps_summary")),
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
@@ -1747,6 +1782,13 @@ def build_metrics() -> str:
     if nts.get("enabled"):
         _metric(lines, "ntpgui_nts_server_cert_days_left", nts.get("days_left"),
                 "Days until the NTS server certificate expires")
+        if isinstance(nts.get("days_left"), (int, float)):
+            warn = nts.get("warn_days")
+            if not isinstance(warn, (int, float)) or isinstance(warn, bool):
+                warn = certwatch.warn_days(nts.get("not_before"), nts.get("not_after"))
+            _metric(lines, "ntpgui_nts_server_cert_warn_days", warn,
+                    "Remaining days below which ntp-gui warns about the NTS certificate (21, earlier for "
+                    "short-lived certificates)")
 
     pi = pistate.MONITOR.metrics_state()
     if pi is not None:
@@ -2249,11 +2291,33 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             REAPER.disarm(self.connection)
 
+    def send_error(self, code, message=None, explain=None) -> None:
+        if getattr(self, "request_version", None) == self.default_request_version:
+            # Vor dem Erkennen der Version abgewiesen (ungültige oder nicht unterstützte Version, kaputte
+            # Anfragezeile): Mit dem HTTP/0.9-Vorgabewert ließe http.server je nach Python-Version (auch
+            # frühe 3.13.x) Statuszeile und Köpfe weg – also auch Schutzköpfe und Connection: close.
+            # Explizit als HTTP/1.x antworten.
+            self.request_version = ""
+        super().send_error(code, message, explain)  # setzt Connection: close
+
     def parse_request(self) -> bool:
         self._body_unread = False
+        requestline = str(self.raw_requestline, "iso-8859-1").rstrip("\r\n")
+        if len(requestline.split()) == 2:  # dieselbe Zerlegung wie http.server
+            # Echte HTTP/0.9-Anfrage („GET /pfad“ ohne Version): bewusst abweisen, bevor http.server je nach
+            # Python-Version auf Köpfe wartet oder Inhalt ohne Statuszeile und Schutzköpfe ausliefert.
+            self.command, self.requestline, self.request_version = None, requestline, ""
+            self.send_error(HTTPStatus.HTTP_VERSION_NOT_SUPPORTED, "HTTP/0.9 not supported")
+            return False
         ok = super().parse_request()
         if not ok:
             return ok
+        if self.request_version == "HTTP/0.9":
+            # Ausdrücklich angegebenes HTTP/0.9: http.server ließe sonst bei jeder Antwort Statuszeile und
+            # alle Köpfe weg. Wie die Form ohne Version abweisen.
+            self.command, self.request_version = None, ""
+            self.send_error(HTTPStatus.HTTP_VERSION_NOT_SUPPORTED, "HTTP/0.9 not supported")
+            return False
         if not (self.headers.get("Content-Length") or "").strip("0 "):
             reaped = REAPER.disarm(self.connection)  # kein Body: die Anfrage ist vollständig gelesen
         else:
@@ -2904,7 +2968,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_backup(query)
         elif path == "/api/backup/list":
             self._send_json({"backups": backup.stored(), "nightly": bool(settings.values().get("backup_nightly")),
-                             "keep_nightly": backup.KEEP_NIGHTLY, "keep_auto": backup.KEEP_AUTO})
+                             "keep_nightly": backup.KEEP_NIGHTLY, "keep_auto": backup.KEEP_AUTO,
+                             "keep_update": backup.KEEP_UPDATE})
         elif path == "/api/settings/export":
             body = json.dumps(settings.export_values(masked=self._read_only_key()), indent=2,
                               ensure_ascii=False).encode()
@@ -3557,7 +3622,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_json({"ok": True})
         elif path == "/api/instance/rotate":
-            instance.rotate()  # schreibt selbst ein Ereignis
+            try:
+                instance.rotate()  # schreibt selbst ein Ereignis
+            except instance.RotateError as exc:
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                return
             self._send_json(instance.info())
         elif path == "/api/auth":
             self._set_auth(data)
@@ -3580,6 +3649,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
         elif path == "/api/web/proxies/trust":
             self._trust_proxy(data, ident)
+        elif path == "/api/version/notice":
+            if data.get("action") != "close":
+                self._error(HTTPStatus.BAD_REQUEST, "action muss „close“ sein")
+                return
+            self._send_json({"closed": versionwatch.close()})
         elif path == "/api/setup":
             try:
                 result = onboarding.action(data.get("action"))
@@ -3809,6 +3883,8 @@ def main() -> None:
                   f"eintragen, z. B. meinzeit.{entry[2:]}", flush=True)
     # 1.6 (T3): Erststart oder Update festschreiben, bevor irgendetwas anderes ins Datenverzeichnis schreibt.
     onboarding.remember()
+    # 1.13: Ereignis „Update von X auf Y“ (Zeitleiste, Protokoll; geht an keinen Kanal) – Sicherung lief oben.
+    versionwatch.emit_pending(events.emit)
     # 1.9: Bekannte Quellen für die Anmeldebremse über Neustarts halten (nur HMAC-Werte, keine Adressen).
     authguard.GUARD.persist(os.path.join(settings.DATA_DIR, ".anmeldung-bekannt.json"))
     try:

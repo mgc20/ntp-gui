@@ -70,11 +70,16 @@ class SelectError(RuntimeError):
 
 
 class ChronyPort:
-    """Die drei Aufrufe, die dieses Modul braucht – in Tests durch eine Attrappe ersetzt."""
+    """Die Aufrufe, die dieses Modul braucht – in Tests durch eine Attrappe ersetzt."""
 
     def selectdata(self) -> list[dict]:
         import chrony
         return chrony.selectdata()
+
+    def selectdata_status(self) -> tuple[list[dict], str | None]:
+        """selectdata mit Fehlerklasse (chrony.selectdata_query) – für Anzeigen, die den Grund nennen."""
+        import chrony
+        return chrony.selectdata_query()
 
     def sources(self) -> list[dict]:
         import chrony

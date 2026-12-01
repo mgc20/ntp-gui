@@ -96,6 +96,7 @@ bleiben leer – die Metriken gibt es nur, wenn die Funktion an ist.
 | `ntpgui_pi_throttled` | 1 = Raspberry Pi drosselt gerade den Takt (nur auf dem Pi, mit Firmware-Bitfeld) |
 | `ntpgui_leapseconds_list_days_left` | Tage bis zum Ablauf der Schaltsekunden-Liste |
 | `ntpgui_nts_server_cert_days_left` | Tage bis zum Ablauf des NTS-Zertifikats |
+| `ntpgui_nts_server_cert_warn_days` | Restlaufzeit in Tagen, ab der ntp-gui warnt (21, bei kurzlebigen Zertifikaten weniger); die Alarmregel vergleicht damit |
 | `ntpgui_update_available` | 1 = neuere Version auf GitHub (nur mit Update-Hinweis) |
 | `ntpgui_info{version=…}` | installierte Version |
 | `ntpgui_clients_monitored` | Geräte in der passiven Client-Messung |

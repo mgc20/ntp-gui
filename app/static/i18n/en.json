@@ -4,6 +4,7 @@
     "connecting": "connecting …",
     "connecting_server": "Connecting to the server …",
     "no_connection": "no connection",
+    "tab_offline": "No connection",
     "render_error": "Display error: {message}",
     "footer": "ntp-gui {version} · updated {time} · every {seconds} s",
     "clock_link_title": "Full-screen clock (wall monitor, tablet)",
@@ -60,6 +61,10 @@
       "stratum": "Stratum {n}",
       "warn_count_one": "{count} note",
       "warn_count_other": "{count} notes",
+      "hint_count_one": "{count} note",
+      "hint_count_other": "{count} notes",
+      "no_hints": "no notes",
+      "pill_aria": "Status: {state}",
       "down_title": "Time service not responding",
       "down_text": "chronyd is not running – devices on the LAN are not getting time right now.",
       "down_pill": "chronyd offline",
@@ -67,6 +72,7 @@
       "crit_title_one": "{count} fault",
       "crit_title_other": "{count} faults",
       "crit_pill": "Fault",
+      "crit_pill_short": "Fault",
       "island_title": "Island mode",
       "island_text": "No time source reachable – the clock is free-running",
       "island_pill_short": "Island",
@@ -168,6 +174,13 @@
       "label": "Dashboard language",
       "note": "Applies to this browser only; without a choice German is used (English is in beta).",
       "note_more": "So far the navigation, the header, the status band on the overview and the sections here are translated – everything else, the ⓘ explanations and messages from the server are German for now."
+    },
+    "tabstate": {
+      "label": "Status in the browser tab",
+      "on": "on",
+      "off": "off",
+      "note": "Traffic-light tab icon and number of issues in the title. Applies to this browser only.",
+      "note_more": "The tab icon shows the state as a sign: green dot (fine), yellow triangle (warning), red dot with exclamation mark (critical), grey struck-through ring (no connection to the server, only after 10 s without a reply – the page itself reports the outage at once). The title starts with the number of issues, e.g. “(2) Overview”. The icon is drawn in the browser – nothing goes out to the network. A background tab then polls only the status every 30 s; switched off, the fixed icon and title stay."
     },
     "tabs_label": "Settings areas",
     "tab": {
@@ -311,7 +324,15 @@
     },
     "sources": {
       "steps": "The four steps in detail",
-      "steps_line": "Measure → find the majority → pick the best → combine."
+      "steps_line": "Measure → find the majority → pick the best → combine.",
+      "no_measurement": "no measurement in this range",
+      "nts_chain": {
+        "label": "Certificate chain",
+        "missing": "leaf certificate only – intermediate missing",
+        "self_signed": "self-signed",
+        "count_one": "{count} certificate in the file",
+        "count_other": "{count} certificates in the file"
+      }
     },
     "diagnose": {
       "intro": "Log, events and diagnostic bundle for troubleshooting – nothing is uploaded automatically.",
@@ -322,11 +343,11 @@
     "more": "More",
     "timeline": {
       "title": "Today – last 24 hours",
-      "sub": "One colour per 5 minutes. Tap a spot or pick it with the arrow keys and Enter to see what it looked like then.",
+      "sub": "One colour and pattern per 5 minutes. Tap a spot or pick it with the arrow keys and Enter to see what it looked like then.",
       "what": "the timeline",
       "band_label": "State of the last 24 hours",
       "band_hint": "Arrow keys: 5 minutes, Page up/down: one hour, Home/End: start/end, Enter: what it looked like then.",
-      "legend_label": "Colours in the band",
+      "legend_label": "Colours and patterns in the band",
       "now": "now",
       "state": {
         "good": "synchronised",
@@ -343,6 +364,7 @@
         "warn": "Warning"
       },
       "filter_label": "Events in band and charts",
+      "series_until": "until {time}",
       "marker_more_one": "and {count} more",
       "marker_more_other": "and {count} more",
       "events_count_one": "{count} event",
@@ -502,6 +524,16 @@
       "where": "Configure under System → Settings → Dashboard & access (“Watchdog ping”).",
       "settings_link": "To the settings →",
       "notify_link": "Status and “Send now” under Notifications →"
+    },
+    "clockquality": {
+      "holdover_cause": {
+        "unreachable": "chronyd is not responding – no holdover test without the time service.",
+        "timeout": "chronyd did not answer the source selection query in time. chronyd is running – try again shortly.",
+        "unsupported": "This chronyd does not know the source selection query (selectdata) – it needs chrony 4.3 or newer.",
+        "no_sources": "chrony has no time sources right now – nothing to test without sources.",
+        "empty_select": "The source selection came back empty although chrony lists time sources (source list: {n}). chronyd is running – try again shortly.",
+        "failed": "The source selection could not be queried although chronyd responds. Details are in the container log."
+      }
     }
   },
   "setup": {
@@ -1107,5 +1139,21 @@
     "egg_dst_forward": "Today the clock goes forward by {min} minutes – less sleep.",
     "egg_dst_back": "Today the clock goes back by {min} minutes – time for free.",
     "egg_konami": "↑ ↑ ↓ ↓ ← → ← → B A – binary clock unlocked until you reload."
+  },
+  "update_note": {
+    "title_up": "What’s new in {to}",
+    "title_down": "Older version started: {to}",
+    "text_up": "ntp-gui now runs {to} (previously {from}).",
+    "text_unknown": "ntp-gui now runs {to}.",
+    "backup": "Before the update, ntp-gui saved settings and database: “{name}” in the “sicherungen” folder (the last {keep} are kept).",
+    "backup_failed": "The backup before the update failed ({error}); startup continued anyway. Best download a backup now.",
+    "backup_disabled": "The backup before an update is switched off (BACKUP_BEFORE_UPDATE=false).",
+    "down_text": "This version is older than the version that ran last, {from}. The newer version may already have converted settings and database – some things may not work as expected.",
+    "down_restore": "“{name}” in the “sicherungen” folder holds the state of {to} before the update.",
+    "down_none": "There is no backup with the state of {to} before the update – better start the newer version again.",
+    "open": "Where to find what’s new →",
+    "open_down": "How to restore →",
+    "backups": "Backups",
+    "close": "Close the version change note"
   }
 }

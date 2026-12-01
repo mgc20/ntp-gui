@@ -2,7 +2,7 @@ import { el, fmtSeconds, fmtDuration, fmtNumber, fmtIsoUtc, fmtDate, isNum, rich
 import { t as tr } from "../i18n.js";
 import { card, statCard, kv, infoButton, badge, emptyState, errorState, loadingOr, toast, chartCard } from "../ui.js";
 import { lineChart, skyPlot, snrBars } from "../charts.js";
-import { stateBadge, reasonCell, reasonDiffers } from "./sources.js";
+import { stateBadge, reasonCell, reasonDiffers, hasMeasurement } from "./sources.js";
 import { axisSeconds } from "./overview.js";
 import { hardwareData, hardwareError, pickReceiver, accuracyLadder, PPS_PATH } from "./hardware.js";
 import { receptionCard, roleCard, antennaCard } from "./gpsquality.js";
@@ -409,6 +409,10 @@ export function render(ctx) {
   if (!gps.enabled) return disabledView(ctx);
   const cfg = status.config || {};
   const gpsSource = (status.sources || []).find((s) => s.mode === "#" && s.name === cfg.gps_refid);
+  // Ohne Messung (Reach 0, „?“/„x“ ohne Messreihe) meldet chronyc Offset 0 – wie auf „Zeitquellen“ „–“ zeigen.
+  const measured = hasMeasurement(gpsSource);
+  const gpsOffset = measured && isNum(gpsSource.offset) ? fmtSeconds(gpsSource.offset, 3, true) : "–";
+  const gpsJitter = measured && isNum(gpsSource.std_dev) ? fmtSeconds(gpsSource.std_dev) : "–";
   const report = hardwareData(ctx);
 
   const tiles = el("div", { class: "stat-row" },
@@ -425,14 +429,14 @@ export function render(ctx) {
     ppsTile(gps, cfg, report),
     statCard({ label: "In chrony", help: "gps_role", value: gpsSource ? ({ "*": "ausgewählt", "+": "kombiniert", "-": "beobachtet", x: "Falseticker", "?": "keine Daten" }[gpsSource.state] || gpsSource.state) : "–",
       tone: gpsSource ? ({ "*": "good", "+": "good", "-": "muted", x: "crit", "?": "crit" }[gpsSource.state] || "muted") : "muted",
-      note: gpsSource ? `Offset ${fmtSeconds(gpsSource.offset, 3, true)}` : "Refclock nicht aktiv" }));
+      note: gpsSource ? `Offset ${gpsOffset}` : "Refclock nicht aktiv" }));
 
   const chronyCard = card("GPS in chrony", { help: "gps_value", sub: "Wie chrony das GPS gerade bewertet." },
     gpsSource ? kv([
       ["Zustand", stateBadge(gpsSource), "gps_source_state"],
       reasonDiffers(gpsSource) ? ["Grund", reasonCell(gpsSource), "gps_select_reason"] : null,
-      ["Offset der letzten Messung", fmtSeconds(gpsSource.offset, 3, true), "source_offset"],
-      ["Jitter", isNum(gpsSource.std_dev) ? fmtSeconds(gpsSource.std_dev) : "–", "jitter"],
+      ["Offset der letzten Messung", gpsOffset, "source_offset"],
+      ["Jitter", gpsJitter, "jitter"],
       ["Eingestellter Offset", `${configSeconds(cfg.gps_offset)}`, "gps_offset"],
       ["Delay in chrony", delayCell(cfg, status.system || {}), "gps_delay"],
       ["Rolle", { auto: "automatisch", prefer: "bevorzugt", noselect: "nur beobachten" }[cfg.gps_select] || cfg.gps_select, "gps_role"],

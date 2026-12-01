@@ -72,10 +72,13 @@ export const HELP = {
   },
   timeline: {
     title: "Zeitleiste der letzten 24 Stunden",
-    text: "Das Band zeigt je **5 Minuten** eine Farbe: **grün** synchron, **gelb** Warnung (Abweichung ab 5 ms), "
-      + "**rot** Fehler (chronyd antwortet nicht oder Abweichung ab 50 ms), **blau** Holdover – chrony folgt "
-      + "keiner Quelle, die Uhr läuft mit der zuletzt gelernten Frequenz frei (z. B. während eines Holdover-Tests). "
-      + "Grau heißt: kein Verlauf. Ein Abschnitt bekommt die schlimmste Farbe, die mindestens ein Viertel seiner "
+    text: "Das Band zeigt je **5 Minuten** eine Farbe und ein Muster: **grün, flach** synchron, **gelb, schraffiert** "
+      + "Warnung (Abweichung ab 5 ms), **rot, kariert** Fehler (chronyd antwortet nicht oder Abweichung ab 50 ms), "
+      + "**blau, gepunktet** Holdover – chrony folgt keiner Quelle, die Uhr läuft mit der zuletzt gelernten Frequenz "
+      + "frei (z. B. während eines Holdover-Tests). Grau gestreift heißt: kein Verlauf. Die Muster stehen auch in der "
+      + "Legende, im Tooltip (dort mit dem Zustand als Wort) und auf den Zustandschips – so bleibt der Zustand ohne "
+      + "Farbe, in Graustufen und im Kontrastmodus des Systems erkennbar; wünscht das System **mehr Kontrast**, werden "
+      + "Schrift, Ränder und Diagrammlinien kräftiger. Ein Abschnitt bekommt die schlimmste Farbe, die mindestens ein Viertel seiner "
       + "Messpunkte ausmacht – ein einzelner Ausreißer färbt nicht 5 Minuten rot. Darüber stehen **Marker** für "
       + "Quellenwechsel (⇄), GPS-Ausfall (◎), Neustart (↻), Pi-Spannung (π) und übrige Warnungen (!); liegen "
       + "mehrere dicht beieinander, steht ihre Anzahl im Kreis. **Tippen** (oder Tab, Pfeiltasten und Enter) "
@@ -307,7 +310,10 @@ export const HELP = {
     title: "Offset der Quelle",
     text: "Wie weit diese Quelle von der eigenen Systemuhr entfernt ist (letzte Messung). "
       + "**Positiv** heißt: die Systemuhr geht gegenüber dieser Quelle vor. Bei einem GPS ohne "
-      + "Kalibrierung ist ein fester Wert von einigen Dutzend Millisekunden typisch.",
+      + "Kalibrierung ist ein fester Wert von einigen Dutzend Millisekunden typisch. Ohne Messung (Letzte 8 "
+      + "leer, nicht erreichbar) steht **–** da und das Diagramm hat ab dem Ausfall eine Lücke – chrony meldet "
+      + "dann zwar 0, das ist aber kein Messwert. Am rechten Rand steht die Quelle dann blass mit „bis hh:mm“, "
+      + "im Tooltip mit **–**; auch längere Zeiträume mitteln nur echte Messwerte.",
   },
   jitter: {
     title: "Jitter (Streuung)",
@@ -559,10 +565,28 @@ export const HELP = {
     title: "Gültigkeit des Zertifikats",
     text: "TLS-Zertifikate laufen ab – Let's-Encrypt-Zertifikate nach 90 Tagen. Ist es abgelaufen, "
       + "lehnen die Clients den Schlüsselaustausch ab und bekommen keine abgesicherte Zeit mehr. "
-      + "Das Dashboard warnt 14 Tage vorher. chrony liest das Zertifikat nur beim Start – deshalb "
+      + "ACME-Clients wie certbot, acme.sh, Caddy oder Traefik erneuern, wenn noch etwa ein Drittel der "
+      + "Laufzeit übrig ist – bei 90 Tagen also rund 30 Tage vor Ablauf. Das Dashboard warnt deshalb erst "
+      + "21 Tage vorher (dann ist die Erneuerung schon über eine Woche überfällig), bei kurzlebigen "
+      + "Zertifikaten entsprechend später. Dazu schreibt ntp-gui Ereignisse – und damit Benachrichtigungen – "
+      + "bei 30, 14, 7 und 1 Tag Restlaufzeit sowie bei Ablauf, jede Stufe einmal und höchstens wöchentlich "
+      + "erinnert; ein neues Zertifikat meldet es als behoben. Eine Stufe gilt erst, wenn die planmäßige "
+      + "Erneuerung seit einem Tag fällig ist; Stufen davor entfallen – bei 90 Tagen kommt die erste Warnung "
+      + "bei 29 Tagen, bei 47 Tagen ab 14 Tagen, bei 6 Tagen nur am letzten Tag. Solange chrony die Uhr nicht "
+      + "als synchron meldet, prüft ntp-gui nicht. chrony liest das Zertifikat nur beim Start – deshalb "
       + "prüft der Container jede Minute, ob Zertifikat oder Schlüssel ersetzt wurden, und lädt "
       + "chronyd dann automatisch neu. Passen die beiden Dateien (noch) nicht zusammen, z. B. mitten "
       + "in der Erneuerung, bleibt das zuletzt gültige Paar aktiv.",
+  },
+  nts_cert_chain: {
+    title: "Zertifikatskette",
+    text: "Wie viele Zertifikate in der Datei stehen. Clients kennen meist nur die Wurzel-CA; das "
+      + "Zwischenzertifikat dazwischen muss der Server im Schlüsselaustausch mitschicken. Steht nur das "
+      + "Zertifikat des Servers in der Datei und stammt es von einer öffentlichen CA (Let's Encrypt, ZeroSSL, "
+      + "Google Trust Services, Buypass …), fehlt dieses Glied – viele Clients lehnen den Schlüsselaustausch "
+      + "dann ab. Bei Let's Encrypt nimmst du `fullchain.pem` statt `cert.pem`. Signiert deine eigene CA "
+      + "direkt mit der Wurzel (z. B. mkcert), reicht ein Zertifikat. ntp-gui zählt dafür nur die Blöcke in "
+      + "der Datei und liest den Aussteller, ohne Netzverbindung.",
   },
   nts_cert_subject: {
     title: "Name im Zertifikat",
@@ -1037,7 +1061,7 @@ export const HELP_GROUPS = [
   { id: "ntp-details", title: "NTP-Details je Server", keys: ["peer_delay", "peer_dispersion", "response_time", "precision",
     "jitter_asymmetry", "ntp_tests", "interleaved", "timestamping", "packets"] },
   { id: "nts", title: "NTS", keys: ["nts", "nts_authenticated", "nts_ke", "nts_cookies", "nocerttimecheck", "nts_server",
-    "nts_server_files", "nts_server_name", "nts_cert_expiry", "nts_cert_subject", "nts_cert_issuer",
+    "nts_server_files", "nts_server_name", "nts_cert_expiry", "nts_cert_chain", "nts_cert_subject", "nts_cert_issuer",
     "nts_ke_server", "nts_auth_packets"] },
   { id: "gps", title: "GPS", keys: ["gps", "gps_value", "gps_offset", "gps_delay", "gps_role", "gps_recalibrate", "pps",
     "fix", "satellites", "dop", "snr", "skyplot", "gnss", "time_error", "cold_start"] },

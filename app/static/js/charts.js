@@ -169,6 +169,13 @@ function css(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+/** Linienstärke einer Datenlinie: mindestens --chart-line-width (unter „mehr Kontrast“ 2 px, sonst leer). */
+export function lineWidth(base) {
+  let min = NaN;
+  try { min = parseFloat(css("--chart-line-width")); } catch { /* ohne DOM (Tests): Grundwert */ }
+  return Number.isFinite(min) && min > base ? min : base;
+}
+
 // SVG-Attribute kennen kein var(--x): Variablen vorher auflösen.
 function resolve(color) {
   const match = /^var\((--[\w-]+)\)$/.exec(color || "");
@@ -574,7 +581,8 @@ export function markerFilterControl(onChange) {
  *         range, end – x-Achse = gewählter Zeitraum bis jetzt (sonst: so weit die Daten reichen),
  *         robust (Standard: an) – Ausreißer abschneiden, scale: "linear" | "log",
  *         bands: [{from, to, tone: "warn"|"crit"|"good", label}] – Schwellen, nur wenn im Bild,
- *         events – eigene Marker (Standard: die der Seite, setChartMarkers), false = keine }
+ *         events – eigene Marker (Standard: die der Seite, setChartMarkers), false = keine,
+ *         emptyLabel – Legendenzusatz für Serien ohne einen Messwert im Zeitraum (sonst kein Zusatz) }
  */
 export function lineChart(container, opts) {
   const height = opts.height || 220;
@@ -607,11 +615,15 @@ export function lineChart(container, opts) {
     for (const series of opts.series) {
       const { color, dashed } = seriesColor(series, slots);
       const off = hidden.has(series.id);
+      // Serie ohne einen einzigen Messwert im Zeitraum: keine Linie – die Legende sagt warum (emptyLabel).
+      const empty = Boolean(opts.emptyLabel) && !series.points.some((p) => usable(p[1]));
       legend.append(el("button", {
-        type: "button", class: `legend-item${off ? " is-off" : ""}`, "data-focus-key": `legend:${key}:${series.id}`,
+        type: "button", class: `legend-item${off ? " is-off" : ""}${empty ? " is-empty" : ""}`, "data-focus-key": `legend:${key}:${series.id}`,
+        "data-empty": empty ? "true" : null,
         "aria-pressed": off ? "false" : "true", title: off ? "einblenden" : "ausblenden",
         onclick: () => opts.onToggle && opts.onToggle(series.id),
-      }, el("span", { class: `swatch${dashed ? " dashed" : ""}`, style: `--c:${color}` }), series.label));
+      }, el("span", { class: `swatch${dashed ? " dashed" : ""}`, style: `--c:${color}` }),
+      empty ? el("span", {}, series.label, el("span", { class: "legend-note", text: ` · ${opts.emptyLabel}` })) : series.label));
     }
     container.append(legend);
   }
@@ -657,11 +669,48 @@ export function lineChart(container, opts) {
   const shared = new Set(visible.map(nameOf).filter((name, i, all) => all.indexOf(name) !== i));
   const endName = (series) => (shared.has(nameOf(series)) ? String(series.id) : nameOf(series));
   const ends = labelled ? shortNames(visible.map(endName)) : new Map();
-  const endText = (series) => ends.get(endName(series)) || series.label;
+  const lastOf = (series) => {
+    for (let i = series.points.length - 1; i >= 0; i -= 1) if (usable(series.points[i][1])) return series.points[i];
+    return null;
+  };
+  // Endet eine Serie deutlich vor den anderen (Quelle ohne Messung seit …), ist ihr letzter Wert kein
+  // aktueller: Die Endbeschriftung sagt „bis hh:mm“ und wird abgeschwächt. „Deutlich“ = länger als eine
+  // Lücke (gapLimit) – über alle Messzeiten und über die eigenen, damit seltene Serien nicht auffallen.
+  const allTimes = [...new Set(all.map((p) => p[0]))].sort((a, b) => a - b);
+  const staleSince = (series) => {
+    const last = lastOf(series);
+    if (!last || allTimes.length < 3) return null;
+    const own = series.points.filter((p) => usable(p[1])).map((p) => p[0]);
+    const limit = Math.max(gapLimit(allTimes), own.length > 2 ? gapLimit(own) : 0);
+    return d1 - last[0] > limit ? last[0] : null;
+  };
+  const stale = new Map(visible.map((s) => [s.id, staleSince(s)]));
+  const untilText = (since) => tr("pages.timeline.series_until",
+    { time: span > 86400 ? fmtStamp(since, span) : fmtClock(since) });
+  // Zeilen der Endbeschriftung: Name, bei veralteten Serien „Name · bis hh:mm“ – passt das nicht in den
+  // Rand (schmale Bildschirme), steht „bis hh:mm“ in einer zweiten Zeile.
+  const endBase = (series) => ends.get(endName(series)) || series.label;
+  const endText = (series) => {
+    const since = stale.get(series.id);
+    return isNum(since) ? `${endBase(series)} · ${untilText(since)}` : endBase(series);
+  };
+  const capRight = Math.max(96, width * 0.3);
+  const pxOf = (chars) => chars * 6.8 + 22;
+  let endSplit = false;
   if (labelled) {
-    const longest = Math.max(4, ...visible.map((s) => endText(s).length));
-    pad.right = Math.round(Math.min(Math.max(60, longest * 6.8 + 22), Math.max(96, width * 0.3)));
+    let longest = Math.max(4, ...visible.map((s) => endText(s).length));
+    if (pxOf(longest) > capRight && [...stale.values()].some(isNum)) {
+      endSplit = true;
+      longest = Math.max(4, ...visible.map((s) => endBase(s).length),
+        ...visible.filter((s) => isNum(stale.get(s.id))).map((s) => untilText(stale.get(s.id)).length));
+    }
+    pad.right = Math.round(Math.min(Math.max(60, pxOf(longest)), capRight));
   }
+  const endLines = (series) => {
+    const since = stale.get(series.id);
+    if (!isNum(since)) return [endBase(series)];
+    return endSplit ? [endBase(series), untilText(since)] : [endText(series)];
+  };
   if (log) {
     const [vMin, vMax] = extent(all.map((p) => p[1]));
     const e0 = Math.floor(Math.log10(vMin));
@@ -783,11 +832,15 @@ export function lineChart(container, opts) {
   const segmentsOf = (points) => {
     const segments = [[]];
     let prev = null;
+    // Lücken auch je Serie (findGaps über ihre eigenen Messzeiten): Fehlt eine Quelle eine Weile, während
+    // die anderen weiter messen (nicht erreichbar, verworfene Punkte ohne Messung), reißt nur ihre Linie ab –
+    // statt die Punkte vor und nach dem Ausfall zu verbinden.
+    const own = findGaps(points.filter((p) => usable(p[1])).map((p) => p[0]));
     for (const p of points) {
       // Abgeschnittene Werte nicht als flaches Stück am Rand zeichnen: Linie unterbrechen, ▲/▼ markiert sie.
       const out = clipped && (p[1] > hi || p[1] < lo);
       if (!usable(p[1]) || out) { if (segments[segments.length - 1].length) segments.push([]); prev = null; continue; }
-      if (prev && inGap(gaps, prev[0], p[0])) segments.push([]);
+      if (prev && (inGap(gaps, prev[0], p[0]) || inGap(own, prev[0], p[0]))) segments.push([]);
       segments[segments.length - 1].push(p);
       prev = p;
     }
@@ -812,7 +865,7 @@ export function lineChart(container, opts) {
       if (area) plot.append(svgEl("path", { d: area, fill: `url(#${id}-fill)`, class: "chart-area" }));
     }
     const d = segments.map((seg) => seg.map(([t, v], i) => `${i ? "L" : "M"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")).join(" ");
-    plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 2, class: "chart-line",
+    plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": lineWidth(2), class: "chart-line", "data-series": series.id,
       "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": dash || null }));
     // Einzelpunkte (zwischen zwei Lücken) als Punkt, sonst wären sie unsichtbar.
     for (const seg of segments) {
@@ -842,25 +895,38 @@ export function lineChart(container, opts) {
     }
   }
 
-  const lastOf = (series) => {
-    for (let i = series.points.length - 1; i >= 0; i -= 1) if (usable(series.points[i][1])) return series.points[i];
-    return null;
-  };
   // Direkte Beschriftung am Linienende (bis 8 Serien), Kollisionen auseinanderschieben.
   if (labelled) {
-    const marks = drawn.map(({ series, color }) => ({ y: Y(lastOf(series)[1]), label: endText(series), color }))
+    const marks = drawn.map(({ series, color }) => ({ y: Y(lastOf(series)[1]), lines: endLines(series), color,
+      stale: isNum(stale.get(series.id)) }))
       .sort((a, b) => a.y - b.y);
-    const gap = 14;
-    for (let i = 1; i < marks.length; i += 1) if (marks[i].y - marks[i - 1].y < gap) marks[i].y = marks[i - 1].y + gap;
-    const bottom = pad.top + ph;
+    // Abstand nach unten: 14 px je Zeile der oberen Beschriftung (zweizeilig bei veralteten auf schmalen Bildschirmen).
+    const gapAfter = (mark) => 14 + (mark.lines.length - 1) * 12;
+    for (let i = 1; i < marks.length; i += 1) {
+      if (marks[i].y - marks[i - 1].y < gapAfter(marks[i - 1])) marks[i].y = marks[i - 1].y + gapAfter(marks[i - 1]);
+    }
+    const bottom = pad.top + ph - (marks.length ? (marks[marks.length - 1].lines.length - 1) * 12 : 0);
     if (marks.length && marks[marks.length - 1].y > bottom) {
       marks[marks.length - 1].y = bottom;
-      for (let i = marks.length - 2; i >= 0; i -= 1) if (marks[i + 1].y - marks[i].y < gap) marks[i].y = marks[i + 1].y - gap;
+      for (let i = marks.length - 2; i >= 0; i -= 1) {
+        if (marks[i + 1].y - marks[i].y < gapAfter(marks[i])) marks[i].y = marks[i + 1].y - gapAfter(marks[i]);
+      }
     }
     for (const end of marks) {
-      svg.append(svgEl("circle", { cx: width - pad.right + 7, cy: end.y, r: 3, fill: end.color }));
-      const text = svgEl("text", { x: width - pad.right + 13, y: end.y + 4, class: "chart-end-label" });
-      text.textContent = end.label;
+      // Veraltetes Ende: Ring statt Punkt, Text abgeschwächt – kein „aktueller Wert“ neben den anderen.
+      svg.append(svgEl("circle", end.stale
+        ? { cx: width - pad.right + 7, cy: end.y, r: 2.5, fill: "none", stroke: end.color, "stroke-width": lineWidth(1.5), class: "chart-end-stale" }
+        : { cx: width - pad.right + 7, cy: end.y, r: 3, fill: end.color }));
+      const text = svgEl("text", { x: width - pad.right + 13, y: end.y + 4,
+        class: end.stale ? "chart-end-label is-stale" : "chart-end-label" });
+      if (end.lines.length === 1) text.textContent = end.lines[0];
+      else {
+        end.lines.forEach((line, i) => {
+          const part = svgEl("tspan", { x: width - pad.right + 13, dy: i ? 12 : 0 });
+          part.textContent = line;
+          text.append(part);
+        });
+      }
       svg.append(text);
     }
   } else if (visible.length === 1) {
@@ -886,7 +952,8 @@ export function lineChart(container, opts) {
   // --- Beschreibung für Screenreader ------------------------------------------
   const summary = drawn.map(({ series }) => {
     const last = lastOf(series);
-    return `${drawn.length > 1 ? `${series.label} ` : ""}${last ? format(last[1]) : "–"}`;
+    const since = stale.get(series.id);
+    return `${drawn.length > 1 ? `${series.label} ` : ""}${last ? format(last[1]) : "–"}${isNum(since) ? ` (${untilText(since)})` : ""}`;
   }).join(", ");
   const statText = stats ? `, min ${format(stats.min)}, max ${format(stats.max)}` : "";
   const eventText = marks.length ? `; ${tr("pages.timeline.events_marked", { count: marks.length })}` : "";
@@ -905,6 +972,10 @@ export function lineChart(container, opts) {
   const hoverTimes = [...new Set(drawn.flatMap(({ series }) => series.points.filter((p) => usable(p[1])).map((p) => p[0])))]
     .sort((a, b) => a - b);
   const lookup = drawn.map(({ series }) => new Map(series.points.map((p) => [p[0], p[1]])));
+  const firstSeen = drawn.map(({ series }) => {
+    const first = series.points.find((p) => usable(p[1]));
+    return first ? first[0] : Infinity;
+  });
   let index = -1;
   const show = (i, announce = false) => {
     index = Math.max(0, Math.min(hoverTimes.length - 1, i));
@@ -917,7 +988,16 @@ export function lineChart(container, opts) {
     const spoken = [];
     drawn.forEach(({ series, color }, n) => {
       const v = lookup[n].get(best);
-      if (!usable(v)) return;
+      if (!usable(v)) {
+        // Punkt ohne Messung (null) nach dem ersten Messwert der Serie: „–“ statt die Serie wegzulassen. Fehlt
+        // der Zeitpunkt in der Serie ganz (andere Taktung) oder gab es die Quelle noch nicht, bleibt sie draußen.
+        if (drawn.length > 1 && lookup[n].has(best) && v === null && best > firstSeen[n]) {
+          rows.push(el("div", { class: "tt-row tt-none" }, el("span", { class: "swatch", style: `--c:${color}` }),
+            el("span", { class: "tt-label", text: series.label }), el("b", { text: "–" })));
+          spoken.push(`${series.label} –`);
+        }
+        return;
+      }
       markers.append(svgEl("circle", { cx: X(best), cy: Y(v), r: 4.5, fill: color, class: "chart-marker" }));
       rows.push(drawn.length > 1
         ? el("div", { class: "tt-row" }, el("span", { class: "swatch", style: `--c:${color}` }),
@@ -1017,7 +1097,7 @@ export function sparkline(points, opts = {}) {
   defs.append(grad);
   svg.append(defs);
   svg.append(svgEl("path", { d: area, fill: `url(#${gid})` }));
-  svg.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 1.6, "vector-effect": "non-scaling-stroke",
+  svg.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": lineWidth(1.6), "vector-effect": "non-scaling-stroke",
     "stroke-linejoin": "round", "stroke-linecap": "round" }));
   return svg;
 }
@@ -1380,11 +1460,11 @@ export function logLogChart(container, opts) {
   for (const p of pts) {
     if (isNum(p.lo) && isNum(p.hi) && p.hi > p.lo) {
       plot.append(svgEl("line", { x1: X(p.x), x2: X(p.x), y1: Y(p.hi), y2: Y(Math.max(p.lo, 10 ** ly0)), stroke: color,
-        "stroke-width": 1.5, "stroke-opacity": p.muted ? 0.25 : 0.45, "stroke-linecap": "round" }));
+        "stroke-width": lineWidth(1.5), "stroke-opacity": p.muted ? 0.25 : 0.45, "stroke-linecap": "round" }));
     }
   }
   const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ");
-  plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 2, class: "chart-line",
+  plot.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": lineWidth(2), class: "chart-line",
     "stroke-linejoin": "round", "stroke-linecap": "round" }));
   for (const p of pts) {
     plot.append(svgEl("circle", { cx: X(p.x).toFixed(1), cy: Y(p.y).toFixed(1), r: 3.2, fill: color,
