@@ -154,7 +154,12 @@ KEEP_UPDATE = 3
 NIGHTLY_HOUR = 3                         # Ortszeit des Servers
 _UPDATE_VERSION = r"(?:[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:[-+][0-9A-Za-z.]{1,20})?|unbekannt)"
 _UPDATE_RE = re.compile(r"^vor-update-(?P<version>" + _UPDATE_VERSION + r")-(?P<stamp>\d{8}-\d{6})\Z")
-_STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?\.tar\.gz"
+# Archive vor einer Wiederherstellung und nachts: <Präfix><Datum>[-<Uhrzeit>][-n<laufende Nummer>].tar.gz.
+# Die Nummer (seit 1.13) macht den Namen eindeutig und gibt die Reihenfolge fürs Rotieren vor; Namen ohne
+# Nummer (ältere Versionen) gelten als älter als jede nummerierte und bleiben lesbar.
+_LOCAL_RE = re.compile(r"^(?P<prefix>vor-wiederherstellung-|nacht-)(?P<stamp>\d{8}(?:-\d{6})?)"
+                       r"(?:-n(?P<order>[1-9]\d{0,9}))?\.tar\.gz\Z")
+_STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?(?:-n[1-9]\d{0,9})?\.tar\.gz"
                         r"|vor-update-" + _UPDATE_VERSION + r"-\d{8}-\d{6})\Z")
 
 # Einstellungen, die Geheimnisse enthalten können – nie sichern: DoH-Pfad, DoT-Name und feste Adressen
@@ -745,24 +750,86 @@ def backup_dir() -> str:
     return os.path.join(settings.DATA_DIR, BACKUP_DIR)
 
 
-def _rotate(prefix: str, keep: int) -> None:
+_SAVE_LOCK = threading.Lock()
+
+
+def _local_order(name: str) -> tuple[int, str, str]:
+    """Rotationsreihenfolge eines Archivs: laufende Nummer (0 ohne), dann Zeit im Namen."""
+    match = _LOCAL_RE.match(name)
+    order = int(match.group("order") or 0) if match else 0
+    return order, match.group("stamp") if match else "", name
+
+
+def _local_names(prefix: str) -> list[str]:
+    """Archive mit diesem Präfix, älteste zuerst – nach laufender Nummer, nicht nach der Uhrzeit."""
     try:
-        names = sorted(n for n in os.listdir(backup_dir()) if n.startswith(prefix) and _STORED_RE.match(n))
+        names = [n for n in os.listdir(backup_dir()) if (m := _LOCAL_RE.match(n)) and m.group("prefix") == prefix]
     except OSError:
-        return
-    for name in names[:-keep] if keep > 0 else names:
+        return []
+    return sorted(names, key=_local_order)
+
+
+def _next_serial(prefix: str) -> int:
+    return min(max((_local_order(n)[0] for n in _local_names(prefix)), default=0) + 1, _ORDER_MAX)
+
+
+def _rotate(prefix: str, keep: int, current: str | None = None) -> None:
+    """Ältere über keep hinaus weg; current (gerade angelegt) bleibt immer, auch nach einem Rücksprung der Uhr."""
+    names = [n for n in _local_names(prefix) if n != current]
+    keep_others = max(keep - (1 if current else 0), 0)
+    for name in names[:-keep_others] if keep_others > 0 else names:
         with contextlib.suppress(OSError):
             os.unlink(os.path.join(backup_dir(), name))
 
 
+def _publish(tmp: str, folder: str, base: str, serial: int) -> str:
+    """tmp unter <base>-n<Nummer>.tar.gz ablegen, ohne eine vorhandene Datei zu überschreiben: harter Link
+    (schlägt bei einem vorhandenen Namen fehl); wo das Dateisystem keine Links kennt, den Namen mit O_EXCL
+    belegen und dann ersetzen. Ist die Nummer vergeben, die nächste."""
+    for _ in range(1000):
+        name = f"{base}-n{serial}.tar.gz"
+        dest = os.path.join(folder, name)
+        try:
+            os.link(tmp, dest)
+            return name
+        except FileExistsError:
+            pass
+        except OSError:
+            try:
+                os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            except FileExistsError:
+                pass
+            else:
+                try:
+                    os.replace(tmp, dest)
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        os.unlink(dest)
+                    raise
+                return name
+        if serial >= _ORDER_MAX:
+            break
+        serial += 1
+    raise OSError(errno.EEXIST, "Name schon vergeben")
+
+
 def save_local(prefix: str, keep: int, version: str = "", now: float | None = None) -> str:
-    """Sicherung nach DATA_DIR/sicherungen/<prefix><Zeit>.tar.gz; ältere über keep hinaus weg."""
+    """Sicherung nach DATA_DIR/sicherungen/<prefix><Zeit>-n<Nummer>.tar.gz; ältere (nach laufender Nummer)
+    über keep hinaus weg, die gerade angelegte bleibt. Nachts nur das Datum als Zeit (nightly_due)."""
     now = time.time() if now is None else now
     stamp = time.strftime("%Y%m%d" if prefix == NIGHTLY_PREFIX else "%Y%m%d-%H%M%S", time.localtime(now))
-    name = f"{prefix}{stamp}.tar.gz"
-    os.makedirs(backup_dir(), mode=0o700, exist_ok=True)
-    create(os.path.join(backup_dir(), name), version)
-    _rotate(prefix, keep)
+    folder = backup_dir()
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    with _SAVE_LOCK:
+        fd, tmp = tempfile.mkstemp(prefix=".sicherung-neu-", suffix=".tar.gz", dir=folder)
+        os.close(fd)
+        try:
+            create(tmp, version)
+            name = _publish(tmp, folder, f"{prefix}{stamp}", _next_serial(prefix))
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+        _rotate(prefix, keep, current=name)
     return name
 
 
@@ -983,8 +1050,8 @@ def nightly_due(enabled: bool, now: float | None = None) -> bool:
     local = time.localtime(now)
     if local.tm_hour != NIGHTLY_HOUR:
         return False
-    name = time.strftime(f"{NIGHTLY_PREFIX}%Y%m%d.tar.gz", local)
-    return not os.path.exists(os.path.join(backup_dir(), name))
+    day = time.strftime("%Y%m%d", local)
+    return not any(_LOCAL_RE.match(n).group("stamp")[:8] == day for n in _local_names(NIGHTLY_PREFIX))
 
 
 # Ausgang des letzten nächtlichen Versuchs seit dem Start (für /metrics): Wanduhr und ob er gelang.

@@ -357,6 +357,100 @@ class RoundTripTest(BackupTestBase):
         self.assertIsNone(backup.stored_path("../settings.json"))
         self.assertIsNone(backup.stored_path("nacht-20260101.tar.gz/../x"))
 
+    def stored_title(self, name: str) -> str:
+        path = backup.stored_path(name)
+        self.assertIsNotNone(path, name)
+        with open(path, "rb") as handle:
+            parts = self.unpacked(handle.read())
+        return json.loads(parts[backup.SETTINGS_PART])["values"]["web_title"]
+
+    def test_auto_backups_in_same_second_both_stay(self):
+        now = time.mktime((2026, 11, 8, 14, 0, 0, 0, 0, -1)) + 0.25
+        settings.save({"web_title": "Stand eins"})
+        first = backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=now)
+        settings.save({"web_title": "Stand zwei"})
+        second = backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=now + 0.5)
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.stored_title(first), "Stand eins")
+        self.assertEqual(self.stored_title(second), "Stand zwei")
+        self.assertEqual(sorted(i["name"] for i in backup.stored() if i["kind"] == "auto"), sorted([first, second]))
+
+    def test_publish_never_overwrites_existing_name(self):
+        now = time.mktime((2026, 11, 8, 14, 0, 0, 0, 0, -1))
+        settings.save({"web_title": "Stand eins"})
+        first = backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=now)
+        settings.save({"web_title": "Stand zwei"})
+        # Die nächste Nummer ist schon vergeben (zweiter Prozess, Rest eines Abbruchs): nicht überschreiben.
+        with mock.patch.object(backup, "_next_serial", return_value=backup._local_order(first)[0]):
+            second = backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=now)
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.stored_title(first), "Stand eins")
+        self.assertEqual(self.stored_title(second), "Stand zwei")
+        # Dateisystem ohne harte Links: Name exklusiv belegen, ebenfalls ohne zu überschreiben
+        settings.save({"web_title": "Stand drei"})
+        with mock.patch.object(backup, "_next_serial", return_value=backup._local_order(first)[0]), \
+                mock.patch.object(backup.os, "link", side_effect=PermissionError(1, "keine Links")):
+            third = backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=now)
+        self.assertNotIn(third, (first, second))
+        self.assertEqual([self.stored_title(n) for n in (first, second, third)],
+                         ["Stand eins", "Stand zwei", "Stand drei"])
+        self.assertEqual(sorted(os.listdir(backup.backup_dir())), sorted([first, second, third]))
+
+    def test_rotation_keeps_new_backup_after_clock_went_back(self):
+        start = time.mktime((2026, 11, 8, 14, 0, 0, 0, 0, -1))
+        names = [backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=start + i * 60) for i in range(5)]
+        settings.save({"web_title": "Nach dem Rücksprung"})
+        newest = backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=start - 60)
+        self.assertIsNotNone(backup.stored_path(newest))
+        self.assertEqual(self.stored_title(newest), "Nach dem Rücksprung")
+        left = {i["name"] for i in backup.stored() if i["kind"] == "auto"}
+        # Weg ist die zuerst angelegte, nicht die mit der frühesten Uhrzeit im Namen.
+        self.assertEqual(left, set(names[1:]) | {newest})
+        self.assertIsNone(backup.stored_path(names[0]))
+
+    def test_nightly_rotation_after_clock_went_back(self):
+        start = time.mktime((2026, 11, 8, backup.NIGHTLY_HOUR, 5, 0, 0, 0, -1))
+        names = [backup.save_local(backup.NIGHTLY_PREFIX, backup.KEEP_NIGHTLY, now=start + d * 86400)
+                 for d in range(backup.KEEP_NIGHTLY)]
+        newest = backup.save_local(backup.NIGHTLY_PREFIX, backup.KEEP_NIGHTLY, now=start - 86400)
+        self.assertIsNotNone(backup.stored_path(newest))
+        left = {i["name"] for i in backup.stored() if i["kind"] == "nightly"}
+        self.assertEqual(left, set(names[1:]) | {newest})
+        # Am Datum erkannt: für den Tag des Rücksprungs keine zweite nächtliche Sicherung
+        self.assertFalse(backup.nightly_due(True, start - 86400 + 600))
+
+    def test_old_names_still_listed_restorable_and_rotated_first(self):
+        os.makedirs(backup.backup_dir(), exist_ok=True)
+        settings.save({"web_title": "Altes Format"})
+        old = "vor-wiederherstellung-20991231-235959.tar.gz"
+        backup.create(os.path.join(backup.backup_dir(), old))
+        old_nightly = "nacht-20991231.tar.gz"
+        shutil.copyfile(os.path.join(backup.backup_dir(), old), os.path.join(backup.backup_dir(), old_nightly))
+        self.assertEqual(self.stored_title(old), "Altes Format")
+        self.assertEqual(self.stored_title(old_nightly), "Altes Format")
+        self.assertFalse(backup.nightly_due(True, time.mktime((2099, 12, 31, backup.NIGHTLY_HOUR, 5, 0, 0, 0, -1))))
+        self.assertEqual({i["kind"] for i in backup.stored()}, {"auto", "nightly"})
+        start = time.mktime((2026, 11, 8, 14, 0, 0, 0, 0, -1))
+        names = [backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=start + i) for i in range(backup.KEEP_AUTO)]
+        self.assertIsNone(backup.stored_path(old))
+        self.assertEqual({i["name"] for i in backup.stored() if i["kind"] == "auto"}, set(names))
+        self.assertIsNotNone(backup.stored_path(old_nightly))
+        # Wiederherstellen aus einer Sicherung im alten Namensformat (Rückspielweg nach einem Fehler)
+        self.assertTrue(backup._STORED_RE.match(old))
+        self.assertTrue(backup._STORED_RE.match("nacht-20991231-000000.tar.gz"))
+        for bad in ("vor-wiederherstellung-20261108-140000-n0.tar.gz", "nacht-20261108-n.tar.gz",
+                    "vor-wiederherstellung-20261108-140000-n12345678901.tar.gz", "nacht-20261108-n1.tar.gz/x"):
+            self.assertIsNone(backup._STORED_RE.match(bad), bad)
+
+    def test_rollback_reads_old_name_format(self):
+        os.makedirs(backup.backup_dir(), exist_ok=True)
+        settings.save({"web_title": "Altes Format"})
+        old = "vor-wiederherstellung-20261108-140000.tar.gz"
+        backup.create(os.path.join(backup.backup_dir(), old))
+        settings.save({"web_title": "Dazwischen"})
+        backup._rollback(old, None)
+        self.assertEqual(settings.values()["web_title"], "Altes Format")
+
     def test_nightly_due_only_when_enabled_and_once(self):
         night = time.mktime((2026, 11, 8, backup.NIGHTLY_HOUR, 10, 0, 0, 0, -1))
         self.assertFalse(backup.nightly_due(False, night))
