@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.12.1-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.13.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -2468,7 +2468,24 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 
 ### Von 1.12 auf 1.13
 
-Nichts musst du umbauen. Neu beim Update selbst:
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Am Verhalten ändert sich Folgendes:
+
+- **Zustand im Browser-Tab ist standardmäßig an:** Symbol und Titel des Dashboard-Tabs zeigen den Zustand
+  (Ampel, Zahl der Hinweise). Dafür fragt ein Tab im Hintergrund alle 30 s den Status ab; bisher fragte ein
+  verborgener Tab gar nicht ab. Abschalten je Browser unter System → Einstellungen → Dashboard & Zugang,
+  Schalter „Zustand im Browser-Tab“. Das Symbol entsteht im Browser, nichts geht nach außen.
+- **NTS-Zertifikat: früher gewarnt, auch über die Kanäle:** Der Hinweis „läuft bald ab“ kommt 21 statt 14 Tage
+  vorher (bei kurzlebigen Zertifikaten später). Neu meldet ein Ablaufwächter Stufen bei 30, 14, 7 und 1 Tag
+  Restlaufzeit und den Ablauf als Ereignis „Zertifikat“ – diese gehen wie andere Warnungen an deine
+  Benachrichtigungskanäle. Die Beispielregel `NtpGuiNtsCertExpiring` vergleicht jetzt mit der neuen Metrik
+  `ntpgui_nts_server_cert_warn_days`; hast du sie kopiert, übernimm sie neu.
+- **Nächtliche Sicherung meldet Fehlschläge:** Ereignis „Sicherung“ (Warnung, auch an die Kanäle) und ein
+  Hinweis in der Übersicht; ein weiterer Hinweis erscheint, wenn die letzte nächtliche Sicherung älter als
+  48 Stunden ist.
+- **Sicherung vor einem Update ist standardmäßig an** (siehe unten); `BACKUP_BEFORE_UPDATE=false` schaltet sie
+  ab.
+
+Neu beim Update selbst:
 
 - **Sicherung vor dem Update:** Beim ersten Start von 1.13 kopiert ntp-gui `settings.json` und
   `ntp-gui.db` vor jeder Umstellung nach `sicherungen/vor-update-1.12.1-<Zeit>/` (bei jedem weiteren
@@ -2703,7 +2720,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.12.1 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.13.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository
