@@ -138,6 +138,44 @@ Update-Hinweise „Von 1.12 auf 1.13“ in der [README](README.md#von-112-auf-11
   Darstellung ändert sich; Prometheus-Metriken bleiben unverändert.
 - Holdover-Vorprüfung: Sie meldete „chrony hat gerade keine Zeitquellen“, obwohl chrony Quellen hatte und
   nur die Quellenauswahl leer zurückkam.
+- **GNSS-Wächter:** Liefert gpsd weder Satellitenzahl noch HDOP (z. B. ältere Versionen ohne SKY-Daten),
+  bleibt die Empfangsgüte „unbekannt“, statt allein wegen eines 3D-Fixes „normal“ zu zeigen, und ein
+  Positionssprung braucht die längere Bestätigung (120 s / 10 Fixe). Ein einzelner vorhandener Messwert
+  (nur Satellitenzahl oder nur HDOP) wird weiter zur Einstufung genutzt. Fehlen beide Messwerte drei Stunden
+  lang, fällt auch eine bestehende Einstufung „normal“ auf „unbekannt“ zurück; „schwach“ bleibt erhalten.
+  Eingestuft wird erst wieder, wenn Messwerte 20 min lang vorliegen – ein einzelner Messwert nach einer
+  Lücke oder nach einem Start ohne Messwerte stuft nicht sofort um.
+- **GNSS-Wächter:** Fixe beiderseits der Datumsgrenze (±180° Länge) gelten nicht mehr als Positionssprung
+  über den Erdumfang. Abstand, Lernen und Nachführen der Positionsreferenz rechnen über ±180° mit dem
+  kürzesten Winkel.
+- **Lokale Sicherungen:** Sicherungen vor einer Wiederherstellung und nächtliche Sicherungen tragen eine
+  laufende Nummer im Namen (`…-n<Nummer>.tar.gz`) und werden nie über eine vorhandene Datei geschrieben.
+  Zwei Sicherungen in derselben Sekunde oder bei wiederholter Ortszeit (Zeitumstellung, Uhrkorrektur)
+  bleiben beide erhalten. Ältere Namen ohne Nummer lassen sich weiter auflisten, herunterladen und
+  wiederherstellen.
+- **Lokale Sicherungen:** Die Aufbewahrung richtet sich nach der Reihenfolge der Erstellung statt nach der
+  Uhrzeit im Namen, und die gerade angelegte Sicherung bleibt immer erhalten. Nach einem Rücksprung der
+  Systemuhr löscht die Rotation nicht mehr den eben erzeugten Wiederherstellungspunkt. Sicherungen ohne
+  laufende Nummer (nach Downgrade und erneutem Upgrade) werden nach ihrem Alter rotiert, statt die jüngsten
+  zuerst zu löschen; liegt ihre Änderungszeit in der Zukunft, gelten sie als älteste und belegen keinen
+  Platz auf Dauer. Eine ungültig hohe laufende Nummer im Ordner blockiert keine weiteren Sicherungen mehr.
+  Leere Archive werden weder angeboten noch als nächtliche Sicherung des Tages gezählt.
+- **Instanz-Kennung:** Ließ sich eine neue Kennung nicht speichern (zum Beispiel bei einem nur lesbaren
+  Datenverzeichnis oder vollem Datenträger), meldete „Neu erzeugen“ trotzdem Erfolg und schrieb ein
+  Ereignis, obwohl die bisherige Kennung aktiv blieb. Jetzt antwortet die Rotation mit einem Fehler, den die
+  Einstellungsseite anzeigt, und es entsteht kein Ereignis; die Meldung nennt keine pauschale Ursache, Art
+  und Ursache des Schreibfehlers stehen ohne Pfad im Log. Eine Kennung, die nur im Speicher liegt, wird wie
+  bisher nur für den laufenden Betrieb ersetzt.
+- **Instanz-Kennung:** Eine `instance-id`-Datei ohne gültiges UTF-8 brach das Lesen der Kennung ab. Sie wird
+  jetzt wie eine ungültige Kennung neu erzeugt. Nach einer Neuerzeugung zeigt „Seit“ den Zeitpunkt der neuen
+  Kennung statt des Zeitpunkts der alten Datei.
+- **HTTP:** Anfragen mit ungültiger oder nicht unterstützter HTTP-Version (etwa HTTP/9.9 oder HTTP/2.0) oder
+  kaputter Anfragezeile erhalten unabhängig von der Python-Version, auch im Container, eine vollständige
+  Fehlerantwort mit Statuszeile, Schutzköpfen und `Connection: close` statt nur einer HTML-Seite ohne Köpfe.
+- **HTTP:** Anfragen im HTTP/0.9-Format – „GET /pfad“ ohne Version wie auch mit ausdrücklich angegebenem
+  „HTTP/0.9“ – werden einheitlich mit 505 abgewiesen. Vorher lieferte der Server je nach Python-Version
+  Dashboard, Status oder andere Inhalte ohne Statuszeile und Schutzköpfe aus (auch als Folgeanfrage auf
+  einer Keep-alive-Verbindung), wartete bis zur Lesefrist oder schloss die Verbindung ohne Antwort.
 
 ## [1.12.1] – 2026-11-30
 

@@ -723,6 +723,11 @@ class Detector:
                     window.clear()
             return
         if self.reception == "unbekannt":
+            # Erst einstufen, wenn Satellitenzahl/HDOP die Mindestbeobachtung lang vorliegen, nicht
+            # schon beim ersten Messwert nach einer Strecke ohne (Start ohne SKY, Lücke).
+            first = next(s[0] for s in window if s[2] is not None or s[3] is not None)
+            if now - first < RECEPTION_MIN_S:
+                return
             self.reception = "schwach" if weak else "normal"
         elif self.reception == "normal":
             if not weak:

@@ -2521,6 +2521,11 @@ Neu beim Update selbst:
   wie bei dir einsetzen. `versionswechsel.json` bleibt liegen und schadet 1.12.x nicht; beim nächsten Update
   erkennt 1.13 den Zwischenlauf am Start-Ereignis.
 
+  Sicherungen vor einer Wiederherstellung und nächtliche Sicherungen, die 1.13 angelegt hat
+  (`…-n<Nummer>.tar.gz`), bleiben in `sicherungen/` liegen. 1.12.x zeigt sie aber nicht unter „Gespeicherte
+  Sicherungen“, liefert sie nicht aus und rotiert sie nicht; zurückspielen lassen sie sich dort nur über das
+  Dateisystem. Nach dem nächsten Update auf 1.13 erscheinen sie wieder.
+
 ### Von 1.11 auf 1.12
 
 Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Am Verhalten ändert sich Folgendes:

@@ -243,6 +243,24 @@ class RequestLineErrorTest(_Base):
         for request, codes in cases.items():
             self.assert_error_response(self.until_close(request), codes, repr(request))
 
+    def test_error_before_version_known_has_headers(self):
+        # Wie http.server in Fassungen, die eine ungültige Version abweisen, bevor request_version gesetzt
+        # ist: send_error mit dem HTTP/0.9-Vorgabewert. Prüft den Handler direkt, unabhängig davon, wie die
+        # laufende Python-Version parse_request ablaufen lässt.
+        handler = server.Handler.__new__(server.Handler)
+        handler.client_address = ("127.0.0.1", 0)
+        handler.server = self.httpd
+        handler.wfile = io.BytesIO()
+        handler.command = None
+        handler.requestline = "GET / HTTP/9.9"
+        handler.request_version = handler.default_request_version
+        handler.close_connection = False
+        with mock.patch.object(handler, "log_message"):
+            handler.send_error(505, "Invalid HTTP version (9.9)")
+        out = handler.wfile.getvalue()
+        self.assert_error_response(out, (505,), "send_error ohne erkannte Version")
+        self.assertTrue(handler.close_connection)
+
     def test_http09_request_is_refused_with_headers(self):
         # Echte HTTP/0.9-Anfrage („Methode Pfad“ ohne Version): bewusst abgewiesen statt Inhalt ohne
         # Köpfe auszuliefern – auch ohne Leerzeile danach sofort beantwortet.

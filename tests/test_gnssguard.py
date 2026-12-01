@@ -2112,6 +2112,32 @@ class ReceptionWithoutQualityTest(unittest.TestCase):
         t = self.drive(det, t, gnssguard.RECEPTION_MIN_S + 60.0, used=9, hdop=1.0)
         self.assertEqual(det.reception, "normal")
 
+    def assert_needs_min_observation(self, det, t):
+        # Nach einer Strecke ohne Messwerte stuft ein einzelner Fix mit Werten nicht um; erst wenn
+        # Messwerte die Mindestbeobachtung lang vorliegen, wird eingestuft.
+        t = self.drive(det, t, 10.0, used=12, hdop=0.7)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assertTrue(det.strict)
+        t = self.drive(det, t, gnssguard.RECEPTION_MIN_S - 60.0, used=12, hdop=0.7)
+        self.assertEqual(det.reception, "unbekannt")
+        t = self.drive(det, t, 120.0, used=12, hdop=0.7)
+        self.assertEqual(det.reception, "normal")
+
+    def test_long_gap_after_lapse_needs_min_observation(self):
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 1800.0, used=9, hdop=1.0)
+        t = self.drive(det, t, gnssguard.RECEPTION_WINDOW + 600.0)
+        self.assertEqual(det.reception, "unbekannt")
+        t = self.drive(det, t, 1800.0)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assert_needs_min_observation(det, t)
+
+    def test_start_without_quality_values_needs_min_observation(self):
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 7200.0)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assert_needs_min_observation(det, t)
+
     def test_recovery_clock_restarts_after_gap_without_quality_values(self):
         # „schwach“, danach kurz gut, dann über 3 h ohne Messwerte: Während die schwachen Werte aus
         # dem Fenster fallen, beginnt die Erholungsuhr, ohne die volle Zeit zu erreichen. Ein guter

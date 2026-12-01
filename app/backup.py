@@ -770,18 +770,21 @@ def _mtime(name: str) -> float:
 
 def _local_names(prefix: str) -> list[str]:
     """Archive mit diesem Präfix, älteste zuerst – nach laufender Nummer, nicht nach der Uhrzeit im Namen.
-    Ein Name ohne Nummer steht hinter allen nummerierten, die vor ihm geändert wurden (Downgrade und zurück)."""
+    Ein Name ohne Nummer steht hinter allen nummerierten, die vor ihm geändert wurden (Downgrade und zurück).
+    Liegt seine Änderungszeit in der Zukunft (Uhr stand vor), taugt sie nicht zur Einordnung: Er gilt dann
+    als ältestes Archiv, statt jede neue Sicherung zu überholen und nie rotiert zu werden."""
     try:
         names = [n for n in os.listdir(backup_dir()) if (m := _LOCAL_RE.match(n)) and m.group("prefix") == prefix]
     except OSError:
         return []
     keys = {n: _local_order(n) for n in names}
+    now = time.time()
     numbered = [(_mtime(n), keys[n][0]) for n in names if keys[n][0]]
     for name in names:
         order, stamp, _ = keys[name]
         if not order:
             mtime = _mtime(name)
-            order = max((o for t, o in numbered if t <= mtime), default=0)
+            order = 0 if mtime > now else max((o for t, o in numbered if t <= mtime), default=0)
             keys[name] = (order, 1, stamp, name)
         else:
             keys[name] = (order, 0, stamp, name)

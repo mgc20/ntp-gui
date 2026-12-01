@@ -486,6 +486,22 @@ class RoundTripTest(BackupTestBase):
         left = {i["name"] for i in backup.stored() if i["kind"] == "auto"}
         self.assertEqual(left, set(unnumbered[1:]) | {newest})
 
+    def test_unnumbered_with_future_mtime_does_not_block_rotation(self):
+        # Archiv ohne Nummer, dessen Änderungszeit in der Zukunft liegt (Uhr stand vor): Es belegt keinen
+        # Platz auf Dauer, die Rotation behält die neuesten nummerierten Sicherungen.
+        folder = backup.backup_dir()
+        os.makedirs(folder, exist_ok=True)
+        legacy = "vor-wiederherstellung-20270101-120000.tar.gz"
+        with open(os.path.join(folder, legacy), "wb") as handle:
+            handle.write(b"x")
+        future = time.time() + 30 * 86400
+        os.utime(os.path.join(folder, legacy), (future, future))
+        start = time.mktime((2026, 11, 8, 14, 0, 0, 0, 0, -1))
+        names = [backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, now=start + i * 60)
+                 for i in range(2 * backup.KEEP_AUTO)]
+        left = {i["name"] for i in backup.stored() if i["kind"] == "auto"}
+        self.assertEqual(left, set(names[-backup.KEEP_AUTO:]))
+
     def test_empty_placeholder_not_offered(self):
         os.makedirs(backup.backup_dir(), exist_ok=True)
         night = time.mktime((2026, 11, 8, backup.NIGHTLY_HOUR, 10, 0, 0, 0, -1))
