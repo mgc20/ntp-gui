@@ -3600,7 +3600,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_json({"ok": True})
         elif path == "/api/instance/rotate":
-            instance.rotate()  # schreibt selbst ein Ereignis
+            try:
+                instance.rotate()  # schreibt selbst ein Ereignis
+            except instance.RotateError as exc:
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                return
             self._send_json(instance.info())
         elif path == "/api/auth":
             self._set_auth(data)

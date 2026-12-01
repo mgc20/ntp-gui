@@ -605,3 +605,21 @@ class LogoutAndTransportTest(_ServerBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstanceRotateHandlerTest(_ServerBase):
+    def test_rotate_write_failure_answers_error_and_keeps_id(self):
+        import instance
+        instance._MEMORY.clear()
+        self.addCleanup(instance._MEMORY.clear)
+        status, before, _ = self.request("GET", "/api/v1/instance")
+        self.assertEqual(status, 200)
+        with mock.patch.object(instance, "_write", side_effect=PermissionError(13, "nur lesbar")):
+            status, payload, _ = self.request("POST", "/api/instance/rotate", {})
+        self.assertEqual(status, 500)
+        self.assertIn("nicht gespeichert", payload["error"])
+        self.assertNotIn("instance_id", payload)
+        status, after, _ = self.request("GET", "/api/v1/instance")
+        self.assertEqual(after["instance_id"], before["instance_id"])
+        titles = [e["title"] for e in events.query(kinds=["settings"])]
+        self.assertFalse([t for t in titles if t.startswith("Instanz-Kennung neu erzeugt")])

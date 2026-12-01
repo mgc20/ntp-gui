@@ -5,6 +5,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -185,6 +186,64 @@ class InstanceTest(TempDir):
         os.makedirs(settings.DATA_DIR)
         Path(settings.DATA_DIR, "instance-id").write_text("00:11:22:33:44:55\n")
         self.assertEqual(uuid.UUID(instance.get()).version, 4)
+
+
+ROTATED = "Instanz-Kennung neu erzeugt"
+
+
+class InstanceFailureTest(TempDir):
+    """Schreibfehler und unlesbare Dateien bei der Instanz-Kennung."""
+
+    def setUp(self):
+        super().setUp()
+        instance._MEMORY.clear()
+        self.addCleanup(instance._MEMORY.clear)
+
+    def rotated_events(self):
+        return [e for e in events.query(kinds=["settings"]) if e["title"].startswith(ROTATED)]
+
+    def test_rotate_write_failure_keeps_stored_id_and_reports(self):
+        first = instance.get()
+        with mock.patch.object(instance, "_write", side_effect=PermissionError(13, "nur lesbar")):
+            with self.assertRaises(instance.RotateError):
+                instance.rotate()
+        self.assertEqual(instance.get(), first)
+        self.assertEqual(instance.info()["instance_id"], first)
+        self.assertEqual(self.rotated_events(), [])
+
+    def test_rotate_memory_only_id_rotates_for_this_run(self):
+        with mock.patch.object(instance, "_write", side_effect=PermissionError(13, "nur lesbar")):
+            first = instance.get()
+            second = instance.rotate()
+            self.assertNotEqual(first, second)
+            self.assertEqual(instance.get(), second)
+            self.assertEqual(instance.info()["instance_id"], second)
+        self.assertFalse(os.path.exists(os.path.join(settings.DATA_DIR, "instance-id")))
+        self.assertEqual(len(self.rotated_events()), 1)
+
+    def test_undecodable_file_regenerated(self):
+        os.makedirs(settings.DATA_DIR)
+        path = os.path.join(settings.DATA_DIR, "instance-id")
+        Path(path).write_bytes(b"\xff\xfe\x00kaputt\n")
+        os.utime(path, (1000, 1000))
+        value = instance.get()
+        self.assertEqual(uuid.UUID(value).version, 4)
+        self.assertEqual(Path(path).read_text(encoding="utf-8").strip(), value)
+        self.assertEqual(instance.get(), value)
+
+    def test_info_uses_time_of_regenerated_id(self):
+        os.makedirs(settings.DATA_DIR)
+        path = os.path.join(settings.DATA_DIR, "instance-id")
+        Path(path).write_bytes(b"\xff\n")
+        os.utime(path, (1000, 1000))
+        before = int(time.time())
+        data = instance.info()
+        self.assertEqual(uuid.UUID(data["instance_id"]).version, 4)
+        self.assertGreaterEqual(data["since"], before)
+        Path(path).write_text("keine-uuid\n")
+        os.utime(path, (1000, 1000))
+        data = instance.info()
+        self.assertGreaterEqual(data["since"], before)
 
 
 class ApiV1Test(unittest.TestCase):
