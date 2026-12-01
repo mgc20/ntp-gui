@@ -242,6 +242,9 @@
     },
     "leave": "Die Einstellungen haben ungespeicherte Änderungen. Trotzdem verlassen? Die Änderungen gehen verloren.",
     "apikey": {
+      "scope_read": "nur lesen",
+      "scope_admin": "lesen und verwalten",
+      "scope_clock": "nur On-Air-Signal der Uhr",
       "scope_summary": "nur Kurzzustand (eigene Instanzen)",
       "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts."
     }

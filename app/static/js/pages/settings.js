@@ -144,13 +144,20 @@ function keyListNodes(ctx, keys, disabled) {
     + "Das kann jedes Gerät im Netz gewesen sein. Behalte nur, was du selbst angelegt hast, und widerrufe den Rest.")) : null,
   el("ul", { class: "apikey-list" }, keys.keys.map((key) => el("li", { class: "apikey" },
     el("div", { class: "apikey-main" },
-      el("strong", { text: key.name }), " ", badge(key.scope_label || key.scope, key.scope === "admin" ? "warn" : "info"),
+      el("strong", { text: key.name }), " ", badge(scopeLabel(key.scope, key.scope_label), key.scope === "admin" ? "warn" : "info"),
       flagged(key) ? badge("ohne Passwort angelegt", "warn") : null,
       el("span", { class: "mono muted", text: ` ntpg_${key.id}…` })),
     kv([["Angelegt", dateOrNever(key.created), "api_keys"], ["Zuletzt benutzt", dateOrNever(key.last_used), "api_key_used"]]),
     el("div", { class: "button-row" },
       flagged(key) ? el("button", { type: "button", class: "button", text: "Behalten", disabled, onclick: () => keep(key) }) : null,
       el("button", { type: "button", class: "button", text: "Widerrufen", disabled, onclick: () => revoke(key) })))))];
+}
+
+// Rechte der API-Schlüssel – Auswahlfeld und Badge nennen dasselbe Recht gleich (i18n, wie apikeys.SCOPES).
+const API_KEY_SCOPES = ["read", "admin", "clock", "summary"];
+function scopeLabel(scope, fallback) {
+  return API_KEY_SCOPES.includes(scope) && has(`settings.apikey.scope_${scope}`)
+    ? t(`settings.apikey.scope_${scope}`) : (fallback || scope);
 }
 
 function watchKeys(ctx, box, disabled) {
@@ -189,9 +196,7 @@ function apiCard(ctx, readonly, auth) {
   }
   const name = el("input", { type: "text", maxlength: 64, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels", disabled });
   const scope = el("select", { "aria-label": "Recht", disabled },
-    el("option", { value: "read", text: "nur lesen" }), el("option", { value: "admin", text: "lesen und verwalten" }),
-    el("option", { value: "clock", text: "nur On-Air-Signal der Uhr" }),
-    el("option", { value: "summary", text: t("settings.apikey.scope_summary") }));
+    ...API_KEY_SCOPES.map((value) => el("option", { value, text: scopeLabel(value) })));
   // Erklärung zum gewählten Recht – „summary“ ist neu und nur für die eigenen anderen Instanzen gedacht.
   const scopeNote = el("p", { class: "field-help apikey-scope-note", id: "apikey-scope-note", hidden: true,
     text: t("settings.apikey.scope_summary_note") });

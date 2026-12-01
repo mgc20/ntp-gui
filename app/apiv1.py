@@ -117,10 +117,12 @@ endpoint("GET", "/metrics", "/metrics", "read",
 # --- Verbund eigener Instanzen (eigenes Recht „summary“) --------------------------
 endpoint("GET", "/summary", None, "summary",
          "Kurzzustand dieser Instanz für deine eigenen anderen Instanzen (Verbund, Pull). Feste Felder: "
-         "schema_version, verdict (good|warn|crit), state (good|warn|crit|syncing|island|down), hints (Zahl der "
-         "Warnungen und Störungen), stratum, offset_s, error_bound_s (Sekunden), reference (GPS|PPS|PTP|NTP|DCF77|"
+         "schema_version, verdict (good|warn|crit), state (good|warn|crit|syncing|island|down|unknown – unknown: "
+         "Hinweise nicht ermittelbar, dann verdict warn), hints (Zahl der Warnungen und Störungen, null = nicht "
+         "ermittelbar), stratum, offset_s, error_bound_s (Sekunden), reference (GPS|PPS|PTP|NTP|DCF77|"
          "REFCLOCK|LOCAL – nie Quellennamen oder Adressen), gps_fix und holdover (true/false, null = unbekannt bzw. "
-         "nicht genutzt), version, generated (Unix-Zeit) und title – nur mit „Titel im Verbund zeigen“. Keine "
+         "nicht genutzt), version, generated (Unix-Zeit) und title – nur mit „Titel im Verbund zeigen“ und nur, wenn er "
+         "nichts Ortsbezogenes enthält (Adressen, Koordinaten, Hostnamen, URLs, Straße mit Hausnummer). Keine "
          "Client-Adressen, keine Position, keine Satellitenwerte, keine Einstellungen. Lesbar mit einem Schlüssel "
          "mit Recht „summary“ (darf nur diesen Endpunkt), „read“ oder „admin“ und mit Anmeldung.",
          ["schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",

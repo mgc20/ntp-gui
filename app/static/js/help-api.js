@@ -51,12 +51,14 @@ export const HELP_API = {
       + "ohne zentralen Dienst und ohne automatische Suche. Dafür legst du auf der abgefragten Instanz einen Schlüssel "
       + "mit Recht **nur Kurzzustand** an. Er liest ausschließlich `GET /api/v1/summary`; jede andere Seite antwortet "
       + "mit 403. Die Antwort hat feste Felder: `schema_version`, `verdict` (good, warn, crit), `state` (zusätzlich "
-      + "syncing, island, down), `hints` (Zahl der Warnungen und Störungen), `stratum`, `offset_s` und `error_bound_s` "
+      + "syncing, island, down und unknown – Hinweise nicht ermittelbar, dann nie good), `hints` (Zahl der "
+      + "Warnungen und Störungen, null = nicht ermittelbar), `stratum`, `offset_s` und `error_bound_s` "
       + "(Sekunden), `reference` (GPS, PPS, PTP, NTP, DCF77, REFCLOCK, LOCAL – nie Namen oder Adressen der Quellen), "
       + "`gps_fix` und `holdover` (true/false, null = unbekannt bzw. GPS nicht genutzt), `version` und `generated` "
       + "(Unix-Zeit). **Nie** dabei: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel des "
       + "Dashboards (`title`) gibt die Antwort nur mit, wenn du **Titel im Verbund zeigen** einschaltest – Standard "
-      + "aus, weil ein Titel oft einen Raum oder Ort beschreibt. Lese-Schlüssel und Anmeldung dürfen den Kurzzustand "
+      + "aus, weil ein Titel oft einen Raum oder Ort beschreibt. Enthält er Adressen, Koordinaten, Hostnamen, URLs "
+      + "oder eine Straße mit Hausnummer, bleibt er auch dann weg. Lese-Schlüssel und Anmeldung dürfen den Kurzzustand "
       + "ebenfalls lesen.",
   },
   instance_id: {

@@ -8,8 +8,9 @@ Die Antwort ist bewusst inhaltsarm und hat eine feste Allowlist (FIELDS):
 
   schema_version  Form dieser Antwort (SCHEMA_VERSION)
   verdict         Gesamturteil wie die Ampel im Dashboard: good | warn | crit
-  state           genauer: good | warn | crit | syncing | island | down
-  hints           Zahl der Hinweise (Warnungen und Störungen)
+  state           genauer: good | warn | crit | syncing | island | down | unknown
+                  (unknown: Hinweise ließen sich nicht ermitteln – dann nie good, sondern mindestens warn)
+  hints           Zahl der Hinweise (Warnungen und Störungen), null = nicht ermittelbar
   stratum         Stratum der Instanz (1–15) oder null
   offset_s        Abweichung der Systemuhr in Sekunden (auf 100 ns gerundet) oder null
   error_bound_s   Fehlerschranke in Sekunden (auf 100 ns gerundet) oder null
@@ -19,7 +20,9 @@ Die Antwort ist bewusst inhaltsarm und hat eine feste Allowlist (FIELDS):
   holdover        läuft ohne Referenz weiter (true/false), null = unbekannt
   version         Version von ntp-gui
   generated       Zeitpunkt der Antwort (Unix-Zeit, ganze Sekunden)
-  title           nur mit „Titel im Verbund zeigen“ (federation_title, Standard aus)
+  title           nur mit „Titel im Verbund zeigen“ (federation_title, Standard aus) und nur, wenn der
+                  Titel nichts Ortsbezogenes enthält (title_is_safe: Adressen, Koordinaten, Hostnamen,
+                  URLs, Straßen mit Hausnummer) – sonst fehlt das Feld
 
 Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen, Namen von Quellen.
 """
@@ -27,13 +30,16 @@ Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen, Namen 
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Callable
+
+import egress
 
 SCHEMA_VERSION = 1
 FIELDS = ("schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",
           "gps_fix", "holdover", "version", "generated", "title")
 VERDICTS = ("good", "warn", "crit")
-STATES = ("good", "warn", "crit", "syncing", "island", "down")
+STATES = ("good", "warn", "crit", "syncing", "island", "down", "unknown")
 REFERENCES = ("GPS", "PPS", "PTP", "NTP", "DCF77", "REFCLOCK", "LOCAL")
 TITLE_MAX = 64
 
@@ -56,18 +62,25 @@ def _seconds(value: float | None) -> float | None:
     return round(value, 7) + 0.0  # + 0.0: aus -0.0 wird 0.0
 
 
-def overall(tracking: dict, insights: list) -> tuple[str, str, int]:
-    """(verdict, state, hints) – dieselbe Reihenfolge wie das Gesamturteil der Übersicht (overview.js)."""
+def overall(tracking: dict, insights: list | None) -> tuple[str, str, int | None]:
+    """(verdict, state, hints) – dieselbe Reihenfolge wie das Gesamturteil der Übersicht (overview.js).
+
+    insights=None heißt: Die Hinweise ließen sich nicht ermitteln. Dann ist hints None und das Urteil nie
+    good – eine Störung könnte unbemerkt sein (state unknown, verdict warn).
+    """
+    unknown = insights is None
     items = [i for i in insights or [] if isinstance(i, dict)]
     crit = sum(1 for i in items if i.get("level") == "crit")
     warn = sum(1 for i in items if i.get("level") == "warn")
-    hints = crit + warn
+    hints = None if unknown else crit + warn
     if not tracking:
         return "crit", "down", hints
     if crit:
         return "crit", "crit", hints
     if not tracking.get("synchronised"):
         return "warn", ("island" if tracking.get("local_reference") else "syncing"), hints
+    if unknown:
+        return "warn", "unknown", hints
     if warn:
         return "warn", "warn", hints
     return "good", "good", hints
@@ -90,11 +103,39 @@ def reference(tracking: dict, kind_of: Callable[[Any], str]) -> str | None:
     return _KIND_TO_REFERENCE.get(str(kind or ""), "REFCLOCK")
 
 
+# Zusätzlich zum egress-Filter, streng für einen kurzen Freitext: Zahlen mit Nachkommastellen (Koordinaten,
+# auch einzeln), Grad-/Bogenzeichen, URLs und E-Mail-Adressen, Straße mit Hausnummer, Postleitzahl mit Ort.
+_TITLE_DECIMAL_RE = re.compile(r"\d[.,]\d{2,}")
+_TITLE_MARK_RE = re.compile(r"[°′″]|://|@|\bwww\.", re.IGNORECASE)
+_TITLE_STREET_RE = re.compile(
+    r"(?:stra(?:ß|ss)e|str\.|weg|gasse|allee|platz|ring|damm|ufer|chaussee|steig|pfad|street|road|avenue|lane"
+    r"|\b(?:st|rd|ave)\.?)\s*\d+\s*[a-z]?\b"
+    r"|\b\d+[a-z]?\s+\w+\s+(?:street|st|road|rd|avenue|ave|lane|drive|way)\b", re.IGNORECASE)
+_TITLE_POSTCODE_RE = re.compile(r"\b\d{4,5}\s+[^\W\d_]{2,}")
+
+
+def title_is_safe(text: str) -> bool:
+    """Darf dieser Titel zu den eigenen anderen Instanzen? Nein, sobald der egress-Filter etwas findet
+    (Adressen, Hostnamen, Kanal-URLs, Koordinatenpaare) oder der Text nach Ort aussieht (siehe oben)."""
+    if not text:
+        return False
+    if egress.check_no_leaks({"title": text}) or egress.coord_pair_spans(text):
+        return False
+    try:
+        if egress.sanitize_text(text, "notify")[0] != text:
+            return False
+    except Exception:
+        return False
+    return not any(r.search(text) for r in (_TITLE_DECIMAL_RE, _TITLE_MARK_RE, _TITLE_STREET_RE,
+                                            _TITLE_POSTCODE_RE))
+
+
 def _title(cfg: dict) -> str | None:
     if not cfg.get("federation_title"):
         return None
     text = " ".join("".join(c for c in str(cfg.get("web_title") or "") if c.isprintable()).split())
-    return text[:TITLE_MAX] or None
+    text = text[:TITLE_MAX]
+    return text if title_is_safe(text) else None
 
 
 def gps_fix(cfg: dict, gps_state: dict | None) -> bool | None:
@@ -111,7 +152,7 @@ def build(tracking: dict | None, insights: list | None, cfg: dict | None, gps_st
     tracking = tracking if isinstance(tracking, dict) else {}
     cfg = cfg if isinstance(cfg, dict) else {}
     extra = extra if isinstance(extra, dict) else {}
-    verdict, state, hints = overall(tracking, insights or [])
+    verdict, state, hints = overall(tracking, insights if isinstance(insights, list) else None)
     stratum = tracking.get("stratum")
     stratum = stratum if isinstance(stratum, int) and not isinstance(stratum, bool) and 0 < stratum < 16 else None
     offset = _num(tracking.get("system_time_offset")) if tracking else None

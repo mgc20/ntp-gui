@@ -242,6 +242,9 @@
     },
     "leave": "The settings have unsaved changes. Leave anyway? The changes will be lost.",
     "apikey": {
+      "scope_read": "read only",
+      "scope_admin": "read and manage",
+      "scope_clock": "clock on-air signal only",
       "scope_summary": "summary only (own instances)",
       "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything."
     }

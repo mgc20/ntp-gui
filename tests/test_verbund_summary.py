@@ -43,7 +43,7 @@ GPS = {"enabled": True, "mode": 3, "lat": 48.1173, "lon": 11.5167, "alt": 34.5, 
 INSIGHTS = [{"level": "warn", "title": "Zeitserver für alle Adressen offen", "text": "192.168.1.20 fragt",
              "key": "exposure"},
             {"level": "info", "title": "nur Info", "text": "x"}, {"level": "ok", "title": "gut", "text": "y"}]
-CFG = {"web_title": "Zeitserver Lindenweg 7", "federation_title": False, "gps_enable": True,
+CFG = {"web_title": "Zeitserver Keller", "federation_title": False, "gps_enable": True,
        "gps_refid": "GPS", "history_interval": 10.0, "allow_networks": ["192.168.0.0/16"]}
 
 
@@ -76,7 +76,7 @@ class SummaryBuildTest(unittest.TestCase):
 
     def test_no_names_addresses_position_or_settings(self):
         text = json.dumps(build(cfg=dict(CFG, federation_title=False)), ensure_ascii=False)
-        for forbidden in ("192.168", "48.11", "11.51", "ttyACM", "PRN", "Lindenweg", "50505300", "allow",
+        for forbidden in ("192.168", "48.11", "11.51", "ttyACM", "PRN", "Keller", "50505300", "allow",
                           "exposure", "Zeitserver", "lat", "lon"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, text)
@@ -84,11 +84,40 @@ class SummaryBuildTest(unittest.TestCase):
     def test_title_only_with_switch(self):
         self.assertNotIn("title", build())
         self.assertNotIn("title", build(cfg={k: v for k, v in CFG.items() if k != "federation_title"}))
-        self.assertEqual(build(cfg=dict(CFG, federation_title=True))["title"], "Zeitserver Lindenweg 7")
+        self.assertEqual(build(cfg=dict(CFG, federation_title=True))["title"], "Zeitserver Keller")
         long = build(cfg=dict(CFG, federation_title=True, web_title="A\x00B " + "x" * 200))["title"]
         self.assertTrue(long.startswith("AB "))
         self.assertEqual(len(long), summary.TITLE_MAX)
         self.assertNotIn("title", build(cfg=dict(CFG, federation_title=True, web_title="  ")))
+
+    def test_title_with_location_stays_home(self):
+        """Mit eingeschaltetem Schalter: Titel mit Adresse, Koordinaten, Hostname, URL oder Straße geht nicht mit."""
+        unsafe = ("Pi 192.168.1.10 bei 52.5200, 13.4050", "Pi bei 52.5200, 13.4050", "Raum 52.52 13.40",
+                  "Dach 48.1173", "52°31′N 13°24′E", "Uhr fe80::1", "zeit.example.org", "https://ntfy.sh/meinkanal",
+                  "Uhr admin@example.org", "Zeitserver Lindenweg 7", "Hauptstr. 5", "Server 10115 Berlin",
+                  "221B Baker Street")
+        for title in unsafe:
+            with self.subTest(title=title):
+                self.assertFalse(summary.title_is_safe(title))
+                out = build(cfg=dict(CFG, federation_title=True, web_title=title))
+                self.assertNotIn("title", out)
+                self.assertEqual(egress.check_no_leaks(out), [])
+        for title in ("Studio", "Zeitserver Keller", "NTP / PTP Time Server", "Pi 4 Wohnzimmer", "Rack 2 Uhr 3"):
+            with self.subTest(title=title):
+                self.assertTrue(summary.title_is_safe(title))
+                self.assertEqual(build(cfg=dict(CFG, federation_title=True, web_title=title))["title"], title)
+
+    def test_unknown_hints_never_good(self):
+        """Lassen sich die Hinweise nicht ermitteln, ist das Urteil nie good und hints null."""
+        self.assertEqual(summary.overall(TRACKING, None), ("warn", "unknown", None))
+        self.assertEqual(summary.overall({}, None), ("crit", "down", None))
+        self.assertEqual(summary.overall(dict(TRACKING, synchronised=False), None), ("warn", "syncing", None))
+        for broken in (None, "kaputt", {"level": "crit"}):
+            with self.subTest(insights=broken):
+                out = build(insights=broken)
+                self.assertEqual((out["verdict"], out["state"]), ("warn", "unknown"))
+                self.assertIsNone(out["hints"])
+        self.assertIn("unknown", summary.STATES)
 
     def test_verdict_like_overview(self):
         crit = [{"level": "crit", "title": "x"}, {"level": "warn", "title": "y"}]
@@ -154,6 +183,34 @@ class SummaryBuildTest(unittest.TestCase):
         self.assertEqual(out["reference"], "PPS")
         self.assertEqual(out["version"], server.VERSION)
 
+    def test_payload_in_server_insights_fail(self):
+        def boom():
+            raise RuntimeError("Status nicht ermittelbar")
+        tracking = dict(TRACKING, stratum=2, ref_name="ntp.example.org")
+        with mock.patch.object(server, "_clock_tracking", return_value=tracking), \
+                mock.patch.object(server, "current_insights", boom), \
+                mock.patch.object(server.settings, "values", return_value=dict(CFG, gps_enable=False)), \
+                mock.patch.object(server, "clock_extra", return_value={"holdover": False}):
+            out = server.summary_payload(now=1)
+        self.assertNotEqual(out["verdict"], "good")
+        self.assertEqual((out["verdict"], out["state"]), ("warn", "unknown"))
+        self.assertIsNone(out["hints"])
+        json.dumps(out, allow_nan=False)
+
+    def test_payload_in_server_drops_unsafe_title(self):
+        cfg = dict(CFG, federation_title=True, web_title="Pi 192.168.1.10 bei 52.5200, 13.4050")
+        with mock.patch.object(server, "_clock_tracking", return_value=TRACKING), \
+                mock.patch.object(server, "current_insights", return_value=[]), \
+                mock.patch.object(server.gps, "status", return_value=GPS), \
+                mock.patch.object(server.settings, "values", return_value=cfg), \
+                mock.patch.object(server, "clock_extra", return_value={"holdover": False}):
+            out = server.summary_payload(now=1)
+            self.assertNotIn("title", out)
+            self.assertEqual(egress.check_no_leaks(out), [])
+            # Schlussprüfung im Server greift auch, falls summary.title_is_safe etwas übersähe.
+            with mock.patch.object(summary, "title_is_safe", return_value=True):
+                self.assertNotIn("title", server.summary_payload(now=1))
+
 
 class SummaryScopeTest(unittest.TestCase):
     def test_scope_registered(self):
@@ -170,6 +227,10 @@ class SummaryScopeTest(unittest.TestCase):
         entry = next(e for e in apiv1.describe()["endpoints"] if e["path"] == "/api/v1/summary")
         self.assertEqual(entry["scope"], "summary")
         self.assertEqual(set(entry["response_keys"]), FIELDS)
+        text = json.dumps(entry, ensure_ascii=False)
+        for state in summary.STATES:
+            with self.subTest(state=state):
+                self.assertIn(state, text)
         self.assertIn("summary", apiv1.describe()["auth"]["bearer"])
 
     def test_setting_default_off_and_in_backup_review(self):
@@ -185,15 +246,26 @@ class SummaryScopeTest(unittest.TestCase):
         helptext = (ROOT / "app/static/js/help-api.js").read_text(encoding="utf-8")
         self.assertIn("federation_summary", helptext)
         self.assertIn("/api/v1/summary", helptext)
+        self.assertIn("`unknown`", readme)
+        self.assertIn("unknown", helptext)
+        labels = {}
         for lang in ("de", "en"):
             catalog = json.loads((ROOT / f"app/static/i18n/{lang}.json").read_text(encoding="utf-8"))
-            self.assertTrue(catalog["settings"]["apikey"]["scope_summary"])
             self.assertTrue(catalog["settings"]["apikey"]["scope_summary_note"])
+            labels[lang] = [catalog["settings"]["apikey"][f"scope_{scope}"] for scope in apikeys.SCOPES]
+            self.assertTrue(all(labels[lang]))
+        # Deutsch gleich wie die Bezeichnung vom Server; Englisch vollständig übersetzt (keine Mischsprache).
+        self.assertEqual(labels["de"], [apikeys.SCOPE_LABELS[scope] for scope in apikeys.SCOPES])
+        self.assertFalse(set(labels["de"]) & set(labels["en"]))
         de = json.loads((ROOT / "app/static/i18n/de.json").read_text(encoding="utf-8"))
         self.assertIn("eigene Instanzen", de["settings"]["apikey"]["scope_summary"])
         self.assertTrue(de["settings"]["apikey"]["scope_summary_note"].startswith("Für eigene andere Instanzen"))
         page = (ROOT / "app/static/js/pages/settings.js").read_text(encoding="utf-8")
-        self.assertIn('value: "summary"', page)
+        self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary"];', page)
+        self.assertEqual(list(apikeys.SCOPES), ["read", "admin", "clock", "summary"])
+        self.assertIn("badge(scopeLabel(key.scope, key.scope_label)", page)
+        for german in ('text: "nur lesen"', 'text: "lesen und verwalten"', 'text: "nur On-Air-Signal der Uhr"'):
+            self.assertNotIn(german, page)
 
 
 class SummaryHttpTest(unittest.TestCase):

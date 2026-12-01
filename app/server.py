@@ -1659,14 +1659,18 @@ def summary_payload(now: float | None = None) -> dict:
     try:
         hints = current_insights()
     except Exception:
-        hints = []
+        hints = None   # nicht ermittelbar: summary meldet dann state=unknown (nie good) und hints=null
     try:
         gps_state = gps.status() if cfg.get("gps_enable") else None
     except Exception:
         gps_state = None
     extra = clock_extra(interval=cfg.get("history_interval"))
-    return summary.build(tracking, hints, cfg, gps_state, extra, VERSION, time.time() if now is None else now,
-                         lambda ref: source_kind(ref, cfg))
+    out = summary.build(tracking, hints, cfg, gps_state, extra, VERSION, time.time() if now is None else now,
+                        lambda ref: source_kind(ref, cfg))
+    # Schlussprüfung wie bei jedem Export: Findet der egress-Filter etwas, geht der Titel nicht mit.
+    if "title" in out and egress.check_no_leaks(out):
+        out.pop("title", None)
+    return out
 
 
 def profile_payload(name) -> tuple[dict, HTTPStatus]:

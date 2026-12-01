@@ -1400,7 +1400,8 @@ SCHEMA: list[dict] = [
            hint="Nennt den Titel dieses Dashboards im Kurzzustand für deine eigenen anderen Instanzen.",
            help="Nennt den Titel dieses Dashboards im Kurzzustand für deine eigenen anderen Instanzen "
                 "(GET /api/v1/summary, Schlüssel mit Recht „nur Kurzzustand“). Standard: aus – ein Titel beschreibt "
-                "oft einen Raum oder Ort. Wirkt ohne Neustart."),
+                "oft einen Raum oder Ort. Enthält der Titel Adressen, Koordinaten, Hostnamen, URLs oder eine Straße "
+                "mit Hausnummer, geht er trotzdem nicht mit. Wirkt ohne Neustart."),
     _field("web_refresh_seconds", "web", "Aktualisierung", "float", 5.0,
            _as_number(float, 1.0, 300.0), env="WEB_REFRESH_SECONDS", unit="s",
            restart=RESTART_NONE, help="Wie oft das Dashboard neue Werte holt."),

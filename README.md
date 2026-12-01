@@ -2412,13 +2412,13 @@ curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 |---|---|
 | `schema_version` | Form der Antwort (derzeit `1`) |
 | `verdict` | Gesamturteil wie die Ampel im Dashboard: `good`, `warn`, `crit` |
-| `state` | genauer: zusätzlich `syncing`, `island` (Inselbetrieb), `down` (chronyd antwortet nicht) |
-| `hints` | Zahl der Warnungen und Störungen |
+| `state` | genauer: zusätzlich `syncing`, `island` (Inselbetrieb), `down` (chronyd antwortet nicht), `unknown` (Hinweise nicht ermittelbar – dann `verdict` mindestens `warn`, nie `good`) |
+| `hints` | Zahl der Warnungen und Störungen; `null` = nicht ermittelbar |
 | `stratum`, `offset_s`, `error_bound_s` | Stratum, Abweichung der Systemuhr und Fehlerschranke in Sekunden (auf 100 ns gerundet) |
 | `reference` | Art der Referenz: `GPS`, `PPS`, `PTP`, `NTP`, `DCF77`, `REFCLOCK`, `LOCAL` – nie Namen oder Adressen der Quellen |
 | `gps_fix`, `holdover` | `true`/`false`; `null` = GPS nicht genutzt bzw. unbekannt |
 | `version`, `generated` | Version von ntp-gui und Zeitpunkt der Antwort (Unix-Zeit) |
-| `title` | Titel des Dashboards – nur mit **Titel im Verbund zeigen** (`FEDERATION_TITLE`, Standard aus) |
+| `title` | Titel des Dashboards – nur mit **Titel im Verbund zeigen** (`FEDERATION_TITLE`, Standard aus) und nur, wenn er nichts Ortsbezogenes enthält (Adressen, Koordinaten, Hostnamen, URLs, Straße mit Hausnummer) |
 
 Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel gibt die
 Antwort standardmäßig nicht mit, weil er oft einen Raum oder Ort beschreibt. Lese-Schlüssel und
