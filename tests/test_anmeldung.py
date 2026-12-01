@@ -603,10 +603,6 @@ class LogoutAndTransportTest(_ServerBase):
         self.assertNotIn("Strict-Transport-Security", headers)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class InstanceRotateHandlerTest(_ServerBase):
     def test_rotate_write_failure_answers_error_and_keeps_id(self):
         import instance
@@ -623,3 +619,7 @@ class InstanceRotateHandlerTest(_ServerBase):
         self.assertEqual(after["instance_id"], before["instance_id"])
         titles = [e["title"] for e in events.query(kinds=["settings"])]
         self.assertFalse([t for t in titles if t.startswith("Instanz-Kennung neu erzeugt")])
+
+
+if __name__ == "__main__":
+    unittest.main()

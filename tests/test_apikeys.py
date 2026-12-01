@@ -1,5 +1,8 @@
 """Tests für API-Schlüssel (apikeys.py), Instanz-Kennung (instance.py) und /api/v1 (apiv1.py)."""
 
+import contextlib
+import errno
+import io
 import os
 import re
 import shutil
@@ -211,6 +214,19 @@ class InstanceFailureTest(TempDir):
         self.assertEqual(instance.info()["instance_id"], first)
         self.assertEqual(self.rotated_events(), [])
 
+    def test_rotate_write_failure_message_and_log_name_cause_without_path(self):
+        first = instance.get()
+        error = OSError(errno.ENOSPC, "No space left on device", os.path.join(settings.DATA_DIR, "x"))
+        out = io.StringIO()
+        with mock.patch.object(instance, "_write", side_effect=error), contextlib.redirect_stdout(out):
+            with self.assertRaises(instance.RotateError) as ctx:
+                instance.rotate()
+        self.assertNotIn("nicht beschreibbar", str(ctx.exception))
+        self.assertIn("Details im Log", str(ctx.exception))
+        self.assertIn("No space left on device", out.getvalue())
+        self.assertNotIn(settings.DATA_DIR, out.getvalue())
+        self.assertEqual(instance.get(), first)
+
     def test_rotate_memory_only_id_rotates_for_this_run(self):
         with mock.patch.object(instance, "_write", side_effect=PermissionError(13, "nur lesbar")):
             first = instance.get()
@@ -239,11 +255,14 @@ class InstanceFailureTest(TempDir):
         before = int(time.time())
         data = instance.info()
         self.assertEqual(uuid.UUID(data["instance_id"]).version, 4)
-        self.assertGreaterEqual(data["since"], before)
+        # Datei-Zeitstempel stammen aus einer gröberen Uhr als time.time(): eine Sekunde Spielraum.
+        self.assertGreaterEqual(data["since"], before - 1)
+        self.assertGreater(data["since"], 1000 + 86400)
         Path(path).write_text("keine-uuid\n")
         os.utime(path, (1000, 1000))
         data = instance.info()
-        self.assertGreaterEqual(data["since"], before)
+        self.assertGreaterEqual(data["since"], before - 1)
+        self.assertGreater(data["since"], 1000 + 86400)
 
 
 class ApiV1Test(unittest.TestCase):

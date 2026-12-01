@@ -114,8 +114,11 @@ def rotate() -> str:
             _write(value)
         except OSError as exc:
             if persisted:
-                raise RotateError("Neue Instanz-Kennung nicht gespeichert – das Datenverzeichnis ist nicht "
-                                  "beschreibbar. Die bisherige Kennung bleibt gültig.") from exc
+                # Nur Art und Ursache ins Log, ohne Pfad (str(exc) enthielte den Dateinamen).
+                print(f"[instance] Neue Kennung nicht gespeichert: {type(exc).__name__}: "
+                      f"{exc.strerror or 'unbekannte Ursache'}", flush=True)
+                raise RotateError("Neue Instanz-Kennung nicht gespeichert (Details im Log). "
+                                  "Die bisherige Kennung bleibt gültig.") from exc
             _MEMORY.update(id=value, since=int(time.time()))
             detail = {"note": "Nur für diesen Lauf: Das Datenverzeichnis ist nicht beschreibbar."}
         else:
