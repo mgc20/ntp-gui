@@ -581,7 +581,8 @@ export function markerFilterControl(onChange) {
  *         range, end – x-Achse = gewählter Zeitraum bis jetzt (sonst: so weit die Daten reichen),
  *         robust (Standard: an) – Ausreißer abschneiden, scale: "linear" | "log",
  *         bands: [{from, to, tone: "warn"|"crit"|"good", label}] – Schwellen, nur wenn im Bild,
- *         events – eigene Marker (Standard: die der Seite, setChartMarkers), false = keine }
+ *         events – eigene Marker (Standard: die der Seite, setChartMarkers), false = keine,
+ *         emptyLabel – Legendenzusatz für Serien ohne einen Messwert im Zeitraum (sonst kein Zusatz) }
  */
 export function lineChart(container, opts) {
   const height = opts.height || 220;
@@ -614,11 +615,15 @@ export function lineChart(container, opts) {
     for (const series of opts.series) {
       const { color, dashed } = seriesColor(series, slots);
       const off = hidden.has(series.id);
+      // Serie ohne einen einzigen Messwert im Zeitraum: keine Linie – die Legende sagt warum (emptyLabel).
+      const empty = Boolean(opts.emptyLabel) && !series.points.some((p) => usable(p[1]));
       legend.append(el("button", {
-        type: "button", class: `legend-item${off ? " is-off" : ""}`, "data-focus-key": `legend:${key}:${series.id}`,
+        type: "button", class: `legend-item${off ? " is-off" : ""}${empty ? " is-empty" : ""}`, "data-focus-key": `legend:${key}:${series.id}`,
+        "data-empty": empty ? "true" : null,
         "aria-pressed": off ? "false" : "true", title: off ? "einblenden" : "ausblenden",
         onclick: () => opts.onToggle && opts.onToggle(series.id),
-      }, el("span", { class: `swatch${dashed ? " dashed" : ""}`, style: `--c:${color}` }), series.label));
+      }, el("span", { class: `swatch${dashed ? " dashed" : ""}`, style: `--c:${color}` }),
+      empty ? el("span", {}, series.label, el("span", { class: "legend-note", text: ` · ${opts.emptyLabel}` })) : series.label));
     }
     container.append(legend);
   }

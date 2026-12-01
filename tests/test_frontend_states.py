@@ -122,6 +122,27 @@ console.log(JSON.stringify({{
         for word in ("Update-Hinweise", "Release-Notizen", "vor-update-unbekannt-", "90 Tage"):
             self.assertIn(word, out["page"])
 
+    def test_versionshinweis_titel_und_text_getrennt(self):
+        out = self.run_js(f"""
+const ov = await import({mod("pages/overview.js")});
+const i18n = await import({mod("i18n.js")});
+const cat = (lang) => JSON.parse(JSON.stringify({{ de: {json.dumps(json.loads((JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")))},
+  en: {json.dumps(json.loads((JS.parent / "i18n" / "en.json").read_text(encoding="utf-8")))} }}));
+const res = {{}};
+for (const lang of ["de", "en"]) {{
+  i18n._setCatalogs(cat(), lang);
+  res[lang] = {{ down: text(ov.versionNote(ctx(), {{ from: "1.13.0", to: "1.12.1", direction: "down", previous_backup: null }})),
+    up: text(ov.versionNote(ctx(), {{ from: "1.12.1", to: "1.13.0", direction: "up" }})) }};
+}}
+console.log(JSON.stringify(res));
+""")
+        self.assertIn("Ältere Version gestartet: 1.12.1 – Diese Version ist älter als die zuletzt gelaufene Version 1.13.0.",
+                      out["de"]["down"])
+        self.assertNotIn("1.12.1 1.12.1", out["de"]["down"])
+        self.assertIn("Was ist neu in 1.13.0 – ntp-gui läuft jetzt mit 1.13.0 (vorher 1.12.1).", out["de"]["up"])
+        self.assertIn("Older version started: 1.12.1 – This version is older than", out["en"]["down"])
+        self.assertNotIn("1.12.1 1.12.1", out["en"]["down"])
+
     # --- F2 ---------------------------------------------------------------------------------
     def test_stale_text_names_the_time(self):
         out = self.run_js(f"""

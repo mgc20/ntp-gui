@@ -421,5 +421,27 @@ console.log(JSON.stringify(ends));
         self.assertNotIn("bis ", by["a"]["text"])
 
 
+    def test_legende_nennt_serie_ohne_messung(self):
+        out = self.run_js(r"""
+const ch = await import(JS + "/charts.js");
+const t = (i) => 1_800_000_000 + i * 10;
+const live = { id: "a", label: "a", points: Array.from({ length: 60 }, (_, i) => [t(i), 1e-4]) };
+const none = { id: "b", label: "b", points: Array.from({ length: 60 }, (_, i) => [t(i), null]) };
+const legend = (opts) => { const host = document.createElement("div");
+  ch.lineChart(host, { series: [live, none], events: false, ...opts });
+  return byClass(host, "legend-item").map((n) => ({ text: n.textContent,
+    empty: String(n.attrs?.class || "").includes("is-empty") })); };
+console.log(JSON.stringify({ with: legend({ emptyLabel: "keine Messung im Zeitraum" }), without: legend({}) }));
+""")
+        by = {e["text"][:1]: e for e in out["with"]}
+        self.assertFalse(by["a"]["empty"], out)
+        self.assertNotIn("keine Messung", by["a"]["text"])
+        self.assertTrue(by["b"]["empty"], out)
+        self.assertIn("keine Messung im Zeitraum", by["b"]["text"])
+        # Ohne emptyLabel (andere Diagramme) bleibt die Legende wie bisher.
+        self.assertEqual([e["text"] for e in out["without"]], ["a", "b"])
+        self.assertFalse(any(e["empty"] for e in out["without"]))
+
+
 if __name__ == "__main__":
     unittest.main()

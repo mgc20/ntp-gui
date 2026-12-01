@@ -19,6 +19,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -454,6 +455,50 @@ class SchutzTest(DataDirCase):
         self.addCleanup(shutil.rmtree, target, True)
         os.symlink(target, os.path.join(backup.backup_dir(), "vor-update-1.12.1-20261130-120000"))
         self.assertEqual(self.update_backups(), [])
+
+    def test_datenbank_als_link_wird_nicht_kopiert(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other, True)
+        real = os.path.join(other, "fremd.db")
+        sqlite3.connect(real).close()
+        store.close_all()
+        if os.path.lexists(store.path()):
+            os.unlink(store.path())
+        os.symlink(real, store.path())
+        with self.assertRaises(OSError):
+            backup._copy_db(store.path(), os.path.join(self.tmp, "kopie.db"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "kopie.db")))
+        self.assertIsNone(versionwatch._open_ro())
+        self.assertFalse(backup.regular_file(os.path.join(self.tmp, "gibt-es-nicht")))
+
+    def test_beschreibbarer_ausweichpfad_nur_bei_wal_ohne_shm(self):
+        self.install("1.12.1")
+        db = store.path()
+        real_connect = sqlite3.connect
+
+        def ro_fails(target, *args, **kwargs):
+            if "mode=ro" in str(target):
+                raise sqlite3.OperationalError("unable to open database file")
+            return real_connect(target, *args, **kwargs)
+
+        dest = os.path.join(self.tmp, "kopie.db")
+        with mock.patch.object(backup.sqlite3, "connect", side_effect=ro_fails):
+            with self.assertRaises(sqlite3.Error):
+                backup._copy_db(db, dest)
+            self.assertFalse(os.path.exists(db + "-shm"))
+            with open(db + "-wal", "wb"):
+                pass
+            self.assertTrue(backup._copy_db(db, dest))
+        self.assertEqual(stat.S_IMODE(os.stat(dest).st_mode), 0o600)
+
+    def test_hilfe_zu_schluesseln_nennt_alte_werte_in_den_ordnern(self):
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "app" / "static" / "js" / "help-api.js").read_text(encoding="utf-8")
+        self.assertIn("`vor-update-…`", text)
+        self.assertIn("Sicherung vor einem Update", text)
+        script = (root / "tests" / "container-test.sh").read_text(encoding="utf-8")
+        self.assertIn("NTPGUI_VERSION=\"$version\"", script)
+        self.assertIn("BACKUP_BEFORE_UPDATE=false", script)
 
     def test_scope_der_quittung(self):
         self.assertEqual(apiv1.required_scope("POST", "/api/version/notice"), "admin")

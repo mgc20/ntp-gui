@@ -249,6 +249,7 @@ export function render(ctx) {
       ariaLabel: "Offset je Quelle",
       onToggle: (id) => { if (hidden.has(id)) hidden.delete(id); else hidden.add(id); ctx.rerender(); },
       emptyText: "Noch zu wenige Messwerte – der Verlauf füllt sich alle paar Sekunden",
+      emptyLabel: tr("pages.sources.no_measurement"),
     }),
   });
 

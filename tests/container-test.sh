@@ -18,6 +18,7 @@
 # GPS-Sperre und Holdover-Test per chronyc selectopts (setzen, Neustart von chronyd, zurückstellen).
 # HTTPS per Caddy-Beispiel aus docs/integrationen/https.md (eigener Stack): gültiges Compose,
 # Dashboard nur noch über HTTPS, X-Forwarded-For vom Proxy. Ab 1.5.1: /clock über jeden Namen.
+# Ab 1.13: Sicherung vor einem Update (zwei Versionen nacheinander auf demselben Volume).
 set -uo pipefail
 
 IMAGE="${1:-ntp-gui:test}"
@@ -34,9 +35,9 @@ cleanup() {
   docker rm -f "${PREFIX}-k" "${PREFIX}-l" "${PREFIX}-m" "${PREFIX}-n" "${PREFIX}-o" >/dev/null 2>&1
   docker rm -f "${PREFIX}-p" "${PREFIX}-q" "${PREFIX}-r" "${PREFIX}-s" "${PREFIX}-t" >/dev/null 2>&1
   docker rm -f "${PREFIX}-u" "${PREFIX}-w" "${PREFIX}-x" "${PREFIX}-pw" "${PREFIX}-cm" "${PREFIX}-ntp" >/dev/null 2>&1
-  docker rm -f "${PREFIX}-st" >/dev/null 2>&1
+  docker rm -f "${PREFIX}-st" "${PREFIX}-v" >/dev/null 2>&1
   docker network rm "${PREFIX}-net" "${PREFIX}-net2" >/dev/null 2>&1
-  docker volume rm "${PREFIX}-data" "${PREFIX}-hist" >/dev/null 2>&1
+  docker volume rm "${PREFIX}-data" "${PREFIX}-hist" "${PREFIX}-upd" >/dev/null 2>&1
   if [[ -n "${VPS_DIR:-}" ]]; then
     docker compose -p "${PREFIX}-vps" -f "${VPS_DIR}/vps.yml" -f "${VPS_DIR}/override.yml" down -v >/dev/null 2>&1
     rm -rf "$VPS_DIR"
@@ -641,6 +642,51 @@ check "Übernommene Einstellungen bleiben lesbar" "IT-Uhr" \
   "$(curl -s --max-time 10 http://127.0.0.1:18084/api/settings | python3 -c "import json,sys; d=json.load(sys.stdin); print(next(f['value'] for f in d['fields'] if f.get('key') == 'web_title'))" 2>/dev/null)"
 check "WEB_READONLY sperrt Änderungen" 403 "$(post -H 'Content-Type: application/json' -H 'X-NTP-GUI: 1' -d '{"changes":{"web_title":"x"}}' http://127.0.0.1:18084/api/settings)"
 docker rm -f "${PREFIX}-f" >/dev/null 2>&1
+
+echo
+echo "6a) Sicherung vor einem Update (1.13): zwei Versionen nacheinander auf demselben Volume"
+# Erst 1.12.1, dann 1.13.0 (NTPGUI_VERSION), dann 1.13.1 mit BACKUP_BEFORE_UPDATE=false. Geprüft: Ordner
+# sicherungen/vor-update-1.12.1-… mit Besitzer ntpgui und Rechten 0700/0600, kein Download, ui.version_change.
+docker volume create "${PREFIX}-upd" >/dev/null
+upd_run() { # upd_run <Version> [weitere docker-Optionen …]
+  local version="$1"; shift
+  docker rm -f "${PREFIX}-v" >/dev/null 2>&1
+  docker run -d --name "${PREFIX}-v" -p 18100:8080 -v "${PREFIX}-upd:/var/lib/chrony" -e NTPGUI_VERSION="$version" \
+    -e NTP_PORT=10151 -e NTP_POOLS="" -e NTP_SERVERS="" "$@" "$IMAGE" >/dev/null
+  wait_for_health http://127.0.0.1:18100/healthz 90 || true
+}
+upd_change() { # Felder aus ui.version_change, durch Leerzeichen getrennt
+  curl -s --max-time 10 http://127.0.0.1:18100/api/status | python3 -c "
+import json, sys
+c = (json.load(sys.stdin).get('ui') or {}).get('version_change') or {}
+print(c.get('from'), c.get('to'), c.get('direction'), bool(c.get('backup')), c.get('backup_disabled'))" 2>/dev/null
+}
+upd_dirs() { docker exec "${PREFIX}-v" sh -c 'ls -1d /var/lib/chrony/ntp-gui/sicherungen/vor-update-* 2>/dev/null'; }
+upd_run 1.12.1
+curl -s -o /dev/null --max-time 10 -X POST -H 'Content-Type: application/json' -H 'X-NTP-GUI: 1' \
+  -d '{"changes":{"web_title":"Update-Uhr"}}' http://127.0.0.1:18100/api/settings
+check "Erster Start: kein Ordner vor einem Update" "" "$(upd_dirs)"
+upd_run 1.13.0
+UPD_LOG="$(docker logs "${PREFIX}-v" 2>&1)"
+contains "Log meldet die Sicherung vor dem Update" "$UPD_LOG" "Versionswechsel 1.12.1 → 1.13.0: Einstellungen und Datenbank gesichert in sicherungen/vor-update-1.12.1-"
+UPD_DIR="$(upd_dirs)"
+check "Genau ein Ordner vor-update-1.12.1-…" 1 "$(grep -c 'vor-update-1.12.1-' <<<"$UPD_DIR")"
+UPD_NAME="$(basename "$(head -n 1 <<<"$UPD_DIR")")"
+check "Ordner gehört ntpgui, nur für ihn (0700)" "ntpgui 700" "$(docker exec "${PREFIX}-v" stat -c '%U %a' "/var/lib/chrony/ntp-gui/sicherungen/$UPD_NAME" 2>/dev/null)"
+check "Dateien darin gehören ntpgui, nur für ihn (0600)" "ntpgui 600|ntpgui 600|ntpgui 600" \
+  "$(docker exec "${PREFIX}-v" sh -c "stat -c '%U %a' /var/lib/chrony/ntp-gui/sicherungen/$UPD_NAME/*" 2>/dev/null | paste -sd'|')"
+contains "Kopie enthält settings.json und ntp-gui.db" \
+  "$(docker exec "${PREFIX}-v" ls "/var/lib/chrony/ntp-gui/sicherungen/$UPD_NAME" 2>/dev/null | paste -sd' ')" "ntp-gui.db reihenfolge.txt settings.json"
+check "Ordner vor einem Update nicht herunterladbar" 404 "$(http "http://127.0.0.1:18100/api/backup?name=$UPD_NAME")"
+contains "Sicherungsliste führt ihn ohne Download" \
+  "$(curl -s --max-time 10 http://127.0.0.1:18100/api/backup/list | python3 -c "
+import json, sys
+print([(b['kind'], b['download']) for b in json.load(sys.stdin)['backups'] if b['name'] == sys.argv[1]])" "$UPD_NAME" 2>/dev/null)" "[('update', False)]"
+check "ui.version_change nach dem Update" "1.12.1 1.13.0 up True False" "$(upd_change)"
+upd_run 1.13.1 -e BACKUP_BEFORE_UPDATE=false
+check "BACKUP_BEFORE_UPDATE=false: Hinweis nennt das Abschalten" "1.13.0 1.13.1 up False True" "$(upd_change)"
+check "BACKUP_BEFORE_UPDATE=false: kein weiterer Ordner" "$UPD_DIR" "$(upd_dirs)"
+docker rm -f "${PREFIX}-v" >/dev/null 2>&1
 
 echo
 echo "6b) Ohne CAP_KILL: Warnung beim Start, Speichern hängt nicht, nichts wird halb gestoppt (1.9)"

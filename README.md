@@ -86,7 +86,9 @@ Die Statuspille oben rechts zeigt auf jeder Breite dasselbe Urteil wie das Statu
 im Tooltip und, zusammen mit der Zahl der Hinweise, im Text für Screenreader. Eine Zeitquelle ohne Messung
 („Letzte 8“ leer, nicht erreichbar) zeigt bei Offset und Unsicherheit „–“ statt „0 s“, und ihre Linie in
 „Offset je Quelle“ reißt ab dem Ausfall ab; ihre Endbeschriftung steht abgeschwächt mit „bis hh:mm“ da, und
-der Tooltip nennt sie danach mit „–“. Der Verlauf merkt sich solche Punkte (Feld `n` je Quelle), damit sie auch
+der Tooltip nennt sie danach mit „–“. Hatte sie im gewählten Zeitraum gar keine Messung, steht ihr Eintrag
+in der Legende gestrichelt mit „keine Messung im Zeitraum“ da. Die GPS-Seite zeigt für den GPS-Refclock ohne
+Messung ebenso „–“ bei Offset und Jitter. Der Verlauf merkt sich solche Punkte (Feld `n` je Quelle), damit sie auch
 in verdichteten Zeiträumen (6 h und länger) nicht in den Mittelwert eingehen; ein Fenster ganz ohne Messung hat
 den Offset `null`. API und Prometheus-Metriken geben weiter aus, was chrony meldet.
 

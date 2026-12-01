@@ -511,6 +511,8 @@ td .badge { margin-left: 6px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; color: var(--ink-2);
   background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: 999px; padding: 3px 10px; cursor: pointer; }
 .legend-item.is-off { opacity: .45; text-decoration: line-through; }
+.legend-item.is-empty { border-style: dashed; }
+.legend-note { color: var(--ink-muted); }
 .swatch { width: 12px; height: 4px; border-radius: 2px; background: var(--c); display: inline-block; flex: none; }
 .swatch.dashed { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 6px); }
 .tooltip { position: absolute; top: 8px; pointer-events: none; background: color-mix(in srgb, var(--surface) 92%, transparent);

@@ -854,16 +854,34 @@ def _copy_regular(source: str, dest: str) -> bool:
     return True
 
 
+def regular_file(path: str) -> bool:
+    """True für eine reguläre Datei, False, wenn es nichts gibt; wirft bei einem Link oder etwas anderem
+    (wie O_NOFOLLOW in _copy_regular: einem Link wird nicht gefolgt)."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    if stat.S_ISLNK(mode):
+        raise OSError(errno.ELOOP, "Link statt Datei")
+    if not stat.S_ISREG(mode):
+        raise OSError(errno.EINVAL, "keine reguläre Datei")
+    return True
+
+
 def _copy_db(source: str, dest: str) -> bool:
-    """Datenbank über die Backup-API kopieren (liest nur). False, wenn es keine gibt."""
-    if not os.path.isfile(source):
+    """Datenbank über die Backup-API kopieren (liest nur). False, wenn es keine gibt; wirft bei einem Link."""
+    if not regular_file(source):
         return False
     try:
         src = sqlite3.connect(f"file:{urllib.parse.quote(source)}?mode=ro", uri=True, timeout=10.0)
         src.execute("SELECT count(*) FROM sqlite_master").fetchone()
     except sqlite3.Error:
-        # Ohne -shm und ohne Schreibrecht lässt sich eine WAL-Datenbank nicht nur lesend öffnen.
-        src = sqlite3.connect(source, timeout=10.0)
+        # Einziger bekannter Fall: WAL-Datenbank mit -wal, aber ohne -shm (nach einem harten Abbruch). Die lässt
+        # sich nicht nur lesend öffnen; sqlite muss -shm anlegen. Das Datenverzeichnis gehört dem Webdienst
+        # (ohne root), und die Migration direkt danach öffnet die Datei ohnehin beschreibbar. Sonst: Fehler.
+        if not (regular_file(source + "-wal") and not os.path.lexists(source + "-shm")):
+            raise
+        src = sqlite3.connect(f"file:{urllib.parse.quote(source)}", uri=True, timeout=10.0)
     try:
         dst = sqlite3.connect(dest)
         try:

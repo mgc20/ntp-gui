@@ -638,12 +638,13 @@ export function versionNote(ctx, note) {
   if (note.backup_error) parts.push(tr("update_note.backup_failed", { error: note.backup_error }));
   else if (note.backup_disabled) parts.push(tr("update_note.backup_disabled"));
   else if (note.backup && !down) parts.push(tr("update_note.backup", { name: note.backup, keep: note.keep ?? 3 }));
+  // Titel und Text mit Gedankenstrich trennen: Der Titel endet mit der Version, sonst lese sich „1.12.1 1.12.1 …“.
   const title = down ? tr("update_note.title_down", { to: note.to }) : tr("update_note.title_up", { to: note.to });
   return el("section", { class: "card setup-note update-note", "data-level": warn ? "warn" : "info", "aria-label": title,
     role: down ? "alert" : null },
   el("p", { class: "setup-note-text" },
     down ? el("span", { class: "update-note-mark", "aria-hidden": "true", text: "⚠ " }) : null,
-    el("strong", { text: title }), " ", el("span", { text: parts.join(" ") }), " ",
+    el("strong", { text: title }), " – ", el("span", { text: parts.join(" ") }), " ",
     el("a", { href: down ? "#/hilfe/update/update_downgrade" : "#/hilfe/update/update_whatsnew",
       text: tr(down ? "update_note.open_down" : "update_note.open") }),
     note.backup || note.previous_backup || note.backup_error ? [" · ",

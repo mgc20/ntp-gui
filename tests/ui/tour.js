@@ -26,7 +26,7 @@
 //
 // Dazu die Clients (clientsChecks: Karten bei 390 px, Name direkt bearbeiten mit Enter/Esc) und die sichtbare
 // Wortzahl je Seite (wordCounts, Ausgabe „words“; TOUR_WORDS_ONLY=1 misst nur sie). Dazu pagesChecks mit erfundenen
-// Antworten: Clients mit Messwert (Zellen, ⓘ auf dem Handy) und Rohdaten der Ereignisse (TOUR_PAGES_ONLY=1). Dazu die
+// Antworten: Clients mit Messwert (Zellen, ⓘ auf dem Handy) und Rohdaten der Ereignisse sowie (1.13) Versionshinweis, „vor-update-…“-Eintrag und Zeile „Zertifikatskette“ (TOUR_PAGES_ONLY=1). Dazu die
 // Uhr-Werkstatt (clockChecks, TOUR_CLOCK_ONLY=1): jedes /clock-Design mit fester Serverzeit bei 390 und 1440 px, auch im
 // Rotlicht-Modus, dazu Kiosk, E-Ink, zweite Zeitzone und unzulässige Parameter ohne Überbreite; E-Ink ohne Änderungen
 // zwischen den Minuten, Leiste bleibt bei offenem Ton-Panel, #tone-status nicht im Sekundentakt (clockQuietChecks);
@@ -708,6 +708,115 @@ async function pagesChecks(browser) {
     if (!after.open || !after.focus) found.push(`Diagnose: Rohdaten nach dem Neuladen ${JSON.stringify(after)}`);
   }
   await ctx.close();
+  const release = await releaseNoteChecks(browser);
+  found.push(...release.found);
+  lines.push(...release.lines);
+  return { found, lines };
+}
+
+// 1.13 (Teil von pagesChecks): Hinweis zum Versionswechsel auf der Übersicht (Update, Downgrade, Sicherung
+// fehlgeschlagen), Eintrag „vor-update-…“ in System → Einstellungen → Sichern (Name ohne Download-Link) und Zeile
+// „Zertifikatskette“ des eigenen NTS-Servers auf „Zeitquellen“ – mit erfundenen Antworten bei 390 und 1440 px.
+// Geprüft: keine Überbreite, keine Konsolenfehler, ✕ mindestens 24 px, Titel und Text getrennt, Hilfelink landet
+// auf update_whatsnew bzw. update_downgrade. Dazu: Legendeneintrag ohne Messung im Zeitraum nennt das.
+async function releaseNoteChecks(browser) {
+  const found = [];
+  const lines = [];
+  const notes = {
+    up: { from: "1.12.1", to: "1.13.0", direction: "up", backup: "vor-update-1.12.1-20261201-101500", backup_error: null,
+      backup_disabled: false, keep: 3, previous_backup: null },
+    down: { from: "1.13.0", to: "1.12.1", direction: "down", backup: null, backup_error: null, backup_disabled: false, keep: 3,
+      previous_backup: "vor-update-1.12.1-20261130-120000" },
+    upfail: { from: "1.12.1", to: "1.13.0", direction: "up", backup: null, backup_error: "Datenträger voll", backup_disabled: false,
+      keep: 3, previous_backup: null },
+  };
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    for (const variant of Object.keys(notes)) {
+      const ctx = await browser.newContext({ viewport: { width, height } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("ntp-gui-setup-opened", "true"); } catch { /* egal */ } });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(String(e)));
+      page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
+      await page.route("**/api/status*", async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        const now = body.system?.time || Math.floor(Date.now() / 1000);
+        body.ui = { ...(body.ui || {}), version_change: notes[variant] };
+        body.nts_server = { ...(body.nts_server || {}), enabled: true, cert: "/etc/ntp-gui/nts/fullchain.pem",
+          key: "/etc/ntp-gui/nts/privkey.pem", cert_exists: true, cert_readable: true, key_exists: true, key_readable: true,
+          not_after: now + 18 * 86400, not_before: now - 72 * 86400, days_left: 18, warn_days: 21, subject: "zeit.example.org",
+          names: ["zeit.example.org"], cert_issuer: "Beispiel-CA", cert_self_signed: false, cert_chain_missing: true,
+          cert_pem_blocks: 1, name: "zeit.example.org", name_matches_cert: true };
+        await route.fulfill({ response, json: body });
+      });
+      await page.route("**/api/backup/list*", (route) => route.fulfill({ json: { backups: [
+        { name: "vor-update-1.12.1-20261201-101500", size: 5242880, t: Date.now() / 1000 - 3600, kind: "update", from_version: "1.12.1", download: false },
+        { name: "nachts-20261201-030000.ntpgui-backup", size: 120000, t: Date.now() / 1000 - 40000, kind: "nightly", download: true },
+      ], nightly: true, keep_nightly: 7, keep_auto: 3, keep_update: 3 } }));
+      const tag = `release ${width} ${variant}`;
+      const overflow = async (where) => {
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (over > 0) found.push(`${tag} ${where}: ${over} px Überbreite`);
+      };
+      await page.goto(`${BASE}/#/`, { waitUntil: "load" });
+      await page.waitForSelector(".update-note", { timeout: 15000 }).catch(() => null);
+      await overflow("Übersicht");
+      const note = page.locator(".update-note");
+      if (!(await note.count())) {
+        found.push(`${tag}: kein Hinweis zum Versionswechsel`);
+      } else {
+        const info = await note.evaluate((n) => {
+          const b = n.querySelector("button").getBoundingClientRect();
+          return { text: n.innerText.replace(/\s+/g, " "), level: n.dataset.level, bw: b.width, bh: b.height,
+            links: [...n.querySelectorAll("a")].map((a) => a.getAttribute("href")) };
+        });
+        lines.push(`${tag}: level=${info.level} ✕=${Math.round(info.bw)}x${Math.round(info.bh)} links=${info.links.join(",")}`);
+        if (info.bw < 24 || info.bh < 24) found.push(`${tag}: ✕ nur ${info.bw}x${info.bh} px`);
+        const v = notes[variant];
+        if (/(\d+\.\d+\.\d+) \1/.test(info.text)) found.push(`${tag}: Titel und Text ohne Trennung „${info.text.slice(0, 80)}“`);
+        if (variant === "down" && (info.level !== "warn" || !info.text.includes(v.previous_backup))) found.push(`${tag}: Downgrade-Warnung „${info.text.slice(0, 120)}“`);
+        if (variant === "up" && !info.text.includes(v.backup)) found.push(`${tag}: Name der Sicherung fehlt`);
+        if (variant === "upfail" && (info.level !== "warn" || !info.text.includes(v.backup_error))) found.push(`${tag}: Fehler der Sicherung nicht genannt`);
+        if (SHOTS) { await note.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/release_${width}_${variant}.png` }); }
+        await note.locator("a").first().click();
+        await page.waitForTimeout(1200);
+        const want = variant === "down" ? "update_downgrade" : "update_whatsnew";
+        const hash = await page.evaluate(() => location.hash);
+        if (!hash.includes(want)) found.push(`${tag}: Hilfelink landet auf „${hash}“ statt ${want}`);
+        await overflow("Hilfe");
+      }
+      if (variant === "up") {
+        await page.goto(`${BASE}/#/system/einstellungen?s=sichern`, { waitUntil: "load" });
+        await page.waitForSelector(".backup-list li", { timeout: 15000 }).catch(() => null);
+        await overflow("Sichern");
+        const entry = await page.evaluate(() => {
+          const li = [...document.querySelectorAll(".backup-list li")].find((x) => x.textContent.includes("vor-update-"));
+          return li ? { code: Boolean(li.querySelector("code")), links: [...li.querySelectorAll("a")].map((a) => a.getAttribute("href") || ""),
+            info: Boolean(li.querySelector("button.info")) } : null;
+        });
+        lines.push(`${tag} Sichern: ${JSON.stringify(entry)}`);
+        if (!entry) found.push(`${tag}: Eintrag „vor-update-…“ fehlt in der Sicherungsliste`);
+        else if (!entry.code || entry.links.some((h) => h.includes("/api/backup")) || !entry.info) found.push(`${tag}: Eintrag „vor-update-…“ ${JSON.stringify(entry)}`);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/release_${width}_sichern.png`, fullPage: true });
+        await page.goto(`${BASE}/#/quellen`, { waitUntil: "load" });
+        await page.waitForTimeout(2500);
+        await overflow("Zeitquellen");
+        const chain = await page.evaluate(() => {
+          const text = document.querySelector("#main")?.innerText || "";
+          const m = text.match(/Zertifikatskette\s*[\s\S]{0,80}/);
+          const empty = [...document.querySelectorAll("#main .legend-item.is-empty")].map((b) => b.textContent);
+          return { row: m ? m[0].replace(/\s+/g, " ") : null, empty };
+        });
+        lines.push(`${tag} Zeitquellen: ${JSON.stringify(chain)}`);
+        if (!chain.row || !chain.row.includes("Zwischenzertifikat fehlt")) found.push(`${tag}: Zeile „Zertifikatskette“ fehlt oder warnt nicht (${chain.row})`);
+        for (const item of chain.empty) if (!item.includes("keine Messung im Zeitraum")) found.push(`${tag}: Legende ohne Messung „${item}“`);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/release_${width}_quellen.png`, fullPage: true });
+      }
+      if (errs.length) found.push(`${tag}: Konsole ${errs.slice(0, 3).join(" | ")}`);
+      await ctx.close();
+    }
+  }
   return { found, lines };
 }
 
@@ -5366,14 +5475,38 @@ async function tabStateChecks(browser) {
     const titled = (x) => (x.badge ? x.title.startsWith(`(${x.badge}) Übersicht · `) : /^Übersicht · /.test(x.title));
     const expect = { ok: (x) => x.tone === "good" && !x.badge && titled(x), warn: (x) => x.tone === "warn" && x.badge > 0 && titled(x),
       crit: (x) => x.tone === "crit" && x.badge > 0 && titled(x) };
+    // Hinweise mit warn/crit laut Server (key: Titel) – nennt die Ursache, wenn ein Zustand nicht passt.
+    const serverWarnings = async () => {
+      try {
+        const status = await (await fetch(`${base}/api/status`)).json();
+        return (status.insights || []).filter((i) => i.level === "warn" || i.level === "crit").map((i) => `${i.key || "?"}: ${i.title}`);
+      } catch (err) { return [`/api/status nicht lesbar (${err.message})`]; }
+    };
+    // „ok“ ist nur grün, wenn der Rechner selbst nichts meldet (z. B. Datenträger fast voll, Last). Meldet der Server im
+    // Zustand ok trotzdem warn/crit, ist das Umgebung, nicht Code: dann muss der Tab genau das zeigen (Zahl = Hinweise
+    // des Servers, Ton warn/crit), und die Prüfungen, die ein grünes ok brauchen, entfallen – mit Ursache in den lines.
+    let okFromHost = null;
     for (const word of ["ok", "warn", "crit"]) {
       setFake(word);
-      const got = await until((x) => expect[word](x) && x.href !== staticHref && x.href !== seen.ok?.href
+      const greenOk = seen.ok && !okFromHost;
+      let got = await until((x) => expect[word](x) && x.href !== staticHref && (!greenOk || x.href !== seen.ok.href)
         && (word !== "crit" || x.href !== seen.warn?.href), 20000);
+      if (word === "ok" && got.timeout) {
+        const extra = await serverWarnings();
+        if (extra.length) {
+          got = await until((x) => (x.tone === "warn" || x.tone === "crit") && x.badge === extra.length && titled(x), 10000);
+          okFromHost = extra;
+          lines.push(`tabstate ok: Server meldet ohne Zutun des Tests ${extra.length} Hinweis(e) – ${extra.join("; ")}; `
+            + "Prüfungen für ein grünes ok übersprungen");
+        }
+      }
       seen[word] = got;
       lines.push(`tabstate ${word}: title=${got.title} href=${(got.href || "").slice(0, 40)}…${got.timeout ? " (Zeitüberschreitung)" : ""}`);
-      if (got.timeout) found.push(`Tab-Zustand ${word}: Titel „${got.title}“ oder Symbol passt nicht`);
-      if (word === "ok" && /^\(/.test(got.title)) found.push(`Tab-Zustand ok: Zähler im Titel „${got.title}“`);
+      if (got.timeout) {
+        found.push(`Tab-Zustand ${word}: Titel „${got.title}“ oder Symbol passt nicht`);
+        lines.push(`tabstate ${word}: Hinweise des Servers mit warn/crit: ${(await serverWarnings()).join("; ") || "keine"}`);
+      }
+      if (word === "ok" && !okFromHost && /^\(/.test(got.title)) found.push(`Tab-Zustand ok: Zähler im Titel „${got.title}“`);
     }
     // Kurzer Abbruch: Server weg, bis genau eine Statusabfrage scheitert, dann sofort wieder da.
     setFake("warn");
@@ -5401,8 +5534,9 @@ async function tabStateChecks(browser) {
     lines.push(`tabstate offline nach ${after} s: title=${offline.title}`);
     if (offline.timeout) found.push(`Tab-Zustand offline: Titel „${offline.title}“`);
     if (after < 9) found.push(`Tab-Zustand offline schon nach ${after} s (Entprellung)`);
-    const hrefs = ["ok", "warn", "crit", "offline"].map((k) => seen[k]?.href);
-    if (new Set(hrefs).size !== 4 || hrefs.includes(staticHref)) found.push("Tab-Zustand: keine vier verschiedenen Symbole");
+    const kinds = okFromHost ? ["warn", "crit", "offline"] : ["ok", "warn", "crit", "offline"];
+    const hrefs = kinds.map((k) => seen[k]?.href);
+    if (new Set(hrefs).size !== kinds.length || hrefs.includes(staticHref)) found.push(`Tab-Zustand: keine ${kinds.length} verschiedenen Symbole`);
     if (hrefs.some((h) => !/^data:image\/svg\+xml,/.test(h || ""))) found.push("Tab-Zustand: Symbol ist kein data:-SVG");
     // Wieder da: zurück zu warn.
     await start();

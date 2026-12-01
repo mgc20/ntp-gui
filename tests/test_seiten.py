@@ -351,6 +351,40 @@ console.log(JSON.stringify({{ cells,
         out = self.render_sources()
         self.assertEqual(out["history"], [None, None, 0.001, 0.0, None, 0.002, None, None])
 
+    def render_gps(self, source):
+        return self.run_js(f"""
+const gps = await import({mod("pages/gps.js")});
+const status = {{ system: {{ time: 1783000100 }}, config: {{ gps_refid: "GPS", gps_select: "auto" }},
+  gps: {{ enabled: true, running: true, has_fix: true, mode_label: "3D", satellites_used: 8, satellites_seen: 12 }},
+  sources: [{json.dumps(source)}] }};
+const nodes = gps.render(ctx({{ status, history: [] }}));
+const all = text(nodes);
+const after = (label) => {{ const m = all.match(new RegExp(label + "i([^A-ZÄÖÜ]*)")); return m ? m[1] : null; }};
+console.log(JSON.stringify({{ all, offset: after("Offset der letzten Messung"), jitter: after("Jitter") }}));
+""")
+
+    def test_gps_ohne_messung_wie_zeitquellen(self):
+        none = {"name": "GPS", "state": "?", "mode": "#", "reach": 0, "offset": 0.0, "error": 0.0,
+                "std_dev": 0.0, "samples": 0, "last_rx": 0}
+        out = self.render_gps(none)
+        self.assertIn("keine Daten", out["all"])
+        self.assertIn("Offset –", out["all"])                 # Kachel „In chrony“
+        self.assertNotRegex(out["all"], r"Offset [+−-]?0 ns")
+        self.assertEqual(out["offset"], "–", out)
+        self.assertEqual(out["jitter"], "–", out)
+        live = dict(none, state="*", reach=255, samples=8, offset=2.5e-7, std_dev=1e-7)
+        out = self.render_gps(live)
+        self.assertNotIn("Offset –", out["all"])
+        self.assertNotEqual(out["offset"], "–", out)
+        self.assertNotEqual(out["jitter"], "–", out)
+
+    def test_legende_offset_je_quelle_nennt_fehlende_messung(self):
+        source = (JS / "pages" / "sources.js").read_text(encoding="utf-8")
+        self.assertIn('emptyLabel: tr("pages.sources.no_measurement")', source)
+        for lang in ("de", "en"):
+            catalog = json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+            self.assertTrue(catalog["pages"]["sources"]["no_measurement"])
+
     def test_diagramm_luecke_je_serie(self):
         charts = (JS / "charts.js").read_text(encoding="utf-8")
         self.assertIn("const own = findGaps(", charts)

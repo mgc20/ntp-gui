@@ -160,7 +160,11 @@ def _write(state: dict) -> bool:
 
 def _open_ro() -> sqlite3.Connection | None:
     db = store.path()
-    if not os.path.isfile(db):
+    try:
+        # Kein Link, keine Gerätedatei – wie bei der Sicherung vor dem Update (backup.regular_file).
+        if not backup.regular_file(db):
+            return None
+    except OSError:
         return None
     try:
         conn = sqlite3.connect(f"file:{urllib.parse.quote(db)}?mode=ro", uri=True, timeout=2.0)
