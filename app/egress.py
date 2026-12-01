@@ -60,7 +60,8 @@ from typing import Any
 # (HEARTBEAT_FIELDS), nur der Zustand „gut/kritisch“ steckt in der Form der Adresse (heartbeat_request).
 # "federation" (Verbund eigener Instanzen, 1.14) schickt ebenfalls nichts: GET /api/v1/summary an eine
 # selbst eingetragene eigene Instanz, leere Feldliste (FEDERATION_FIELDS), nur der Schlüssel der
-# Gegenstelle im Authorization-Kopf (federation_request).
+# Gegenstelle im Authorization-Kopf (federation_request). Dazu im selben Takt die Gegenmessung: genau ein
+# NTP-Paket an Port 123 derselben Gegenstelle, nur im eigenen Netz, ohne Nutzdaten (federation_ntp_target).
 PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation")
 
 PUBLIC_IP = "<öffentliche-IP>"
@@ -2850,3 +2851,26 @@ def federation_request(base_url: str, key: str, fields: dict | None = None,
     path = parts.path.rstrip("/") + FEDERATION_PATH
     url = urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc, path, "", ""))
     return url, {**headers, "Authorization": f"Bearer {key}"}
+
+
+FEDERATION_NTP_PORT = 123
+
+
+def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str, int]:
+    """Die Gegenmessung (NTP an die eigene andere Instanz): (Adresse, Port) für genau EIN NTP-Paket.
+
+    Das Paket trägt keine Nutzdaten: Client-Modus, alle Felder null, als Sendezeit 8 zufällige Byte
+    (clientinfo.ntp_query) – nichts über diese Instanz oder ihre Uhr. Ziel nur eine IP-Adresse (keine
+    Namen), nur im eigenen Netz (privat, VPN, Loopback; nie öffentlich, nie link-local/Metadaten, keine
+    6to4-/NAT64-Hülle – die ginge über ein Übergangs-Gateway). Der
+    Port ist 123; ein anderer nur für Tests (peers.NTP_PORT_ENV)."""
+    import netguard  # erst hier: egress selbst braucht netguard sonst nicht
+    if not isinstance(ip, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
+        raise FederationRejected("Verbund: Gegenmessung nur an eine IP-Adresse")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise FederationRejected("Verbund: Port der Gegenmessung ungültig")
+    if ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip:
+        raise FederationRejected("Verbund: Gegenmessung nicht über 6to4-/NAT64-Adressen")
+    if netguard.blocked_always(netguard.unwrap(ip)) or not netguard.local_address(ip):
+        raise FederationRejected("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich oder gesperrt")
+    return str(ip), port

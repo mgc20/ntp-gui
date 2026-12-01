@@ -25,8 +25,13 @@ Das Prinzip ist bewusst einfach und bleibt in deiner Hand:
   aber nur eine Adresse im eigenen Netz (privat, VPN; mit OUTBOUND_TARGETS=loopback auch der Rechner selbst),
   nie eine öffentliche. chrony.conf bleibt unberührt. Ergebnis: „Abweichung zu mir“ mit Verlauf über 24 h (nur
   im Arbeitsspeicher) und Toleranzband je Gegenstelle (Standard 1 ms).
-* Ereignisse der Art „peer“: „nicht erreichbar“ nach CONFIRM Fehlschlägen in Folge, „Abweichung über Toleranz“
-  nach CONFIRM Messungen in Folge, jeweils mit genau einem „wieder …“. Fester Betreff je Eintrag und Art; in
+  Das Paket geht über egress.federation_ntp_target (Zweck „federation“, keine Nutzdaten) an genau die
+  aufgelöste Adresse. Versätze bis MAX_OFFSET gelten als Messwert (auch eine Uhr Tage daneben); eine Antwort
+  ohne gültige Zeit (Stratum 0, nicht synchron) zählt wie ein Wert über der Toleranz.
+* Ereignisse der Art „peer“: nach CONFIRM Fehlschlägen in Folge „nicht erreichbar“, „lehnt den Schlüssel ab“
+  oder „antwortet nicht wie erwartet“ (jeder Fehler, wie ntpgui_federation_peer_up=0), „Abweichung über
+  Toleranz“ bzw. „Gegenmessung ohne gültige Zeit“ nach CONFIRM Messungen in Folge (eine Runde ohne Messung
+  unterbricht die Folge), jeweils mit genau einem „wieder …“. Fester Betreff je Eintrag und Art; in
   Titel, Benachrichtigung und Metrik-Label steht nur das Pseudonym p1 … p16 – nie Name, Adresse oder IP.
 """
 
@@ -69,10 +74,12 @@ MAX_KEYS_IN_ANSWER = 32
 DEFAULT_TOLERANCE_MS = 1.0
 TOLERANCE_MIN = 0.01          # ms
 TOLERANCE_MAX = 10000.0       # ms
-_TOLERANCE_TEXT = (f"Toleranz: Zahl in Millisekunden von {TOLERANCE_MIN:g} bis {TOLERANCE_MAX:g} "
-                   f"(leer = {DEFAULT_TOLERANCE_MS:g} ms)")
+_TOLERANCE_TEXT = (f"Toleranz: Zahl in Millisekunden von {numfmt.number(TOLERANCE_MIN, 2, group=False)} bis "
+                   f"{numfmt.number(TOLERANCE_MAX, 0, group=False)} "
+                   f"(leer = {numfmt.number(DEFAULT_TOLERANCE_MS, 2, group=False)} ms)")
 CONFIRM = 2                   # so oft hintereinander, bevor ein Wechsel als Ereignis zählt (wie statewatch)
-HISTORY_SECONDS = 24 * 3600   # Verlauf der Abweichung: nur im Arbeitsspeicher, 24 h
+HISTORY_SECONDS = 24 * 3600   # Verlauf der Abweichung: nur im Arbeitsspeicher, 24 h (Alter nach der monotonen Uhr)
+MAX_OFFSET = float(2 ** 31)   # s: größere Versätze sind keine Uhr, sondern ein kaputtes Paket (eine NTP-Ära ≈ 136 J.)
 HISTORY_MAX = 4000            # Punkte je Gegenstelle höchstens (Sofortabfragen nach dem Speichern eingerechnet)
 HISTORY_POINTS = 240          # höchstens so viele Punkte je Gegenstelle in der Antwort (Sparkline)
 NTP_PORT = 123
@@ -508,6 +515,14 @@ class MeasureError(Exception):
     """Gegenmessung ohne Ergebnis – kurzer deutscher Text ohne Adresse."""
 
 
+class UnsyncedError(MeasureError):
+    """Die Gegenstelle antwortet per NTP, hat aber selbst keine gültige Zeit (Stratum 0, Kiss-o'-Death oder
+    Schaltsekunden-Kennung 3 = nicht synchron). Zählt für das Abweichungsereignis wie eine Messung über der
+    Toleranz – das ist der schwerste Fall, nicht „keine Messung“."""
+
+UNSYNCED_TEXT = "NTP-Antwort ohne gültige Zeit – Gegenstelle nicht synchron"
+
+
 def ntp_port(env: dict | None = None) -> int:
     env = os.environ if env is None else env
     raw = str(env.get(NTP_PORT_ENV) or "").strip()
@@ -544,6 +559,13 @@ def _resolve(host: str, timeout: float) -> list:
     return out
 
 
+def _wrapped(ip) -> bool:
+    """6to4 oder NAT64: die Prüfung sieht die eingebettete IPv4 (netguard.unwrap), das Paket ginge aber an die
+    IPv6-Adresse und damit über ein Übergangs-Gateway – womöglich an ein anderes Gerät als die Abfrage des
+    Kurzzustands. Solche Hüllen misst die Gegenmessung nicht."""
+    return ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip
+
+
 def measure(base_url: str, query: Callable[..., dict | None] | None = None,
             resolver: Callable[[str, float], list] = _resolve, timeout: float = TIMEOUT) -> dict:
     """NTP-Abfrage an Port 123 der Gegenstelle (Host aus der Dashboard-Adresse): Abweichung zu mir in Sekunden
@@ -556,7 +578,7 @@ def measure(base_url: str, query: Callable[..., dict | None] | None = None,
     if not host:
         raise MeasureError("Adresse ungültig")
     addresses = resolver(host, timeout)
-    public_seen = False
+    public_seen = wrapped_seen = False
     target = None
     for ip in addresses:
         if netguard.reason(ip, "notify") is not None:
@@ -564,20 +586,31 @@ def measure(base_url: str, query: Callable[..., dict | None] | None = None,
         if not netguard.local_address(ip):
             public_seen = True
             continue
-        target = netguard.unwrap(ip)
+        if _wrapped(ip):
+            wrapped_seen = True
+            continue
+        # IPv4-mapped ist dasselbe Ziel und wird als IPv4 gefragt; sonst genau die aufgelöste Adresse.
+        target = ip.ipv4_mapped if ip.version == 6 and ip.ipv4_mapped is not None else ip
         break
     if target is None:
+        if wrapped_seen:
+            raise MeasureError("Gegenmessung nicht über 6to4-/NAT64-Adressen – IPv4 oder direkte IPv6 eintragen")
         if public_seen:
             raise MeasureError("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich")
         raise MeasureError("Ziel gesperrt (OUTBOUND_TARGETS)" if addresses else "Name lässt sich nicht auflösen")
-    reply = (query or clientinfo.ntp_query)(str(target), ntp_port())
+    try:
+        address, port = egress.federation_ntp_target(target, ntp_port())
+    except egress.FederationRejected as exc:
+        raise MeasureError(str(exc)) from None
+    reply = (query or clientinfo.ntp_query)(address, port)
     if reply is None:
-        raise MeasureError(f"keine NTP-Antwort (UDP-Port {ntp_port()})")
-    if reply.get("kod") is not None or "offset" not in reply:
-        raise MeasureError("NTP-Antwort ohne gültige Zeit (Stratum 0)")
+        raise MeasureError(f"keine NTP-Antwort (UDP-Port {port})")
+    if reply.get("kod") is not None or reply.get("stratum") == 0 or reply.get("leap") == 3:
+        raise UnsyncedError(UNSYNCED_TEXT)
     offset = reply.get("offset")
     rtt = reply.get("rtt")
-    if not isinstance(offset, (int, float)) or not math.isfinite(offset) or abs(offset) >= 1e6:
+    if isinstance(offset, bool) or not isinstance(offset, (int, float)) or not math.isfinite(offset) \
+            or abs(offset) >= MAX_OFFSET:
         raise MeasureError("NTP-Antwort ohne gültige Zeit")
     stratum = reply.get("stratum")
     return {"offset_s": float(offset),
@@ -588,6 +621,25 @@ def measure(base_url: str, query: Callable[..., dict | None] | None = None,
 # ---------------------------------------------------------------------------
 # Zeitplan und Zustand
 # ---------------------------------------------------------------------------
+
+# Titel der Meldung „<id>:down“ je Fehlerart (error_kind) – ohne Anführungszeichen, damit der Filter der
+# Benachrichtigungen sie unverändert lässt.
+_DOWN_TITLES = {"net": "nicht erreichbar", "key": "lehnt den Schlüssel ab", "data": "antwortet nicht wie erwartet"}
+_DOWN_RESOLVED = {"net": "wieder erreichbar", "key": "nimmt den Schlüssel wieder an",
+                  "data": "antwortet wieder wie erwartet"}
+_DOWN_BUT = {"key": "lehnt aber den Schlüssel ab", "data": "antwortet aber nicht wie erwartet"}
+_DOWN_ENDED = {"key": "Meldung Schlüssel abgelehnt beendet", "data": "Meldung unerwartete Antwort beendet"}
+_DOWN_NOW = {"net": "nicht erreichbar", "key": "Schlüssel abgelehnt", "data": "unerwartete Antwort"}
+
+
+def _offset_text(offset: float) -> str:
+    """Abweichung für den Titel: unter 1 s in ms („+5 ms“), darüber in s, ab einem Tag in Tagen."""
+    if abs(offset) < 1.0:
+        return numfmt.ms(offset, 2, signed=True)
+    if abs(offset) < 86400.0:
+        return f"{numfmt.number(offset, 1, signed=True)} s"
+    return f"{numfmt.number(offset / 86400.0, 1, signed=True)} Tage"
+
 
 def error_kind(text: str) -> str:
     """Art eines Abfragefehlers für die Kachel: key (Schlüssel abgelehnt), data (antwortet, aber nicht wie
@@ -616,7 +668,7 @@ class Poller:
         self.clock = clock
         self.wall = wall
         self.lock = threading.Lock()
-        self.history: dict[str, list] = {}   # Abweichung zu mir: [(Uhrzeit, Sekunden oder None)], nur im Speicher
+        self.history: dict[str, list] = {}   # Abweichung zu mir: [(monotone Zeit, Sekunden oder None)], nur im Speicher
         self.alarms: dict[str, dict] = {}    # Entprellung „nicht erreichbar“ / „Abweichung über Toleranz“
         self.due: dict[str, float] = {}
         self.results: dict[str, dict] = {}
@@ -630,7 +682,8 @@ class Poller:
 
     @staticmethod
     def _blank_alarm() -> dict:
-        return {"down": False, "off": False, "over_streak": 0, "under_streak": 0, "alias": "p?"}
+        return {"down": False, "down_kind": None, "fail_kind": None, "fail_streak": 0,
+                "off": False, "over_streak": 0, "under_streak": 0, "alias": "p?"}
 
     def reset(self, peer_id: str) -> None:
         """Neuer oder geänderter Eintrag: Zustand verwerfen und bald abfragen – gedrosselt. Sofortabfragen gibt es
@@ -677,9 +730,14 @@ class Poller:
 
     def history_of(self, peer_id: str, points: int = HISTORY_POINTS) -> list:
         """Verlauf der Abweichung (24 h) für die Sparkline: [[Unix-Zeit, Sekunden oder None]], höchstens points
-        Punkte – bei mehr je Abschnitt der Wert mit der größten Abweichung (Ausreißer bleiben sichtbar)."""
+        Punkte – bei mehr je Abschnitt der Wert mit der größten Abweichung (Ausreißer bleiben sichtbar).
+
+        Gespeichert ist die monotone Zeit; die Unix-Zeit entsteht erst hier aus der aktuellen Uhrzeit minus dem
+        Alter. Springt die eigene Uhr (erster Sync nach falscher RTC), bleibt der Verlauf so lückenlos und
+        aufsteigend – ohne Punkte „aus der Zukunft“ und ohne dass ein Vorsprung ihn löscht."""
         with self.lock:
-            data = list(self.history.get(peer_id) or ())
+            mono, wall = self.clock(), self.wall()
+            data = [(wall - (mono - m), v) for m, v in self.history.get(peer_id) or ()]
         if len(data) <= points:
             return [[round(t), v] for t, v in data]
         step = len(data) / points
@@ -762,6 +820,8 @@ class Poller:
                 ntp = {"t": now, "error": None, **self.measurer(peer["url"])}
             except MeasureError as exc:
                 ntp = {"t": now, "error": textsafe.clean(exc, 200), "offset_s": None, "rtt_s": None, "stratum": None}
+                if isinstance(exc, UnsyncedError):
+                    ntp.update(unsynced=True, stratum=0)
             except Exception:  # noqa: BLE001
                 ntp = {"t": now, "error": "Gegenmessung fehlgeschlagen", "offset_s": None, "rtt_s": None,
                        "stratum": None}
@@ -782,13 +842,14 @@ class Poller:
                            ntp=None)
             if start is not None and self.due.get(peer["id"]) == start + INTERVAL:  # nicht inzwischen neu gesetzt
                 self.due[peer["id"]] = start + self._interval(peer["id"])
-            self._remember(peer["id"], now, (ntp or {}).get("offset_s"))
+            self._remember(peer["id"], self.clock(), (ntp or {}).get("offset_s"))
             events = self._judge(peer, res, ntp)
         for event in events:
             self.emit(*event)
 
     def _remember(self, peer_id: str, now: float, offset: float | None) -> None:
-        """Verlauf (unter self.lock): ein Punkt je Abfrage, ohne Messwert als Lücke; älter als 24 h fällt weg."""
+        """Verlauf (unter self.lock): ein Punkt je Abfrage, ohne Messwert als Lücke; älter als 24 h fällt weg.
+        now ist die monotone Zeit (self.clock) – Sprünge der Uhrzeit ändern weder Alter noch Reihenfolge."""
         points = self.history.setdefault(peer_id, [])
         points.append((now, offset))
         cut = now - HISTORY_SECONDS
@@ -804,33 +865,69 @@ class Poller:
         alarm = self.alarms.setdefault(peer["id"], self._blank_alarm())
         name = alias(peer)
         alarm["alias"] = name
+        return self._judge_down(peer, name, alarm, res) + self._judge_offset(peer, name, alarm, res, ntp)
+
+    def _judge_down(self, peer: dict, name: str, alarm: dict, res: dict) -> list[tuple]:
+        """„<id>:down“ – jeder Fehler der Abfrage zählt (wie ntpgui_federation_peer_up=0), der Titel nennt die
+        Art: nicht erreichbar, Schlüssel abgelehnt oder unerwartete Antwort. Wechselt die Art bei offener
+        Meldung, endet die alte mit einem „behoben“, das den neuen Zustand nennt (antwortet die Gegenstelle
+        wieder, heißt das „wieder erreichbar“); die neue Art meldet sich nach CONFIRM Fehlschlägen."""
         out: list[tuple] = []
-        if res["state"] == "error" and res["error_kind"] == "net":
-            if res["failures"] >= CONFIRM and not alarm["down"]:
-                alarm["down"] = True
-                out.append(self._event(peer, "down", "warn", f"Eigene Instanz {name} nicht erreichbar", False))
-        elif res["state"] == "ok" and alarm["down"]:
-            alarm["down"] = False
-            out.append(self._event(peer, "down", "info", f"Eigene Instanz {name} wieder erreichbar", True))
-        offset = (ntp or {}).get("offset_s")
-        if isinstance(offset, (int, float)):
-            tolerance = tolerance_of(peer)
-            over = abs(offset) * 1000.0 > tolerance
-            if over:
-                alarm.update(over_streak=alarm["over_streak"] + 1, under_streak=0)
-            else:
-                alarm.update(under_streak=alarm["under_streak"] + 1, over_streak=0)
-            limit = numfmt.number(tolerance, 3, group=False)
-            if over and not alarm["off"] and alarm["over_streak"] >= CONFIRM:
-                alarm["off"] = True
-                out.append(self._event(peer, "offset", "warn",
-                                       f"Eigene Instanz {name}: Abweichung über Toleranz "
-                                       f"({numfmt.ms(offset, 2, signed=True)}, Toleranz {limit} ms)", False))
-            elif not over and alarm["off"] and alarm["under_streak"] >= CONFIRM:
-                alarm["off"] = False
-                out.append(self._event(peer, "offset", "info",
-                                       f"Eigene Instanz {name}: Abweichung wieder innerhalb der Toleranz "
-                                       f"({limit} ms)", True))
+        if res["state"] == "ok":
+            alarm.update(fail_kind=None, fail_streak=0)
+            if alarm["down"]:
+                kind = alarm["down_kind"] or "net"
+                alarm.update(down=False, down_kind=None)
+                out.append(self._event(peer, "down", "info", f"Eigene Instanz {name} {_DOWN_RESOLVED[kind]}", True))
+            return out
+        if res["state"] != "error":
+            return out
+        kind = res["error_kind"] if res["error_kind"] in _DOWN_TITLES else "net"
+        streak = alarm["fail_streak"] + 1 if alarm["fail_kind"] == kind else 1
+        alarm.update(fail_kind=kind, fail_streak=streak)
+        if alarm["down"] and alarm["down_kind"] != kind:
+            old = alarm["down_kind"] or "net"
+            alarm.update(down=False, down_kind=None)
+            title = (f"Eigene Instanz {name} wieder erreichbar, {_DOWN_BUT[kind]}" if old == "net"
+                     else f"Eigene Instanz {name}: {_DOWN_ENDED[old]} – jetzt {_DOWN_NOW[kind]}")
+            out.append(self._event(peer, "down", "info", title, True))
+        if not alarm["down"] and streak >= CONFIRM:
+            alarm.update(down=True, down_kind=kind)
+            out.append(self._event(peer, "down", "warn", f"Eigene Instanz {name} {_DOWN_TITLES[kind]}", False))
+        return out
+
+    def _judge_offset(self, peer: dict, name: str, alarm: dict, res: dict, ntp: dict | None) -> list[tuple]:
+        """„<id>:offset“ – zählt nur Runden mit Ergebnis: ein Messwert über der Toleranz oder eine Antwort ohne
+        gültige Zeit (Gegenstelle nicht synchron) sind schlecht, ein Messwert innerhalb ist gut. Eine Runde ohne
+        Ergebnis (keine NTP-Antwort, Abfrage fehlgeschlagen) unterbricht beide Folgen – „zwei Messungen
+        hintereinander“ heißt wirklich hintereinander. Eine offene Meldung bleibt dann bis zur nächsten
+        gültigen Messung offen."""
+        out: list[tuple] = []
+        ntp = ntp or {}
+        offset = ntp.get("offset_s")
+        unsynced = bool(ntp.get("unsynced"))
+        measured = isinstance(offset, (int, float)) and not isinstance(offset, bool)
+        if not measured and not unsynced:
+            alarm.update(over_streak=0, under_streak=0)
+            return out
+        tolerance = tolerance_of(peer)
+        over = unsynced or abs(offset) * 1000.0 > tolerance
+        if over:
+            alarm.update(over_streak=alarm["over_streak"] + 1, under_streak=0)
+        else:
+            alarm.update(under_streak=alarm["under_streak"] + 1, over_streak=0)
+        limit = numfmt.number(tolerance, 3, group=False)
+        if over and not alarm["off"] and alarm["over_streak"] >= CONFIRM:
+            alarm["off"] = True
+            title = (f"Eigene Instanz {name}: Gegenmessung ohne gültige Zeit (Gegenstelle nicht synchron)"
+                     if unsynced else f"Eigene Instanz {name}: Abweichung über Toleranz "
+                                      f"({_offset_text(offset)}, Toleranz {limit} ms)")
+            out.append(self._event(peer, "offset", "warn", title, False))
+        elif not over and alarm["off"] and alarm["under_streak"] >= CONFIRM:
+            alarm["off"] = False
+            out.append(self._event(peer, "offset", "info",
+                                   f"Eigene Instanz {name}: Abweichung wieder innerhalb der Toleranz "
+                                   f"({limit} ms)", True))
         return out
 
     @staticmethod

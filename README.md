@@ -2460,12 +2460,18 @@ Zahl der Hinweise, Version, letzten Kontakt und einen Link auf das Dashboard der
   zeigt auf der Kachel die Abweichung der Gegenstelle zu dieser Uhr, einen Verlauf über 24 h (nur im
   Arbeitsspeicher) und ein Toleranzband (Standard ± 1 ms, je Eintrag einstellbar). Gemessen wird nur
   im eigenen Netz (privat oder VPN; mit `OUTBOUND_TARGETS=loopback` auch der eigene Rechner) und nach
-  derselben Zielprüfung – Gegenstellen mit öffentlicher Adresse werden nicht per NTP angefragt.
+  derselben Zielprüfung – Gegenstellen mit öffentlicher Adresse (und 6to4-/NAT64-Adressen) werden nicht
+  per NTP angefragt. Das Paket trägt keine Daten (Zweck „federation“ in `app/egress.py`). Der Verlauf
+  bleibt bei Sprüngen der eigenen Uhr zusammenhängend.
   `chrony.conf` bleibt unberührt, die Gegenstelle wird keine Zeitquelle.
-- **Ereignisse und Benachrichtigungen:** Neue Ereignisart „Eigene Instanzen“ (`peer`): „Eigene Instanz
-  p1 nicht erreichbar“ nach zwei Fehlschlägen in Folge und „Abweichung über Toleranz“ nach zwei
-  Messungen in Folge, jeweils mit genau einem „wieder erreichbar“ bzw. „wieder innerhalb der
-  Toleranz“ (in Benachrichtigungen als „behoben“ mit Dauer). Titel, Benachrichtigungen und `/metrics`
+- **Ereignisse und Benachrichtigungen:** Neue Ereignisart „Eigene Instanzen“ (`peer`): nach zwei
+  Fehlschlägen derselben Art in Folge „Eigene Instanz p1 nicht erreichbar“, „… lehnt den Schlüssel ab“
+  oder „… antwortet nicht wie erwartet“ (kommt sie mit abgelehntem Schlüssel zurück, heißt das „wieder
+  erreichbar, lehnt aber den Schlüssel ab“), dazu „Abweichung über Toleranz“ nach zwei Messungen
+  hintereinander – eine Runde ohne Messwert unterbricht die Folge; eine Uhr, die Tage danebenliegt,
+  zählt als Messwert, eine nicht synchrone Gegenstelle (Stratum 0) meldet sich als „Gegenmessung ohne
+  gültige Zeit“. Jede Meldung endet mit genau einem „wieder …“ (in Benachrichtigungen als „behoben“
+  mit Dauer). Titel, Benachrichtigungen und `/metrics`
   (`ntpgui_federation_peer_up{peer="p1"}`, `ntpgui_federation_peer_offset_seconds`) nennen nur das
   Pseudonym (`p1` … `p16`, steht auch auf der Kachel) – nie Name, Adresse oder IP.
 - **Der Schlüssel bleibt geheim:** Er wird nach dem Speichern nie wieder angezeigt (nur „gesetzt“),

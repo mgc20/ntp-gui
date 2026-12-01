@@ -239,7 +239,8 @@ chronyd -Q -t 3 "server zeit.example.com iburst nts maxsamples 1"
   über ein VPN abfragen, setz in `docker-compose.vps.yml` `OUTBOUND_TARGETS: "lan"` – mit Bedacht:
   Das öffnet auch Benachrichtigungen, den Zeitwächter-Ping und den DNS-Weiterleiter für private
   Ziele (Link-local und Metadaten-Dienste bleiben immer gesperrt). Die NTP-Gegenmessung „Abweichung zu
-  mir“ läuft nur zu Gegenstellen im eigenen Netz (privat oder VPN) – mit `public` also gar nicht.
+  mir“ läuft nur zu Gegenstellen im eigenen Netz (privat oder VPN; keine 6to4-/NAT64-Adressen) – mit
+  `public` also gar nicht.
 
 ## 7. Sicherung
 

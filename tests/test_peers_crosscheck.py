@@ -92,9 +92,49 @@ class MeasureTest(unittest.TestCase):
         self.assertIn("keine NTP-Antwort", str(ctx.exception))
         with self.assertRaises(peers.MeasureError) as ctx:
             peers.measure("http://192.168.1.20", query=lambda ip, port: {"kod": "RATE", "stratum": 0})
-        self.assertIn("Stratum 0", str(ctx.exception))
+        self.assertIsInstance(ctx.exception, peers.UnsyncedError)
+        self.assertIn("nicht synchron", str(ctx.exception))
+        with self.assertRaises(peers.UnsyncedError):    # leap=3: antwortet, ist aber selbst nicht synchron
+            peers.measure("http://192.168.1.20", query=lambda ip, port: {"stratum": 3, "leap": 3, "offset": 0.0})
+        for bad in (float("nan"), float("inf"), 2.0 ** 31, True, "1"):
+            with self.assertRaises(peers.MeasureError) as ctx:
+                peers.measure("http://192.168.1.20", query=lambda ip, port: {"stratum": 2, "offset": bad})
+            self.assertNotIsInstance(ctx.exception, peers.UnsyncedError)
+
+    def test_clock_days_off_is_a_measurement(self):
+        for offset in (30 * 86400.0, -30 * 86400.0, -1.7e9):   # RTC-Reset, GPS-Wochenüberlauf, Uhr auf 1970
+            result = peers.measure("http://192.168.1.20", query=self.query(offset))
+            self.assertEqual(result["offset_s"], offset)
+
+    def test_target_is_the_resolved_address_and_wrappers_are_not_measured(self):
+        resolver = mock.Mock(return_value=[IP("2002:c0a8:0101::1")])          # 6to4 um 192.168.1.1
+        with self.assertRaises(peers.MeasureError) as ctx:
+            peers.measure("https://a.example:8080", query=self.query(), resolver=resolver)
+        self.assertIn("6to4", str(ctx.exception))
+        resolver = mock.Mock(return_value=[IP("64:ff9b::c0a8:0101")])         # NAT64 um 192.168.1.1
         with self.assertRaises(peers.MeasureError):
-            peers.measure("http://192.168.1.20", query=lambda ip, port: {"stratum": 2, "offset": float("nan")})
+            peers.measure("https://a.example:8080", query=self.query(), resolver=resolver)
+        self.assertEqual(self.queries, [])
+        resolver = mock.Mock(return_value=[IP("64:ff9b::c0a8:0101"), IP("fd00::20")])
+        peers.measure("https://a.example:8080", query=self.query(), resolver=resolver)
+        self.assertEqual(self.queries, [("fd00::20", 123)])                    # genau die aufgelöste Adresse
+        resolver = mock.Mock(return_value=[IP("::ffff:192.168.1.30")])         # mapped = dasselbe Ziel
+        peers.measure("https://a.example:8080", query=self.query(), resolver=resolver)
+        self.assertEqual(self.queries[-1], ("192.168.1.30", 123))
+
+    def test_ntp_packet_goes_through_egress(self):
+        with mock.patch.object(egress, "federation_ntp_target", wraps=egress.federation_ntp_target) as spy:
+            peers.measure("http://192.168.1.20:8080", query=self.query())
+        spy.assert_called_once_with(IP("192.168.1.20"), 123)
+
+    def test_egress_federation_ntp_target(self):
+        self.assertEqual(egress.federation_ntp_target(IP("192.168.1.20")), ("192.168.1.20", 123))
+        self.assertEqual(egress.federation_ntp_target(IP("100.101.102.103"), 123), ("100.101.102.103", 123))
+        for ip, port in ((IP("192.168.1.20"), 0), (IP("192.168.1.20"), 70000), (IP("192.168.1.20"), True),
+                         ("192.168.1.20", 123), (IP("8.8.8.8"), 123), (IP("169.254.169.254"), 123),
+                         (IP("fe80::1"), 123), (IP("2002:c0a8:0101::1"), 123), (IP("64:ff9b::c0a8:0101"), 123)):
+            with self.assertRaises(egress.FederationRejected, msg=(ip, port)):
+                egress.federation_ntp_target(ip, port)
 
     def test_port_only_from_test_variable(self):
         self.assertEqual(peers.ntp_port({}), 123)
@@ -115,9 +155,11 @@ class ToleranceAndAliasTest(unittest.TestCase):
         self.assertEqual(peers.validate_tolerance(""), 1.0)
         self.assertEqual(peers.validate_tolerance("0,5"), 0.5)
         self.assertEqual(peers.validate_tolerance(250), 250.0)
-        for bad in (0, -1, "x", True, float("inf"), 10001, "1e9"):
-            with self.assertRaises(peers.PeerError, msg=bad):
+        for bad in (0, -1, "x", True, float("inf"), 10001, "1e9", "0,005"):
+            with self.assertRaises(peers.PeerError, msg=bad) as ctx:
                 peers.validate_tolerance(bad)
+            self.assertIn("von 0,01 bis 10000", str(ctx.exception))   # Dezimalkomma wie die Eingabe
+            self.assertNotIn("0.01", str(ctx.exception))
         self.assertEqual(peers.tolerance_of({"tolerance_ms": None}), 1.0)
         self.assertEqual(peers.tolerance_of({"tolerance_ms": 3.0}), 3.0)
 
@@ -205,10 +247,104 @@ class PollerEventsTest(unittest.TestCase):
             self.assertNotIn("Ferienhaus", json.dumps(event, ensure_ascii=False))
             self.assertNotIn("192.168", json.dumps(event))
 
-    def test_key_or_data_errors_are_not_unreachable(self):
+    def titles(self):
+        return [e[2].replace("Eigene Instanz ", "") for e in self.events]
+
+    def test_key_or_data_errors_have_their_own_title(self):
+        pid = self.list[0]["id"]
         self.poller.fetcher = mock.Mock(side_effect=peers.FetchError("Gegenstelle lehnt den Schlüssel ab (HTTP 401)"))
-        self.step(4)
+        self.step()
         self.assertEqual(self.events, [])
+        self.step(3)
+        self.assertEqual(self.titles(), ["p1 lehnt den Schlüssel ab"])
+        self.assertEqual(self.events[0][3]["subject"], f"{pid}:down")
+        self.poller.fetcher = lambda url, key: dict(GOOD)
+        self.step()
+        self.assertEqual(self.titles()[-1], "p1 nimmt den Schlüssel wieder an")
+        self.assertFalse(self.poller.alarm_state(pid)["down"])
+
+    def test_back_but_key_rejected_closes_unreachable(self):
+        pid = self.list[0]["id"]
+        self.step()
+        self.failing[0] = True
+        self.step(2)
+        self.failing[0] = False
+        self.poller.fetcher = mock.Mock(side_effect=peers.FetchError("Gegenstelle lehnt den Schlüssel ab (HTTP 403)"))
+        self.step()
+        self.assertEqual(self.titles(), ["p1 nicht erreichbar", "p1 wieder erreichbar, lehnt aber den Schlüssel ab"])
+        self.assertTrue(self.events[1][3]["resolves"])
+        self.assertFalse(self.poller.alarm_state(pid)["down"])
+        self.step(2)
+        self.assertEqual(self.titles()[2:], ["p1 lehnt den Schlüssel ab"])
+        self.poller.fetcher = mock.Mock(side_effect=peers.FetchError("Gegenstelle antwortet mit HTTP 502"))
+        self.step(2)
+        self.assertEqual(self.titles()[3:], ["p1: Meldung Schlüssel abgelehnt beendet – jetzt unerwartete Antwort",
+                                             "p1 antwortet nicht wie erwartet"])
+        self.poller.fetcher = lambda url, key: dict(GOOD)
+        self.step()
+        self.assertEqual(self.titles()[5:], ["p1 antwortet wieder wie erwartet"])
+        opened = sum(1 for e in self.events if not e[3]["resolves"])
+        closed = sum(1 for e in self.events if e[3]["resolves"])
+        self.assertEqual(opened, closed)                 # jede Meldung genau einmal behoben
+        self.assertEqual({e[3]["subject"] for e in self.events}, {f"{pid}:down"})
+
+    def test_mixed_failures_count_per_kind(self):
+        errors = iter(["Ziel nicht erreichbar oder nicht erlaubt – Adresse und Port prüfen",
+                       "Gegenstelle lehnt den Schlüssel ab (HTTP 401)"] * 3)
+
+        def fetcher(url, key):
+            raise peers.FetchError(next(errors))
+        self.poller.fetcher = fetcher
+        self.step(6)
+        self.assertEqual(self.events, [])                # abwechselnd: nie zweimal dieselbe Art in Folge
+
+    def test_rounds_without_measurement_break_the_streak(self):
+        self.offset[0] = 0.005
+        self.step()
+        self.poller.measurer = mock.Mock(side_effect=peers.MeasureError("keine NTP-Antwort (UDP-Port 123)"))
+        self.step(5)
+        self.poller.measurer = lambda url: {"offset_s": 0.005, "rtt_s": 0.001, "stratum": 2}
+        self.step()
+        self.assertEqual(self.events, [])
+        self.failing[0] = True                           # auch ein Ausfall der Abfrage unterbricht die Folge
+        self.step()
+        self.failing[0] = False
+        self.step()
+        self.assertEqual([e for e in self.events if e[3]["subject"].endswith(":offset")], [])
+        self.step()
+        self.assertEqual(self.titles()[-1], "p1: Abweichung über Toleranz (+5 ms, Toleranz 1 ms)")
+
+    def test_clock_thirty_days_ahead_alarms(self):
+        self.offset[0] = 30 * 86400.0
+        self.step(2)
+        self.assertEqual(self.titles(), ["p1: Abweichung über Toleranz (+30 Tage, Toleranz 1 ms)"])
+        self.offset[0] = -2.5
+        self.step(2)
+        self.assertEqual(len(self.events), 1)            # bleibt offen, kein zweiter Alarm
+
+    def test_unsynced_peer_alarms_and_keeps_open_alarm(self):
+        pid = self.list[0]["id"]
+        self.offset[0] = 0.005
+        self.step(2)
+        self.assertEqual(len(self.events), 1)
+        self.poller.measurer = mock.Mock(side_effect=peers.UnsyncedError(peers.UNSYNCED_TEXT))
+        self.step(5)
+        self.assertEqual(len(self.events), 1)            # weiterhin schlecht: offen, kein neues Ereignis
+        self.assertTrue(self.poller.alarm_state(pid)["off"])
+        st = self.poller.status_of(pid)["ntp"]
+        self.assertTrue(st["unsynced"])
+        self.assertEqual(st["stratum"], 0)
+        self.poller.measurer = lambda url: {"offset_s": 0.0001, "rtt_s": 0.001, "stratum": 2}
+        self.step(2)
+        self.assertEqual(self.titles()[-1], "p1: Abweichung wieder innerhalb der Toleranz (1 ms)")
+
+    def test_unsynced_from_the_start_alarms(self):
+        self.poller.measurer = mock.Mock(side_effect=peers.UnsyncedError(peers.UNSYNCED_TEXT))
+        self.step()
+        self.assertEqual(self.events, [])
+        self.step()
+        self.assertEqual(self.titles(), ["p1: Gegenmessung ohne gültige Zeit (Gegenstelle nicht synchron)"])
+        self.assertEqual(self.events[0][3]["subject"], f"{self.list[0]['id']}:offset")
 
     def test_offset_over_tolerance_and_back(self):
         pid = self.list[0]["id"]
@@ -291,6 +427,25 @@ class PollerEventsTest(unittest.TestCase):
         self.assertEqual(len(thin), peers.HISTORY_POINTS)
         self.assertIn(0.003, [v for _t, v in thin])      # Ausreißer bleibt sichtbar
         self.assertTrue(all(isinstance(t, int) for t, _v in thin))
+
+    def test_history_survives_wall_clock_jumps(self):
+        pid = self.list[0]["id"]
+        wall = [2_000_000_000.0]
+        self.poller.wall = lambda: wall[0] + self.now[0]
+        self.step(2)
+        wall[0] = 1_700_000_000.0                        # Rücksprung (erster Sync nach falscher RTC)
+        self.step(2)
+        times = [t for t, _v in self.poller.history_of(pid)]
+        self.assertEqual(len(times), 4)
+        self.assertEqual(times, sorted(times))
+        self.assertLessEqual(times[-1], round(self.poller.wall()))
+        self.assertGreater(times[0], self.poller.wall() - 3600)
+        wall[0] = 2_100_000_000.0                        # Vorsprung: Verlauf bleibt
+        self.step()
+        times = [t for t, _v in self.poller.history_of(pid)]
+        self.assertEqual(len(times), 5)
+        self.assertEqual(times, sorted(times))
+        self.assertGreater(times[0], self.poller.wall() - 3600)
 
 
 class NotificationTest(unittest.TestCase):
@@ -455,6 +610,12 @@ class StoreSlotsTest(unittest.TestCase):
 class NotifyFilterTest(unittest.TestCase):
     def test_titles_pass_the_notification_filter_unchanged(self):
         for title in ("Eigene Instanz p1 nicht erreichbar",
+                      "Eigene Instanz p1 lehnt den Schlüssel ab",
+                      "Eigene Instanz p1 antwortet nicht wie erwartet",
+                      "Eigene Instanz p1 wieder erreichbar, lehnt aber den Schlüssel ab",
+                      "Eigene Instanz p1: Meldung Schlüssel abgelehnt beendet – jetzt nicht erreichbar",
+                      "Eigene Instanz p1: Gegenmessung ohne gültige Zeit (Gegenstelle nicht synchron)",
+                      "Eigene Instanz p1: Abweichung über Toleranz (+30 Tage, Toleranz 1 ms)",
                       "Eigene Instanz p12: Abweichung über Toleranz (+5,02 ms, Toleranz 1 ms)",
                       "Eigene Instanz p3: Abweichung wieder innerhalb der Toleranz (0,25 ms)"):
             out = egress.notify_message({"title": title, "kind": "peer", "level": "warn"})

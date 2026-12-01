@@ -81,11 +81,15 @@ export const HELP_BETRIEB = {
       + "zeigt den letzten Wert, einen Verlauf über **24 h** (nur im Arbeitsspeicher, nach einem Neustart leer) und "
       + "das **Toleranzband** (Standard ± 1 ms, je Gegenstelle einstellbar). Liegen **zwei Messungen hintereinander** "
       + "außerhalb, entsteht ein Ereignis „Abweichung über Toleranz“ (Art „Eigene Instanzen“), nach zwei Messungen "
-      + "innerhalb ein „wieder innerhalb“. Ebenso „nicht erreichbar“ nach zwei Fehlschlägen in Folge und „wieder "
-      + "erreichbar“. In Ereignissen, Benachrichtigungen und `/metrics` steht nur das **Pseudonym** (p1, p2 …), nie "
+      + "innerhalb ein „wieder innerhalb“. Eine Runde ohne Messwert (keine NTP-Antwort, Abfrage gescheitert) "
+      + "unterbricht die Folge; eine offene Meldung bleibt bis zur nächsten gültigen Messung offen. Liegt die Uhr der "
+      + "Gegenstelle Tage daneben, ist das ein Messwert wie jeder andere; antwortet sie ohne gültige Zeit (nicht "
+      + "synchron, Stratum 0), zählt das wie eine Messung außerhalb („Gegenmessung ohne gültige Zeit“). Ebenso nach "
+      + "zwei Fehlschlägen derselben Art in Folge „nicht erreichbar“, „lehnt den Schlüssel ab“ oder „antwortet nicht "
+      + "wie erwartet“ – jeweils mit genau einem „wieder …“. In Ereignissen, Benachrichtigungen und `/metrics` steht nur das **Pseudonym** (p1, p2 …), nie "
       + "Name oder Adresse. Gemessen wird **nur im eigenen Netz** (privat oder VPN wie WireGuard/Tailscale, mit "
       + "`OUTBOUND_TARGETS=loopback` auch der eigene Rechner) und mit derselben Zielprüfung wie die Abfrage – eine "
-      + "Gegenstelle mit öffentlicher Adresse wird nicht per NTP angefragt. An `chrony.conf` ändert sich nichts: Die "
+      + "Gegenstelle mit öffentlicher Adresse (oder einer 6to4-/NAT64-Adresse) wird nicht per NTP angefragt. An `chrony.conf` ändert sich nichts: Die "
       + "Gegenstelle wird **keine Zeitquelle**. Über WLAN oder VPN schwankt der Wert um einige Zehntel Millisekunden "
       + "– dann die Toleranz großzügiger wählen.",
   },
