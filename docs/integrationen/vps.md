@@ -230,6 +230,10 @@ chronyd -Q -t 3 "server zeit.example.com iburst nts maxsamples 1"
 - **Zeitwächter-Ping:** Ein Wächter auf einem anderen Rechner (Uptime Kuma Push, Healthchecks)
   merkt, wenn der VPS ganz ausfällt. Adresse unter **System → Einstellungen → Dashboard & Zugang** eintragen,
   mit `https://` – siehe [zeitwaechter.md](zeitwaechter.md).
+- **Eigene Instanzen (System → Instanzen):** Soll der VPS deine anderen Instanzen zeigen oder von
+  ihnen abgefragt werden, verbinde sie am besten über ein VPN (WireGuard, Tailscale) und trag die
+  privaten Adressen ein. Mit `OUTBOUND_TARGETS=public` fragt der VPS nur öffentliche Adressen ab, dann
+  nur über `https://`. Der Schlüssel der Gegenstelle (Recht `summary`) liest dort nur den Kurzzustand.
 
 ## 7. Sicherung
 

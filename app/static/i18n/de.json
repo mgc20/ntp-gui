@@ -50,7 +50,8 @@
       "overview": "Übersicht",
       "sources": "Quellen"
     },
-    "displays": "Anzeigen"
+    "displays": "Anzeigen",
+    "instances": "Instanzen"
   },
   "overview": {
     "band_label": "Gesamtzustand",
@@ -541,6 +542,70 @@
         "empty_select": "Die Quellenauswahl kam leer zurück, obwohl chrony Zeitquellen führt (laut Quellenliste: {n}). chronyd läuft – gleich noch einmal versuchen.",
         "failed": "Die Quellenauswahl ließ sich gerade nicht abfragen, obwohl chronyd antwortet. Details stehen im Container-Log."
       }
+    },
+    "instances": {
+      "title": "Eigene Instanzen",
+      "sub": "Deine anderen ntp-gui-Server auf einen Blick: Diese Instanz fragt jede eingetragene alle 60 s nach ihrem Kurzzustand (Urteil, Stratum, Abweichung). Das ist Pull zwischen deinen eigenen Servern mit einem Schlüssel, den du dort anlegst – kein zentraler Dienst, keine automatische Suche, nichts geht an Dritte. Ohne Eintrag verlässt nichts den Server.",
+      "empty": "Noch keine eigene Instanz eingetragen.",
+      "empty_how": "So geht's: Auf der anderen Instanz unter System → Einstellungen → Dashboard & Zugang → API-Schlüssel einen Schlüssel mit Recht „summary“ anlegen. Dann hier Name, Adresse des Dashboards und diesen Schlüssel eintragen. Der Schlüssel darf dort nur den Kurzzustand lesen – sonst nichts.",
+      "empty_link": "Schlüssel mit Recht „summary“ anlegen →",
+      "add": "+ Instanz",
+      "loading": "Wird geladen …",
+      "load_failed": "Konnte die eigenen Instanzen nicht laden ({error}).",
+      "readonly": "WEB_READONLY=true ist gesetzt – Einträge lassen sich nur ansehen.",
+      "pending": "wird abgefragt …",
+      "unreachable": "nicht erreichbar",
+      "open_dashboard": "Dashboard öffnen ↗",
+      "edit": "Bearbeiten",
+      "delete": "Entfernen",
+      "delete_confirm": "„{name}“ entfernen? Diese Instanz fragt sie dann nicht mehr ab.",
+      "deleted": "Entfernt",
+      "saved": "Gespeichert – die Abfrage läuft gleich.",
+      "added": "Eingetragen – die erste Abfrage läuft gleich.",
+      "verdict": {
+        "good": "alles gut",
+        "warn": "Warnung",
+        "crit": "Störung"
+      },
+      "state": {
+        "good": "synchron",
+        "warn": "mit Hinweisen",
+        "crit": "Störung",
+        "syncing": "synchronisiert noch",
+        "island": "Inselbetrieb",
+        "down": "Zeitdienst antwortet nicht",
+        "unknown": "Hinweise nicht ermittelbar"
+      },
+      "row": {
+        "verdict": "Urteil",
+        "stratum": "Stratum",
+        "offset": "Abweichung",
+        "bound": "Fehlerschranke",
+        "hints": "Hinweise",
+        "version": "Version",
+        "contact": "Letzter Kontakt",
+        "reference": "Referenz",
+        "title": "Titel dort",
+        "error": "Letzter Fehler"
+      },
+      "never": "noch nie",
+      "editor": {
+        "new": "Instanz eintragen",
+        "edit": "„{name}“ bearbeiten",
+        "name": "Name",
+        "name_hint": "z. B. Ferienhaus",
+        "name_note": "Nur für dich – steht auf der Kachel, geht nie hinaus.",
+        "url": "Adresse des Dashboards",
+        "url_hint": "z. B. http://192.168.1.20:8080",
+        "url_note": "So wie du das Dashboard dort im Browser öffnest. http:// nur im eigenen Netz (auch über WireGuard oder Tailscale), sonst https://. Weiterleitungen werden nicht befolgt.",
+        "key": "Schlüssel der Gegenstelle",
+        "key_set": "gesetzt – leer lassen, um ihn zu behalten",
+        "key_note": "API-Schlüssel mit Recht „summary“ von der anderen Instanz (ntpg_…). Er wird hier nie wieder angezeigt und geht nicht in die Sicherung.",
+        "save": "Speichern",
+        "create": "Eintragen",
+        "cancel": "Abbrechen"
+      },
+      "foot": "Stand {time} · Abfrage alle {interval} s, Frist {timeout} s · Ziele: OUTBOUND_TARGETS={targets}"
     }
   },
   "setup": {

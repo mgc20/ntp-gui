@@ -91,7 +91,7 @@ export function resolveHelp(sub, query = "") {
 export const PAGE_TOPICS = {
   overview: "uebersicht", sources: "zeitquellen", gps: "gps", clients: "client-uhren",
   clockquality: "uhrqualitaet", hardware: "hardware", ptp: "ptp", displays: "uhrqualitaet",
-  diagnose: "diagnose", notify: "benachrichtigungen",
+  diagnose: "diagnose", notify: "benachrichtigungen", instances: "betrieb",
   // settings: keiner – dort steht die Speicherleiste am Seitenende, ein Link dahinter läge unter ihr. Jedes Feld
   // der Einstellungen hat sein ⓘ mit „Mehr in der Hilfe“.
 };

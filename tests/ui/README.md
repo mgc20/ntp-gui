@@ -205,3 +205,14 @@ node tests/ui/tour.js http://127.0.0.1:18300
 
 Ausgabe ist JSON: `problems` listet die Routen mit Befund (leer = alles in Ordnung), `summary` eine
 Zeile je Route. Rückgabecode 0 ohne Befund, 1 mit Befund, 2 bei einem Fehler im Rundgang selbst.
+
+## Eigene Instanzen (verbund.sh)
+
+`tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle]` (Standard 19800 19801 19802) startet zwei
+Testserver mit erfundenem chronyc und `OUTBOUND_TARGETS=loopback`, legt auf beiden einen Schlüssel mit Recht `summary`
+an und trägt sie gegenseitig unter **System → Instanzen** ein. `verbund.js` stellt dazu eine bösartige Gegenstelle
+bereit (1 MB Antwort, HTML im Titel, falsches Schema) und prüft bei 390 und 1440 px: Kacheln mit Urteil binnen 60 s,
+`169.254.169.254` und Link-local beim Speichern mit Klartextfehler abgelehnt, „Gegenstelle liefert ungültige Daten“,
+Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Link auf „Schlüssel mit Recht summary
+anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
+`/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.

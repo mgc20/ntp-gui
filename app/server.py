@@ -83,6 +83,7 @@ import instance
 import leap
 import notify
 import opsmetrics
+import peers
 import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
 import providers
@@ -307,6 +308,17 @@ apiv1.endpoint("POST", "/notify/heartbeat/test", "/api/notify/heartbeat/test", "
                "2 min Haltezeit), höchstens alle 10 s. ok nur, wenn etwas angekommen ist; note, wenn bei "
                "„nur Lebenszeichen“ nichts gesendet wurde; 409, solange gerade ein Ping läuft. Body: {}.",
                ["ok", "error", "note", "heartbeat"])
+apiv1.endpoint("GET", "/peers", "/api/peers", "read",
+               "Eigene Instanzen im Verbund (opt-in): eingetragene andere eigene ntp-gui-Instanzen mit Name, "
+               "Dashboard-Adresse und zuletzt abgefragtem Kurzzustand (GET /api/v1/summary der Gegenstelle, "
+               "alle 60 s). Der Schlüssel der Gegenstelle steht nie in der Antwort, nur key_set.",
+               ["peers", "limits", "interval_s", "timeout_s", "running", "outbound_targets"])
+apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
+               "Eigene Instanz eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
+               "http:// nur im eigenen Netz), key (API-Schlüssel der Gegenstelle mit Recht „summary“; beim Ändern "
+               "weglassen = behalten, nur bei gleichem Ziel). Höchstens 16 Einträge.", ["peer"])
+apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
+               "Eigene Instanz entfernen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/gps/autocal", "/api/gps/autocal", "read",
                "Automatische GPS-Kalibrierung: Modus, aktuelle Entscheidung, letzte Änderungen.",
                ["mode", "decision", "changes", "rollback"], {"fresh": "0 = letzte gespeicherte Entscheidung"})
@@ -3194,6 +3206,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(payload)
         elif path == "/api/notify/status":
             self._send_json(notify.api_status())
+        elif path == "/api/peers":
+            self._send_json(peers.api_payload())
         elif path == "/api/apikeys":
             self._send_json({"keys": apikeys.list(), "auth_enabled": auth_info()["enabled"]})
         elif path == "/api/v1/instance":
@@ -3612,6 +3626,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"channel": notify.save_channel(data)})
             except notify.NotifyError as exc:
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
+        elif path == "/api/peers":
+            try:
+                self._send_json({"peer": peers.save_peer(data)})
+            except peers.PeerError as exc:
+                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
+        elif path == "/api/peers/delete":
+            if not peers.delete_peer(data.get("id")):
+                self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
+                return
+            self._send_json({"ok": True})
         elif path == "/api/notify/channels/delete":
             if not notify.delete_channel(str(data.get("id", ""))):
                 self._error(HTTPStatus.NOT_FOUND, "Diesen Kanal gibt es nicht (mehr)")
@@ -3955,6 +3979,7 @@ def main() -> None:
     notify.start(VERSION)  # eigener Thread je Kanal; ohne angelegte Kanäle geht nichts hinaus
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
+    peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
     # Folgt clientmon_enable/ntp_port ohne Neustart.
     threading.Thread(target=clientmon.watch, args=(settings.values,), daemon=True, name="clientmon-watch").start()

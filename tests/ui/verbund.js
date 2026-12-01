@@ -1,0 +1,157 @@
+// Rundgang „Eigene Instanzen“ (1.14, System → Instanzen) – gestartet von verbund.sh mit zwei echten Testservern
+// (OUTBOUND_TARGETS=loopback) und einer bösartigen Gegenstelle, die dieses Skript selbst bereitstellt.
+//
+// Geprüft:
+//  * Leerzustand (Prinzip erklärt, Link „Schlüssel mit Recht summary anlegen“) bei 390 px,
+//  * gesperrte Ziele (169.254.169.254, link-local) werden beim Speichern mit Klartextfehler abgelehnt,
+//  * A und B tragen sich gegenseitig mit echtem summary-Schlüssel ein: Kachel mit Urteil binnen 60 s,
+//  * bösartige Gegenstelle: 1 MB Antwort und falsches Schema → „Gegenstelle liefert ungültige Daten“; HTML im Titel
+//    erscheint als Text, kein Element wird eingefügt, kein Skript läuft,
+//  * kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite – bei 390 und 1440 px.
+// Aufruf: node tests/ui/verbund.js <Basis A> <Basis B> <Port der bösartigen Gegenstelle>
+const http = require("http");
+const { chromium } = require("playwright");
+
+const [A, B, FAKE_PORT] = [process.argv[2], process.argv[3], Number(process.argv[4] || 19802)];
+const SHOTS = process.env.TOUR_SHOTS || "";
+const INVALID = "Gegenstelle liefert ungültige Daten";
+const EVIL_TITLE = "<img src=x onerror=\"window.__pwned=1\"><b>fett</b>";
+const DUMMY_KEY = `ntpg_${"Z".repeat(8)}${"y".repeat(24)}`;
+const GOOD = { schema_version: 1, verdict: "warn", state: "syncing", hints: 2, stratum: 3, offset_s: 0.00012,
+  error_bound_s: 0.004, reference: "NTP", gps_fix: null, holdover: null, version: "1.14.0", generated: 1790000000 };
+
+function fakePeer() {
+  return http.createServer((req, res) => {
+    let body;
+    if (req.url.startsWith("/gross/")) body = `{"schema_version":1,"pad":"${"x".repeat(1024 * 1024)}"}`;
+    else if (req.url.startsWith("/html/")) body = JSON.stringify({ ...GOOD, title: EVIL_TITLE });
+    else if (req.url.startsWith("/schema/")) body = JSON.stringify({ status: "ok", verdict: "<script>alert(1)</script>" });
+    else { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(body);
+  }).listen(FAKE_PORT, "127.0.0.1");
+}
+
+async function api(base, path, body) {
+  const options = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" }, body: JSON.stringify(body) };
+  const response = await fetch(`${base}${path}`, options);
+  let data = null;
+  try { data = await response.json(); } catch { data = null; }
+  return { status: response.status, data };
+}
+
+async function pageChecks(page, found, label) {
+  const result = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    pwned: Boolean(window.__pwned),
+    injected: document.querySelectorAll(".peer-grid img, .peer-grid b, .peer-grid script").length,
+  }));
+  if (result.overflow > 1) found.push(`${label}: waagerechte Überbreite ${result.overflow} px`);
+  if (result.pwned) found.push(`${label}: Skript aus dem Titel lief`);
+  if (result.injected) found.push(`${label}: ${result.injected} Element(e) aus der Antwort im DOM`);
+}
+
+async function main() {
+  const found = [];
+  const lines = [];
+  const server = fakePeer();
+  const browser = await chromium.launch();
+  try {
+    for (const base of [A, B]) await api(base, "/api/setup", { action: "done" });
+
+    // Leerzustand auf B (noch nichts eingetragen).
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const page = await ctx.newPage();
+      await page.goto(`${B}/#/system/instanzen`, { waitUntil: "load" });
+      await page.waitForSelector(".peer-empty", { timeout: 15000 });
+      const link = await page.$eval(".peer-empty a", (a) => ({ href: a.getAttribute("href"), text: a.textContent }));
+      if (link.href !== "#/system/einstellungen?s=api" || !link.text.includes("summary")) found.push(`Leerzustand: Link ${JSON.stringify(link)}`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/instanzen_leer_390.png`, fullPage: true });
+      await pageChecks(page, found, "leer 390");
+      await ctx.close();
+    }
+
+    // Gesperrte Ziele: Klartextfehler, nichts gespeichert.
+    for (const url of ["http://169.254.169.254", "http://[fe80::1]:8080"]) {
+      const res = await api(A, "/api/peers", { name: "Metadaten", url, key: DUMMY_KEY });
+      if (res.status !== 422 || !String(res.data && res.data.error).includes("gesperrt")) found.push(`${url}: ${res.status} ${JSON.stringify(res.data)}`);
+      else lines.push(`${url} abgelehnt: ${res.data.error}`);
+    }
+
+    // Schlüssel mit Recht summary auf beiden Seiten, gegenseitig eintragen.
+    const keyA = (await api(A, "/api/apikeys", { name: "Instanz B", scope: "summary" })).data.token;
+    const keyB = (await api(B, "/api/apikeys", { name: "Instanz A", scope: "summary" })).data.token;
+    const started = Date.now();
+    for (const [base, name, url, key] of [[A, "Keller (B)", B, keyB], [B, "Büro (A)", A, keyA]]) {
+      const res = await api(base, "/api/peers", { name, url, key });
+      if (res.status !== 200) found.push(`${name} eintragen: ${res.status} ${JSON.stringify(res.data)}`);
+    }
+    const fake = `http://127.0.0.1:${FAKE_PORT}`;
+    for (const [name, path] of [["Riesig", "gross"], ["HTML-Titel", "html"], ["Falsches Schema", "schema"]]) {
+      const res = await api(A, "/api/peers", { name, url: `${fake}/${path}`, key: DUMMY_KEY });
+      if (res.status !== 200) found.push(`${name} eintragen: ${res.status} ${JSON.stringify(res.data)}`);
+    }
+
+    for (const width of [1440, 390]) {
+      const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 } });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+      await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => {
+        window.__csp = (window.__csp || []).concat(`${e.violatedDirective} ${e.blockedURI}`);
+      }));
+      await page.goto(`${A}/#/system/instanzen`, { waitUntil: "load" });
+      // Kachel von B mit Urteil (kein „wird abgefragt“) – höchstens 60 s nach dem Eintragen.
+      const left = Math.max(5000, 60000 - (Date.now() - started));
+      try {
+        await page.waitForFunction(() => {
+          const tiles = [...document.querySelectorAll(".peer-tile")];
+          const b = tiles.find((n) => n.querySelector(".peer-name")?.textContent === "Keller (B)");
+          return b && ["good", "warn", "crit"].includes(b.dataset.tone) && tiles.every((n) => n.dataset.tone !== "muted");
+        }, null, { timeout: left, polling: 500 });
+      } catch { found.push(`${width}: Kacheln nicht binnen 60 s mit Urteil`); }
+      lines.push(`${width}: Kacheln nach ${Math.round((Date.now() - started) / 1000)} s`);
+      const tiles = await page.$$eval(".peer-tile", (nodes) => nodes.map((n) => ({
+        name: n.querySelector(".peer-name")?.textContent, tone: n.dataset.tone, text: n.textContent,
+        title: n.querySelector(".peer-title")?.textContent || null })));
+      const by = Object.fromEntries(tiles.map((tile) => [tile.name, tile]));
+      if (!by["Keller (B)"] || !/Urteil/.test(by["Keller (B)"].text)) found.push(`${width}: Kachel B ohne Urteil`);
+      for (const name of ["Riesig", "Falsches Schema"]) {
+        if (!by[name] || !by[name].text.includes(INVALID) || by[name].tone !== "crit") found.push(`${width}: ${name} ohne „${INVALID}“`);
+      }
+      if (!by["HTML-Titel"] || by["HTML-Titel"].title !== EVIL_TITLE) found.push(`${width}: HTML-Titel nicht als Text: ${JSON.stringify(by["HTML-Titel"])}`);
+      await pageChecks(page, found, String(width));
+      const csp = await page.evaluate(() => window.__csp || []);
+      if (csp.length) found.push(`${width}: CSP ${csp.join(", ")}`);
+      if (errors.length) found.push(`${width}: Fehler ${errors.join(" | ")}`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/instanzen_${width}.png`, fullPage: true });
+      // Gegenseitig: B sieht A.
+      if (width === 1440) {
+        const other = await ctx.newPage();
+        await other.goto(`${B}/#/system/instanzen`, { waitUntil: "load" });
+        try {
+          await other.waitForFunction(() => [...document.querySelectorAll(".peer-tile")]
+            .some((n) => ["good", "warn", "crit"].includes(n.dataset.tone)), null, { timeout: 30000, polling: 500 });
+        } catch { found.push("B zeigt A nicht mit Urteil"); }
+        if (SHOTS) await other.screenshot({ path: `${SHOTS}/instanzen_b_${width}.png`, fullPage: true });
+      }
+      await ctx.close();
+    }
+
+    // Weder die API noch die Seite nennen einen Schlüssel.
+    const listed = JSON.stringify((await api(A, "/api/peers")).data);
+    if (listed.includes(keyB) || listed.includes(DUMMY_KEY)) found.push("/api/peers enthält einen Schlüssel");
+    const settingsText = JSON.stringify((await api(A, "/api/settings")).data);
+    if (settingsText.includes(keyB)) found.push("/api/settings enthält den Schlüssel");
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(JSON.stringify({ problems: found, lines }, null, 1));
+  process.exit(found.length ? 1 : 0);
+}
+
+main().catch((error) => { console.error(error); process.exit(2); });

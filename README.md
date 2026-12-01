@@ -1989,7 +1989,7 @@ PHC-Refclock dient ihm als Referenz für Stratum und Statistik.
 | `CLOCK_PUBLIC` | `false` | `true` = `/clock` und `/api/v1/time` ohne Anmeldung und über jeden Host-Namen (nur Zeit und Status; alle anderen Seiten bleiben gegen DNS-Rebinding geprüft). Nicht einschalten, wenn das Dashboard aus dem Internet erreichbar ist |
 | `BACKUP_BEFORE_UPDATE` | `true` | Beim ersten Start einer anderen Version `settings.json` und `ntp-gui.db` vorher nach `sicherungen/vor-update-…` kopieren (die letzten 3 bleiben), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `UPDATE_CHECK` | `false` | Einmal am Tag bei GitHub nach einer neuen Version fragen, siehe [Update-Hinweis](#update-hinweis-opt-in) |
-| `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
+| `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen, Zeitwächter-Ping, eigene Instanzen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
 
 Nur per Umgebung (sie betreffen den Start selbst oder sind Expertenwerte): `WEB_PORT`,
 `WEB_BIND`, `WEB_READONLY`, `WEB_USER`/`WEB_PASSWORD`/`WEB_PASSWORD_FILE`, `WEB_REQUIRE_AUTH`, `WEB_ALLOWED_HOSTS`, `WEB_ACCESS_LOG`, `WEB_MAX_CONNECTIONS`, `OUTBOUND_TARGETS`, `HISTORY_SIZE`, `BACKUP_BEFORE_UPDATE`,
@@ -2423,6 +2423,33 @@ curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel gibt die
 Antwort standardmäßig nicht mit, weil er oft einen Raum oder Ort beschreibt. Lese-Schlüssel und
 Anmeldung dürfen den Kurzzustand ebenfalls lesen.
+
+### Eigene Instanzen im Dashboard (System → Instanzen)
+
+Statt mit `curl` geht es auch im Dashboard: Unter **System → Instanzen** trägst du deine anderen
+Instanzen ein (höchstens 16) – Name, Adresse des Dashboards (z. B. `http://192.168.1.20:8080`) und
+den dort angelegten Schlüssel mit Recht `summary`. Sollen sich zwei Server gegenseitig sehen, trägst
+du es auf beiden Seiten ein. Jede Kachel zeigt Ampel, Urteil, Stratum, Abweichung, Fehlerschranke,
+Zahl der Hinweise, Version, letzten Kontakt und einen Link auf das Dashboard der Gegenstelle.
+
+- **Aus, bis du etwas einträgst:** Ohne Eintrag läuft kein Abfrage-Thread, es gibt keine DNS-Abfrage
+  und keine Verbindung. Mit Eintrag fragt die Instanz jede Gegenstelle alle 60 s ab (gestaffelt):
+  `GET <Adresse>/api/v1/summary`, nur mit dem Schlüssel im Kopf `Authorization` und dem User-Agent
+  `ntp-gui` – über diese Instanz selbst geht nichts mit (Zweck „federation“ im Datenschutzfilter).
+- **Ziele wie bei den Benachrichtigungen:** geprüft nach der Namensauflösung (`OUTBOUND_TARGETS`,
+  Standard `lan`; Loopback nur mit `loopback`, Link-local und Metadaten-Dienste nie), keine
+  Weiterleitungen, Frist 5 s, Antwort höchstens 64 KB. Über `http://` geht der Schlüssel nur an
+  Adressen im eigenen Netz; für Server an anderen Orten am besten ein VPN wie **WireGuard** oder
+  **Tailscale** (private Adressen, das Dashboard bleibt aus dem Internet heraus), sonst `https://`.
+- **Strenge Prüfung der Antwort:** Weicht sie vom Schema oben ab oder ist sie zu groß, zeigt die
+  Kachel „Gegenstelle liefert ungültige Daten“. Texte der Gegenstelle erscheinen nur als Text.
+- **Der Schlüssel bleibt geheim:** Er wird nach dem Speichern nie wieder angezeigt (nur „gesetzt“),
+  steht nicht in `/api/settings`, nicht in der Sicherung (nach dem Einspielen neu eintragen) und im
+  Diagnosepaket nur als „gesetzt“. Änderst du Schema, Host oder Port der Adresse, musst du ihn neu
+  eingeben.
+
+API: `GET /api/v1/peers` (Recht `read`), `POST /api/v1/peers` und `POST /api/v1/peers/delete`
+(Recht `admin`).
 
 ### Prometheus
 

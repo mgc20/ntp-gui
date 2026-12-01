@@ -20,7 +20,8 @@ gnss_state, gps_bound, antenna_tests, holdover_*), API-Schlüssel (api_keys), Pa
 Kanal-Tokens (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern das einzige
 Zugangsmerkmal), Adressen mit Pfad (dort stecken oft Webhook-IDs – gespeichert wird dann nur
 Schema://Host:Port), DNS-over-HTTPS-Adressen (Konto-Kennung im Pfad), NTS-Schlüssel und
--Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen). Die Vorschau beim
+-Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
+Schlüsseln (Tabelle federation_peers, 1.14 – nach dem Einspielen neu eintragen). Die Vorschau beim
 Wiederherstellen nennt, was neu einzugeben ist.
 
 Wiederherstellen in zwei Schritten (stage_upload → preview → apply):

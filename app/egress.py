@@ -58,7 +58,10 @@ from typing import Any
 # Kopfzeilen (update_check_request) – ohne Version, ohne Kennung. "heartbeat" (Zeitwächter-Ping, 1.11)
 # schickt ebenfalls nichts: eine GET-Anfrage an die eingetragene Wächter-Adresse, leere Feldliste
 # (HEARTBEAT_FIELDS), nur der Zustand „gut/kritisch“ steckt in der Form der Adresse (heartbeat_request).
-PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat")
+# "federation" (Verbund eigener Instanzen, 1.14) schickt ebenfalls nichts: GET /api/v1/summary an eine
+# selbst eingetragene eigene Instanz, leere Feldliste (FEDERATION_FIELDS), nur der Schlüssel der
+# Gegenstelle im Authorization-Kopf (federation_request).
+PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation")
 
 PUBLIC_IP = "<öffentliche-IP>"
 REMOVED = "<entfernt>"
@@ -2806,3 +2809,44 @@ def heartbeat_request(base_url: str, state: str, mode: str = "auto", fields: dic
                 if k not in _HEARTBEAT_KUMA_KEYS]
         query = urllib.parse.urlencode(kept + [("status", state), ("msg", HEARTBEAT_KUMA_MSG[state])])
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, "")), dict(HEARTBEAT_HEADERS)
+
+
+# --- Verbund eigener Instanzen (Zweck "federation", 1.14) ------------------------------------
+# Eine Instanz fragt eine andere EIGENE Instanz nach deren Kurzzustand (GET /api/v1/summary). Hinaus geht
+# keine Angabe über diese Instanz: leere Feldliste, fester User-Agent ohne Version, nur der Schlüssel der
+# Gegenstelle (Recht „summary“), den der Admin dort angelegt und hier eingetragen hat.
+FEDERATION_FIELDS: tuple = ()          # Positivliste der Felder: leer – keine Messwerte, keine Namen
+FEDERATION_PATH = "/api/v1/summary"
+FEDERATION_HEADERS: dict[str, str] = {"User-Agent": "ntp-gui", "Accept": "application/json"}
+_FEDERATION_KEY_RE = re.compile(r"^ntpg_[A-Za-z0-9_-]{32}$")
+
+
+class FederationRejected(ValueError):
+    """Verbund: die Anfrage entspricht nicht der festen Form."""
+
+
+def federation_request(base_url: str, key: str, fields: dict | None = None,
+                       headers: dict | None = None) -> tuple[str, dict]:
+    """Die eine Anfrage an eine eigene andere Instanz: (URL, Kopfzeilen).
+
+    Leere Feldliste: fields muss leer sein, die Kopfzeilen exakt FEDERATION_HEADERS; dazu kommt nur
+    „Authorization: Bearer <Schlüssel>“. Die URL ist die eingetragene Dashboard-Adresse (Schema, Host,
+    Port, optional ein Pfad-Präfix hinter einem Proxy) plus FEDERATION_PATH – ohne Abfrage und Fragment."""
+    if fields:
+        raise FederationRejected("Verbund: die Anfrage trägt keine Felder")
+    headers = dict(FEDERATION_HEADERS if headers is None else headers)
+    if headers != FEDERATION_HEADERS:
+        raise FederationRejected("Verbund: Kopfzeilen weichen von der festen Form ab")
+    if not isinstance(key, str) or not _FEDERATION_KEY_RE.match(key):
+        raise FederationRejected("Verbund: Schlüssel hat nicht die Form ntpg_…")
+    try:
+        parts = urllib.parse.urlsplit(str(base_url or ""))
+    except ValueError:
+        raise FederationRejected("Verbund: Adresse ungültig") from None
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc or "@" in parts.netloc:
+        raise FederationRejected("Verbund: nur http:// oder https:// ohne Benutzer/Passwort")
+    if parts.query or parts.fragment or "?" in str(base_url) or "#" in str(base_url):
+        raise FederationRejected("Verbund: Adresse ohne ?… und #…")
+    path = parts.path.rstrip("/") + FEDERATION_PATH
+    url = urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc, path, "", ""))
+    return url, {**headers, "Authorization": f"Bearer {key}"}
