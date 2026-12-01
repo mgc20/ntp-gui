@@ -43,7 +43,7 @@ export const FIELD_HELP = {
   gps_autocal: "autocal_mode", gps_autocal_max_step_ms: "autocal_step", gps_autocal_min_hours: "autocal_window",
   clientmon_enable: "clientmon", clients_alarm_ms: "clients_alarm", clients_rdns: "client_rdns",
   clients_new_device_alarm: "clients_new_device", notify_lan_addresses: "notify_lan_addresses",
-  web_title: "web_title", web_refresh_seconds: "web_refresh", history_interval: "history_interval",
+  web_title: "web_title", federation_title: "federation_summary", web_refresh_seconds: "web_refresh", history_interval: "history_interval",
   notify_dashboard_url: "notify_link",
   temp_sensor: "temp_sensor", clock_public: "clock_public", update_check: "update_check", backup_nightly: "backup_nightly",
   metrics_group_names: "metrics_privacy", ready_max_error_ms: "readyz",
@@ -190,7 +190,13 @@ function apiCard(ctx, readonly, auth) {
   const name = el("input", { type: "text", maxlength: 64, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels", disabled });
   const scope = el("select", { "aria-label": "Recht", disabled },
     el("option", { value: "read", text: "nur lesen" }), el("option", { value: "admin", text: "lesen und verwalten" }),
-    el("option", { value: "clock", text: "nur On-Air-Signal der Uhr" }));
+    el("option", { value: "clock", text: "nur On-Air-Signal der Uhr" }),
+    el("option", { value: "summary", text: t("settings.apikey.scope_summary") }));
+  // Erklärung zum gewählten Recht – „summary“ ist neu und nur für die eigenen anderen Instanzen gedacht.
+  const scopeNote = el("p", { class: "field-help apikey-scope-note", id: "apikey-scope-note", hidden: true,
+    text: t("settings.apikey.scope_summary_note") });
+  scope.setAttribute("aria-describedby", "apikey-scope-note");
+  scope.addEventListener("change", () => { scopeNote.hidden = scope.value !== "summary"; });
   const create = async () => {
     try {
       const result = await apiPost("/api/apikeys", { name: name.value, scope: scope.value });
@@ -203,6 +209,7 @@ function apiCard(ctx, readonly, auth) {
     el("label", {}, el("span", { text: "Name" }), name),
     el("label", {}, el("span", {}, "Recht ", infoButton("api_key_scope", "Recht")), scope),
     el("button", { type: "button", class: "button primary", text: "Schlüssel anlegen", disabled, onclick: create })));
+  body.push(scopeNote);
   const keyBox = el("div", { class: "apikey-box" }, keyListNodes(ctx, keys, disabled));
   body.push(keyBox);
   ctx.afterRender(() => watchKeys(ctx, keyBox, disabled));

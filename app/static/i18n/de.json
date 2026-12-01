@@ -240,7 +240,11 @@
       "none_restart": "chrony.conf und ptp4l.conf bleiben, wie sie sind – die Änderung wirkt beim Neustart der Zeitdienste (z. B. gpsd, phc2sys, DNS).",
       "error": "Vorschau nicht möglich: {message}"
     },
-    "leave": "Die Einstellungen haben ungespeicherte Änderungen. Trotzdem verlassen? Die Änderungen gehen verloren."
+    "leave": "Die Einstellungen haben ungespeicherte Änderungen. Trotzdem verlassen? Die Änderungen gehen verloren.",
+    "apikey": {
+      "scope_summary": "nur Kurzzustand (eigene Instanzen)",
+      "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts."
+    }
   },
   "help": {
     "german_only": "Die Erklärungen auf dieser Seite gibt es vorerst nur auf Deutsch. Übersetzungen sind willkommen – siehe CONTRIBUTING.md.",

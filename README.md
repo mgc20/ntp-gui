@@ -54,7 +54,7 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 - **Diagnose ohne Datenleck** – Log-Seite, Ereignisprotokoll und ein Diagnosepaket mit Vorschau; ein zentraler Datenschutzfilter sorgt dafür, dass sich aus dem Paket kein Standort ablesen lässt. Hochgeladen wird nichts
 - **Fällt nicht um** – stirbt gpsd oder ptp4l (Kabel gezogen, Karte weg), startet der Supervisor nur diesen Dienst neu; NTP läuft weiter
 - **Dashboard ohne Ballast** – reines Python aus der Distribution, kein npm, kein pip; Diagramme in eigenem SVG
-- **Monitoring eingebaut** – versionierte JSON-API `/api/v1` mit API-Schlüsseln (nur lesen / verwalten), Prometheus-`/metrics` und `/healthz`; Verlauf über 30 Tage (SQLite), übersteht Neustarts; fertiges Grafana-Dashboard, Alarmregeln und Anleitungen für Home Assistant, Homepage, Glance und Uptime Kuma; optional ein Zeitwächter-Ping an deinen eigenen Wächter
+- **Monitoring eingebaut** – versionierte JSON-API `/api/v1` mit API-Schlüsseln (nur lesen / verwalten / Kurzzustand für eigene Instanzen), Prometheus-`/metrics` und `/healthz`; Verlauf über 30 Tage (SQLite), übersteht Neustarts; fertiges Grafana-Dashboard, Alarmregeln und Anleitungen für Home Assistant, Homepage, Glance und Uptime Kuma; optional ein Zeitwächter-Ping an deinen eigenen Wächter
 - **Sichern und wiederherstellen** – eine Datei mit Einstellungen, Verlauf, Ereignissen, Geräten und Kalibrierung, ohne Position und Geheimnisse; auf Wunsch jede Nacht, Wiederherstellen mit Vorschau ([mehr](#sichern-und-wiederherstellen))
 - **Nachprüfbare Lieferkette** – SBOM, Schwachstellen-Bericht und Herkunftsnachweis zu jedem Release
 - **Getestet** – knapp 2000 Unittests und ein 173-Punkte-Integrationstest gegen das gebaute Image in der CI
@@ -1985,6 +1985,7 @@ PHC-Refclock dient ihm als Referenz für Stratum und Statistik.
 | `NOTIFY_LAN_ADDRESSES` | `false` | Private LAN-Adresse eines Geräts zusätzlich zu seinem Namen in Benachrichtigungen |
 | `TRUSTED_PROXIES` | – (niemandem trauen) | Adressen deiner Reverse Proxys, siehe [HTTPS fürs Dashboard](#https-fürs-dashboard) |
 | `TEMP_SENSOR` | `auto` | Temperatursensor für die Seite [Uhrqualität](#uhrqualität-temperatur-schaltsekunden-vollbild-uhr) (`auto`, `off` oder Kennung aus dem Hardware-Check) |
+| `FEDERATION_TITLE` | `false` | `true` = `GET /api/v1/summary` (Kurzzustand für eigene andere Instanzen) nennt auch den Titel des Dashboards |
 | `CLOCK_PUBLIC` | `false` | `true` = `/clock` und `/api/v1/time` ohne Anmeldung und über jeden Host-Namen (nur Zeit und Status; alle anderen Seiten bleiben gegen DNS-Rebinding geprüft). Nicht einschalten, wenn das Dashboard aus dem Internet erreichbar ist |
 | `BACKUP_BEFORE_UPDATE` | `true` | Beim ersten Start einer anderen Version `settings.json` und `ntp-gui.db` vorher nach `sicherungen/vor-update-…` kopieren (die letzten 3 bleiben), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `UPDATE_CHECK` | `false` | Einmal am Tag bei GitHub nach einer neuen Version fragen, siehe [Update-Hinweis](#update-hinweis-opt-in) |
@@ -2307,6 +2308,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/clockquality/allan` | Allan-Abweichung der Systemuhr (Seite Uhrqualität, ab 1.5.4) |
 | `/api/v1/time` | Serverzeit mit Zeitstempeln für die Vollbild-Uhr `/clock`, dazu `leap_next` (nächste angekündigte Schaltsekunde), `ptp_state` (`off`, `down`, `master`, `locked`, `acquiring`, `passive`, `fault`, `unknown`), `holdover` mit `holdover_seconds` sowie `signal` (`off`, `on_air`, `rec`) und `signal_rev` |
 | `POST /api/v1/clock/signal` | On-Air/REC-Signal der Vollbild-Uhr setzen: `{"state": "on_air"\|"rec"\|"off", "ttl": Sekunden}` (`ttl` optional, 1–86400). Mit Anmeldung oder API-Schlüssel mit dem Recht `clock` (oder `admin`); andere Werte `400`, mehr als 10 Anfragen je Sekunde und Schlüssel `429` |
+| `/api/v1/summary` | Kurzzustand für deine eigenen anderen Instanzen (Verbund): Gesamturteil, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover, Version, Zeitstempel – ohne Adressen, Position, Satellitenwerte und Einstellungen; Recht `summary`, `read` oder `admin`, siehe [Kurzzustand für eigene Instanzen](#kurzzustand-für-eigene-instanzen) |
 | `/api/update` | Zustand des Update-Hinweises (ohne Netzzugriff, wenn ausgeschaltet) |
 | `/api/setup` | Willkommens-Assistent: Erststart oder Update, Prüfpunkte mit Abhilfe, Checkliste der Übersicht; `POST {"action": "done"\|"never"\|"close_hint"\|"close_checklist"\|"reset"}` mit Verwaltungsrecht (ändert keine Einstellungen) |
 | `/api/apikeys` (Alias `/api/keys`) | API-Schlüssel auflisten, `POST` legt an, `/api/apikeys/revoke` widerruft (nur mit Benutzer/Passwort) |
@@ -2354,6 +2356,7 @@ widerrufen.
 | **nur lesen** (`read`) | alle `GET`-Endpunkte, auch `/metrics` und das Diagnosepaket |
 | **lesen und verwalten** (`admin`) | zusätzlich Änderungen per `POST` (Einstellungen, Neustart, Kalibrierung zurücknehmen, Aufzeichnung) |
 | **nur On-Air-Signal der Uhr** (`clock`) | allein `POST /api/v1/clock/signal` – liest nichts und ändert sonst nichts (für Stream Deck, Bitfocus Companion) |
+| **nur Kurzzustand (eigene Instanzen)** (`summary`) | allein `GET /api/v1/summary` – liest sonst nichts und ändert nichts (für den Verbund deiner eigenen Instanzen) |
 | nur mit Benutzer und Passwort | Passwort ändern, API-Schlüssel anlegen/widerrufen, Instanz-Kennung neu erzeugen |
 
 Die letzte Zeile ist Absicht: Kein Schlüssel – auch kein `admin`-Schlüssel – kann das Passwort
@@ -2389,6 +2392,37 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 Ein falscher oder widerrufener Schlüssel ergibt `401`, ein zu schwaches Recht `403` mit
 dem nötigen Recht in `scope_required`.
+
+### Kurzzustand für eigene Instanzen
+
+Betreibst du mehrere Instanzen, kann jede die anderen nach ihrem Kurzzustand fragen – du richtest
+das selbst ein, Instanz zu Instanz (Pull). Es gibt keinen zentralen Dienst, keinen Server des
+Projekts und keine automatische Suche nach anderen Instanzen. Auf der abgefragten Instanz legst
+du dafür einen Schlüssel mit Recht **nur Kurzzustand (eigene Instanzen)** (`summary`) an.
+Er liest ausschließlich `GET /api/v1/summary`; jeder andere Pfad antwortet mit `403`.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
+# {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
+#  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
+#  "holdover": false, "version": "1.14.0", "generated": 1790000000}
+```
+
+| Feld | Inhalt |
+|---|---|
+| `schema_version` | Form der Antwort (derzeit `1`) |
+| `verdict` | Gesamturteil wie die Ampel im Dashboard: `good`, `warn`, `crit` |
+| `state` | genauer: zusätzlich `syncing`, `island` (Inselbetrieb), `down` (chronyd antwortet nicht) |
+| `hints` | Zahl der Warnungen und Störungen |
+| `stratum`, `offset_s`, `error_bound_s` | Stratum, Abweichung der Systemuhr und Fehlerschranke in Sekunden (auf 100 ns gerundet) |
+| `reference` | Art der Referenz: `GPS`, `PPS`, `PTP`, `NTP`, `DCF77`, `REFCLOCK`, `LOCAL` – nie Namen oder Adressen der Quellen |
+| `gps_fix`, `holdover` | `true`/`false`; `null` = GPS nicht genutzt bzw. unbekannt |
+| `version`, `generated` | Version von ntp-gui und Zeitpunkt der Antwort (Unix-Zeit) |
+| `title` | Titel des Dashboards – nur mit **Titel im Verbund zeigen** (`FEDERATION_TITLE`, Standard aus) |
+
+Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel gibt die
+Antwort standardmäßig nicht mit, weil er oft einen Raum oder Ort beschreibt. Lese-Schlüssel und
+Anmeldung dürfen den Kurzzustand ebenfalls lesen.
 
 ### Prometheus
 

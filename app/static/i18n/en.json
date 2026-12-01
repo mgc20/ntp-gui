@@ -240,7 +240,11 @@
       "none_restart": "chrony.conf and ptp4l.conf stay as they are – the change takes effect when the time services restart (e.g. gpsd, phc2sys, DNS).",
       "error": "Preview not possible: {message}"
     },
-    "leave": "The settings have unsaved changes. Leave anyway? The changes will be lost."
+    "leave": "The settings have unsaved changes. Leave anyway? The changes will be lost.",
+    "apikey": {
+      "scope_summary": "summary only (own instances)",
+      "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything."
+    }
   },
   "help": {
     "german_only": "The explanations on this page are only available in German for now. Translations are welcome – see CONTRIBUTING.md.",

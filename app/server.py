@@ -90,6 +90,7 @@ import ptp
 import settings
 import confgen
 import statewatch
+import summary
 import pistate
 import thermal
 import timeline
@@ -1648,6 +1649,26 @@ def time_payload(received: float, public: bool) -> dict:
     return out
 
 
+def summary_payload(now: float | None = None) -> dict:
+    """GET /api/v1/summary: Kurzzustand für eigene andere Instanzen (summary.py, feste Allowlist)."""
+    try:
+        cfg = settings.values()
+    except Exception:
+        cfg = {}
+    tracking = _clock_tracking()
+    try:
+        hints = current_insights()
+    except Exception:
+        hints = []
+    try:
+        gps_state = gps.status() if cfg.get("gps_enable") else None
+    except Exception:
+        gps_state = None
+    extra = clock_extra(interval=cfg.get("history_interval"))
+    return summary.build(tracking, hints, cfg, gps_state, extra, VERSION, time.time() if now is None else now,
+                         lambda ref: source_kind(ref, cfg))
+
+
 def profile_payload(name) -> tuple[dict, HTTPStatus]:
     """GET /api/v1/clock/profile?p=…: (Antwort, Status). Nur Allowlist-Felder, unbekannt → 404, Name ungültig → 400.
     Ohne p nur die Namen der festen Voreinstellungen (nie die Namen gespeicherter Profile)."""
@@ -2625,6 +2646,10 @@ class Handler(BaseHTTPRequestHandler):
             # Das On-Air-Signal setzt ein Schlüssel mit Recht „clock“ (oder „admin“). Umgekehrt darf ein
             # „clock“-Schlüssel nichts anderes – weder lesen noch schreiben.
             return needed == "clock" and ident["scope"] in ("clock", "admin")
+        if needed == "summary" or ident["scope"] == "summary":
+            # Kurzzustand für eigene andere Instanzen: lesbar mit „summary“, „read“ oder „admin“. Ein
+            # „summary“-Schlüssel darf nichts anderes – weder sonst lesen noch schreiben.
+            return needed == "summary" and ident["scope"] in ("summary", *apikeys.READ_SCOPES)
         if needed == "admin" and ident["scope"] != "admin":
             return False
         return apikeys.allows(ident["scope"], method)
@@ -2637,6 +2662,9 @@ class Handler(BaseHTTPRequestHandler):
         elif ident.get("scope") == "clock":
             text = ("Dieser API-Schlüssel hat das Recht „clock“ und darf nur das On-Air-Signal der Uhr setzen "
                     "(POST /api/v1/clock/signal).")
+        elif ident.get("scope") == "summary":
+            text = ("Dieser API-Schlüssel hat das Recht „summary“ und darf nur den Kurzzustand für eigene andere "
+                    "Instanzen lesen (GET /api/v1/summary).")
         else:
             text = (f"Dieser API-Schlüssel hat das Recht „{ident.get('scope')}“; hier ist "
                     f"„{needed}“ nötig.")
@@ -2929,6 +2957,8 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_static("index.html")
         elif path.startswith("/static/"):
             self._serve_static(path[len("/static/"):])
+        elif path == "/api/v1/summary":
+            self._send_json(summary_payload())
         elif path == "/api/status":
             status = build_status()
             if isinstance(status.get("ui"), dict):
