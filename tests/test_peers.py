@@ -194,11 +194,16 @@ class ValidateTest(unittest.TestCase):
 
     def test_http_only_into_own_network(self):
         with self.assertRaises(peers.PeerError) as ctx:
-            peers.validate_url("http://zeit.example.org")
+            peers.validate_url("http://8.8.8.8")
         self.assertIn("https://", str(ctx.exception))
         with self.assertRaises(peers.PeerError):
-            peers.validate_url("http://8.8.8.8")
+            peers.validate_url("http://[2001:4860:4860::8888]:8080")
         self.assertEqual(peers.validate_url("https://8.8.8.8"), "https://8.8.8.8")
+
+    def test_names_over_http_are_checked_when_fetching(self):
+        # Heimnetz- und VPN-Namen ohne lokale Endung: erst die Abfrage prüft nach der Namensauflösung.
+        for url in ("http://zeit.fritz.box:8080", "http://pi.tail1234.ts.net:8080", "http://zeit.example.org"):
+            self.assertEqual(peers.validate_url(url), url)
 
     def test_public_only_mode(self):
         with self.assertRaises(peers.PeerError):
@@ -321,6 +326,23 @@ class FetchTest(unittest.TestCase):
                 peers.fetch("http://zeit.lan", KEY)
         self.assertIn("https://", str(ctx.exception))
 
+    def test_vpn_name_over_http_passes_the_check_after_resolution(self):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("100.100.1.2", 8080))]
+        with mock.patch.object(socket, "getaddrinfo", return_value=infos), \
+                mock.patch.object(socket.socket, "connect", side_effect=ConnectionRefusedError()) as connect:
+            with self.assertRaises(peers.FetchError) as ctx:
+                peers.fetch("http://pi.tail1234.ts.net:8080", KEY)
+        self.assertTrue(connect.called)                  # Ziel im VPN: die Verbindung wurde versucht
+        self.assertNotIn("https://", str(ctx.exception))
+
+    def test_home_name_pointing_outside_gets_no_key(self):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 8080))]
+        with mock.patch.object(socket, "getaddrinfo", return_value=infos), \
+                mock.patch.object(socket.socket, "connect", side_effect=AssertionError("keine Verbindung")):
+            with self.assertRaises(peers.FetchError) as ctx:
+                peers.fetch("http://zeit.fritz.box:8080", KEY)
+        self.assertIn("https://", str(ctx.exception))
+
     def test_no_redirect(self):
         with FakePeer(status=302, location="http://169.254.169.254/") as fake, mock.patch.dict(os.environ, LOOPBACK):
             with self.assertRaises(peers.FetchError) as ctx:
@@ -404,7 +426,10 @@ class PollerTest(unittest.TestCase):
         self.assertEqual(ok["summary"]["verdict"], "good")
         bad = self.poller.status_of(self.list[1]["id"])
         self.assertEqual(bad["state"], "error")
-        self.assertIn("ungültige Daten", bad["error"])
+        # noch nie erreicht: grober Text, damit ein neues Ziel nicht verrät, welcher Dienst dort läuft
+        self.assertEqual(bad["error"], peers.FOREIGN_TEXT)
+        self.assertEqual(bad["error_kind"], "data")
+        self.assertIsNone(bad["summary"])
         self.assertEqual(bad["failures"], 1)
         self.assertEqual(self.poller.status_of("ffffffffff")["state"], "pending")
 
@@ -424,6 +449,73 @@ class PollerTest(unittest.TestCase):
                               clock=lambda: self.now[0])
         poller.tick()
         self.assertEqual(poller.status_of(self.list[0]["id"])["error"], "Abfrage fehlgeschlagen")
+
+
+    def test_quick_polls_after_saving_are_throttled(self):
+        # Viele schnelle Speichervorgänge (z. B. Adresse und Port durchprobieren) → höchstens eine
+        # Sofortabfrage je QUICK_GAP s, nie später als der normale Takt.
+        pid = self.list[0]["id"]
+        self.poller.tick()
+        self.calls.clear()
+        start = self.now[0]
+        for _ in range(100):
+            self.poller.reset(pid)
+            self.poller.tick()
+            self.now[0] += 0.3
+        elapsed = self.now[0] - start
+        self.assertLessEqual(len(self.calls), int(elapsed // peers.QUICK_GAP) + 1)
+        self.assertGreaterEqual(len(self.calls), 1)
+        self.assertLessEqual(self.poller.due[pid], self.now[0] + peers.INTERVAL)
+
+    def test_result_for_old_target_is_dropped(self):
+        pid = self.list[0]["id"]
+
+        def changed_meanwhile(url, key):
+            self.poller.reset(pid)                       # während der Abfrage gespeichert
+            return dict(GOOD)
+        self.poller.fetcher = changed_meanwhile
+        self.poller.tick()
+        self.assertEqual(self.poller.status_of(pid)["state"], "pending")
+
+    def test_backoff_after_repeated_failures(self):
+        failing = peers.Poller(load=lambda: self.list[:1], fetcher=mock.Mock(side_effect=peers.FetchError("x")),
+                               clock=lambda: self.now[0], wall=lambda: self.now[0])
+        gaps, last = [], None
+        for _ in range(900):
+            if failing.tick():
+                if last is not None:
+                    gaps.append(self.now[0] - last)
+                last = self.now[0]
+            self.now[0] += 5.0
+        self.assertEqual(gaps[:2], [peers.INTERVAL, peers.INTERVAL])
+        self.assertGreater(gaps[2], peers.INTERVAL)
+        self.assertEqual(max(gaps), peers.BACKOFF_MAX)
+        # wieder erreichbar → normaler Takt
+        failing.fetcher = mock.Mock(return_value=dict(GOOD))
+        while not failing.tick():
+            self.now[0] += 5.0
+        self.assertEqual(failing.due[self.list[0]["id"]] - self.now[0], peers.INTERVAL)
+
+    def test_error_after_success_hides_old_values(self):
+        answers = [dict(GOOD), peers.FetchError("Gegenstelle lehnt den Schlüssel ab (HTTP 401) – x"),
+                   peers.FetchError("Gegenstelle liefert ungültige Daten (kein gültiges JSON)"),
+                   peers.FetchError("Ziel nicht erreichbar oder nicht erlaubt – Adresse und Port prüfen")]
+        poller = peers.Poller(load=lambda: self.list[:1], fetcher=mock.Mock(side_effect=answers),
+                              clock=lambda: self.now[0], wall=lambda: self.now[0])
+        pid = self.list[0]["id"]
+        poller.tick()
+        first_ok = poller.status_of(pid)["last_ok"]
+        self.assertEqual(poller.status_of(pid)["summary"]["verdict"], "good")
+        for kind in ("key", "data", "net"):
+            self.now[0] += peers.INTERVAL
+            poller.tick()
+            st = poller.status_of(pid)
+            self.assertEqual((st["state"], st["error_kind"]), ("error", kind))
+            self.assertIsNone(st["summary"])
+            self.assertEqual(st["last_ok"], first_ok)
+        # nach einem Erfolg bleibt der genaue Text stehen
+        self.assertEqual(peers.error_kind("Gegenstelle kennt den Kurzzustand nicht (HTTP 404) – x"), "data")
+        self.assertEqual(peers.error_kind(peers._timeout_text()), "net")
 
 
 class StoreAndThreadTest(DataDirMixin, unittest.TestCase):

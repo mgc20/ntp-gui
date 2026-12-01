@@ -555,6 +555,8 @@
       "readonly": "WEB_READONLY=true is set – entries are read-only.",
       "pending": "querying …",
       "unreachable": "unreachable",
+      "key_rejected": "key rejected",
+      "bad_answer": "invalid answer",
       "open_dashboard": "Open dashboard ↗",
       "edit": "Edit",
       "delete": "Remove",

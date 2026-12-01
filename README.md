@@ -2433,18 +2433,31 @@ du es auf beiden Seiten ein. Jede Kachel zeigt Ampel, Urteil, Stratum, Abweichun
 Zahl der Hinweise, Version, letzten Kontakt und einen Link auf das Dashboard der Gegenstelle.
 
 - **Aus, bis du etwas einträgst:** Ohne Eintrag läuft kein Abfrage-Thread, es gibt keine DNS-Abfrage
-  und keine Verbindung. Mit Eintrag fragt die Instanz jede Gegenstelle alle 60 s ab (gestaffelt):
+  und keine Verbindung. Mit Eintrag fragt die Instanz jede Gegenstelle alle 60 s ab (gestaffelt,
+  nacheinander; scheitert eine Gegenstelle dreimal hintereinander, fragt sie sie seltener ab, bis alle
+  5 min – eine hängende Gegenstelle kann die Runde um bis zu 5 s verzögern):
   `GET <Adresse>/api/v1/summary`, nur mit dem Schlüssel im Kopf `Authorization` und dem User-Agent
   `ntp-gui` – über diese Instanz selbst geht nichts mit (Zweck „federation“ im Datenschutzfilter).
 - **Ziele wie bei den Benachrichtigungen:** geprüft nach der Namensauflösung (`OUTBOUND_TARGETS`,
   Standard `lan`; Loopback nur mit `loopback`, Link-local und Metadaten-Dienste nie), keine
   Weiterleitungen, Frist 5 s, Antwort höchstens 64 KB. Über `http://` geht der Schlüssel nur an
-  Adressen im eigenen Netz; für Server an anderen Orten am besten ein VPN wie **WireGuard** oder
-  **Tailscale** (private Adressen, das Dashboard bleibt aus dem Internet heraus), sonst `https://`.
+  Adressen im eigenen Netz – bei IP-Adressen schon beim Speichern, bei Namen (z. B. `zeit.fritz.box`
+  oder Tailscale-MagicDNS `pi.tail….ts.net`) bei jeder Abfrage nach der Namensauflösung. Für Server an
+  anderen Orten am besten ein VPN wie **WireGuard** oder **Tailscale** (private Adressen, das Dashboard
+  bleibt aus dem Internet heraus), sonst `https://`. Mit `OUTBOUND_TARGETS=public` (VPS-Vorlage) sind
+  private und VPN-Adressen gesperrt, siehe [VPS](docs/integrationen/vps.md).
+- **Sofortabfrage gedrosselt:** Nach dem Speichern fragt die Instanz bald ab, aber höchstens eine
+  solche Sofortabfrage alle 10 s; sonst wartet der Eintrag auf den normalen Takt.
 - **Strenge Prüfung der Antwort:** Weicht sie vom Schema oben ab oder ist sie zu groß, zeigt die
-  Kachel „Gegenstelle liefert ungültige Daten“. Texte der Gegenstelle erscheinen nur als Text.
+  Kachel „Gegenstelle liefert ungültige Daten“. Solange eine Gegenstelle noch nie richtig geantwortet
+  hat, heißt es gröber „Gegenstelle antwortet nicht wie ntp-gui ab Version 1.14“ (auch bei HTTP 404
+  oder anderen Status), damit ein frisch eingetragenes Ziel nicht verrät, welcher Dienst dort läuft.
+  Bei einem Fehler zeigt die Kachel keine alten Werte, sondern den letzten Kontakt und den Grund; der
+  Badge nennt die Art: „nicht erreichbar“, „Schlüssel abgelehnt“ oder „ungültige Antwort“. Texte der
+  Gegenstelle erscheinen nur als Text.
 - **Der Schlüssel bleibt geheim:** Er wird nach dem Speichern nie wieder angezeigt (nur „gesetzt“),
-  steht nicht in `/api/settings`, nicht in der Sicherung (nach dem Einspielen neu eintragen) und im
+  steht nicht in `/api/settings`, nicht in der Sicherung (die eigenen Instanzen fehlen danach auf einem
+  neuen Gerät – die Vorschau beim Wiederherstellen erinnert daran) und im
   Diagnosepaket nur als „gesetzt“. Änderst du Schema, Host oder Port der Adresse, musst du ihn neu
   eingeben.
 

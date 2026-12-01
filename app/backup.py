@@ -21,8 +21,10 @@ Kanal-Tokens (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern da
 Zugangsmerkmal), Adressen mit Pfad (dort stecken oft Webhook-IDs – gespeichert wird dann nur
 Schema://Host:Port), DNS-over-HTTPS-Adressen (Konto-Kennung im Pfad), NTS-Schlüssel und
 -Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
-Schlüsseln (Tabelle federation_peers, 1.14 – nach dem Einspielen neu eintragen). Die Vorschau beim
-Wiederherstellen nennt, was neu einzugeben ist.
+Schlüsseln (Tabelle federation_peers, 1.14 – nach dem Einspielen neu eintragen; Einträge auf dem Gerät
+bleiben beim Wiederherstellen stehen). Die Vorschau beim Wiederherstellen nennt, was neu einzugeben ist –
+bei den eigenen Instanzen nur ein fester Hinweis, wenn hier noch keine eingetragen ist (ohne Namen und
+Adressen, die Sicherung kennt sie nicht).
 
 Wiederherstellen in zwei Schritten (stage_upload → preview → apply):
   * Upload höchstens MAX_UPLOAD Bytes (eigenes Limit statt MAX_BODY) in einen privaten
@@ -2042,7 +2044,21 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                      "reenter": settings_plan["reenter"], "kept": settings_plan["kept"],
                      "restart": settings_plan["restart"], "notes": settings_plan["notes"],
                      "security": settings_plan["security"], "changes": settings_plan["changes"]},
+        "peers": {"note": _peers_note()},
     }
+
+
+PEERS_REENTER = ("Eigene Instanzen (System → Instanzen) – stehen nie in der Sicherung; falls du welche "
+                 "verbunden hattest, bitte neu eintragen")
+
+
+def _peers_note() -> str:
+    """Fester Hinweis für die Vorschau, solange hier keine eigene Instanz eingetragen ist – sonst leer."""
+    try:
+        import peers
+        return "" if peers.count() else PEERS_REENTER
+    except Exception:  # noqa: BLE001 – ein Hinweis darf die Vorschau nicht verhindern
+        return PEERS_REENTER
 
 
 class RestoreBusy(RestoreError):
@@ -2614,6 +2630,8 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
         preview = entry["preview"]
         reenter = [f"Einstellung „{item['label']}“" for item in plan["reenter"]]
         reenter += [f"Kanal „{item['name']}“: {item['what']}" for item in preview["channels"]["reenter"]]
+        if _peers_note():
+            reenter.append(PEERS_REENTER)
         return {"ok": True, "created": created, "rows": counts, "before": before,
                 "changed": result.get("changed") or [], "restart": bool(result.get("restart")),
                 "reenter": reenter, "notes": plan["notes"]}

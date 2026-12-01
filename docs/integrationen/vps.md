@@ -230,10 +230,15 @@ chronyd -Q -t 3 "server zeit.example.com iburst nts maxsamples 1"
 - **Zeitwächter-Ping:** Ein Wächter auf einem anderen Rechner (Uptime Kuma Push, Healthchecks)
   merkt, wenn der VPS ganz ausfällt. Adresse unter **System → Einstellungen → Dashboard & Zugang** eintragen,
   mit `https://` – siehe [zeitwaechter.md](zeitwaechter.md).
-- **Eigene Instanzen (System → Instanzen):** Soll der VPS deine anderen Instanzen zeigen oder von
-  ihnen abgefragt werden, verbinde sie am besten über ein VPN (WireGuard, Tailscale) und trag die
-  privaten Adressen ein. Mit `OUTBOUND_TARGETS=public` fragt der VPS nur öffentliche Adressen ab, dann
-  nur über `https://`. Der Schlüssel der Gegenstelle (Recht `summary`) liest dort nur den Kurzzustand.
+- **Eigene Instanzen (System → Instanzen):** Der einfachste Weg ist, dass deine anderen Instanzen
+  den VPS abfragen: Dort trägst du `https://zeit.example.org` ein, auf dem VPS legst du nur einen
+  Schlüssel mit Recht `summary` an (liest allein den Kurzzustand). Soll umgekehrt der VPS die anderen
+  zeigen, gilt die Vorlage: `OUTBOUND_TARGETS: "public"` erlaubt nur öffentliche Ziele, also nur
+  Instanzen mit öffentlicher `https://`-Adresse. Private und VPN-Adressen (WireGuard `10.x`,
+  Tailscale `100.64.0.0/10` bzw. `fd7a:…`) lehnt der VPS dann schon beim Speichern ab. Willst du sie
+  über ein VPN abfragen, setz in `docker-compose.vps.yml` `OUTBOUND_TARGETS: "lan"` – mit Bedacht:
+  Das öffnet auch Benachrichtigungen, den Zeitwächter-Ping und den DNS-Weiterleiter für private
+  Ziele (Link-local und Metadaten-Dienste bleiben immer gesperrt).
 
 ## 7. Sicherung
 

@@ -5,7 +5,8 @@
 //  * Leerzustand (Prinzip erklärt, Link „Schlüssel mit Recht summary anlegen“) bei 390 px,
 //  * gesperrte Ziele (169.254.169.254, link-local) werden beim Speichern mit Klartextfehler abgelehnt,
 //  * A und B tragen sich gegenseitig mit echtem summary-Schlüssel ein: Kachel mit Urteil binnen 60 s,
-//  * bösartige Gegenstelle: 1 MB Antwort und falsches Schema → „Gegenstelle liefert ungültige Daten“; HTML im Titel
+//  * bösartige Gegenstelle: 1 MB Antwort und falsches Schema → vor dem ersten Erfolg der grobe Text
+//    „Gegenstelle antwortet nicht wie ntp-gui …“ mit Badge „ungültige Antwort“; HTML im Titel
 //    erscheint als Text, kein Element wird eingefügt, kein Skript läuft,
 //  * kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite – bei 390 und 1440 px.
 // Aufruf: node tests/ui/verbund.js <Basis A> <Basis B> <Port der bösartigen Gegenstelle>
@@ -14,7 +15,8 @@ const { chromium } = require("playwright");
 
 const [A, B, FAKE_PORT] = [process.argv[2], process.argv[3], Number(process.argv[4] || 19802)];
 const SHOTS = process.env.TOUR_SHOTS || "";
-const INVALID = "Gegenstelle liefert ungültige Daten";
+const INVALID = "Gegenstelle antwortet nicht wie ntp-gui";
+const INVALID_BADGE = "ungültige Antwort";
 const EVIL_TITLE = "<img src=x onerror=\"window.__pwned=1\"><b>fett</b>";
 const DUMMY_KEY = `ntpg_${"Z".repeat(8)}${"y".repeat(24)}`;
 const GOOD = { schema_version: 1, verdict: "warn", state: "syncing", hints: 2, stratum: 3, offset_s: 0.00012,
@@ -120,7 +122,8 @@ async function main() {
       const by = Object.fromEntries(tiles.map((tile) => [tile.name, tile]));
       if (!by["Keller (B)"] || !/Urteil/.test(by["Keller (B)"].text)) found.push(`${width}: Kachel B ohne Urteil`);
       for (const name of ["Riesig", "Falsches Schema"]) {
-        if (!by[name] || !by[name].text.includes(INVALID) || by[name].tone !== "crit") found.push(`${width}: ${name} ohne „${INVALID}“`);
+        if (!by[name] || !by[name].text.includes(INVALID) || !by[name].text.includes(INVALID_BADGE) || by[name].tone !== "crit") found.push(`${width}: ${name} ohne „${INVALID}“`);
+        if (by[name] && /Urteil/.test(by[name].text)) found.push(`${width}: ${name} zeigt Werte neben dem Fehler`);
       }
       if (!by["HTML-Titel"] || by["HTML-Titel"].title !== EVIL_TITLE) found.push(`${width}: HTML-Titel nicht als Text: ${JSON.stringify(by["HTML-Titel"])}`);
       await pageChecks(page, found, String(width));

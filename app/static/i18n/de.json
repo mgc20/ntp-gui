@@ -555,6 +555,8 @@
       "readonly": "WEB_READONLY=true ist gesetzt – Einträge lassen sich nur ansehen.",
       "pending": "wird abgefragt …",
       "unreachable": "nicht erreichbar",
+      "key_rejected": "Schlüssel abgelehnt",
+      "bad_answer": "ungültige Antwort",
       "open_dashboard": "Dashboard öffnen ↗",
       "edit": "Bearbeiten",
       "delete": "Entfernen",

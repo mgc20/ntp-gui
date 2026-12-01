@@ -49,8 +49,17 @@ INTERVAL = 60.0               # s je Gegenstelle
 TIMEOUT = 5.0                 # s für alles: Namensauflösung, Verbindung, TLS, Antwort
 MAX_RESPONSE = 64 * 1024      # Byte – mehr ist keine Kurzantwort
 TICK = 1.0
+QUICK_GAP = 10.0              # s: Sofortabfragen nach dem Speichern höchstens so oft (je Instanz, kein Scanner)
+BACKOFF_AFTER = 3             # so viele Fehler hintereinander, dann seltener abfragen …
+BACKOFF_MAX = 300.0           # … bis höchstens alle 5 min
 MAX_KEYS_IN_ANSWER = 32
 INVALID_TEXT = "Gegenstelle liefert ungültige Daten"
+# Vor dem ersten erfolgreichen Kontakt ein Text für 404, andere HTTP-Status, Weiterleitung und ungültige Daten:
+# So verrät ein frisch eingetragenes Ziel nicht genauer, welcher Dienst dort läuft.
+FOREIGN_TEXT = ("Gegenstelle antwortet nicht wie ntp-gui ab Version 1.14 – Adresse des Dashboards und Port "
+                "prüfen")
+_KEY_PREFIX = "Gegenstelle lehnt den Schlüssel ab"
+_DATA_PREFIXES = (INVALID_TEXT, "Gegenstelle kennt", "Gegenstelle antwortet mit HTTP", "Weiterleitung abgelehnt")
 
 _ID_RE = re.compile(r"^[a-f0-9]{10}$")
 _NAME_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,64}$")
@@ -120,9 +129,11 @@ def validate_url(text: Any, env: dict | None = None) -> str:
     blocked = _blocked(host, env)
     if blocked:
         raise PeerError(f"Adresse: {blocked}")
-    if scheme == "http" and not notify.local_host(host):
+    # IP-Adressen lassen sich schon hier prüfen. Namen (zeit.fritz.box, MagicDNS *.ts.net …) prüft die Abfrage
+    # nach der Namensauflösung: Zeigt der Name nicht ins eigene Netz, geht der Schlüssel nicht hinaus.
+    if scheme == "http" and netguard.literal(host) is not None and not notify.local_host(host):
         raise PeerError("Über http:// geht der Schlüssel nur an Adressen im eigenen Netz (privat oder VPN wie "
-                        "WireGuard/Tailscale) – sonst bitte https:// verwenden.")
+                        "WireGuard/Tailscale) – für eine öffentliche Adresse bitte https:// verwenden.")
     path = parts.path.rstrip("/")
     return urllib.parse.urlunsplit((scheme, parts.netloc, path, "", ""))
 
@@ -205,8 +216,7 @@ def save_peer(data: Any) -> dict:
                              "VALUES (?, ?, ?, ?, ?, ?)", (peer_id, clean["name"], clean["url"], clean["key"], now, now))
             title = "Eigene Instanz eingetragen"
     _emit("settings", "info", f"{title}: {peer_id}", {"peer": peer_id})  # nur die Kennung, nie Adresse/Schlüssel
-    poller().forget(peer_id)
-    poller().poke(peer_id)
+    poller().reset(peer_id)
     ensure_running()
     return public(_get(peer_id) or {"id": peer_id, **clean})
 
@@ -408,8 +418,21 @@ def fetch(base_url: str, key: str, timeout: float = TIMEOUT) -> dict:
 # Zeitplan und Zustand
 # ---------------------------------------------------------------------------
 
+def error_kind(text: str) -> str:
+    """Art eines Abfragefehlers für die Kachel: key (Schlüssel abgelehnt), data (antwortet, aber nicht wie
+    erwartet) oder net (nicht erreichbar, TLS, Zeitüberschreitung, gesperrt)."""
+    text = str(text or "")
+    if text.startswith(_KEY_PREFIX):
+        return "key"
+    if text.startswith(_DATA_PREFIXES) or text == FOREIGN_TEXT:
+        return "data"
+    return "net"
+
+
 class Poller:
-    """Fragt jede Gegenstelle alle INTERVAL s ab, gestaffelt über das Intervall. tick() ist billig."""
+    """Fragt jede Gegenstelle alle INTERVAL s ab, gestaffelt über das Intervall, nacheinander in einem Thread.
+    Nach BACKOFF_AFTER Fehlern hintereinander seltener (bis BACKOFF_MAX), damit hängende Gegenstellen die Runde
+    nicht dauerhaft verlängern. tick() ist billig."""
 
     def __init__(self, load: Callable[[], list[dict]] = list_raw, fetcher: Callable[..., dict] = fetch,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time) -> None:
@@ -420,14 +443,29 @@ class Poller:
         self.lock = threading.Lock()
         self.due: dict[str, float] = {}
         self.results: dict[str, dict] = {}
+        self.quick_after = float("-inf")  # frühester Zeitpunkt der nächsten Sofortabfrage
+        self.generation: dict[str, int] = {}  # steigt mit jedem reset(): Ergebnis zu einem alten Ziel verwerfen
 
     @staticmethod
     def _blank() -> dict:
-        return {"state": "pending", "last_attempt": None, "last_ok": None, "error": None, "failures": 0,
-                "summary": None}
+        return {"state": "pending", "last_attempt": None, "last_ok": None, "error": None, "error_kind": None,
+                "failures": 0, "summary": None}
+
+    def reset(self, peer_id: str) -> None:
+        """Neuer oder geänderter Eintrag: Zustand verwerfen und bald abfragen – gedrosselt. Sofortabfragen gibt es
+        höchstens alle QUICK_GAP s (für alle Einträge zusammen); sonst wartet der Eintrag, aber nie länger als
+        bis zum normalen Takt. Häufiges Speichern erzeugt so keine schnelle Folge von Abfragen."""
+        with self.lock:
+            now = self.clock()
+            self.results.pop(peer_id, None)
+            self.generation[peer_id] = self.generation.get(peer_id, 0) + 1
+            when = max(now, self.quick_after)
+            if when <= now + INTERVAL:
+                self.quick_after = when + QUICK_GAP
+            self.due[peer_id] = min(when, now + INTERVAL)
 
     def poke(self, peer_id: str) -> None:
-        """Gleich abfragen (neuer oder geänderter Eintrag)."""
+        """Gleich abfragen – nur für Tests und den Start; Speichern geht über reset()."""
         with self.lock:
             self.due[peer_id] = self.clock()
 
@@ -435,6 +473,7 @@ class Poller:
         with self.lock:
             self.due.pop(peer_id, None)
             self.results.pop(peer_id, None)
+            self.generation.pop(peer_id, None)
 
     def status_of(self, peer_id: str) -> dict:
         with self.lock:
@@ -451,6 +490,7 @@ class Poller:
             for stale in set(self.due) - set(ids):
                 self.due.pop(stale, None)
                 self.results.pop(stale, None)
+                self.generation.pop(stale, None)
             step = INTERVAL / max(1, len(ids))
             fresh = [pid for pid in ids if pid not in self.due]
             for n, pid in enumerate(fresh):
@@ -465,14 +505,25 @@ class Poller:
             return 0
         done = 0
         for peer in self._schedule(peers):
+            start = self.clock()
             with self.lock:
-                self.due[peer["id"]] = self.clock() + INTERVAL
-            self._poll(peer)
+                self.due[peer["id"]] = start + INTERVAL
+            self._poll(peer, start)
             done += 1
         return done
 
-    def _poll(self, peer: dict) -> None:
+    def _interval(self, peer_id: str) -> float:
+        """Abstand bis zur nächsten Abfrage: INTERVAL; nach BACKOFF_AFTER Fehlern hintereinander doppelt so lang
+        je weiterem Fehler, höchstens BACKOFF_MAX – unerreichbare Gegenstellen halten die anderen nicht auf."""
+        failures = int((self.results.get(peer_id) or {}).get("failures") or 0)
+        if failures < BACKOFF_AFTER:
+            return INTERVAL
+        return min(BACKOFF_MAX, INTERVAL * 2 ** (failures - BACKOFF_AFTER + 1))
+
+    def _poll(self, peer: dict, start: float | None = None) -> None:
         now = self.wall()
+        with self.lock:
+            generation = self.generation.get(peer["id"], 0)
         error, result = None, None
         try:
             result = self.fetcher(peer["url"], peer["key"])
@@ -481,14 +532,20 @@ class Poller:
         except Exception:  # noqa: BLE001 – nie den Thread verlieren
             error = "Abfrage fehlgeschlagen"
         with self.lock:
-            if peer["id"] not in self.due:
-                return  # inzwischen entfernt
+            if peer["id"] not in self.due or self.generation.get(peer["id"], 0) != generation:
+                return  # inzwischen entfernt oder geändert – das Ergebnis gehört zum alten Ziel
             res = self.results.setdefault(peer["id"], self._blank())
             res["last_attempt"] = now
             if error is None:
-                res.update(state="ok", last_ok=now, error=None, failures=0, summary=result)
+                res.update(state="ok", last_ok=now, error=None, error_kind=None, failures=0, summary=result)
             else:
-                res.update(state="error", error=error, failures=res["failures"] + 1)
+                kind = error_kind(error)
+                if kind == "data" and res["last_ok"] is None:
+                    error = FOREIGN_TEXT
+                # Keine alten Werte neben einem Fehler – die Kachel zeigt dann nur den letzten Kontakt.
+                res.update(state="error", error=error, error_kind=kind, failures=res["failures"] + 1, summary=None)
+            if start is not None and self.due.get(peer["id"]) == start + INTERVAL:  # nicht inzwischen neu gesetzt
+                self.due[peer["id"]] = start + self._interval(peer["id"])
 
 
 # ---------------------------------------------------------------------------

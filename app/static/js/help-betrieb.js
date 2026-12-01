@@ -61,8 +61,11 @@ export const HELP_BETRIEB = {
       + "(synchron, synchronisiert noch, Inselbetrieb …), **Stratum**, **Abweichung** der Systemuhr, "
       + "**Fehlerschranke** (|Offset| + Root-Dispersion + halber Root-Delay), die Zahl der **Hinweise**, die Art der "
       + "Referenz (GPS, PPS, NTP …), die **Version** und den **letzten Kontakt**. Ist die Gegenstelle nicht erreichbar, "
-      + "steht dort „nicht erreichbar“ mit dem Grund – z. B. „Gegenstelle liefert ungültige Daten“, wenn die Antwort "
-      + "nicht genau das erwartete Schema hat oder größer als 64 KB ist. Der Name auf der Kachel ist dein eigener; den "
+      + "nennt der Badge die Art („nicht erreichbar“, „Schlüssel abgelehnt“, „ungültige Antwort“) und darunter den "
+      + "Grund – z. B. „Gegenstelle liefert ungültige Daten“, wenn die Antwort nicht genau das erwartete Schema hat "
+      + "oder größer als 64 KB ist. Hat die Gegenstelle noch nie richtig geantwortet, heißt es gröber „antwortet nicht "
+      + "wie ntp-gui“. Bei einem Fehler zeigt die Kachel keine alten Werte, nur den letzten Kontakt. Scheitert eine "
+      + "Gegenstelle dreimal hintereinander, wird sie seltener abgefragt (bis alle 5 min). Der Name auf der Kachel ist dein eigener; den "
       + "Titel der Gegenstelle gibt es nur, wenn sie „Titel im Verbund zeigen“ eingeschaltet hat (Standard aus). "
       + "Alles von der Gegenstelle erscheint nur als Text.",
   },
@@ -80,12 +83,16 @@ export const HELP_BETRIEB = {
     title: "Adresse und Netz: WireGuard, Tailscale",
     text: "Trag die Adresse ein, unter der du das Dashboard der Gegenstelle im Browser öffnest, z. B. "
       + "`http://192.168.1.20:8080`. Über `http://` geht der Schlüssel **nur an Adressen im eigenen Netz** (privat "
-      + "oder VPN); geprüft wird die Adresse nach der Namensauflösung. Für Server an anderen Orten ist ein VPN der "
+      + "oder VPN): IP-Adressen schon beim Speichern, Namen wie `zeit.fritz.box` oder `pi.tail….ts.net` bei jeder "
+      + "Abfrage nach der Namensauflösung. Für Server an anderen Orten ist ein VPN der "
       + "einfachste und sicherste Weg: Mit **WireGuard** oder **Tailscale** bekommt jede Instanz eine private Adresse "
       + "(Tailscale: `100.x.y.z`), und das Dashboard muss nicht ins Internet. Sonst nur über `https://` mit gültigem "
       + "Zertifikat. Gesperrt sind immer Link-local und Metadaten-Dienste (169.254.0.0/16); Loopback nur mit "
       + "`OUTBOUND_TARGETS=loopback` (zweite Instanz auf demselben Rechner), mit `OUTBOUND_TARGETS=public` nur "
-      + "öffentliche Adressen. Weiterleitungen werden nicht befolgt, jede Abfrage hat 5 s Frist.",
+      + "öffentliche Adressen – auf einem VPS mit dieser Vorlage gehen VPN-Adressen erst mit "
+      + "`OUTBOUND_TARGETS=lan`, was auch Benachrichtigungen und den DNS-Weiterleiter für private Ziele öffnet. "
+      + "Weiterleitungen werden nicht befolgt, jede Abfrage hat 5 s Frist; nach dem Speichern fragt die Instanz "
+      + "höchstens alle 10 s sofort ab, sonst im normalen Takt.",
   },
 };
 

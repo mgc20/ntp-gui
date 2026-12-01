@@ -27,7 +27,10 @@ export function safeHref(url) {
 /** Ampel, Badge-Text und Ton einer Kachel aus dem Abfragezustand. */
 export function tileState(status) {
   const st = status || {};
-  if (st.state === "error") return { tone: "crit", text: t("pages.instances.unreachable") };
+  if (st.state === "error") {
+    const key = st.error_kind === "key" ? "key_rejected" : st.error_kind === "data" ? "bad_answer" : "unreachable";
+    return { tone: "crit", text: t(`pages.instances.${key}`) };
+  }
   if (st.state !== "ok" || !st.summary) return { tone: "muted", text: t("pages.instances.pending") };
   const verdict = st.summary.verdict;
   return { tone: VERDICT_TONE[verdict] || "muted", text: t(`pages.instances.verdict.${verdict}`) };
@@ -77,7 +80,8 @@ export function peerTile(ctx, peer, disabled) {
       ctx.rerender();
     } catch (error) { toast(error.message, "crit"); }
   };
-  const rows = st.summary ? summaryRows(st.summary) : [];
+  // Bei einem Fehler keine Werte von früher – nur der letzte Kontakt und der Grund.
+  const rows = st.state === "ok" && st.summary ? summaryRows(st.summary) : [];
   rows.push([t("pages.instances.row.contact"), fmtWhen(st.last_ok), "instances_tile"]);
   if (st.state === "error" && st.error) rows.push([t("pages.instances.row.error"), el("span", { class: "peer-error", text: st.error }), "instances_tile"]);
   return el("li", { class: "peer-tile", "data-tone": tone, "data-peer": peer.id },

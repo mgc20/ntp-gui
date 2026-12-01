@@ -365,6 +365,7 @@ function backupPreview(ctx, preview) {
   const reenter = [
     ...(setts.reenter || []).map((item) => `Einstellung „${item.label}“`),
     ...(channels.reenter || []).map((item) => `Kanal „${item.name}“ (${item.type}): ${item.what}`),
+    ...((preview.peers || {}).note ? [preview.peers.note] : []),
   ];
   const days = isNum(history.days) ? history.days : 0;
   const items = channels.items || [];
