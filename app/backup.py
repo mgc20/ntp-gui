@@ -156,7 +156,8 @@ _UPDATE_VERSION = r"(?:[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:[-+][0-9A-Za-z.]{1,20})
 _UPDATE_RE = re.compile(r"^vor-update-(?P<version>" + _UPDATE_VERSION + r")-(?P<stamp>\d{8}-\d{6})\Z")
 # Archive vor einer Wiederherstellung und nachts: <Präfix><Datum>[-<Uhrzeit>][-n<laufende Nummer>].tar.gz.
 # Die Nummer (seit 1.13) macht den Namen eindeutig und gibt die Reihenfolge fürs Rotieren vor; Namen ohne
-# Nummer (ältere Versionen) gelten als älter als jede nummerierte und bleiben lesbar.
+# Nummer (ältere Versionen, auch nach einem Downgrade) ordnet die Rotation nach ihrer Änderungszeit zwischen die
+# nummerierten ein; sie bleiben lesbar. Nummern über _ORDER_MAX gelten wie Namen ohne Nummer.
 _LOCAL_RE = re.compile(r"^(?P<prefix>vor-wiederherstellung-|nacht-)(?P<stamp>\d{8}(?:-\d{6})?)"
                        r"(?:-n(?P<order>[1-9]\d{0,9}))?\.tar\.gz\Z")
 _STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?(?:-n[1-9]\d{0,9})?\.tar\.gz"
@@ -754,19 +755,37 @@ _SAVE_LOCK = threading.Lock()
 
 
 def _local_order(name: str) -> tuple[int, str, str]:
-    """Rotationsreihenfolge eines Archivs: laufende Nummer (0 ohne), dann Zeit im Namen."""
+    """Rotationsreihenfolge eines Archivs: laufende Nummer (0 ohne oder über _ORDER_MAX), dann Zeit im Namen."""
     match = _LOCAL_RE.match(name)
     order = int(match.group("order") or 0) if match else 0
-    return order, match.group("stamp") if match else "", name
+    return (order if order <= _ORDER_MAX else 0), match.group("stamp") if match else "", name
+
+
+def _mtime(name: str) -> float:
+    try:
+        return os.lstat(os.path.join(backup_dir(), name)).st_mtime
+    except OSError:
+        return 0.0
 
 
 def _local_names(prefix: str) -> list[str]:
-    """Archive mit diesem Präfix, älteste zuerst – nach laufender Nummer, nicht nach der Uhrzeit."""
+    """Archive mit diesem Präfix, älteste zuerst – nach laufender Nummer, nicht nach der Uhrzeit im Namen.
+    Ein Name ohne Nummer steht hinter allen nummerierten, die vor ihm geändert wurden (Downgrade und zurück)."""
     try:
         names = [n for n in os.listdir(backup_dir()) if (m := _LOCAL_RE.match(n)) and m.group("prefix") == prefix]
     except OSError:
         return []
-    return sorted(names, key=_local_order)
+    keys = {n: _local_order(n) for n in names}
+    numbered = [(_mtime(n), keys[n][0]) for n in names if keys[n][0]]
+    for name in names:
+        order, stamp, _ = keys[name]
+        if not order:
+            mtime = _mtime(name)
+            order = max((o for t, o in numbered if t <= mtime), default=0)
+            keys[name] = (order, 1, stamp, name)
+        else:
+            keys[name] = (order, 0, stamp, name)
+    return sorted(names, key=keys.__getitem__)
 
 
 def _next_serial(prefix: str) -> int:
@@ -856,6 +875,8 @@ def stored() -> list[dict]:
             out.append({"name": name, "size": _folder_size(path), "t": info.st_mtime, "kind": "update",
                         "from_version": match.group("version"), "download": False})
             continue
+        if not info.st_size:
+            continue   # Platzhalter beim Ablegen ohne harte Links, noch nicht gefüllt
         out.append({"name": name, "size": info.st_size, "t": info.st_mtime,
                     "kind": "nightly" if name.startswith(NIGHTLY_PREFIX) else "auto", "download": True})
     return sorted(out, key=lambda item: item["t"], reverse=True)
@@ -867,7 +888,7 @@ def stored_path(name: str) -> str | None:
     if not isinstance(name, str) or not _STORED_RE.match(name) or _UPDATE_RE.match(name):
         return None
     path = os.path.join(backup_dir(), name)
-    return path if os.path.isfile(path) and not os.path.islink(path) else None
+    return path if os.path.isfile(path) and not os.path.islink(path) and os.path.getsize(path) else None
 
 
 def _folder_size(path: str) -> int:
@@ -1051,7 +1072,8 @@ def nightly_due(enabled: bool, now: float | None = None) -> bool:
     if local.tm_hour != NIGHTLY_HOUR:
         return False
     day = time.strftime("%Y%m%d", local)
-    return not any(_LOCAL_RE.match(n).group("stamp")[:8] == day for n in _local_names(NIGHTLY_PREFIX))
+    return not any(_LOCAL_RE.match(n).group("stamp")[:8] == day and stored_path(n)
+                   for n in _local_names(NIGHTLY_PREFIX))
 
 
 # Ausgang des letzten nächtlichen Versuchs seit dem Start (für /metrics): Wanduhr und ob er gelang.
