@@ -286,11 +286,24 @@ def _median(values: list[float]) -> float | None:
     return ordered[mid] if n % 2 else (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
+def _wrap_lon(degrees: float) -> float:
+    """Länge bzw. Längendifferenz auf [-180, 180) bringen (kürzester Winkel über ±180°)."""
+    return (degrees + 180.0) % 360.0 - 180.0
+
+
+def _median_lon(values: list[float]) -> float | None:
+    """Median von Längen, der über die Datumsgrenze hinweg rechnet: relativ zum ersten Wert."""
+    if not values:
+        return None
+    base = values[0]
+    return _wrap_lon(base + _median([_wrap_lon(v - base) for v in values]))
+
+
 def distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Abstand zweier Punkte (Grad) in Metern – flache Näherung, auf 100 m … km genau genug."""
     lat0 = math.radians((a[0] + b[0]) / 2.0)
     dy = math.radians(a[0] - b[0]) * EARTH_M
-    dx = math.radians(a[1] - b[1]) * EARTH_M * math.cos(lat0)
+    dx = math.radians(_wrap_lon(a[1] - b[1])) * EARTH_M * math.cos(lat0)
     return math.hypot(dx, dy)
 
 
@@ -699,7 +712,7 @@ class Detector:
         if now - window[0][0] < RECEPTION_MIN_S:
             return
         weak = self._reception_weak()
-        if weak is None:                            # noch kein Fix mit Satellitenzahl/HDOP
+        if weak is None:                            # noch kein Fix bzw. keine Satellitenzahl/HDOP
             return
         if self.reception == "unbekannt":
             self.reception = "schwach" if weak else "normal"
@@ -722,11 +735,13 @@ class Detector:
     def _reception_weak(self) -> bool | None:
         """Ist das Fenster schwach (Median genutzte Satelliten < 7 oder Median HDOP > 2)? None, solange
         im Fenster kein einziger Fix liegt. Unbekannte Satellitenzahl/HDOP (ältere gpsd ohne SKY) zählen
-        weder dafür noch dagegen."""
+        weder dafür noch dagegen; fehlen beide im ganzen Fenster, bleibt die Einstufung offen (None)."""
         if not any(s[1] for s in self._reception):
             return None
         used = _median([s[2] for s in self._reception if s[2] is not None])
         hdop = _median([s[3] for s in self._reception if s[3] is not None])
+        if used is None and hdop is None:
+            return None
         return ((used is not None and used < RECEPTION_WEAK_USED)
                 or (hdop is not None and hdop > RECEPTION_WEAK_HDOP))
 
@@ -777,7 +792,7 @@ class Detector:
             while self._positions and now - self._positions[0][0] > POS_REF_WINDOW:
                 self._positions.popleft()
         if len(self._positions) >= POS_REF_MIN:
-            middle = (_median([p[1] for p in self._positions]), _median([p[2] for p in self._positions]))
+            middle = (_median([p[1] for p in self._positions]), _median_lon([p[2] for p in self._positions]))
             if self._pos_anchor is None:
                 self._pos_anchor = middle
             elif not sig.active:
@@ -787,7 +802,8 @@ class Detector:
                 if gap > 0:
                     share = min(1.0, step / gap)
                     self._pos_anchor = (self._pos_anchor[0] + (middle[0] - self._pos_anchor[0]) * share,
-                                        self._pos_anchor[1] + (middle[1] - self._pos_anchor[1]) * share)
+                                        _wrap_lon(self._pos_anchor[1]
+                                                  + _wrap_lon(middle[1] - self._pos_anchor[1]) * share))
             self._pos_anchor_t = now
         if self._pos_anchor is None:
             self.last["position_quality"] = "gut"

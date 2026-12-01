@@ -55,10 +55,10 @@ def offset_pos(metres_north: float, metres_east: float = 0.0) -> tuple[float, fl
 
 def outdoor(t: float, rng: random.Random, cn0_shift: float = 0.0, time_shift: float = 0.0,
             pos_shift: float = 0.0) -> dict:
-    """Eine Beobachtung „draußen“: 3D-Fix, 9 Satelliten, GPS ± 2 ms um drei NTS-Quellen."""
+    """Eine Beobachtung „draußen“: 3D-Fix, 9 genutzte Satelliten (HDOP 1), GPS ± 2 ms um drei NTS-Quellen."""
     sats = {f"GPS:{i + 1}": max(0.0, v + rng.uniform(-1.0, 1.0) + cn0_shift) for i, v in enumerate(SKY)}
     pos = offset_pos(rng.gauss(0, 3) + pos_shift, rng.gauss(0, 3))
-    return {"t": t, "mode": 3, "sats": sats, "pos": (pos[0], pos[1], 6.0),
+    return {"t": t, "mode": 3, "used": len(SKY), "hdop": 1.0, "sats": sats, "pos": (pos[0], pos[1], 6.0),
             "gps_offset": 0.001 + rng.uniform(-0.002, 0.002) + time_shift, "gps_state": "+",
             "refs": [0.0005, 0.001, 0.0015], "ref_kind": "nts"}
 
@@ -2031,3 +2031,82 @@ class CalibrationHoldWarnungTest(LockCase):
             fresh.tick(cfg, obs=OffsetResetReplayTest.obs(None, self.mono[0], rng, 0.051, "x"), select=self.chrony.select())
         self.assertEqual(fresh.stage, "hinweis")
         self.assertFalse([e for e in self.events if e[1] == "crit"])
+
+
+class ReceptionWithoutQualityTest(unittest.TestCase):
+    """Ohne Satellitenzahl und HDOP (gpsd ohne SKY) lässt sich der Empfang nicht einstufen: Er bleibt
+    „unbekannt“, und ein Positionssprung muss die längere Bestätigung durchlaufen."""
+
+    def feed(self, extra: dict, seconds: float = 30 * 60.0) -> gnssguard.Detector:
+        rng = random.Random(21)
+        det = gnssguard.Detector()
+        t = 0.0
+        while t < seconds:
+            obs = outdoor(t, rng)
+            obs.pop("used", None)
+            obs.pop("hdop", None)
+            det.update(dict(obs, **extra))
+            t += 10.0
+        return det
+
+    def test_fix_without_used_and_hdop_stays_unknown(self):
+        det = self.feed({})
+        self.assertEqual(det.reception, "unbekannt")
+        self.assertTrue(det.strict)
+        self.assertFalse(det.strict_geometry)
+
+    def test_single_quality_value_still_classifies(self):
+        self.assertEqual(self.feed({"used": 9}).reception, "normal")
+        self.assertEqual(self.feed({"hdop": 1.0}).reception, "normal")
+        self.assertEqual(self.feed({"used": 4}).reception, "schwach")
+        self.assertEqual(self.feed({"hdop": 3.0}).reception, "schwach")
+
+
+class DatelinePositionTest(unittest.TestCase):
+    """Fixe beiderseits von ±180° Länge liegen nebeneinander, nicht eine Erdumrundung auseinander
+    (synthetische Punkte am Äquator)."""
+
+    EAST = (0.0, 179.99999)
+    WEST = (0.0, -179.99999)
+
+    def test_distance_across_dateline(self):
+        self.assertLess(gnssguard.distance_m(self.EAST, self.WEST), 3.0)
+        self.assertLess(gnssguard.distance_m(self.WEST, self.EAST), 3.0)
+        self.assertLess(gnssguard.distance_m((0.0, 180.0), (0.0, -180.0)), 0.01)
+        self.assertAlmostEqual(gnssguard.distance_m((0.0, 170.0), (0.0, -170.0)),
+                               gnssguard.distance_m((0.0, 0.0), (0.0, 20.0)), delta=1.0)
+
+    @staticmethod
+    def fix(t: float, point: tuple[float, float]) -> dict:
+        return {"t": t, "mode": 3, "used": 9, "hdop": 1.0, "pos": (point[0], point[1], 6.0)}
+
+    def run_fixes(self, det, t, seconds, choose):
+        stages = []
+        end = t + seconds
+        while t < end:
+            stages.append(det.update(self.fix(t, choose(t)))["stage"])
+            self.assertFalse(det.signals["position"].active, t)
+            t += 10.0
+        return t, stages
+
+    def test_alternating_sides_learn_and_no_jump(self):
+        det = gnssguard.Detector()
+        t, stages = self.run_fixes(det, 0.0, 3600.0,
+                                   lambda t: self.EAST if int(t // 10) % 2 else self.WEST)
+        self.assertTrue(det.last.get("position_learned"))
+        self.assertLess(det.last["position_deviation_m"], 3)
+        t, more = self.run_fixes(det, t, 600.0, lambda _t: self.WEST)
+        self.assertNotIn("stoerung", stages + more)
+        self.assertLess(det.last["position_deviation_m"], 3)
+
+    def test_reference_follows_across_dateline(self):
+        # Referenz östlich gelernt, danach liegen die Fixe über Stunden westlich: Die Nachführung
+        # wandert über die Datumsgrenze, nicht einmal um die Erde.
+        det = gnssguard.Detector()
+        t, stages = self.run_fixes(det, 0.0, 1800.0, lambda _t: self.EAST)
+        self.assertTrue(det.last.get("position_learned"))
+        t, more = self.run_fixes(det, t, 3 * 3600.0, lambda _t: self.WEST)
+        self.assertNotIn("stoerung", stages + more)
+        self.assertLess(det.last["position_deviation_m"], 3)
+        self.assertLessEqual(abs(det._pos_anchor[1]), 180.0)
+        self.assertGreater(abs(det._pos_anchor[1]), 179.9)
