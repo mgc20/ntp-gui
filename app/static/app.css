@@ -991,6 +991,15 @@ details.enforce-names { margin-top: 10px; }
 .peer-tile .kv-list { margin: 0; }
 .peer-empty { display: grid; gap: 6px; }
 .peer-empty a { display: inline-flex; min-height: 24px; align-items: center; }
+.peer-alias { font-size: 12px; color: var(--ink-muted); border: 1px solid var(--border-soft); border-radius: 6px; padding: 0 5px; }
+.peer-offset { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border-soft); min-width: 0; }
+.peer-offset[data-over="1"] { border-color: var(--warn); }
+.peer-offset-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; min-width: 0; }
+.peer-offset-label { font-size: 13px; color: var(--ink-muted); display: inline-flex; align-items: center; gap: 4px; }
+.peer-offset-value { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.peer-spark .spark { height: 36px; }
+.peer-offset-foot { margin: 0; }
+.spark-band { fill: var(--good); opacity: 0.14; }
 
 /* DNS für ntp-gui: Zustand über den Feldern (Einstellungen) */
 .dns-status { margin: 4px 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }

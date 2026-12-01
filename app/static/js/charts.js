@@ -1072,6 +1072,10 @@ export function sparkline(points, opts = {}) {
   let lo = r.lo; let hi = r.hi;
   if (opts.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
   if (opts.min !== undefined) lo = Math.min(lo, opts.min);
+  // Toleranzband [unten, oben] (1.14): immer ganz sichtbar, damit „innerhalb“ und „darüber“ auf einen Blick klar sind.
+  const band = Array.isArray(opts.band) && !log && isNum(opts.band[0]) && isNum(opts.band[1]) && opts.band[1] > opts.band[0]
+    ? opts.band : null;
+  if (band) { lo = Math.min(lo, band[0]); hi = Math.max(hi, band[1]); }
   if (hi === lo) { hi += 1; lo -= 1; }
   const X = (t) => ((t - t0) / Math.max(1, t1 - t0)) * W;
   const Y = (v) => 2 + (H - 4) * (1 - (Math.min(hi, Math.max(lo, tr(v))) - lo) / (hi - lo));
@@ -1096,6 +1100,10 @@ export function sparkline(points, opts = {}) {
   const defs = svgEl("defs");
   defs.append(grad);
   svg.append(defs);
+  if (band) {
+    const yTop = Y(band[1]); const yBottom = Y(band[0]);
+    svg.append(svgEl("rect", { x: 0, y: yTop.toFixed(1), width: W, height: Math.max(0.5, yBottom - yTop).toFixed(1), class: "spark-band" }));
+  }
   svg.append(svgEl("path", { d: area, fill: `url(#${gid})` }));
   svg.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": lineWidth(1.6), "vector-effect": "non-scaling-stroke",
     "stroke-linejoin": "round", "stroke-linecap": "round" }));

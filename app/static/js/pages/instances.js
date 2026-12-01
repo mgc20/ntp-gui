@@ -1,10 +1,13 @@
 // System → Instanzen (1.14): andere EIGENE ntp-gui-Instanzen im Verbund – Kacheln mit Ampel und Kurzzustand,
 // dazu Eintragen, Ändern und Entfernen (Verwaltungsrecht). Alles, was von einer Gegenstelle kommt (Titel,
 // Version, Fehlertext), landet nur per textContent im DOM – nie als HTML. Der Schlüssel der Gegenstelle kommt
-// vom Server nie zurück, nur „gesetzt“ (key_set).
+// vom Server nie zurück, nur „gesetzt“ (key_set). Gegenmessung: „Abweichung zu mir“ per NTP mit Verlauf (24 h,
+// nur im Arbeitsspeicher des Servers) und Toleranzband je Gegenstelle; das Pseudonym (p1 …) steht so auch in
+// Ereignissen, Benachrichtigungen und /metrics.
 import { el, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen } from "../ui.js";
 import { t } from "../i18n.js";
+import { sparkline } from "../charts.js";
 
 export const live = false; // Eingaben im Editor bleiben stehen; der Zustand wird gezielt nachgeladen
 
@@ -37,11 +40,50 @@ export function tileState(status) {
 }
 
 function blankDraft() {
-  return { id: null, name: "", url: "", key: "", keySet: false };
+  return { id: null, name: "", url: "", key: "", keySet: false, tolerance: "" };
 }
 
 function draftFrom(peer) {
-  return { id: peer.id, name: peer.name, url: peer.url, key: "", keySet: Boolean(peer.key_set) };
+  return { id: peer.id, name: peer.name, url: peer.url, key: "", keySet: Boolean(peer.key_set),
+    tolerance: peer.tolerance_ms === undefined || peer.tolerance_ms === null ? "" : String(peer.tolerance_ms) };
+}
+
+/** Gegenmessung: über Toleranz? null = keine Messung. */
+export function offsetOver(ntp, toleranceMs) {
+  if (!ntp || typeof ntp.offset_s !== "number" || !Number.isFinite(ntp.offset_s)) return null;
+  const tol = typeof toleranceMs === "number" && toleranceMs > 0 ? toleranceMs : 1;
+  return Math.abs(ntp.offset_s) * 1000 > tol;
+}
+
+function fmtTolerance(ms) {
+  return `± ${fmtNumber(typeof ms === "number" ? ms : 1, 3, { group: false })} ms`;
+}
+
+/** Zeile „Abweichung zu mir“: Wert, Badge (innerhalb/über Toleranz) und Sparkline mit Toleranzband. */
+export function offsetBlock(peer) {
+  const st = peer.status || {};
+  const ntp = st.ntp;
+  const tol = typeof peer.tolerance_ms === "number" ? peer.tolerance_ms : 1;
+  const history = (Array.isArray(peer.history) ? peer.history : [])
+    .filter((p) => Array.isArray(p) && typeof p[0] === "number" && (p[1] === null || typeof p[1] === "number"));
+  const over = offsetOver(ntp, tol);
+  const value = ntp && ntp.error
+    ? el("span", { class: "peer-error", text: ntp.error })
+    : !ntp ? el("span", { class: "muted", text: "–" })
+      : el("span", { class: "peer-offset-value" },
+        el("strong", { class: "mono", text: fmtSeconds(ntp.offset_s, 3, true) }), " ",
+        badge(over ? t("pages.instances.offset_over") : t("pages.instances.offset_ok"), over ? "warn" : "good"));
+  const spark = history.filter((p) => p[1] !== null).length >= 2
+    ? sparkline(history, { band: [-tol / 1000, tol / 1000], color: over ? "var(--warn)" : "var(--accent)" })
+    : null;
+  return el("div", { class: "peer-offset", "data-over": over ? "1" : "0" },
+    el("div", { class: "peer-offset-head" },
+      el("span", { class: "peer-offset-label" }, t("pages.instances.row.offset_me"), " ", infoButton("instances_offset", t("pages.instances.row.offset_me"))),
+      value),
+    spark ? el("div", { class: "peer-spark", role: "img", "aria-label": t("pages.instances.spark_label", { tol: fmtTolerance(tol) }) }, spark) : null,
+    el("p", { class: "field-help peer-offset-foot", text: spark
+      ? t("pages.instances.spark_foot", { tol: fmtTolerance(tol) })
+      : t("pages.instances.spark_empty", { tol: fmtTolerance(tol) }) }));
 }
 
 function fieldBlock(label, help, control, note) {
@@ -88,9 +130,11 @@ export function peerTile(ctx, peer, disabled) {
     el("div", { class: "peer-head" },
       el("span", { class: "peer-light", "data-tone": tone, "aria-hidden": "true" }),
       el("h3", { class: "peer-name", text: peer.name }),
+      peer.alias ? el("span", { class: "peer-alias mono", title: t("pages.instances.alias_title"), text: peer.alias }) : null,
       badge(text, tone)),
     href ? el("a", { class: "peer-link", href, target: "_blank", rel: "noopener noreferrer", text: t("pages.instances.open_dashboard"),
       title: peer.url }) : el("span", { class: "mono muted", text: peer.url }),
+    st.state === "ok" ? offsetBlock(peer) : null,
     kv(rows),
     el("div", { class: "button-row" },
       el("button", { type: "button", class: "button", text: t("pages.instances.edit"), disabled,
@@ -111,8 +155,11 @@ export function editorCard(ctx, disabled) {
   const key = el("input", { type: "password", autocomplete: "new-password", value: d.key, disabled, "aria-label": t("pages.instances.editor.key"),
     placeholder: d.keySet ? t("pages.instances.editor.key_set") : "ntpg_…" });
   key.addEventListener("input", () => { d.key = key.value.trim(); });
+  const tolerance = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", maxlength: 12, value: d.tolerance, disabled,
+    "aria-label": t("pages.instances.editor.tolerance"), placeholder: "1" });
+  tolerance.addEventListener("input", () => { d.tolerance = tolerance.value.trim(); });
   const save = async () => {
-    const body = { name: d.name, url: d.url };
+    const body = { name: d.name, url: d.url, tolerance_ms: d.tolerance };
     if (d.id) body.id = d.id;
     if (d.key) body.key = d.key;
     try {
@@ -132,7 +179,8 @@ export function editorCard(ctx, disabled) {
     el("div", { class: "fields" },
       fieldBlock(t("pages.instances.editor.name"), "instances", name, t("pages.instances.editor.name_note")),
       fieldBlock(t("pages.instances.editor.url"), "instances_net", url, t("pages.instances.editor.url_note")),
-      fieldBlock(t("pages.instances.editor.key"), "instances_key", key, t("pages.instances.editor.key_note"))),
+      fieldBlock(t("pages.instances.editor.key"), "instances_key", key, t("pages.instances.editor.key_note")),
+      fieldBlock(t("pages.instances.editor.tolerance"), "instances_offset", tolerance, t("pages.instances.editor.tolerance_note"))),
     ui.peerErrors ? el("p", { class: "field-error", role: "alert", text: ui.peerErrors }) : null,
     el("div", { class: "button-row" },
       el("button", { type: "button", class: "button primary", text: t(d.id ? "pages.instances.editor.save" : "pages.instances.editor.create"), disabled, onclick: save }),

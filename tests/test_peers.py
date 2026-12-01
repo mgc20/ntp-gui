@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 from _support import JoiningHTTPServer, stop_http_server  # noqa: E402
+from fake_ntp import FakeNtp  # noqa: E402
 
 import apikeys  # noqa: E402
 import backup  # noqa: E402
@@ -48,7 +49,7 @@ GOOD = {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "st
 class FakePeer:
     """Kleiner HTTP-Server als Gegenstelle: liefert eine feste Antwort und merkt sich jede Anfrage."""
 
-    def __init__(self, body=None, status=200, location=None, raw=None):
+    def __init__(self, body=None, status=200, location=None, raw=None, port=0):
         self.hits = []
         peer = self
         payload = raw if raw is not None else json.dumps(GOOD if body is None else body).encode()
@@ -70,7 +71,7 @@ class FakePeer:
             def log_message(self, *args):
                 pass
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 
@@ -217,7 +218,7 @@ class ValidateTest(unittest.TestCase):
 
     def test_key_and_name(self):
         clean = peers.validate({"name": "  Ferien   haus ", "url": "http://192.168.1.20", "key": KEY})
-        self.assertEqual(clean, {"name": "Ferien haus", "url": "http://192.168.1.20", "key": KEY})
+        self.assertEqual(clean, {"name": "Ferien haus", "url": "http://192.168.1.20", "key": KEY, "tolerance_ms": 1.0})
         for data in ({"name": "", "url": "http://192.168.1.20", "key": KEY},
                      {"name": "a\x1bb", "url": "http://192.168.1.20", "key": KEY},
                      {"name": "x" * 65, "url": "http://192.168.1.20", "key": KEY},
@@ -402,7 +403,7 @@ class PollerTest(unittest.TestCase):
             return dict(GOOD)
 
         self.poller = peers.Poller(load=lambda: list(self.list), fetcher=fetcher, clock=lambda: self.now[0],
-                                   wall=lambda: 1.79e9 + self.now[0])
+                                   wall=lambda: 1.79e9 + self.now[0], measurer=None, emit=lambda *a: None)
 
     def test_staggered_every_interval(self):
         self.assertEqual(self.poller.tick(), 1)          # der erste sofort, die anderen gestaffelt
@@ -446,7 +447,7 @@ class PollerTest(unittest.TestCase):
 
     def test_fetcher_crash_does_not_kill(self):
         poller = peers.Poller(load=lambda: self.list[:1], fetcher=mock.Mock(side_effect=RuntimeError("x")),
-                              clock=lambda: self.now[0])
+                              clock=lambda: self.now[0], measurer=None, emit=lambda *a: None)
         poller.tick()
         self.assertEqual(poller.status_of(self.list[0]["id"])["error"], "Abfrage fehlgeschlagen")
 
@@ -479,7 +480,8 @@ class PollerTest(unittest.TestCase):
 
     def test_backoff_after_repeated_failures(self):
         failing = peers.Poller(load=lambda: self.list[:1], fetcher=mock.Mock(side_effect=peers.FetchError("x")),
-                               clock=lambda: self.now[0], wall=lambda: self.now[0])
+                               clock=lambda: self.now[0], wall=lambda: self.now[0], measurer=None,
+                               emit=lambda *a: None)
         gaps, last = [], None
         for _ in range(900):
             if failing.tick():
@@ -501,7 +503,8 @@ class PollerTest(unittest.TestCase):
                    peers.FetchError("Gegenstelle liefert ungültige Daten (kein gültiges JSON)"),
                    peers.FetchError("Ziel nicht erreichbar oder nicht erlaubt – Adresse und Port prüfen")]
         poller = peers.Poller(load=lambda: self.list[:1], fetcher=mock.Mock(side_effect=answers),
-                              clock=lambda: self.now[0], wall=lambda: self.now[0])
+                              clock=lambda: self.now[0], wall=lambda: self.now[0], measurer=None,
+                              emit=lambda *a: None)
         pid = self.list[0]["id"]
         poller.tick()
         first_ok = poller.status_of(pid)["last_ok"]
@@ -532,7 +535,8 @@ class StoreAndThreadTest(DataDirMixin, unittest.TestCase):
         self.assertNotIn("federation", [t.name for t in threading.enumerate()])
 
     def test_thread_runs_only_with_entries(self):
-        with FakePeer() as fake, mock.patch.dict(os.environ, LOOPBACK), mock.patch.object(peers, "TICK", 0.05):
+        with FakePeer() as fake, FakeNtp() as ntp, mock.patch.dict(os.environ, {**LOOPBACK, peers.NTP_PORT_ENV: str(ntp.port)}), \
+                mock.patch.object(peers, "TICK", 0.05):
             entry = peers.save_peer({"name": "Ferienhaus", "url": fake.url(), "key": KEY})
             self.assertTrue(peers.running())
             for _ in range(100):
@@ -607,7 +611,9 @@ class RouteTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
+        cls.ntp = FakeNtp(offset=0.0004).__enter__()
         cls.patches = [
+            mock.patch.dict(os.environ, {peers.NTP_PORT_ENV: str(cls.ntp.port)}),
             mock.patch.object(settings, "DATA_DIR", cls.tmp.name),
             mock.patch.object(settings, "SETTINGS_FILE", os.path.join(cls.tmp.name, "settings.json")),
             mock.patch.object(server, "RUN_DIR", cls.tmp.name),
@@ -638,6 +644,7 @@ class RouteTest(unittest.TestCase):
         if peers._THREAD is not None:
             peers._THREAD.join(5)
         stop_http_server(cls.httpd)
+        cls.ntp.__exit__()
         for patch in reversed(cls.patches):
             patch.stop()
         store.close_all()
@@ -727,6 +734,29 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(entry["status"]["state"], "ok", entry)
         self.assertIn(entry["status"]["summary"]["verdict"], summary.VERDICTS)
         self.assertTrue(payload["running"])
+        # Gegenmessung per NTP (hier ein Test-NTP-Server mit +0,4 ms): Abweichung zu mir und Verlauf
+        ntp = entry["status"]["ntp"]
+        self.assertIsNone(ntp["error"], ntp)
+        self.assertAlmostEqual(ntp["offset_s"], 0.0004, delta=0.002)
+        self.assertEqual(entry["alias"], "p1")
+        self.assertEqual(entry["tolerance_ms"], 1.0)
+        self.assertEqual(len(entry["history"]), 1)
+        self.assertGreaterEqual(self.ntp.hits, 1)
+        # /metrics: nur das Pseudonym – kein Name, keine Adresse, kein Port der Gegenstelle
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        conn.request("GET", "/metrics", headers=self.basic(csrf=False))
+        resp = conn.getresponse()
+        text = resp.read().decode()
+        conn.close()
+        self.assertEqual(resp.status, 200)
+        self.assertIn('ntpgui_federation_peer_up{peer="p1"} 1', text)
+        fed = [line for line in text.splitlines() if "federation" in line]
+        self.assertTrue(fed)
+        for line in fed:
+            self.assertNotIn("Gegenüber", line)
+            self.assertNotIn("127.0.0.1", line)
+            self.assertNotIn(str(self.port), line.split("}")[0])
+            self.assertNotIn(peer_id, line)
 
 
 class FrontendTest(unittest.TestCase):

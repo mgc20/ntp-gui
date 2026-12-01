@@ -8,6 +8,9 @@
 //  * bösartige Gegenstelle: 1 MB Antwort und falsches Schema → vor dem ersten Erfolg der grobe Text
 //    „Gegenstelle antwortet nicht wie ntp-gui …“ mit Badge „ungültige Antwort“; HTML im Titel
 //    erscheint als Text, kein Element wird eingefügt, kein Skript läuft,
+//  * Gegenmessung (Test-NTP-Server mit +5 ms aus verbund.sh): Kachel B zeigt „Abweichung zu mir“ mit „über
+//    Toleranz“, Pseudonym und – ab der zweiten Messung – Sparkline mit Toleranzband; auf A steht danach genau ein
+//    Ereignis „Abweichung über Toleranz“ (Art peer) nur mit Pseudonym; /metrics nennt nur Pseudonyme,
 //  * kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite – bei 390 und 1440 px.
 // Aufruf: node tests/ui/verbund.js <Basis A> <Basis B> <Port der bösartigen Gegenstelle>
 const http = require("http");
@@ -142,6 +145,51 @@ async function main() {
         if (SHOTS) await other.screenshot({ path: `${SHOTS}/instanzen_b_${width}.png`, fullPage: true });
       }
       await ctx.close();
+    }
+
+    // Gegenmessung: zweite Messung abwarten (Takt 60 s) – Sparkline, Badge „über Toleranz“, ein Ereignis.
+    for (const width of [1440, 390]) {
+      const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 } });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+      await page.goto(`${A}/#/system/instanzen`, { waitUntil: "load" });
+      const left = Math.max(10000, 150000 - (Date.now() - started));
+      try {
+        await page.waitForFunction(() => {
+          const b = [...document.querySelectorAll(".peer-tile")].find((n) => n.querySelector(".peer-name")?.textContent === "Keller (B)");
+          return b && b.querySelector(".peer-offset[data-over='1']") && b.querySelector(".peer-spark svg path[stroke]")
+            && b.querySelector(".peer-spark .spark-band");
+        }, null, { timeout: left, polling: 1000 });
+      } catch { found.push(`${width}: Gegenmessung ohne Verlauf/„über Toleranz“`); }
+      const info = await page.evaluate(() => {
+        const b = [...document.querySelectorAll(".peer-tile")].find((n) => n.querySelector(".peer-name")?.textContent === "Keller (B)");
+        return b ? { offset: b.querySelector(".peer-offset")?.textContent || "", alias: b.querySelector(".peer-alias")?.textContent || "" } : null;
+      });
+      if (!info || !/\+\s?[45][,.]\d+\s?ms/.test(info.offset) || !info.offset.includes("über Toleranz")) found.push(`${width}: Abweichung zu mir: ${JSON.stringify(info)}`);
+      if (!info || !/^p\d+$/.test(info.alias)) found.push(`${width}: Pseudonym fehlt: ${JSON.stringify(info)}`);
+      lines.push(`${width}: Gegenmessung ${JSON.stringify(info)} nach ${Math.round((Date.now() - started) / 1000)} s`);
+      await pageChecks(page, found, `Gegenmessung ${width}`);
+      if (errors.length) found.push(`Gegenmessung ${width}: Fehler ${errors.join(" | ")}`);
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/instanzen_gegenmessung_${width}.png`, fullPage: true });
+        const tile = await page.$(".peer-tile[data-peer] .peer-offset[data-over='1']");
+        if (tile) await tile.screenshot({ path: `${SHOTS}/instanzen_gegenmessung_kachel_${width}.png` });
+      }
+      await ctx.close();
+    }
+    {
+      const evs = ((await api(A, "/api/events?kinds=peer&limit=50")).data || {}).events || [];
+      const offsetEvents = evs.filter((e) => /Abweichung über Toleranz/.test(e.title));
+      if (offsetEvents.length !== 1) found.push(`Ereignisse „Abweichung über Toleranz“ auf A: ${JSON.stringify(evs.map((e) => e.title))}`);
+      for (const e of evs) if (/Keller|127\.0\.0\.1/.test(JSON.stringify(e))) found.push(`Ereignis nennt Name/Adresse: ${e.title}`);
+      lines.push(`Ereignisse auf A: ${JSON.stringify(evs.map((e) => e.title))}`);
+      const metrics = await (await fetch(`${A}/metrics`)).text();
+      const fed = metrics.split("\n").filter((l) => l.includes("federation") && !l.startsWith("#"));
+      if (!fed.some((l) => /^ntpgui_federation_peer_up\{peer="p\d+"\} 1$/.test(l))) found.push(`/metrics ohne peer_up: ${fed.join(" | ")}`);
+      for (const l of fed) if (!/^ntpgui_federation_peer_(up|offset_seconds)\{peer="p\d+"\} /.test(l)) found.push(`/metrics-Zeile mit mehr als Pseudonym: ${l}`);
+      lines.push(`/metrics: ${fed.join(" | ")}`);
     }
 
     // Weder die API noch die Seite nennen einen Schlüssel.

@@ -20,6 +20,14 @@ Das Prinzip ist bewusst einfach und bleibt in deiner Hand:
 * Der Schlüssel ist ein Geheimnis wie ein Kanal-Token: nie in einer Antwort der API (nur „gesetzt“), nie in
   der Sicherung (eigene Tabelle federation_peers, nicht auf der Allowlist von backup.py), im Diagnosepaket nur
   „gesetzt“, nie im Ereignisprotokoll. Ändert sich das Ziel (Schema, Host, Port), muss er neu eingegeben werden.
+* Gegenmessung: Hat die Gegenstelle gerade gültig geantwortet, folgt im selben Takt EINE NTP-Abfrage an Port 123
+  ihres Hosts (clientinfo.ntp_query) – dieselbe netguard-Prüfung nach der Namensauflösung, aktiv gemessen wird
+  aber nur eine Adresse im eigenen Netz (privat, VPN; mit OUTBOUND_TARGETS=loopback auch der Rechner selbst),
+  nie eine öffentliche. chrony.conf bleibt unberührt. Ergebnis: „Abweichung zu mir“ mit Verlauf über 24 h (nur
+  im Arbeitsspeicher) und Toleranzband je Gegenstelle (Standard 1 ms).
+* Ereignisse der Art „peer“: „nicht erreichbar“ nach CONFIRM Fehlschlägen in Folge, „Abweichung über Toleranz“
+  nach CONFIRM Messungen in Folge, jeweils mit genau einem „wieder …“. Fester Betreff je Eintrag und Art; in
+  Titel, Benachrichtigung und Metrik-Label steht nur das Pseudonym p1 … p16 – nie Name, Adresse oder IP.
 """
 
 from __future__ import annotations
@@ -27,8 +35,10 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import os
 import re
 import secrets
+import socket
 import threading
 import time
 import urllib.error
@@ -36,9 +46,11 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
+import clientinfo
 import egress
 import netguard
 import notify
+import numfmt
 import settings
 import store
 import summary
@@ -53,6 +65,18 @@ QUICK_GAP = 10.0              # s: Sofortabfragen nach dem Speichern höchstens 
 BACKOFF_AFTER = 3             # so viele Fehler hintereinander, dann seltener abfragen …
 BACKOFF_MAX = 300.0           # … bis höchstens alle 5 min
 MAX_KEYS_IN_ANSWER = 32
+# Gegenmessung (NTP an Port 123 der Gegenstelle, im selben Takt wie der Kurzzustand)
+DEFAULT_TOLERANCE_MS = 1.0
+TOLERANCE_MIN = 0.01          # ms
+TOLERANCE_MAX = 10000.0       # ms
+_TOLERANCE_TEXT = (f"Toleranz: Zahl in Millisekunden von {TOLERANCE_MIN:g} bis {TOLERANCE_MAX:g} "
+                   f"(leer = {DEFAULT_TOLERANCE_MS:g} ms)")
+CONFIRM = 2                   # so oft hintereinander, bevor ein Wechsel als Ereignis zählt (wie statewatch)
+HISTORY_SECONDS = 24 * 3600   # Verlauf der Abweichung: nur im Arbeitsspeicher, 24 h
+HISTORY_MAX = 4000            # Punkte je Gegenstelle höchstens (Sofortabfragen nach dem Speichern eingerechnet)
+HISTORY_POINTS = 240          # höchstens so viele Punkte je Gegenstelle in der Antwort (Sparkline)
+NTP_PORT = 123
+NTP_PORT_ENV = "NTPGUI_PEER_NTP_PORT"  # nur für Tests und Rundgänge (Fake-NTP-Server); im Betrieb immer 123
 INVALID_TEXT = "Gegenstelle liefert ungültige Daten"
 # Vor dem ersten erfolgreichen Kontakt ein Text für 404, andere HTTP-Status, Weiterleitung und ungültige Daten:
 # So verrät ein frisch eingetragenes Ziel nicht genauer, welcher Dienst dort läuft.
@@ -77,6 +101,12 @@ _SCHEMA = [
         updated REAL NOT NULL
     );
     """,
+    # 1.14 Gegenmessung: Toleranz je Gegenstelle (ms) und fester Platz 1–16 für das Pseudonym p1 … p16
+    # (Metriken, Ereignisse, Benachrichtigungen – nie Name oder Adresse).
+    """
+    ALTER TABLE federation_peers ADD COLUMN tolerance_ms REAL;
+    ALTER TABLE federation_peers ADD COLUMN slot INTEGER;
+    """,
 ]
 _READY: dict[str, Any] = {"db": None}
 _DB_LOCK = threading.Lock()
@@ -94,7 +124,30 @@ def _ensure() -> None:
     db = store.path()
     if _READY["db"] != db:
         store.migrate("peers", _SCHEMA)
+        _fill_slots()
         _READY["db"] = db
+
+
+def _fill_slots() -> None:
+    """Einträgen ohne Platz (vor der Gegenmessung angelegt) den kleinsten freien Platz geben."""
+    rows = store.query("SELECT id, slot FROM federation_peers ORDER BY created, id")
+    used = {int(slot) for _pid, slot in rows if isinstance(slot, int)}
+    for peer_id, slot in rows:
+        if isinstance(slot, int):
+            continue
+        free = _free_slot(used)
+        used.add(free)
+        store.execute("UPDATE federation_peers SET slot=? WHERE id=?", (free, peer_id))
+
+
+def _free_slot(used: set) -> int:
+    return next(n for n in range(1, MAX_PEERS + len(used) + 2) if n not in used)
+
+
+def alias(peer: dict) -> str:
+    """Pseudonym einer Gegenstelle: p1 … p16 – fest je Eintrag, sagt nichts über Name oder Adresse."""
+    slot = peer.get("slot")
+    return f"p{slot}" if isinstance(slot, int) and not isinstance(slot, bool) and slot > 0 else "p?"
 
 
 # ---------------------------------------------------------------------------
@@ -162,14 +215,38 @@ def validate(data: Any, existing: dict | None = None, env: dict | None = None) -
     if not _KEY_RE.match(key):
         raise PeerError("Schlüssel: API-Schlüssel der Gegenstelle in der Form ntpg_… (dort unter System → "
                         "Einstellungen → Dashboard & Zugang → API-Schlüssel mit Recht „summary“ anlegen)")
-    return {"name": name, "url": url, "key": key}
+    tolerance = validate_tolerance(data.get("tolerance_ms", base.get("tolerance_ms")))
+    return {"name": name, "url": url, "key": key, "tolerance_ms": tolerance}
+
+
+def validate_tolerance(value: Any) -> float:
+    """Toleranzband der Gegenmessung in ms: leer → Standard (1 ms), sonst TOLERANCE_MIN … TOLERANCE_MAX."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return DEFAULT_TOLERANCE_MS
+    if isinstance(value, bool):
+        raise PeerError(_TOLERANCE_TEXT)
+    try:
+        number = float(str(value).strip().replace(",", ".")) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError):
+        raise PeerError(_TOLERANCE_TEXT) from None
+    if not math.isfinite(number) or not TOLERANCE_MIN <= number <= TOLERANCE_MAX:
+        raise PeerError(_TOLERANCE_TEXT)
+    return round(number, 3)
+
+
+def tolerance_of(peer: dict) -> float:
+    value = peer.get("tolerance_ms")
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) \
+            and TOLERANCE_MIN <= value <= TOLERANCE_MAX:
+        return float(value)
+    return DEFAULT_TOLERANCE_MS
 
 
 # ---------------------------------------------------------------------------
 # Speicher
 # ---------------------------------------------------------------------------
 
-_COLUMNS = ("id", "name", "url", "key", "created", "updated")
+_COLUMNS = ("id", "name", "url", "key", "created", "updated", "tolerance_ms", "slot")
 
 
 def list_raw() -> list[dict]:
@@ -203,20 +280,27 @@ def save_peer(data: Any) -> dict:
                 raise PeerError("Diesen Eintrag gibt es nicht (mehr)")
             clean = validate(data, existing)
             with store.transaction() as conn:
-                conn.execute("UPDATE federation_peers SET name=?, url=?, key=?, updated=? WHERE id=?",
-                             (clean["name"], clean["url"], clean["key"], now, peer_id))
+                conn.execute("UPDATE federation_peers SET name=?, url=?, key=?, tolerance_ms=?, updated=? WHERE id=?",
+                             (clean["name"], clean["url"], clean["key"], clean["tolerance_ms"], now, peer_id))
+            retarget = notify._origin(clean["url"]) != notify._origin(existing["url"])
             title = "Eigene Instanz geändert"
         else:
             if len(list_raw()) >= MAX_PEERS:
                 raise PeerError(f"Höchstens {MAX_PEERS} eigene Instanzen")
             clean = validate(data)
             peer_id = secrets.token_hex(5)
+            slot = _free_slot({p["slot"] for p in list_raw() if isinstance(p.get("slot"), int)})
             with store.transaction() as conn:
-                conn.execute("INSERT INTO federation_peers(id, name, url, key, created, updated) "
-                             "VALUES (?, ?, ?, ?, ?, ?)", (peer_id, clean["name"], clean["url"], clean["key"], now, now))
+                conn.execute("INSERT INTO federation_peers(id, name, url, key, created, updated, tolerance_ms, slot) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (peer_id, clean["name"], clean["url"], clean["key"],
+                                                                 now, now, clean["tolerance_ms"], slot))
+            retarget = True
             title = "Eigene Instanz eingetragen"
     _emit("settings", "info", f"{title}: {peer_id}", {"peer": peer_id})  # nur die Kennung, nie Adresse/Schlüssel
-    poller().reset(peer_id)
+    if retarget:
+        poller().reset(peer_id)  # neues Ziel: Zustand, Verlauf und offene Meldungen gehören zum alten
+    else:
+        poller().retune(peer_id)  # nur Name/Toleranz/Schlüssel: Verlauf bleibt, Toleranz gilt ab der nächsten Messung
     ensure_running()
     return public(_get(peer_id) or {"id": peer_id, **clean})
 
@@ -237,7 +321,9 @@ def delete_peer(peer_id: Any) -> bool:
 def public(peer: dict, status: dict | None = None) -> dict:
     """Eintrag für UI/API: Schlüssel nur als „gesetzt“."""
     return {"id": peer["id"], "name": peer["name"], "url": peer["url"], "key_set": bool(peer.get("key")),
-            "status": status if status is not None else poller().status_of(peer["id"])}
+            "alias": alias(peer), "tolerance_ms": tolerance_of(peer),
+            "status": status if status is not None else poller().status_of(peer["id"]),
+            "history": poller().history_of(peer["id"])}
 
 
 # ---------------------------------------------------------------------------
@@ -415,6 +501,91 @@ def fetch(base_url: str, key: str, timeout: float = TIMEOUT) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Gegenmessung: eine NTP-Abfrage an die Gegenstelle
+# ---------------------------------------------------------------------------
+
+class MeasureError(Exception):
+    """Gegenmessung ohne Ergebnis – kurzer deutscher Text ohne Adresse."""
+
+
+def ntp_port(env: dict | None = None) -> int:
+    env = os.environ if env is None else env
+    raw = str(env.get(NTP_PORT_ENV) or "").strip()
+    if raw.isdigit() and 1 <= int(raw) <= 65535:
+        return int(raw)
+    return NTP_PORT
+
+
+def _resolve(host: str, timeout: float) -> list:
+    """Adressen zu einem Namen (UDP) – getaddrinfo in einem Hilfs-Thread mit Frist."""
+    target = netguard.literal(host)
+    if target is not None:
+        return [target]
+    result: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            result["infos"] = socket.getaddrinfo(host, None, 0, socket.SOCK_DGRAM)
+        except Exception as exc:  # noqa: BLE001
+            result["error"] = exc
+
+    worker = threading.Thread(target=run, daemon=True, name="federation-dns")
+    worker.start()
+    worker.join(max(0.0, timeout))
+    if worker.is_alive():
+        raise MeasureError("Namensauflösung dauert zu lange")
+    if "error" in result:
+        raise MeasureError("Name lässt sich nicht auflösen")
+    out = []
+    for _family, _kind, _proto, _name, sockaddr in result.get("infos") or []:
+        ip = netguard.parse(str(sockaddr[0]).split("%", 1)[0])
+        if ip is not None and ip not in out:
+            out.append(ip)
+    return out
+
+
+def measure(base_url: str, query: Callable[..., dict | None] | None = None,
+            resolver: Callable[[str, float], list] = _resolve, timeout: float = TIMEOUT) -> dict:
+    """NTP-Abfrage an Port 123 der Gegenstelle (Host aus der Dashboard-Adresse): Abweichung zu mir in Sekunden
+    (Uhr der Gegenstelle minus eigene Uhr) und Umlaufzeit. Wirft MeasureError.
+
+    Dieselbe Zielprüfung wie die Abfrage des Kurzzustands (netguard nach der Namensauflösung, OUTBOUND_TARGETS),
+    dazu: aktiv gemessen wird nur eine Adresse im eigenen Netz (privat, VPN, mit „loopback“ auch der Rechner
+    selbst) – nie eine öffentliche. Keine Änderung an chrony.conf: die Gegenstelle wird keine Zeitquelle."""
+    host = urllib.parse.urlsplit(str(base_url or "")).hostname or ""
+    if not host:
+        raise MeasureError("Adresse ungültig")
+    addresses = resolver(host, timeout)
+    public_seen = False
+    target = None
+    for ip in addresses:
+        if netguard.reason(ip, "notify") is not None:
+            continue
+        if not netguard.local_address(ip):
+            public_seen = True
+            continue
+        target = netguard.unwrap(ip)
+        break
+    if target is None:
+        if public_seen:
+            raise MeasureError("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich")
+        raise MeasureError("Ziel gesperrt (OUTBOUND_TARGETS)" if addresses else "Name lässt sich nicht auflösen")
+    reply = (query or clientinfo.ntp_query)(str(target), ntp_port())
+    if reply is None:
+        raise MeasureError(f"keine NTP-Antwort (UDP-Port {ntp_port()})")
+    if reply.get("kod") is not None or "offset" not in reply:
+        raise MeasureError("NTP-Antwort ohne gültige Zeit (Stratum 0)")
+    offset = reply.get("offset")
+    rtt = reply.get("rtt")
+    if not isinstance(offset, (int, float)) or not math.isfinite(offset) or abs(offset) >= 1e6:
+        raise MeasureError("NTP-Antwort ohne gültige Zeit")
+    stratum = reply.get("stratum")
+    return {"offset_s": float(offset),
+            "rtt_s": float(rtt) if isinstance(rtt, (int, float)) and math.isfinite(rtt) else None,
+            "stratum": stratum if isinstance(stratum, int) and 1 <= stratum <= 15 else None}
+
+
+# ---------------------------------------------------------------------------
 # Zeitplan und Zustand
 # ---------------------------------------------------------------------------
 
@@ -435,12 +606,18 @@ class Poller:
     nicht dauerhaft verlängern. tick() ist billig."""
 
     def __init__(self, load: Callable[[], list[dict]] = list_raw, fetcher: Callable[..., dict] = fetch,
-                 clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
+                 measurer: Callable[[str], dict] | None = measure,
+                 emit: Callable[..., None] | None = None) -> None:
         self.load = load
         self.fetcher = fetcher
+        self.measurer = measurer
+        self.emit = emit if emit is not None else _emit
         self.clock = clock
         self.wall = wall
         self.lock = threading.Lock()
+        self.history: dict[str, list] = {}   # Abweichung zu mir: [(Uhrzeit, Sekunden oder None)], nur im Speicher
+        self.alarms: dict[str, dict] = {}    # Entprellung „nicht erreichbar“ / „Abweichung über Toleranz“
         self.due: dict[str, float] = {}
         self.results: dict[str, dict] = {}
         self.quick_after = float("-inf")  # frühester Zeitpunkt der nächsten Sofortabfrage
@@ -449,20 +626,40 @@ class Poller:
     @staticmethod
     def _blank() -> dict:
         return {"state": "pending", "last_attempt": None, "last_ok": None, "error": None, "error_kind": None,
-                "failures": 0, "summary": None}
+                "failures": 0, "summary": None, "ntp": None}
+
+    @staticmethod
+    def _blank_alarm() -> dict:
+        return {"down": False, "off": False, "over_streak": 0, "under_streak": 0, "alias": "p?"}
 
     def reset(self, peer_id: str) -> None:
         """Neuer oder geänderter Eintrag: Zustand verwerfen und bald abfragen – gedrosselt. Sofortabfragen gibt es
         höchstens alle QUICK_GAP s (für alle Einträge zusammen); sonst wartet der Eintrag, aber nie länger als
         bis zum normalen Takt. Häufiges Speichern erzeugt so keine schnelle Folge von Abfragen."""
+        self._close_alarms(peer_id, "Eintrag geändert")
         with self.lock:
             now = self.clock()
             self.results.pop(peer_id, None)
+            self.history.pop(peer_id, None)
             self.generation[peer_id] = self.generation.get(peer_id, 0) + 1
             when = max(now, self.quick_after)
             if when <= now + INTERVAL:
                 self.quick_after = when + QUICK_GAP
             self.due[peer_id] = min(when, now + INTERVAL)
+
+    def retune(self, peer_id: str) -> None:
+        """Gleiches Ziel, nur Name/Toleranz/Schlüssel geändert: Verlauf bleibt; bald neu abfragen (gedrosselt).
+        Eine offene „Abweichung“-Meldung prüft die nächste Messung gegen die neue Toleranz."""
+        with self.lock:
+            now = self.clock()
+            self.generation[peer_id] = self.generation.get(peer_id, 0) + 1
+            when = max(now, self.quick_after)
+            if when <= now + INTERVAL:
+                self.quick_after = when + QUICK_GAP
+            self.due[peer_id] = min(when, now + INTERVAL)
+            alarm = self.alarms.get(peer_id)
+            if alarm is not None:
+                alarm.update(over_streak=0, under_streak=0)
 
     def poke(self, peer_id: str) -> None:
         """Gleich abfragen – nur für Tests und den Start; Speichern geht über reset()."""
@@ -470,10 +667,34 @@ class Poller:
             self.due[peer_id] = self.clock()
 
     def forget(self, peer_id: str) -> None:
+        self._close_alarms(peer_id, "Eintrag entfernt")
         with self.lock:
             self.due.pop(peer_id, None)
             self.results.pop(peer_id, None)
             self.generation.pop(peer_id, None)
+            self.history.pop(peer_id, None)
+            self.alarms.pop(peer_id, None)
+
+    def history_of(self, peer_id: str, points: int = HISTORY_POINTS) -> list:
+        """Verlauf der Abweichung (24 h) für die Sparkline: [[Unix-Zeit, Sekunden oder None]], höchstens points
+        Punkte – bei mehr je Abschnitt der Wert mit der größten Abweichung (Ausreißer bleiben sichtbar)."""
+        with self.lock:
+            data = list(self.history.get(peer_id) or ())
+        if len(data) <= points:
+            return [[round(t), v] for t, v in data]
+        step = len(data) / points
+        out = []
+        for n in range(points):
+            chunk = data[int(n * step):int((n + 1) * step)] or data[-1:]
+            values = [p for p in chunk if p[1] is not None]
+            pick = max(values, key=lambda p: abs(p[1])) if values else chunk[-1]
+            out.append([round(chunk[-1][0]), pick[1]])
+        return out
+
+    def alarm_state(self, peer_id: str) -> dict:
+        with self.lock:
+            alarm = dict(self.alarms.get(peer_id) or self._blank_alarm())
+        return {"down": alarm["down"], "off": alarm["off"]}
 
     def status_of(self, peer_id: str) -> dict:
         with self.lock:
@@ -491,6 +712,8 @@ class Poller:
                 self.due.pop(stale, None)
                 self.results.pop(stale, None)
                 self.generation.pop(stale, None)
+                self.history.pop(stale, None)
+                self.alarms.pop(stale, None)
             step = INTERVAL / max(1, len(ids))
             fresh = [pid for pid in ids if pid not in self.due]
             for n, pid in enumerate(fresh):
@@ -531,21 +754,103 @@ class Poller:
             error = textsafe.clean(exc, 200)
         except Exception:  # noqa: BLE001 – nie den Thread verlieren
             error = "Abfrage fehlgeschlagen"
+        # Gegenmessung nur, wenn die Gegenstelle gerade als ntp-gui mit gültigem Schlüssel geantwortet hat –
+        # so geht die NTP-Abfrage nie an ein Ziel, das nur eingetragen, aber nicht die eigene Instanz ist.
+        ntp = None
+        if error is None and self.measurer is not None:
+            try:
+                ntp = {"t": now, "error": None, **self.measurer(peer["url"])}
+            except MeasureError as exc:
+                ntp = {"t": now, "error": textsafe.clean(exc, 200), "offset_s": None, "rtt_s": None, "stratum": None}
+            except Exception:  # noqa: BLE001
+                ntp = {"t": now, "error": "Gegenmessung fehlgeschlagen", "offset_s": None, "rtt_s": None,
+                       "stratum": None}
+        events: list[tuple] = []
         with self.lock:
             if peer["id"] not in self.due or self.generation.get(peer["id"], 0) != generation:
                 return  # inzwischen entfernt oder geändert – das Ergebnis gehört zum alten Ziel
             res = self.results.setdefault(peer["id"], self._blank())
             res["last_attempt"] = now
             if error is None:
-                res.update(state="ok", last_ok=now, error=None, error_kind=None, failures=0, summary=result)
+                res.update(state="ok", last_ok=now, error=None, error_kind=None, failures=0, summary=result, ntp=ntp)
             else:
                 kind = error_kind(error)
                 if kind == "data" and res["last_ok"] is None:
                     error = FOREIGN_TEXT
                 # Keine alten Werte neben einem Fehler – die Kachel zeigt dann nur den letzten Kontakt.
-                res.update(state="error", error=error, error_kind=kind, failures=res["failures"] + 1, summary=None)
+                res.update(state="error", error=error, error_kind=kind, failures=res["failures"] + 1, summary=None,
+                           ntp=None)
             if start is not None and self.due.get(peer["id"]) == start + INTERVAL:  # nicht inzwischen neu gesetzt
                 self.due[peer["id"]] = start + self._interval(peer["id"])
+            self._remember(peer["id"], now, (ntp or {}).get("offset_s"))
+            events = self._judge(peer, res, ntp)
+        for event in events:
+            self.emit(*event)
+
+    def _remember(self, peer_id: str, now: float, offset: float | None) -> None:
+        """Verlauf (unter self.lock): ein Punkt je Abfrage, ohne Messwert als Lücke; älter als 24 h fällt weg."""
+        points = self.history.setdefault(peer_id, [])
+        points.append((now, offset))
+        cut = now - HISTORY_SECONDS
+        while points and points[0][0] < cut:
+            points.pop(0)
+        if len(points) > HISTORY_MAX:
+            del points[:len(points) - HISTORY_MAX]
+
+    def _judge(self, peer: dict, res: dict, ntp: dict | None) -> list[tuple]:
+        """Ereignisse (unter self.lock), entprellt wie der Zeitwächter: ein fester Betreff je Gegenstelle und
+        Art („<id>:down“, „<id>:offset“), ein Alarm erst nach CONFIRM Fehlschlägen bzw. Messungen in Folge,
+        danach genau ein „behoben“. Im Titel steht nur das Pseudonym (p1 …) – nie Name oder Adresse."""
+        alarm = self.alarms.setdefault(peer["id"], self._blank_alarm())
+        name = alias(peer)
+        alarm["alias"] = name
+        out: list[tuple] = []
+        if res["state"] == "error" and res["error_kind"] == "net":
+            if res["failures"] >= CONFIRM and not alarm["down"]:
+                alarm["down"] = True
+                out.append(self._event(peer, "down", "warn", f"Eigene Instanz {name} nicht erreichbar", False))
+        elif res["state"] == "ok" and alarm["down"]:
+            alarm["down"] = False
+            out.append(self._event(peer, "down", "info", f"Eigene Instanz {name} wieder erreichbar", True))
+        offset = (ntp or {}).get("offset_s")
+        if isinstance(offset, (int, float)):
+            tolerance = tolerance_of(peer)
+            over = abs(offset) * 1000.0 > tolerance
+            if over:
+                alarm.update(over_streak=alarm["over_streak"] + 1, under_streak=0)
+            else:
+                alarm.update(under_streak=alarm["under_streak"] + 1, over_streak=0)
+            limit = numfmt.number(tolerance, 3, group=False)
+            if over and not alarm["off"] and alarm["over_streak"] >= CONFIRM:
+                alarm["off"] = True
+                out.append(self._event(peer, "offset", "warn",
+                                       f"Eigene Instanz {name}: Abweichung über Toleranz "
+                                       f"({numfmt.ms(offset, 2, signed=True)}, Toleranz {limit} ms)", False))
+            elif not over and alarm["off"] and alarm["under_streak"] >= CONFIRM:
+                alarm["off"] = False
+                out.append(self._event(peer, "offset", "info",
+                                       f"Eigene Instanz {name}: Abweichung wieder innerhalb der Toleranz "
+                                       f"({limit} ms)", True))
+        return out
+
+    @staticmethod
+    def _event(peer: dict, what: str, level: str, title: str, resolves: bool, quiet: bool = False) -> tuple:
+        data = {"subject": f"{peer['id']}:{what}", "peer": peer["id"], "resolves": resolves}
+        if quiet:
+            data["notify"] = False
+        return ("peer", level, title, data, "federation")
+
+    def _close_alarms(self, peer_id: str, why: str) -> None:
+        """Offene Meldungen eines entfernten oder umgezogenen Eintrags still schließen (nur Protokoll)."""
+        with self.lock:
+            alarm = self.alarms.pop(peer_id, None)
+        if not alarm:
+            return
+        peer = {"id": peer_id}
+        for what, flag in (("down", "down"), ("offset", "off")):
+            if alarm.get(flag):
+                self.emit(*self._event(peer, what, "info", f"Meldung zu eigener Instanz {alarm['alias']} beendet – {why}",
+                                       True, quiet=True))
 
 
 # ---------------------------------------------------------------------------
@@ -626,7 +931,24 @@ def api_payload() -> dict:
         peers = []
     return {"peers": [public(p) for p in peers], "limits": {"peers": MAX_PEERS},
             "interval_s": int(INTERVAL), "timeout_s": int(TIMEOUT), "running": running(),
-            "outbound_targets": netguard.mode()}
+            "outbound_targets": netguard.mode(), "tolerance_default_ms": DEFAULT_TOLERANCE_MS,
+            "tolerance_limits_ms": [TOLERANCE_MIN, TOLERANCE_MAX], "confirm": CONFIRM,
+            "history_hours": HISTORY_SECONDS // 3600}
+
+
+def metrics_info() -> list[dict]:
+    """Für /metrics: je Eintrag Pseudonym, Zustand und Abweichung – keine Namen, Adressen, Schlüssel. Ohne
+    Eintrag eine leere Liste."""
+    try:
+        peers = list_raw()
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for peer in peers:
+        status = poller().status_of(peer["id"])
+        ntp = status.get("ntp") or {}
+        out.append({"alias": alias(peer), "state": status.get("state"), "offset_s": ntp.get("offset_s")})
+    return out
 
 
 def diagnostics_info() -> dict:

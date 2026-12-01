@@ -1,12 +1,12 @@
 """Prometheus-Metriken zum Betrieb (1.11): Client-Güte und Gruppen, Benachrichtigungen, nächtliche
-Sicherung, Ereignisse, Holdover-Test, GPS-Automatik und Zeitwächter-Ping.
+Sicherung, Ereignisse, Holdover-Test, GPS-Automatik, Zeitwächter-Ping und (1.14) eigene Instanzen im Verbund.
 
 Jede Funktion liefert Zeilen (Name, Wert, Hilfetext, Art, Labels) – server.build_metrics() schreibt sie
 mit HELP/TYPE ins Textformat. Die Bausteine sind rein (Eingaben werden übergeben), collect() holt die
 Daten aus den Modulen und lässt einen fehlerhaften Teil einfach weg.
 
 Datenschutz: Labels tragen nur feste Werte (Güte-Stufe, Kanal-Art, Stufe, Phase …) und – nur wenn
-metrics_group_names eingeschaltet ist (Standard aus) – die selbst vergebenen Gruppennamen. Nie Client-Adressen, Gerätenamen, Kanal-Namen
+metrics_group_names eingeschaltet ist (Standard aus) – die selbst vergebenen Gruppennamen. Eigene Instanzen nur als Pseudonym p1 … p16. Nie Client-Adressen, Gerätenamen, Kanal-Namen
 oder -Adressen, nie Dateinamen. /metrics liest nur Zwischenstände und rechnet nichts Teures neu.
 """
 
@@ -268,6 +268,28 @@ def heartbeat_rows(status: dict | None) -> list[Row]:
     return rows
 
 
+def federation_rows(entries: list[dict] | None) -> list[Row]:
+    """Eigene Instanzen im Verbund (1.14): je Gegenstelle erreichbar ja/nein und die Abweichung zu mir.
+    Label nur das Pseudonym (p1 … p16) – nie Name, Adresse oder IP der Gegenstelle."""
+    up: list[Row] = []
+    offsets: list[Row] = []   # je Familie am Stück (Textformat)
+    for entry in entries or []:
+        alias = str((entry or {}).get("alias") or "")
+        if not alias.startswith("p") or not alias[1:].isdigit():
+            continue  # nur Pseudonyme – alles andere fällt weg
+        state = entry.get("state")
+        if state in ("ok", "error"):
+            up.append(("ntpgui_federation_peer_up", 1 if state == "ok" else 0,
+                       "1 when the own peer instance answered the last summary request", "gauge",
+                       _labels(peer=alias)))
+        offset = _num(entry.get("offset_s"))
+        if state == "ok" and offset is not None:
+            offsets.append(("ntpgui_federation_peer_offset_seconds", offset,
+                            "Offset of the own peer instance relative to this server (NTP cross-check)", "gauge",
+                            _labels(peer=alias)))
+    return up + offsets
+
+
 # ---------------------------------------------------------------------------
 # Zusammentragen
 # ---------------------------------------------------------------------------
@@ -290,6 +312,7 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
     import heartbeat
     import holdover
     import notify
+    import peers
 
     rows: list[Row] = []
 
@@ -321,4 +344,5 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
         _part(rows, lambda: autocal_rows(autocal.metrics_state(cfg), tuple(autocal.MODE_LABELS),
                                          autocal.PHASE_KEYS, cfg.get("gps_offset")))
     _part(rows, lambda: heartbeat_rows(heartbeat.status()))
+    _part(rows, lambda: federation_rows(peers.metrics_info()))
     return rows

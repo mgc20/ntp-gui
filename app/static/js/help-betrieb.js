@@ -38,7 +38,9 @@ export const HELP_BETRIEB = {
       + "`ntpgui_backup_nightly_…` (an, Alter, fehlgeschlagen, gespeichert). **Ereignisse**: "
       + "`ntpgui_events_total` je Art und Stufe. **Holdover-Test**: `ntpgui_holdover_last_…` (Ergebnis, Dauer, "
       + "Abweichung, Drift). **GPS-Automatik**: `ntpgui_gps_autocal_…`. **Zeitwächter-Ping**: "
-      + "`ntpgui_heartbeat_…` (an, Fehlversuche in Folge, letzter Erfolg, kritisch gemeldet). Fällt ein Teil aus, "
+      + "`ntpgui_heartbeat_…` (an, Fehlversuche in Folge, letzter Erfolg, kritisch gemeldet). **Eigene Instanzen**: "
+      + "`ntpgui_federation_peer_up` und `ntpgui_federation_peer_offset_seconds` je Gegenstelle – Label nur das "
+      + "Pseudonym (`peer=\"p1\"`), nie Name, Adresse oder IP. Fällt ein Teil aus, "
       + "fehlt nur dieser – `/metrics` bleibt erreichbar. Fertige Alarmregeln liegen im Repository unter "
       + "`docs/prometheus/alerts.yml`, ein Grafana-Dashboard unter `docs/grafana/ntp-gui.json`.",
   },
@@ -65,9 +67,27 @@ export const HELP_BETRIEB = {
       + "Grund – z. B. „Gegenstelle liefert ungültige Daten“, wenn die Antwort nicht genau das erwartete Schema hat "
       + "oder größer als 64 KB ist. Hat die Gegenstelle noch nie richtig geantwortet, heißt es gröber „antwortet nicht "
       + "wie ntp-gui“. Bei einem Fehler zeigt die Kachel keine alten Werte, nur den letzten Kontakt. Scheitert eine "
-      + "Gegenstelle dreimal hintereinander, wird sie seltener abgefragt (bis alle 5 min). Der Name auf der Kachel ist dein eigener; den "
+      + "Gegenstelle dreimal hintereinander, wird sie seltener abgefragt (bis alle 5 min). Darunter die **Abweichung "
+      + "zu mir** aus der NTP-Gegenmessung mit Verlauf und Toleranzband (siehe dort). Neben dem Namen steht das "
+      + "Pseudonym (p1 …), unter dem die Instanz in Ereignissen und Metriken erscheint. Der Name auf der Kachel ist dein eigener; den "
       + "Titel der Gegenstelle gibt es nur, wenn sie „Titel im Verbund zeigen“ eingeschaltet hat (Standard aus). "
       + "Alles von der Gegenstelle erscheint nur als Text.",
+  },
+  instances_offset: {
+    title: "Abweichung zu mir (NTP-Gegenmessung)",
+    text: "Hat eine Gegenstelle gerade gültig geantwortet, stellt diese Instanz im selben Takt (alle 60 s) **eine "
+      + "NTP-Anfrage an Port 123** ihres Hosts – wie ein ganz normaler NTP-Client. Daraus ergibt sich die "
+      + "**Abweichung zu mir**: Uhr der Gegenstelle minus eigene Uhr (positiv = die Gegenstelle geht vor). Die Kachel "
+      + "zeigt den letzten Wert, einen Verlauf über **24 h** (nur im Arbeitsspeicher, nach einem Neustart leer) und "
+      + "das **Toleranzband** (Standard ± 1 ms, je Gegenstelle einstellbar). Liegen **zwei Messungen hintereinander** "
+      + "außerhalb, entsteht ein Ereignis „Abweichung über Toleranz“ (Art „Eigene Instanzen“), nach zwei Messungen "
+      + "innerhalb ein „wieder innerhalb“. Ebenso „nicht erreichbar“ nach zwei Fehlschlägen in Folge und „wieder "
+      + "erreichbar“. In Ereignissen, Benachrichtigungen und `/metrics` steht nur das **Pseudonym** (p1, p2 …), nie "
+      + "Name oder Adresse. Gemessen wird **nur im eigenen Netz** (privat oder VPN wie WireGuard/Tailscale, mit "
+      + "`OUTBOUND_TARGETS=loopback` auch der eigene Rechner) und mit derselben Zielprüfung wie die Abfrage – eine "
+      + "Gegenstelle mit öffentlicher Adresse wird nicht per NTP angefragt. An `chrony.conf` ändert sich nichts: Die "
+      + "Gegenstelle wird **keine Zeitquelle**. Über WLAN oder VPN schwankt der Wert um einige Zehntel Millisekunden "
+      + "– dann die Toleranz großzügiger wählen.",
   },
   instances_key: {
     title: "Schlüssel der Gegenstelle",
@@ -99,7 +119,7 @@ export const HELP_BETRIEB = {
 export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
-  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_tile", "instances_key",
-    "instances_net", "readyz", "metrics_ops"],
+  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_tile", "instances_offset",
+    "instances_key", "instances_net", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

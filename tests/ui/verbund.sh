@@ -2,14 +2,18 @@
 # Rundgang „Eigene Instanzen“ (1.14): zwei Testserver mit erfundenem chronyc und OUTBOUND_TARGETS=loopback, die
 # sich gegenseitig eintragen, dazu eine bösartige Gegenstelle (verbund.js). Prüft Kacheln mit Urteil binnen 60 s,
 # Ablehnung gesperrter Ziele, ungültige Antworten und Titel nur als Text; Bildschirmfotos bei 390 und 1440 px.
-# Aufruf aus dem Repository: tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle]
-#   (Standard 19800 19801 19802). TOUR_SHOTS=<Ordner> legt die Bildschirmfotos dort ab.
+# Gegenmessung: Ein Test-NTP-Server (tests/fake_ntp.py) mit +5 ms Versatz steht für Port 123 der Gegenstellen
+# (NTPGUI_PEER_NTP_PORT) – die Kachel zeigt „Abweichung zu mir“ mit Verlauf, nach zwei Messungen über der
+# Toleranz von 1 ms entsteht genau ein Ereignis „Abweichung über Toleranz“.
+# Aufruf aus dem Repository: tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle] [NTP-Port]
+#   (Standard 19800 19801 19802 19803). TOUR_SHOTS=<Ordner> legt die Bildschirmfotos dort ab.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 PORT_A="${1:-19800}"
 PORT_B="${2:-19801}"
 PORT_FAKE="${3:-19802}"
+PORT_NTP="${4:-19803}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ntpgui-verbund-XXXXXX")"
 
 if ! node -e "require.resolve('playwright')" >/dev/null 2>&1; then
@@ -29,6 +33,7 @@ start_server() {
   NTPGUI_DATA_DIR="$TMP/$name/data" NTPGUI_RUN_DIR="$TMP/$name/run" CHRONY_CONF="$TMP/$name/etc/chrony.conf" \
   PTP4L_CONF="$TMP/$name/etc/ptp4l.conf" NTPGUI_NTS_CERT_DIR="$TMP/$name/nts-certs" \
   NTPGUI_CHRONYC="$HERE/fake_chronyc.py" WEB_BIND=127.0.0.1 WEB_PORT="$port" OUTBOUND_TARGETS=loopback \
+  NTPGUI_PEER_NTP_PORT="$PORT_NTP" \
     python3 "$ROOT/app/server.py" >"$TMP/$name/server.log" 2>&1 &
   PIDS+=("$!")
 }
@@ -46,6 +51,8 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+python3 "$ROOT/tests/fake_ntp.py" "$PORT_NTP" 5 >"$TMP/fake_ntp.log" 2>&1 &
+PIDS+=("$!")
 start_server a "$PORT_A"
 start_server b "$PORT_B"
 for port in "$PORT_A" "$PORT_B"; do

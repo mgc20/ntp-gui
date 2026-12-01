@@ -545,7 +545,7 @@
     },
     "instances": {
       "title": "Own instances",
-      "sub": "Your other ntp-gui servers at a glance: this instance asks each entry for its short status every 60 s (verdict, stratum, offset). It is a pull between your own servers using a key you create there – no central service, no automatic discovery, nothing goes to third parties. Without an entry nothing leaves the server.",
+      "sub": "Your other ntp-gui servers at a glance: this instance asks each entry for its short status every 60 s (verdict, stratum, offset) and, within your own network, cross-checks its clock against this one via NTP. It is a pull between your own servers using a key you create there – no central service, no automatic discovery, nothing goes to third parties. Without an entry nothing leaves the server.",
       "empty": "No own instance added yet.",
       "empty_how": "How it works: on the other instance create a key with scope “summary” under System → Settings → Dashboard & access → API keys. Then enter a name, the dashboard address and that key here. The key may only read the short status there – nothing else.",
       "empty_link": "Create a key with scope “summary” →",
@@ -588,7 +588,8 @@
         "contact": "Last contact",
         "reference": "Reference",
         "title": "Title there",
-        "error": "Last error"
+        "error": "Last error",
+        "offset_me": "Offset to me"
       },
       "never": "never",
       "editor": {
@@ -605,9 +606,17 @@
         "key_note": "API key with scope “summary” from the other instance (ntpg_…). It is never shown again here and is not included in backups.",
         "save": "Save",
         "create": "Add",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "tolerance": "Tolerance (ms)",
+        "tolerance_note": "If the peer's clock deviates by more than this twice in a row (NTP cross-check), an event “offset above tolerance” is recorded. Empty = 1 ms."
       },
-      "foot": "As of {time} · query every {interval} s, deadline {timeout} s · targets: OUTBOUND_TARGETS={targets}"
+      "foot": "As of {time} · query every {interval} s, deadline {timeout} s · targets: OUTBOUND_TARGETS={targets}",
+      "offset_ok": "within tolerance",
+      "offset_over": "above tolerance",
+      "alias_title": "Pseudonym of this instance in events, notifications and /metrics",
+      "spark_label": "Offset relative to this server over 24 h, tolerance band {tol}",
+      "spark_foot": "History since start, at most 24 h · band = tolerance {tol}",
+      "spark_empty": "The history appears from the second measurement · tolerance {tol}"
     }
   },
   "setup": {

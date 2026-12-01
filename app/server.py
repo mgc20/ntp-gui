@@ -311,12 +311,16 @@ apiv1.endpoint("POST", "/notify/heartbeat/test", "/api/notify/heartbeat/test", "
 apiv1.endpoint("GET", "/peers", "/api/peers", "read",
                "Eigene Instanzen im Verbund (opt-in): eingetragene andere eigene ntp-gui-Instanzen mit Name, "
                "Dashboard-Adresse und zuletzt abgefragtem Kurzzustand (GET /api/v1/summary der Gegenstelle, "
-               "alle 60 s). Der Schlüssel der Gegenstelle steht nie in der Antwort, nur key_set.",
-               ["peers", "limits", "interval_s", "timeout_s", "running", "outbound_targets"])
+               "alle 60 s), dazu je Eintrag Pseudonym (alias), Toleranz und die Gegenmessung per NTP "
+               "(status.ntp: Abweichung zu mir, Verlauf 24 h in history). Der Schlüssel der Gegenstelle steht nie "
+               "in der Antwort, nur key_set.",
+               ["peers", "limits", "interval_s", "timeout_s", "running", "outbound_targets", "tolerance_default_ms",
+                "tolerance_limits_ms", "confirm", "history_hours"])
 apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
                "Eigene Instanz eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
                "http:// nur im eigenen Netz), key (API-Schlüssel der Gegenstelle mit Recht „summary“; beim Ändern "
-               "weglassen = behalten, nur bei gleichem Ziel). Höchstens 16 Einträge.", ["peer"])
+               "weglassen = behalten, nur bei gleichem Ziel), tolerance_ms (Toleranz der Gegenmessung in ms, "
+               "0,01 bis 10000, leer = 1). Höchstens 16 Einträge.", ["peer"])
 apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
                "Eigene Instanz entfernen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/gps/autocal", "/api/gps/autocal", "read",

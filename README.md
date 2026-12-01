@@ -2315,7 +2315,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |
@@ -2427,8 +2427,8 @@ Anmeldung dürfen den Kurzzustand ebenfalls lesen.
 ### Eigene Instanzen im Dashboard (System → Instanzen)
 
 Statt mit `curl` geht es auch im Dashboard: Unter **System → Instanzen** trägst du deine anderen
-Instanzen ein (höchstens 16) – Name, Adresse des Dashboards (z. B. `http://192.168.1.20:8080`) und
-den dort angelegten Schlüssel mit Recht `summary`. Sollen sich zwei Server gegenseitig sehen, trägst
+Instanzen ein (höchstens 16) – Name, Adresse des Dashboards (z. B. `http://192.168.1.20:8080`),
+den dort angelegten Schlüssel mit Recht `summary` und optional die Toleranz der Gegenmessung. Sollen sich zwei Server gegenseitig sehen, trägst
 du es auf beiden Seiten ein. Jede Kachel zeigt Ampel, Urteil, Stratum, Abweichung, Fehlerschranke,
 Zahl der Hinweise, Version, letzten Kontakt und einen Link auf das Dashboard der Gegenstelle.
 
@@ -2455,6 +2455,19 @@ Zahl der Hinweise, Version, letzten Kontakt und einen Link auf das Dashboard der
   Bei einem Fehler zeigt die Kachel keine alten Werte, sondern den letzten Kontakt und den Grund; der
   Badge nennt die Art: „nicht erreichbar“, „Schlüssel abgelehnt“ oder „ungültige Antwort“. Texte der
   Gegenstelle erscheinen nur als Text.
+- **Gegenmessung „Abweichung zu mir“:** Hat eine Gegenstelle gerade gültig geantwortet, stellt die
+  Instanz im selben Takt eine NTP-Anfrage an Port 123 ihres Hosts (wie ein normaler NTP-Client) und
+  zeigt auf der Kachel die Abweichung der Gegenstelle zu dieser Uhr, einen Verlauf über 24 h (nur im
+  Arbeitsspeicher) und ein Toleranzband (Standard ± 1 ms, je Eintrag einstellbar). Gemessen wird nur
+  im eigenen Netz (privat oder VPN; mit `OUTBOUND_TARGETS=loopback` auch der eigene Rechner) und nach
+  derselben Zielprüfung – Gegenstellen mit öffentlicher Adresse werden nicht per NTP angefragt.
+  `chrony.conf` bleibt unberührt, die Gegenstelle wird keine Zeitquelle.
+- **Ereignisse und Benachrichtigungen:** Neue Ereignisart „Eigene Instanzen“ (`peer`): „Eigene Instanz
+  p1 nicht erreichbar“ nach zwei Fehlschlägen in Folge und „Abweichung über Toleranz“ nach zwei
+  Messungen in Folge, jeweils mit genau einem „wieder erreichbar“ bzw. „wieder innerhalb der
+  Toleranz“ (in Benachrichtigungen als „behoben“ mit Dauer). Titel, Benachrichtigungen und `/metrics`
+  (`ntpgui_federation_peer_up{peer="p1"}`, `ntpgui_federation_peer_offset_seconds`) nennen nur das
+  Pseudonym (`p1` … `p16`, steht auch auf der Kachel) – nie Name, Adresse oder IP.
 - **Der Schlüssel bleibt geheim:** Er wird nach dem Speichern nie wieder angezeigt (nur „gesetzt“),
   steht nicht in `/api/settings`, nicht in der Sicherung (die eigenen Instanzen fehlen danach auf einem
   neuen Gerät – die Vorschau beim Wiederherstellen erinnert daran) und im

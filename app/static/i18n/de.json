@@ -545,7 +545,7 @@
     },
     "instances": {
       "title": "Eigene Instanzen",
-      "sub": "Deine anderen ntp-gui-Server auf einen Blick: Diese Instanz fragt jede eingetragene alle 60 s nach ihrem Kurzzustand (Urteil, Stratum, Abweichung). Das ist Pull zwischen deinen eigenen Servern mit einem Schlüssel, den du dort anlegst – kein zentraler Dienst, keine automatische Suche, nichts geht an Dritte. Ohne Eintrag verlässt nichts den Server.",
+      "sub": "Deine anderen ntp-gui-Server auf einen Blick: Diese Instanz fragt jede eingetragene alle 60 s nach ihrem Kurzzustand (Urteil, Stratum, Abweichung) und misst im eigenen Netz per NTP nach, wie weit ihre Uhr von dieser abweicht. Das ist Pull zwischen deinen eigenen Servern mit einem Schlüssel, den du dort anlegst – kein zentraler Dienst, keine automatische Suche, nichts geht an Dritte. Ohne Eintrag verlässt nichts den Server.",
       "empty": "Noch keine eigene Instanz eingetragen.",
       "empty_how": "So geht's: Auf der anderen Instanz unter System → Einstellungen → Dashboard & Zugang → API-Schlüssel einen Schlüssel mit Recht „summary“ anlegen. Dann hier Name, Adresse des Dashboards und diesen Schlüssel eintragen. Der Schlüssel darf dort nur den Kurzzustand lesen – sonst nichts.",
       "empty_link": "Schlüssel mit Recht „summary“ anlegen →",
@@ -588,7 +588,8 @@
         "contact": "Letzter Kontakt",
         "reference": "Referenz",
         "title": "Titel dort",
-        "error": "Letzter Fehler"
+        "error": "Letzter Fehler",
+        "offset_me": "Abweichung zu mir"
       },
       "never": "noch nie",
       "editor": {
@@ -605,9 +606,17 @@
         "key_note": "API-Schlüssel mit Recht „summary“ von der anderen Instanz (ntpg_…). Er wird hier nie wieder angezeigt und geht nicht in die Sicherung.",
         "save": "Speichern",
         "create": "Eintragen",
-        "cancel": "Abbrechen"
+        "cancel": "Abbrechen",
+        "tolerance": "Toleranz (ms)",
+        "tolerance_note": "Weicht die Uhr der Gegenstelle zweimal hintereinander um mehr ab (NTP-Gegenmessung), gibt es ein Ereignis „Abweichung über Toleranz“. Leer = 1 ms."
       },
-      "foot": "Stand {time} · Abfrage alle {interval} s, Frist {timeout} s · Ziele: OUTBOUND_TARGETS={targets}"
+      "foot": "Stand {time} · Abfrage alle {interval} s, Frist {timeout} s · Ziele: OUTBOUND_TARGETS={targets}",
+      "offset_ok": "innerhalb der Toleranz",
+      "offset_over": "über Toleranz",
+      "alias_title": "Pseudonym dieser Instanz in Ereignissen, Benachrichtigungen und /metrics",
+      "spark_label": "Verlauf der Abweichung zu mir über 24 h, Toleranzband {tol}",
+      "spark_foot": "Verlauf seit dem Start, höchstens 24 h · Band = Toleranz {tol}",
+      "spark_empty": "Verlauf erscheint ab der zweiten Messung · Toleranz {tol}"
     }
   },
   "setup": {
