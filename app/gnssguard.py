@@ -84,6 +84,9 @@ als erste die eines sauberen Spoofers):
                  anhalten. Wer einen guten Empfänger herabstuft (auch ein Angreifer), gewinnt so
                  höchstens 70 s, nicht die Blindheit für Fixe mit mäßiger Geometrie.
   * unbekannt    In den ersten 20 min (Start, „Neu lernen“): Geometrie 5 / 4, ≥ 120 s / 10 Fixe.
+                 Ebenso, solange im 3-h-Fenster weder Satellitenzahl noch HDOP vorliegt (gpsd ohne
+                 SKY); ein „normal“ fällt dann auf „unbekannt“ zurück, ein „schwach“ bleibt, beide
+                 Hysterese-Uhren beginnen von vorn.
 Hysterese: Von „unbekannt“ geht es direkt auf „schwach“ oder „normal“. Von „normal“ auf „schwach“
 erst, wenn das 3-h-Fenster 1 h am Stück schwach ist; zurück auf „normal“, wenn es 30 min am Stück
 nicht mehr schwach ist (die Mediane über 3 h ändern sich selbst nur langsam – nach einer langen
@@ -713,6 +716,11 @@ class Detector:
             return
         weak = self._reception_weak()
         if weak is None:                            # noch kein Fix bzw. keine Satellitenzahl/HDOP
+            if any(s[1] for s in window):           # Fixe ohne Messwerte im ganzen Fenster
+                self._reception_good_since = self._reception_weak_since = None
+                if self.reception == "normal":      # nicht mehr belegt: neu beobachten
+                    self.reception = "unbekannt"
+                    window.clear()
             return
         if self.reception == "unbekannt":
             self.reception = "schwach" if weak else "normal"

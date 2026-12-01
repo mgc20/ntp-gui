@@ -2061,6 +2061,75 @@ class ReceptionWithoutQualityTest(unittest.TestCase):
         self.assertEqual(self.feed({"used": 4}).reception, "schwach")
         self.assertEqual(self.feed({"hdop": 3.0}).reception, "schwach")
 
+    def test_jump_without_used_and_hdop_needs_long_confirmation(self):
+        det = self.feed({}, seconds=3600.0)
+        self.assertTrue(det.last.get("position_learned"))
+        rng = random.Random(22)
+        t0 = t = 3600.0
+        hit = None
+        while t < t0 + 400.0:
+            obs = outdoor(t, rng, pos_shift=1000.0)
+            obs.pop("used", None)
+            obs.pop("hdop", None)
+            det.update(obs)
+            if det.signals["position"].active:
+                hit = t - t0
+                break
+            t += 10.0
+        self.assertIsNotNone(hit)
+        self.assertGreaterEqual(hit, gnssguard.POS_STRICT_PERSIST_S)
+        self.assertLessEqual(hit, gnssguard.POS_STRICT_PERSIST_S + 30.0)
+
+    @staticmethod
+    def drive(det, t, seconds, used=None, hdop=None):
+        rng = random.Random(int(t))
+        end = t + seconds
+        while t < end:
+            obs = outdoor(t, rng)
+            obs.pop("used", None)
+            obs.pop("hdop", None)
+            if used is not None:
+                obs["used"] = used
+            if hdop is not None:
+                obs["hdop"] = hdop
+            det.update(obs)
+            t += 10.0
+        return t
+
+    def test_classification_lapses_without_quality_values(self):
+        # Erst „normal“, danach über das ganze Fenster weder Satellitenzahl noch HDOP: Die alte
+        # Einstufung gilt nicht weiter, der Sprung braucht wieder die längere Bestätigung.
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 1800.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "normal")
+        t = self.drive(det, t, gnssguard.RECEPTION_WINDOW + 600.0)
+        self.assertEqual(det.reception, "unbekannt")
+        self.assertTrue(det.strict)
+        self.assertFalse(det.strict_geometry)
+        # Kommen die Messwerte zurück, wird erst nach der Mindestbeobachtung neu eingestuft.
+        t = self.drive(det, t, 10.0, used=4, hdop=3.0)
+        self.assertEqual(det.reception, "unbekannt")
+        t = self.drive(det, t, gnssguard.RECEPTION_MIN_S + 60.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "normal")
+
+    def test_recovery_clock_restarts_after_gap_without_quality_values(self):
+        # „schwach“, danach kurz gut, dann über 3 h ohne Messwerte: Während die schwachen Werte aus
+        # dem Fenster fallen, beginnt die Erholungsuhr, ohne die volle Zeit zu erreichen. Ein guter
+        # Fix nach der Lücke stuft nicht sofort hoch, die Erholung braucht wieder die volle Zeit.
+        det = gnssguard.Detector()
+        t = self.drive(det, 0.0, 1800.0, used=4, hdop=3.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, 600.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, gnssguard.RECEPTION_WINDOW + 600.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, 10.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, gnssguard.RECEPTION_RECOVER_S - 120.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "schwach")
+        t = self.drive(det, t, 300.0, used=9, hdop=1.0)
+        self.assertEqual(det.reception, "normal")
+
 
 class DatelinePositionTest(unittest.TestCase):
     """Fixe beiderseits von ±180° Länge liegen nebeneinander, nicht eine Erdumrundung auseinander
