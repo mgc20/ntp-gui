@@ -38,7 +38,7 @@ TRACKING = {"synchronised": True, "stratum": 1, "ref_name": "PPS", "system_time_
             "root_delay": 1e-06, "root_dispersion": 3.2e-06, "leap_status": "Normal", "local_reference": False,
             # Werte, die nie in der Antwort stehen dürfen:
             "ref_id": "50505300", "ref_address": "192.168.1.5", "frequency": -12.3, "update_interval": 16.0}
-GPS = {"enabled": True, "mode": 3, "lat": 52.5163, "lon": 13.3777, "alt": 34.5, "used": 9, "seen": 14,
+GPS = {"enabled": True, "mode": 3, "lat": 48.1173, "lon": 11.5167, "alt": 34.5, "used": 9, "seen": 14,
        "satellites": [{"PRN": 5, "az": 120, "el": 45, "ss": 40}], "device": "/dev/ttyACM0"}
 INSIGHTS = [{"level": "warn", "title": "Zeitserver für alle Adressen offen", "text": "192.168.1.20 fragt",
              "key": "exposure"},
@@ -76,7 +76,7 @@ class SummaryBuildTest(unittest.TestCase):
 
     def test_no_names_addresses_position_or_settings(self):
         text = json.dumps(build(cfg=dict(CFG, federation_title=False)), ensure_ascii=False)
-        for forbidden in ("192.168", "52.51", "13.37", "ttyACM", "PRN", "Lindenweg", "50505300", "allow",
+        for forbidden in ("192.168", "48.11", "11.51", "ttyACM", "PRN", "Lindenweg", "50505300", "allow",
                           "exposure", "Zeitserver", "lat", "lon"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, text)
