@@ -4692,7 +4692,33 @@ async function contrastBand(page, tag, mode, width, found, lines) {
       found.push(`${tag}: Tooltip über „${word}“ ${JSON.stringify(tip)}`);
     }
   }
+  // Tooltip bleibt an jeder Stelle des Bands ganz im Bildschirm (auch mit Musterfeld und fettem Zustandswort),
+  // die Seite bekommt beim Überfahren keine Überbreite.
+  const outside = [];
+  for (let k = 0; k <= 50; k += 1) {
+    const f = 0.005 + 0.99 * k / 50;
+    const probe = () => page.evaluate(() => {
+      const t = document.querySelector(".timeline-tip:not([hidden])");
+      if (!t) return null;
+      const b = t.getBoundingClientRect();
+      const doc = document.documentElement;
+      return { left: b.left, right: b.right, vw: doc.clientWidth, ovf: doc.scrollWidth - doc.clientWidth };
+    });
+    let r = null;
+    // Die Übersicht zeichnet zwischendurch neu (Tooltip dann kurz weg): einmal nachfassen.
+    for (let attempt = 0; attempt < 2 && !r; attempt += 1) {
+      await page.mouse.move(box.x + box.width * f + attempt, box.y + box.height / 2);
+      await page.waitForTimeout(30 + attempt * 120);
+      r = await probe();
+    }
+    if (!r) { outside.push(`f=${f.toFixed(2)} kein Tooltip`); continue; }
+    if (r.left < 0 || r.right > r.vw + 0.5 || r.ovf > 0) {
+      outside.push(`f=${f.toFixed(2)} links=${Math.round(r.left)} rechts=${Math.round(r.right)} vw=${r.vw} ovf=${r.ovf}`);
+    }
+  }
+  if (outside.length) found.push(`${tag}: Tooltip ragt über den Rand: ${outside.slice(0, 4).join(" | ")}`);
   await page.mouse.move(0, 0);
+  await contrastChips(page, tag, mode, found, lines);
   // Graustufen: Karte mit Band und Legende als Bild (Filter am body – übersteht das Neuzeichnen der Übersicht),
   // Abschnitte des Bands statistisch vergleichen (Mittel, Streuung, Anteil dunkler Bildpunkte).
   await page.evaluate(() => { document.body.style.filter = "grayscale(1)"; });
@@ -4737,6 +4763,8 @@ async function contrastBand(page, tag, mode, width, found, lines) {
   const names = ["synchron", "Warnung", "Fehler", "Holdover", "keine Daten"];
   lines.push(`kontrast ${tag} grau: ${names.map((n, i) => `${n}=${JSON.stringify(stats[i])}`).join(" ")}`);
   if (stats[0].sd > 4) found.push(`${tag} grau: synchron nicht flach (Streuung ${stats[0].sd})`);
+  // „Keine Daten“ bleibt gestreift (auch im Kontrastmodus), nicht flach wie der Seitenhintergrund.
+  if (stats[4].sd < 1.5) found.push(`${tag} grau: keine Daten ohne Streifen (Streuung ${stats[4].sd})`);
   for (const i of [1, 2, 3]) if (stats[i].sd < 12) found.push(`${tag} grau: ${names[i]} ohne erkennbares Muster (Streuung ${stats[i].sd})`);
   // Je zwei Muster unterscheiden sich in mindestens einem Merkmal deutlich.
   for (let a = 1; a <= 3; a += 1) {
@@ -4744,6 +4772,70 @@ async function contrastBand(page, tag, mode, width, found, lines) {
       const p = stats[a]; const q = stats[b];
       if (Math.abs(p.mean - q.mean) < 12 && Math.abs(p.sd - q.sd) < 8 && Math.abs(p.dark - q.dark) < 0.12) {
         found.push(`${tag} grau: ${names[a]} und ${names[b]} kaum zu unterscheiden`);
+      }
+    }
+  }
+}
+
+// Zustandschips (stateBadge) für alle Zustände: Muster des Punkts in Graustufen bei Bildschirmauflösung. Synchron
+// flach, Warnung/Fehler/Holdover gemustert und paarweise unterscheidbar (Holdover nicht wie „kariert“).
+async function contrastChips(page, tag, mode, found, lines) {
+  const spots = await page.evaluate(async () => {
+    const tl = await import("/static/js/timeline.js");
+    const host = document.createElement("div");
+    host.id = "tour-chips";
+    // Graufilter am Kasten selbst: am body würde er position: fixed an den (gescrollten) body binden.
+    host.style.cssText = "position:fixed;left:8px;top:8px;z-index:9999;display:flex;gap:8px;padding:8px;"
+      + "background:var(--surface);filter:grayscale(1)";
+    for (const s of ["good", "warn", "crit", "holdover"]) host.append(tl.stateBadge(s));
+    document.body.append(host);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return [...host.children].map((chip) => {
+      const r = chip.getBoundingClientRect();
+      const st = getComputedStyle(chip);
+      const before = getComputedStyle(chip, "::before");
+      const x = r.left + parseFloat(st.borderLeftWidth) + parseFloat(st.paddingLeft) + parseFloat(before.marginLeft);
+      const size = parseFloat(before.width);
+      return { x, y: r.top + (r.height - size) / 2, size };
+    });
+  });
+  const pad = 4;
+  const clip = { x: Math.max(0, Math.floor(spots[0].x) - pad), y: Math.max(0, Math.floor(spots[0].y) - pad),
+    width: Math.ceil(spots[3].x - spots[0].x + spots[3].size) + 2 * pad, height: Math.ceil(spots[0].size) + 2 * pad };
+  const shot = await page.screenshot({ clip });
+  if (SHOTS) await page.screenshot({ clip, path: `${SHOTS}/kontrast-chips-grau-${mode.name}-${tag.split(" ")[0]}.png` });
+  await page.evaluate(() => { document.getElementById("tour-chips")?.remove(); });
+  const stats = await page.evaluate(async ({ data, spots, clip }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const scale = img.width / clip.width;
+    return spots.map((s) => {
+      // Innenfläche ohne die gerundeten Ecken.
+      const x0 = Math.round((s.x - clip.x + 1) * scale); const y0 = Math.round((s.y - clip.y + 1) * scale);
+      const n = Math.max(1, Math.round((s.size - 2) * scale));
+      const px = g.getImageData(x0, y0, n, n).data;
+      const ys = [];
+      for (let i = 0; i < px.length; i += 4) ys.push(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+      const mean = ys.reduce((p, q) => p + q, 0) / ys.length;
+      const sd = Math.sqrt(ys.reduce((p, q) => p + (q - mean) ** 2, 0) / ys.length);
+      const dark = ys.filter((v) => v < mean).length / ys.length;
+      return { mean: Math.round(mean), sd: Math.round(sd * 10) / 10, dark: Math.round(dark * 100) / 100 };
+    });
+  }, { data: shot.toString("base64"), spots, clip });
+  const names = ["synchron", "Warnung", "Fehler", "Holdover"];
+  lines.push(`kontrast ${tag} chips grau: ${names.map((n, i) => `${n}=${JSON.stringify(stats[i])}`).join(" ")}`);
+  if (stats[0].sd > 4) found.push(`${tag} chips: synchron nicht flach (Streuung ${stats[0].sd})`);
+  for (const i of [1, 2, 3]) if (stats[i].sd < 10) found.push(`${tag} chips: ${names[i]} ohne erkennbares Muster (Streuung ${stats[i].sd})`);
+  for (let a = 1; a <= 3; a += 1) {
+    for (let b = a + 1; b <= 3; b += 1) {
+      const p = stats[a]; const q = stats[b];
+      if (Math.abs(p.mean - q.mean) < 12 && Math.abs(p.sd - q.sd) < 8 && Math.abs(p.dark - q.dark) < 0.15) {
+        found.push(`${tag} chips: ${names[a]} und ${names[b]} kaum zu unterscheiden ${JSON.stringify([p, q])}`);
       }
     }
   }

@@ -92,9 +92,9 @@ den Offset `null`. API und Prometheus-Metriken geben weiter aus, was chrony meld
 
 Zustände hängen nicht an der Farbe allein: In der „Heute“-Zeitleiste, ihrer Legende und ihrem Tooltip (dort
 mit dem Zustand als Wort), auf den Zustandschips und am Punkt der Statuspille ist **synchron flach**,
-**Warnung schraffiert**, **Fehler kariert** und **Holdover gepunktet**; ohne Daten bleibt es grau gestreift.
-Das bleibt in Graustufen und im Windows-Kontrastmodus (`forced-colors`) unterscheidbar. Wünscht das System
-**mehr Kontrast** (`prefers-contrast: more`), hat Schrift mindestens 7:1 auf jeder Fläche (auch Zähler und
+**Warnung schraffiert**, **Fehler kariert** und **Holdover gepunktet**; ohne Daten bleibt es grau gestreift
+(im Kontrastmodus mit Rand um das Band). Das bleibt in Graustufen und im Windows-Kontrastmodus (`forced-colors`)
+unterscheidbar. Wünscht das System **mehr Kontrast** (`prefers-contrast: more`), hat Schrift mindestens 7:1 auf jeder Fläche (auch Zähler und
 Symbole auf gefüllten Statuspunkten), Ränder sind kräftiger, getönte Flächen entfallen (Zustandschips
 bekommen einen Rand in ihrer Farbe) und Diagrammlinien sind mindestens 2 px stark. Knöpfe im Linkstil und
 aufklappbare Erklärungen haben mindestens 24 px Tippfläche.

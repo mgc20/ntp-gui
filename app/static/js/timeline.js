@@ -42,6 +42,17 @@ export function tipContent(from, to, code) {
     el("b", { class: "timeline-tip-state", text: stateLabel(state) })];
 }
 
+/**
+ * Linke Kante des Tooltips (px in .timeline-wrap): bevorzugt rechts neben dem Zeiger, sonst links davon; passt
+ * beides nicht, an den Rand geschoben – der Tooltip bleibt immer in der Breite des Bands (kein Überstand bei 390 px).
+ */
+export function tipLeft(x, tipWidth, wrapWidth, gap = 10) {
+  if (!(wrapWidth > 0) || !(tipWidth >= 0)) return 0;
+  if (x + gap + tipWidth <= wrapWidth) return x + gap;
+  if (x - gap - tipWidth >= 0) return x - gap - tipWidth;
+  return Math.max(0, Math.min(wrapWidth - tipWidth, x - tipWidth / 2));
+}
+
 // --- Dialog „so sah es um … aus“ ------------------------------------------------------------------------
 let momentDialog = null;
 
@@ -159,10 +170,12 @@ function band(ctx, data) {
   track.addEventListener("pointermove", (event) => {
     const i = indexFrom(event);
     hover.replaceChildren(...tipContent(clock(timeAt(i), zone), clock(timeAt(i + 1), zone), states[i] || "n"));
-    const left = ((i + 0.5) / count) * 100;
-    hover.style.left = `${left}%`;
-    hover.style.transform = left > 60 ? "translate(calc(-100% - 10px), 0)" : "translate(10px, 0)";
+    // Erst mit Inhalt messen, dann anlegen: Breite hängt von Sprache, Schrift und Zustandswort ab.
+    hover.style.left = "0px";
     hover.hidden = false;
+    const wrapWidth = host.clientWidth;
+    const x = ((i + 0.5) / count) * track.getBoundingClientRect().width;
+    hover.style.left = `${Math.round(tipLeft(x, hover.getBoundingClientRect().width, wrapWidth))}px`;
   });
   track.addEventListener("pointerleave", () => { hover.hidden = true; });
   track.addEventListener("click", (event) => { const i = setIndex(indexFrom(event)); open(i); });

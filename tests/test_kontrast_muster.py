@@ -106,11 +106,12 @@ class MusterTest(unittest.TestCase):
 
     def test_muster_definiert_und_verschieden(self):
         root = body_of(":root")
-        found = dict(re.findall(r"(--pat-\w+):\s*([^;]+);", root))
-        self.assertEqual(set(found), {"--pat-warn", "--pat-crit", "--pat-hold"})
+        found = dict(re.findall(r"(--pat-[\w-]+):\s*([^;]+);", root))
+        self.assertEqual(set(found), {"--pat-warn", "--pat-crit", "--pat-hold", "--pat-hold-chip"})
         self.assertIn("linear-gradient", found["--pat-warn"])      # schraffiert
         self.assertIn("conic-gradient", found["--pat-crit"])       # kariert
         self.assertIn("radial-gradient", found["--pat-hold"])      # gepunktet
+        self.assertIn("radial-gradient", found["--pat-hold-chip"])
         for theme in THEMES:
             self.assertIn("--pattern-ink", base_tokens(theme))
 
@@ -121,9 +122,10 @@ class MusterTest(unittest.TestCase):
                     self.assertIn(f"background-image: var({var})", body_of(selector))
         chips = {"warn": '.badge[data-tone="warn"]::before', "crit": '.badge[data-tone="crit"]::before',
                  "holdover": '.badge[data-state="holdover"]::before'}
+        want = dict(self.PATTERN, holdover="--pat-hold-chip")
         for state, selector in chips.items():
             with self.subTest(selector=selector):
-                self.assertIn(f"background-image: var({self.PATTERN[state]})", body_of(selector))
+                self.assertIn(f"background-image: var({want[state]})", body_of(selector))
         for state in ("warn", "crit"):
             with self.subTest(pill=state):
                 self.assertIn(f"background-image: var({self.PATTERN[state]})", body_of(f'.pill[data-state="{state}"] .dot'))
@@ -144,6 +146,23 @@ class MusterTest(unittest.TestCase):
             with self.subTest(selector=selector):
                 self.assertTrue(any(selector in [s.strip() for s in sel.split(",")] and "forced-color-adjust: none" in body
                                     for sel, body in rules(block)), selector)
+
+    def test_chip_punkte_freistehend(self):
+        """Holdover-Chip (9 px): Punkte kleiner als die halbe Kachel, Kachel gröber als das Karo des Fehler-Chips –
+        sonst verschmelzen die Punkte zu einem Gitter und der Chip sieht aus wie „kariert“."""
+        root = dict(re.findall(r"(--pat-[\w-]+):\s*([^;]+);", body_of(":root")))
+        stop = float(re.search(r"transparent\s+([\d.]+)px", root["--pat-hold-chip"]).group(1))
+        size = lambda sel: float(re.search(r"background-size:\s*([\d.]+)px", body_of(sel)).group(1))  # noqa: E731
+        hold, crit = size('.badge[data-state="holdover"]::before'), size('.badge[data-tone="crit"]::before')
+        self.assertGreater(hold, crit)
+        self.assertLessEqual(2 * stop, hold / 2, "Punktdurchmesser höchstens halbe Kachel")
+
+    def test_forced_colors_band_ohne_daten_sichtbar(self):
+        """Kontrastmodus: Das Band behält seine grauen Streifen und bekommt einen Rand (keine Lücke im Hintergrund)."""
+        block = media_block("forced-colors: active")
+        body = "\n".join(b for sel, b in rules(block) if ".timeline-track" in [s.strip() for s in sel.split(",")])
+        self.assertIn("forced-color-adjust: none", body)
+        self.assertRegex(body, r"outline:\s*1px solid CanvasText")
 
     def test_muster_hebt_sich_ab(self):
         """Musterstriche heben sich von jeder Zustandsfarbe ab (sonst wären sie in Graustufen unsichtbar)."""
@@ -206,6 +225,29 @@ console.log(JSON.stringify({{ res, chips }}));
         self.assertEqual(out["chips"][2][:2], ["good", "good"])
         self.assertEqual(out["chips"][3][:2], ["none", "muted"])
         self.assertNotIn("pages.timeline", out["chips"][3][2])
+
+    def test_tooltip_bleibt_in_der_bandbreite(self):
+        """tipLeft: rechts neben dem Zeiger, sonst links davon, sonst an den Rand geschoben – nie über den Rand."""
+        out = self.run_js(f"""
+const tl = await import({mod("timeline.js")});
+const res = {{ right: tl.tipLeft(100, 120, 340), left: tl.tipLeft(300, 120, 340), clamp: tl.tipLeft(170, 200, 340),
+  edge0: tl.tipLeft(5, 330, 340), wide: tl.tipLeft(200, 400, 340), zero: tl.tipLeft(10, 50, 0) }};
+const bad = [];
+for (const W of [300, 342, 358, 1200]) for (const w of [0, 90, 180, 240, W]) for (let x = 0; x <= W; x += 3) {{
+  const l = tl.tipLeft(x, w, W);
+  if (l < 0 || l + w > W + 1e-9) bad.push([x, w, W, l]);
+}}
+res.bad = bad.slice(0, 5);
+console.log(JSON.stringify(res));
+""")
+        self.assertEqual(out["right"], 110)
+        self.assertEqual(out["left"], 170)
+        self.assertEqual(out["edge0"], 0)
+        self.assertEqual(out["zero"], 0)
+        self.assertGreaterEqual(out["clamp"], 0)
+        self.assertLessEqual(out["clamp"] + 200, 340)
+        self.assertEqual(out["wide"], 0)   # breiter als das Band: am linken Rand, Anfang mit Uhrzeit sichtbar
+        self.assertEqual(out["bad"], [])
 
 
 if __name__ == "__main__":

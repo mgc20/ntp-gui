@@ -1333,6 +1333,9 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .daily-part { white-space: nowrap; }
 @media (forced-colors: active) {
   .timeline-seg, .timeline-swatch, .chart-event-glyph, .badge::before, .pill .dot { forced-color-adjust: none; }
+  /* „Keine Daten“ im Band wie in der Legende: grau gestreift und umrandet, nicht als Lücke im Seitenhintergrund. */
+  .timeline-track { forced-color-adjust: none; outline: 1px solid CanvasText; outline-offset: -1px; }
+  .timeline-track:focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
 }
 /* Link-Baukasten der Vollbild-Uhr (clocklink.js): Reiter „Anzeigen“ und Panel „Anpassen“ auf /clock */
 .link-form { display: grid; gap: 12px; margin: 8px 0; }
@@ -1379,13 +1382,17 @@ input.link-output { max-width: none; }
   --pat-warn: repeating-linear-gradient(135deg, var(--pattern-ink) 0 2px, transparent 2px 5px);
   --pat-crit: repeating-conic-gradient(var(--pattern-ink) 0 25%, transparent 0 50%);
   --pat-hold: radial-gradient(circle, var(--pattern-ink) 0 1.3px, transparent 1.8px);
+  --pat-hold-chip: radial-gradient(circle, var(--pattern-ink) 0 .8px, transparent 1.2px);
 }
 .badge[data-tone="good"]::before, .badge[data-tone="warn"]::before, .badge[data-tone="crit"]::before,
 .badge[data-state="holdover"]::before { content: ""; flex: none; width: 9px; height: 9px; margin: 0 5px 0 -2px; border-radius: 2px; }
 .badge[data-tone="good"]::before { background: var(--good); }
 .badge[data-tone="warn"]::before { background-color: var(--warn); background-image: var(--pat-warn); }
 .badge[data-tone="crit"]::before { background-color: var(--crit); background-image: var(--pat-crit); background-size: 4px 4px; }
-.badge[data-state="holdover"]::before { background-color: var(--info); background-image: var(--pat-hold); background-size: 4px 4px; }
+/* Chip 9 px: kleine, freistehende Punkte in größerer Kachel – sonst verschmelzen sie zu einem Gitter (wie „kariert“). */
+.badge[data-state="holdover"]::before { background-color: var(--info);
+  background-image: var(--pat-hold-chip); background-size: 5px 5px;
+  background-position: 0 0; }
 .pill .dot { width: 10px; height: 10px; flex: none; }
 .pill[data-state="warn"] .dot { background-color: var(--warn); background-image: var(--pat-warn); }
 .pill[data-state="crit"] .dot { background-color: var(--crit); background-image: var(--pat-crit); background-size: 4px 4px; }

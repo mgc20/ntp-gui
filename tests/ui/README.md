@@ -102,8 +102,11 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   (ausgenommen gesperrte Bedienelemente und Text auf Mustern). Auf der Übersicht ein erfundenes Band mit allen
   Zuständen: im Band und in der Legende synchron flach, Warnung, Fehler und Holdover mit drei verschiedenen Mustern;
   in Graustufen (Filter am `body`, Bildpunkte der Abschnitte ausgewertet) ist synchron flach und jedes Muster von den
-  anderen unterscheidbar; der Tooltip zeigt Muster und Zustand als Wort. Mit `TOUR_SHOTS` Fotos der Übersicht je
-  Modus und das Graustufenbild der Zeitleiste (`kontrast-zeitleiste-grau-<modus>-<breite>.png`),
+  anderen unterscheidbar, „keine Daten“ bleibt gestreift (auch im Kontrastmodus); der Tooltip zeigt Muster und
+  Zustand als Wort und liegt an 51 Stellen des Bands ganz im Bildschirm, ohne Überbreite. Die Zustandschips
+  (`stateBadge`, `contrastChips`) werden in Graustufen bei Bildschirmauflösung ausgewertet: synchron flach, die drei
+  Muster paarweise unterscheidbar. Mit `TOUR_SHOTS` Fotos der Übersicht je Modus, das Graustufenbild der Zeitleiste
+  (`kontrast-zeitleiste-grau-<modus>-<breite>.png`) und der Chips (`kontrast-chips-grau-<modus>-<breite>.png`),
 - der Zustand im Browser-Tab (1.13, `tabStateChecks`, einzeln mit `TOUR_TABSTATE_ONLY=1`, in der CI in der Variante
   `seiten`) mit einem eigenen Testserver auf dem Port des Rundgangs + 1 (oder `TOUR_TABSTATE_PORT`), dessen
   erfundenes chronyc der Rundgang per Datei umschaltet: Die Zustände ok, warn, crit und „keine Verbindung“
