@@ -2294,8 +2294,9 @@ class Handler(BaseHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None) -> None:
         if getattr(self, "request_version", None) == self.default_request_version:
             # Vor dem Erkennen der Version abgewiesen (ungültige oder nicht unterstützte Version, kaputte
-            # Anfragezeile): Mit dem HTTP/0.9-Vorgabewert ließe http.server (vor 3.13) Statuszeile und
-            # Köpfe weg – also auch Schutzköpfe und Connection: close. Explizit als HTTP/1.x antworten.
+            # Anfragezeile): Mit dem HTTP/0.9-Vorgabewert ließe http.server je nach Python-Version (auch
+            # frühe 3.13.x) Statuszeile und Köpfe weg – also auch Schutzköpfe und Connection: close.
+            # Explizit als HTTP/1.x antworten.
             self.request_version = ""
         super().send_error(code, message, explain)  # setzt Connection: close
 
@@ -2311,6 +2312,12 @@ class Handler(BaseHTTPRequestHandler):
         ok = super().parse_request()
         if not ok:
             return ok
+        if self.request_version == "HTTP/0.9":
+            # Ausdrücklich angegebenes HTTP/0.9: http.server ließe sonst bei jeder Antwort Statuszeile und
+            # alle Köpfe weg. Wie die Form ohne Version abweisen.
+            self.command, self.request_version = None, ""
+            self.send_error(HTTPStatus.HTTP_VERSION_NOT_SUPPORTED, "HTTP/0.9 not supported")
+            return False
         if not (self.headers.get("Content-Length") or "").strip("0 "):
             reaped = REAPER.disarm(self.connection)  # kein Body: die Anfrage ist vollständig gelesen
         else:

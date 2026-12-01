@@ -246,11 +246,27 @@ class RequestLineErrorTest(_Base):
     def test_http09_request_is_refused_with_headers(self):
         # Echte HTTP/0.9-Anfrage („Methode Pfad“ ohne Version): bewusst abgewiesen statt Inhalt ohne
         # Köpfe auszuliefern – auch ohne Leerzeile danach sofort beantwortet.
-        for request in (b"GET /\r\n", b"GET /healthz\r\n\r\n", b"GET /api/status\r\n", b"POST /\r\n\r\n"):
+        for request in (b"GET /\r\n", b"GET /healthz\r\n\r\n", b"GET /api/status\r\n", b"POST /\r\n\r\n",
+                        b"HEAD /\r\n\r\n", b"GET / HTTP/0.9\r\n\r\n", b"GET /healthz HTTP/0.9\r\n\r\n",
+                        b"GET /api/status HTTP/0.9\r\n\r\n", b"GET /nix HTTP/0.9\r\n\r\n"):
             out = self.until_close(request)
-            self.assert_error_response(out, (400, 505), repr(request))
+            self.assert_error_response(out, (505,), repr(request))
             self.assertNotIn(b"data-theme", out, repr(request))
             self.assertNotIn(b'"status"', out, repr(request))
+            self.assertNotIn(b'"system"', out, repr(request))
+
+    def test_http09_after_keep_alive_request(self):
+        # Ausdrückliches HTTP/0.9 als zweite Anfrage auf einer HTTP/1.1-Verbindung: eigene Fehlerantwort
+        # mit Köpfen, kein kopfloser Inhalt hinter der ersten Antwort.
+        out = self.until_close(b"GET /static/app.css HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+                               b"GET / HTTP/0.9\r\n\r\n")
+        self.assertTrue(out.startswith(b"HTTP/1.1 200 OK\r\n"), out[:40])
+        head, _, rest = out.partition(b"\r\n\r\n")
+        length = int(next(line.split(b":", 1)[1] for line in head.split(b"\r\n")
+                          if line.lower().startswith(b"content-length:")))
+        second = rest[length:]
+        self.assert_error_response(second, (505,), "zweite Anfrage")
+        self.assertNotIn(b"data-theme", second)
 
     def test_regular_http1_unchanged(self):
         # HTTP/1.1: Keep-alive bleibt, zwei Anfragen auf einer Verbindung.
