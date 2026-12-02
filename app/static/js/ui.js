@@ -5,7 +5,7 @@
 // und chartCard (Diagramm, das sich bei flachem oder leerem Verlauf auf eine Zeile zusammenklappt).
 // Alle Bausteine zeigt die Musterseite #/muster?dev=1 (pages/muster.js).
 import { t as tr } from "./i18n.js";
-import { el, rich, copyText, selectContents, apiPost, isNum, fmtTime, fmtDate } from "./util.js";
+import { el, rich, copyText, selectContents, apiPost, isNum, fmtTime, fmtDate, errorCode, failureTime } from "./util.js";
 import { HELP } from "./help.js";
 import { actionHref } from "./routes.js";
 import { helpHref } from "./helpnav.js";
@@ -136,7 +136,14 @@ export function explainLine(text, opts = {}) {
   const { first, rest } = splitExplain(text, opts.max);
   const more = rest ? infoButton(opts.help, opts.title || tr("pages.more"), { title: opts.title, text: rest, withHelp: true })
     : opts.help ? infoButton(opts.help, opts.title) : null;
-  return el(opts.tag || "p", { class: opts.class || "card-sub" }, rich(first), more ? " " : null, more);
+  const cls = opts.class || "card-sub";
+  // Das ⓘ bleibt beim letzten Wort (white-space: nowrap) und rutscht in schmalen Spalten nie allein in eine eigene
+  // Zeile. Ein geschütztes Leerzeichen reicht dafür nicht: Vor einem Knopf darf der Browser immer umbrechen.
+  const split = more ? /^([\s\S]*\s)(\S+)$/.exec(String(first)) : null;
+  if (split && !/[*`]/.test(split[2])) {
+    return el(opts.tag || "p", { class: cls }, rich(split[1]), el("span", { class: "explain-tail" }, split[2], " ", more));
+  }
+  return el(opts.tag || "p", { class: cls }, rich(first), more ? " " : null, more);
 }
 
 // --- Bausteine ---------------------------------------------------------------
@@ -525,4 +532,140 @@ export function copyButton(text, target) {
     toast(marked ? "Kopieren nicht möglich – Text ist markiert, bitte Strg+C drücken" : "Kopieren nicht möglich – bitte markieren", "warn");
   });
   return button;
+}
+
+// --- Meldung (1.14) --------------------------------------------------------------------------------------------
+// Ein Fehler als Meldung: Titel, Ursache in einem Satz (Rest im ⓘ), „Was tun?“ (Anker in der Hilfe, Thema
+// „Fehlermeldungen“), „Details kopieren“ (Code, Zeit, Endpunkt – ohne Adressen und Namen) und „Log dieser
+// Minute“ (Diagnose → Log, gefiltert auf die Minute). error: Fehler aus apiGet/apiPost (code, status, method,
+// endpoint, time, message) oder ein Objekt mit denselben Feldern, z. B. aus status.chrony_error.
+// Titel und Standard-Ursache stehen in i18n unter notice.codes.<code in Kleinbuchstaben>; der Server-Text (error.message) ist die
+// genauere Ursache und hat Vorrang.
+export const NOTICE_HELP = {
+  CHRONY_TIMEOUT: "err_chrony_timeout", CHRONY_UNREACHABLE: "err_chrony_unreachable",
+  CHRONY_UNSUPPORTED: "err_chrony_unsupported", CHRONY_FAILED: "err_chrony_unreachable",
+  CSRF: "err_csrf", AUTH: "err_auth", AUTH_SETUP_REQUIRED: "err_auth", FORBIDDEN_SCOPE: "err_forbidden_scope",
+  FORBIDDEN: "err_forbidden_scope", HOST_NOT_ALLOWED: "err_host_not_allowed", READONLY: "err_readonly",
+  NETGUARD_BLOCKED: "err_netguard_blocked", PEER_INVALID: "err_peer_invalid", VALIDATION: "err_validation",
+  NOT_FOUND: "err_not_found", CONFLICT: "err_conflict", RATE_LIMITED: "err_rate_limited",
+  TOO_LARGE: "err_validation", METHOD_NOT_ALLOWED: "err_not_found", INTERNAL: "err_internal",
+  NOT_IMPLEMENTED: "err_internal", UNAVAILABLE: "err_internal", SETTINGS_UNREADABLE: "err_internal",
+  TIMEOUT: "err_network", NETWORK: "err_network", UNEXPECTED_RESPONSE: "err_network",
+};
+const CLIENT_CODES = new Set(["NETWORK", "TIMEOUT", "UNEXPECTED_RESPONSE"]);
+const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND"]);
+
+/** Hilfe-Schlüssel zu einem Code (unbekannt: die Übersicht aller Codes). */
+export function noticeHelp(code) {
+  return Object.prototype.hasOwnProperty.call(NOTICE_HELP, code) ? NOTICE_HELP[code] : "err_codes";
+}
+
+// Pfadteile, die keine einfachen Wörter sind (eine Client-Adresse in /api/clients/<ip>, ein Name), fallen weg –
+// dieselbe Regel wie server.log_path_text.
+const PATH_WORD = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+export function safePath(path) {
+  const parts = String(path || "").split(/[?#]/)[0].split("/").filter(Boolean).slice(0, 8);
+  return `/${parts.map((p) => (PATH_WORD.test(p) ? p : "…")).join("/")}`;
+}
+
+// Zweite Sperre für „Details kopieren“. Die Details bestehen absichtlich nur aus festen Feldern (Code, Status,
+// Zeit, Methode, Endpunkt und Seite über safePath) – nie aus freiem Text wie error.message oder der Antwort des
+// Servers; Tests prüfen das. Darum reicht hier ein kleiner Filter für Adressen, Namen und E-Mail-Adressen. Wer
+// die Details um freien Text erweitert, muss ihn vorher serverseitig durch egress.py schicken.
+const SCRUB = [
+  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "<entfernt>"],
+  [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<IP>"],
+  [/(?:[0-9a-f]{1,4})?(?::[0-9a-f]{0,4}){2,7}(?:%[\w.-]+)?/gi, "<IP>"],
+  [/\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}\b/gi, "<Name>"],
+];
+export function scrubDetails(text) {
+  return SCRUB.reduce((value, [re, by]) => value.replace(re, by), String(text ?? ""));
+}
+
+function pad(n) { return String(n).padStart(2, "0"); }
+
+/** Beginn der Minute (Unix-Sekunden) eines Zeitpunkts in ms. */
+export function noticeMinute(timeMs) {
+  const seconds = Math.floor((Number(timeMs) || failureTime()) / 1000);
+  return seconds - (seconds % 60);
+}
+
+/** Link „Log dieser Minute“: Diagnose → Log, gefiltert auf die Minute. */
+export function noticeLogHref(timeMs) {
+  return `#/system/diagnose?minute=${noticeMinute(timeMs)}`;
+}
+
+/**
+ * Text für „Details kopieren“: Code, HTTP-Status, Zeit (UTC, auf die Minute), Endpunkt und Seite – keine
+ * Meldungstexte, keine Adressen, keine Namen. Zeit ohne Sekunden, damit nichts wie eine IPv6-Adresse aussieht.
+ */
+export function noticeDetails(error, page = (typeof window !== "undefined" ? window.location?.hash : "")) {
+  const code = errorCode(error);
+  const when = new Date(noticeMinute(error?.time) * 1000);
+  const time = `${when.getUTCFullYear()}-${pad(when.getUTCMonth() + 1)}-${pad(when.getUTCDate())} `
+    + `${pad(when.getUTCHours())}h${pad(when.getUTCMinutes())} UTC`;
+  const method = ["GET", "POST", "HEAD"].includes(error?.method) ? error.method : "GET";
+  const lines = [
+    "ntp-gui · Meldung",
+    `Code: ${code}`,
+    Number(error?.status) ? `HTTP: ${Number(error.status)}` : null,
+    `Zeit: ${time}`,
+    error?.endpoint ? `Endpunkt: ${method} ${safePath(error.endpoint)}` : null,
+    page ? `Seite: #${safePath(String(page).replace(/^#/, ""))}` : null,
+  ].filter(Boolean);
+  return scrubDetails(lines.join("\n"));
+}
+
+/**
+ * Meldung zu einem Fehler. opts: { title, cause, help } überschreiben Titel, Ursache bzw. Hilfe-Anker;
+ * opts.compact: ohne Kopf-Symbol (in Formularen).
+ */
+export function notice(error, opts = {}) {
+  const code = errorCode(error);
+  const known = (key) => { const text = tr(key); return text === key ? null : text; };
+  const slug = code.toLowerCase();
+  const title = opts.title || known(`notice.codes.${slug}.title`) || tr("notice.title");
+  // Text des Servers nur, wenn er aus einer JSON-Fehlerantwort stammt – nie der Browsertext eines Netzfehlers
+  // („Failed to fetch“) oder ein Platzhalter wie „HTTP 503“; dann die Ursache zum Code (i18n).
+  const own = error?.serverMessage === false || CLIENT_CODES.has(code) ? null : error?.message;
+  const cause = opts.cause || own || known(`notice.codes.${slug}.cause`) || tr("notice.cause");
+  const help = opts.help || noticeHelp(code);
+  const tone = NOTICE_WARN.has(code) ? "warn" : "crit";
+  const copy = el("button", { type: "button", class: "button notice-copy", text: tr("notice.copy") });
+  copy.addEventListener("click", async () => {
+    if (await copyText(noticeDetails(error))) toast(tr("notice.copied"));
+    else toast(tr("notice.copy_failed"), "warn");
+  });
+  return el("div", { class: `notice${opts.compact ? " is-compact" : ""}`, role: "alert", "data-code": code, "data-tone": tone },
+    el("div", { class: "notice-head" },
+      el("span", { class: "notice-mark", "aria-hidden": "true", text: "!" }),
+      el("strong", { class: "notice-title", text: title }),
+      el("code", { class: "notice-code", text: code })),
+    explainLine(cause, { class: "notice-cause", title, help }),
+    el("div", { class: "notice-actions" },
+      el("a", { class: "notice-help", href: helpHref(help), text: tr("notice.what") }),
+      copy,
+      el("a", { class: "notice-log", href: noticeLogHref(error?.time), text: tr("notice.log") })));
+}
+
+/**
+ * chronyd antwortet nicht (status.chrony_running false): Fehlerobjekt für notice() mit dem Code aus
+ * status.chrony_error. Den Zeitpunkt merkt sich uiState (erstes Auftreten), damit „Log dieser Minute“ und die
+ * kopierten Details beim Neuzeichnen gleich bleiben. null, solange chronyd antwortet.
+ */
+export function chronyFailure(status, uiState = {}) {
+  if (!status || status.chrony_running !== false) {
+    if (uiState) uiState.chronyDownAt = null;
+    return null;
+  }
+  const code = typeof status.chrony_error?.code === "string" ? status.chrony_error.code : "CHRONY_UNREACHABLE";
+  if (uiState && !uiState.chronyDownAt) uiState.chronyDownAt = failureTime();
+  return { code, status: 0, method: "GET", endpoint: "/api/status", time: uiState?.chronyDownAt || failureTime() };
+}
+
+/** Wie loadingOr, nach einem Fehler aber als Meldung (notice) mit Code, „Was tun?“ und Details. */
+export function loadingNotice(ctx, key, url, what) {
+  const failed = ctx?.dataError ? ctx.dataError(key, url) : null;
+  return failed ? notice({ endpoint: url, method: "GET", ...failed }, { title: tr("notice.load_failed", { what }) })
+    : emptyState(`Lade ${what} …`);
 }

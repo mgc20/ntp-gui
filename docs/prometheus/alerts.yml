@@ -252,6 +252,33 @@ groups:
           summary: "Zeitwächter-Ping erreicht den Wächter nicht ({{ $labels.instance }})"
           description: "Drei oder mehr Pings in Folge schlugen fehl – der eigene Wächter meldet den Server bald als ausgefallen. Adresse und Erreichbarkeit unter „Benachrichtigungen“ prüfen."
 
+      - alert: NtpGuiOwnInstanceDown
+        expr: ntpgui_federation_peer_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Eigene Instanz {{ $labels.peer }} nicht erreichbar oder antwortet nicht wie erwartet ({{ $labels.instance }})"
+          description: "Die Abfrage der eingetragenen eigenen Instanz (Pseudonym {{ $labels.peer }}) scheitert: nicht erreichbar, Schlüssel abgelehnt oder unerwartete Antwort (etwa HTTP-Fehler eines Proxys). Die Art steht im Ereignisprotokoll und unter System → Instanzen."
+
+      - alert: NtpGuiOwnInstanceOffset
+        expr: abs(ntpgui_federation_peer_offset_seconds) > 0.001
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Eigene Instanz {{ $labels.peer }} weicht mehr als 1 ms ab ({{ $labels.instance }})"
+          description: "Die NTP-Gegenmessung zeigt über 10 min mehr als 1 ms Abweichung zwischen den beiden Instanzen. Verlauf und Toleranz unter System → Instanzen; Schwelle hier bei Bedarf anpassen."
+
+      - alert: NtpGuiOwnInstanceNoCrossCheck
+        expr: (ntpgui_federation_peer_up == 1) unless ntpgui_federation_peer_offset_seconds
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Eigene Instanz {{ $labels.peer }} antwortet, aber ohne gültige Gegenmessung ({{ $labels.instance }})"
+          description: "Die Gegenstelle beantwortet die Abfrage, liefert per NTP aber seit 15 min keinen Messwert: keine NTP-Antwort (UDP-Port 123 gesperrt?) oder sie ist selbst nicht synchron (Stratum 0). Der Grund steht unter System → Instanzen."
+
       - alert: NtpGuiAutoRestartLimit
         expr: ntpgui_auto_restart_limited == 1
         for: 1h

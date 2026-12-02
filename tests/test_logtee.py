@@ -19,6 +19,14 @@ import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenk
 import logtee  # noqa: E402
 
 
+STAMP = re.compile(rb"^@\d{9,11} ", re.M)
+
+
+def unstamped(path: Path) -> bytes:
+    """Dateiinhalt ohne die Stempel „@<Unix-Sekunden> “ am Zeilenanfang (seit 1.14)."""
+    return STAMP.sub(b"", path.read_bytes())
+
+
 class BrokenStream(io.BytesIO):
     def write(self, data):
         raise BrokenPipeError("Leser weg")
@@ -34,8 +42,9 @@ class LogteeTest(unittest.TestCase):
         data = b"[chrony] starte\n[gps] \xc3\x9cmlaut und kaputtes \xff Byte\nohne Zeilenende"
         out = io.BytesIO()
         logtee.run(io.BytesIO(data), out, str(self.path))
-        self.assertEqual(out.getvalue(), data)
-        self.assertEqual(self.path.read_bytes(), data)
+        self.assertEqual(out.getvalue(), data)        # stdout unverändert, ohne Stempel
+        self.assertEqual(unstamped(self.path), data)
+        self.assertEqual(len(STAMP.findall(self.path.read_bytes())), 3)   # jede Zeile in der Datei gestempelt
 
     def test_known_gpsd_shm_line_is_explained(self):
         # Beim Beenden von gpsd stand ohne Präfix eine „failed“-Zeile im Log.
@@ -52,7 +61,7 @@ class LogteeTest(unittest.TestCase):
         self.assertIn("IPC_RMID", lines[1])
         self.assertNotIn("failed", lines[1])
         self.assertEqual(lines[2], "SHM: shmget(0x4e545030, 96, 01600) for unit 0 failed")  # anderes: unverändert
-        self.assertEqual(self.path.read_text().splitlines(), lines)
+        self.assertEqual(unstamped(self.path).decode().splitlines(), lines)
 
     def test_rotation_keeps_one_old_file(self):
         out = io.BytesIO()
@@ -74,7 +83,7 @@ class LogteeTest(unittest.TestCase):
 
     def test_broken_stdout_keeps_file(self):
         logtee.run(io.BytesIO(b"a\nb\n"), BrokenStream(), str(self.path))
-        self.assertEqual(self.path.read_bytes(), b"a\nb\n")
+        self.assertEqual(unstamped(self.path), b"a\nb\n")
 
     def test_interrupted_read_is_retried(self):
         class Flaky(io.BytesIO):
@@ -102,7 +111,17 @@ class LogteeTest(unittest.TestCase):
         proc = subprocess.run([sys.executable, str(ROOT / "app" / "logtee.py")], input=b"x\ny\n",
                               capture_output=True, env=env, timeout=20, check=True)
         self.assertEqual(proc.stdout, b"x\ny\n")
-        self.assertEqual(self.path.read_bytes(), b"x\ny\n")
+        self.assertEqual(unstamped(self.path), b"x\ny\n")
+
+    def test_stamp_with_time(self):
+        """Stempel in der Datei: ganze Unix-Sekunden, die Log-Seite nimmt ihn wieder ab (diagnostics.split_stamp)."""
+        import diagnostics
+        self.assertEqual(logtee.stamp(b"[web] x\n", 1796170000.9), b"@1796170000 [web] x\n")
+        self.assertEqual(diagnostics.split_stamp("@1796170000 [web] x"), (1796170000, "[web] x"))
+        self.assertEqual(diagnostics.split_stamp("[web] x"), (None, "[web] x"))
+        self.assertEqual(diagnostics.split_stamp("@abc kein Stempel"), (None, "@abc kein Stempel"))
+        # Uhr nahe 1970 (ohne Echtzeituhr): auch kurze Stempel werden abgenommen.
+        self.assertEqual(diagnostics.split_stamp("@12 [chronyd] x"), (12, "[chronyd] x"))
 
 
 def _functions(*names):

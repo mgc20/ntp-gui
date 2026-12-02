@@ -15,6 +15,7 @@ import re
 import shutil
 import time
 import subprocess
+import threading
 from typing import Any
 
 import certwatch
@@ -267,8 +268,41 @@ def _safe(func, *args, default):
         return default
 
 
+# Je Thread: Hintergrund-Threads (Messung, Überwachung) fragen tracking() ebenfalls ab – die Fehlerklasse, die
+# build_status nach seiner eigenen Abfrage liest, darf von ihnen nicht überschrieben werden.
+_LAST_KIND = threading.local()
+
+
 def tracking() -> dict[str, Any]:
-    return _safe(lambda: parse_tracking(run("-c", "tracking")), default={})
+    values, kind = tracking_query()
+    _LAST_KIND.tracking = kind
+    return values
+
+
+def last_tracking_error() -> str | None:
+    """Fehlerklasse der letzten tracking()-Abfrage dieses Threads (None: hat geantwortet) – ohne neue Abfrage."""
+    return getattr(_LAST_KIND, "tracking", None)
+
+
+def tracking_query() -> tuple[dict[str, Any], str | None]:
+    """Wie tracking(), nennt aber bei einem Fehler die Fehlerklasse: (Werte, None) oder ({}, Klasse).
+    Für die Meldung „chronyd antwortet nicht“ mit Code (1.14: CHRONY_TIMEOUT, CHRONY_UNREACHABLE …)."""
+    try:
+        return parse_tracking(run("-c", "tracking")), None
+    except ChronyError as exc:
+        return {}, exc.kind
+
+
+# Fehlerklasse → Code in Fehlerantworten und im Status (apiv1.ERROR_CODES).
+ERROR_CODES = {"timeout": "CHRONY_TIMEOUT", "unsupported": "CHRONY_UNSUPPORTED",
+               "unreachable": "CHRONY_UNREACHABLE", "failed": "CHRONY_FAILED"}
+
+
+def error_code(kind: str | None) -> str | None:
+    """Code zu einer Fehlerklasse (None ohne Fehler; Unbekanntes zählt als CHRONY_FAILED)."""
+    if not kind:
+        return None
+    return ERROR_CODES.get(kind, "CHRONY_FAILED")
 
 
 def sources() -> list[dict[str, Any]]:
@@ -511,6 +545,13 @@ def source_name(address: str) -> str | None:
         name = ""
     _NAME_CACHE[address] = (now + NAME_TTL, name)
     return name or None
+
+
+def cached_source_name(address: str) -> str | None:
+    """Wie source_name, aber nur aus dem Zwischenspeicher (auch abgelaufen) – ruft nie chronyc auf. Für
+    Auswertungen über Quellen, die es womöglich nicht mehr gibt (Quellen-Zeugnis)."""
+    cached = _NAME_CACHE.get(address)
+    return (cached[1] or None) if cached else None
 
 
 def detailed_sources() -> list[dict[str, Any]]:

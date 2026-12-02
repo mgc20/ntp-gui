@@ -65,6 +65,7 @@ export const CORE_DE = {
     "clients": "Clients",
     "diagnose": "Diagnose",
     "notify": "Benachrichtigungen",
+    "instances": "Instanzen",
     "settings": "Einstellungen",
     "setup": "Einrichtung",
     "help": "Hilfe",

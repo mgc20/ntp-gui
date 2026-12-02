@@ -58,7 +58,11 @@ from typing import Any
 # Kopfzeilen (update_check_request) – ohne Version, ohne Kennung. "heartbeat" (Zeitwächter-Ping, 1.11)
 # schickt ebenfalls nichts: eine GET-Anfrage an die eingetragene Wächter-Adresse, leere Feldliste
 # (HEARTBEAT_FIELDS), nur der Zustand „gut/kritisch“ steckt in der Form der Adresse (heartbeat_request).
-PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat")
+# "federation" (Verbund eigener Instanzen, 1.14) schickt ebenfalls nichts: GET /api/v1/summary an eine
+# selbst eingetragene eigene Instanz, leere Feldliste (FEDERATION_FIELDS), nur der Schlüssel der
+# Gegenstelle im Authorization-Kopf (federation_request). Dazu im selben Takt die Gegenmessung: genau ein
+# NTP-Paket an Port 123 derselben Gegenstelle, nur im eigenen Netz, ohne Nutzdaten (federation_ntp_target).
+PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation")
 
 PUBLIC_IP = "<öffentliche-IP>"
 REMOVED = "<entfernt>"
@@ -2806,3 +2810,67 @@ def heartbeat_request(base_url: str, state: str, mode: str = "auto", fields: dic
                 if k not in _HEARTBEAT_KUMA_KEYS]
         query = urllib.parse.urlencode(kept + [("status", state), ("msg", HEARTBEAT_KUMA_MSG[state])])
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, "")), dict(HEARTBEAT_HEADERS)
+
+
+# --- Verbund eigener Instanzen (Zweck "federation", 1.14) ------------------------------------
+# Eine Instanz fragt eine andere EIGENE Instanz nach deren Kurzzustand (GET /api/v1/summary). Hinaus geht
+# keine Angabe über diese Instanz: leere Feldliste, fester User-Agent ohne Version, nur der Schlüssel der
+# Gegenstelle (Recht „summary“), den der Admin dort angelegt und hier eingetragen hat.
+FEDERATION_FIELDS: tuple = ()          # Positivliste der Felder: leer – keine Messwerte, keine Namen
+FEDERATION_PATH = "/api/v1/summary"
+FEDERATION_HEADERS: dict[str, str] = {"User-Agent": "ntp-gui", "Accept": "application/json"}
+_FEDERATION_KEY_RE = re.compile(r"^ntpg_[A-Za-z0-9_-]{32}$")
+
+
+class FederationRejected(ValueError):
+    """Verbund: die Anfrage entspricht nicht der festen Form."""
+
+
+def federation_request(base_url: str, key: str, fields: dict | None = None,
+                       headers: dict | None = None) -> tuple[str, dict]:
+    """Die eine Anfrage an eine eigene andere Instanz: (URL, Kopfzeilen).
+
+    Leere Feldliste: fields muss leer sein, die Kopfzeilen exakt FEDERATION_HEADERS; dazu kommt nur
+    „Authorization: Bearer <Schlüssel>“. Die URL ist die eingetragene Dashboard-Adresse (Schema, Host,
+    Port, optional ein Pfad-Präfix hinter einem Proxy) plus FEDERATION_PATH – ohne Abfrage und Fragment."""
+    if fields:
+        raise FederationRejected("Verbund: die Anfrage trägt keine Felder")
+    headers = dict(FEDERATION_HEADERS if headers is None else headers)
+    if headers != FEDERATION_HEADERS:
+        raise FederationRejected("Verbund: Kopfzeilen weichen von der festen Form ab")
+    if not isinstance(key, str) or not _FEDERATION_KEY_RE.match(key):
+        raise FederationRejected("Verbund: Schlüssel hat nicht die Form ntpg_…")
+    try:
+        parts = urllib.parse.urlsplit(str(base_url or ""))
+    except ValueError:
+        raise FederationRejected("Verbund: Adresse ungültig") from None
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc or "@" in parts.netloc:
+        raise FederationRejected("Verbund: nur http:// oder https:// ohne Benutzer/Passwort")
+    if parts.query or parts.fragment or "?" in str(base_url) or "#" in str(base_url):
+        raise FederationRejected("Verbund: Adresse ohne ?… und #…")
+    path = parts.path.rstrip("/") + FEDERATION_PATH
+    url = urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc, path, "", ""))
+    return url, {**headers, "Authorization": f"Bearer {key}"}
+
+
+FEDERATION_NTP_PORT = 123
+
+
+def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str, int]:
+    """Die Gegenmessung (NTP an die eigene andere Instanz): (Adresse, Port) für genau EIN NTP-Paket.
+
+    Das Paket trägt keine Nutzdaten: Client-Modus, alle Felder null, als Sendezeit 8 zufällige Byte
+    (clientinfo.ntp_query) – nichts über diese Instanz oder ihre Uhr. Ziel nur eine IP-Adresse (keine
+    Namen), nur im eigenen Netz (privat, VPN, Loopback; nie öffentlich, nie link-local/Metadaten, keine
+    6to4-/NAT64-Hülle – die ginge über ein Übergangs-Gateway). Der
+    Port ist 123; ein anderer nur für Tests (peers.NTP_PORT_ENV)."""
+    import netguard  # erst hier: egress selbst braucht netguard sonst nicht
+    if not isinstance(ip, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
+        raise FederationRejected("Verbund: Gegenmessung nur an eine IP-Adresse")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise FederationRejected("Verbund: Port der Gegenmessung ungültig")
+    if ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip:
+        raise FederationRejected("Verbund: Gegenmessung nicht über 6to4-/NAT64-Adressen")
+    if netguard.blocked_always(netguard.unwrap(ip)) or not netguard.local_address(ip):
+        raise FederationRejected("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich oder gesperrt")
+    return str(ip), port

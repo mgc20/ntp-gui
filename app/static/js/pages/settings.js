@@ -1,5 +1,5 @@
 import { el, rich, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen } from "../ui.js";
+import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen, notice } from "../ui.js";
 import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
 import { route } from "../routes.js";
@@ -43,7 +43,7 @@ export const FIELD_HELP = {
   gps_autocal: "autocal_mode", gps_autocal_max_step_ms: "autocal_step", gps_autocal_min_hours: "autocal_window",
   clientmon_enable: "clientmon", clients_alarm_ms: "clients_alarm", clients_rdns: "client_rdns",
   clients_new_device_alarm: "clients_new_device", notify_lan_addresses: "notify_lan_addresses",
-  web_title: "web_title", web_refresh_seconds: "web_refresh", history_interval: "history_interval",
+  web_title: "web_title", federation_title: "federation_summary", web_refresh_seconds: "web_refresh", history_interval: "history_interval",
   notify_dashboard_url: "notify_link",
   temp_sensor: "temp_sensor", clock_public: "clock_public", update_check: "update_check", backup_nightly: "backup_nightly",
   metrics_group_names: "metrics_privacy", ready_max_error_ms: "readyz",
@@ -144,13 +144,20 @@ function keyListNodes(ctx, keys, disabled) {
     + "Das kann jedes Gerät im Netz gewesen sein. Behalte nur, was du selbst angelegt hast, und widerrufe den Rest.")) : null,
   el("ul", { class: "apikey-list" }, keys.keys.map((key) => el("li", { class: "apikey" },
     el("div", { class: "apikey-main" },
-      el("strong", { text: key.name }), " ", badge(key.scope_label || key.scope, key.scope === "admin" ? "warn" : "info"),
+      el("strong", { text: key.name }), " ", badge(scopeLabel(key.scope, key.scope_label), key.scope === "admin" ? "warn" : "info"),
       flagged(key) ? badge("ohne Passwort angelegt", "warn") : null,
       el("span", { class: "mono muted", text: ` ntpg_${key.id}…` })),
     kv([["Angelegt", dateOrNever(key.created), "api_keys"], ["Zuletzt benutzt", dateOrNever(key.last_used), "api_key_used"]]),
     el("div", { class: "button-row" },
       flagged(key) ? el("button", { type: "button", class: "button", text: "Behalten", disabled, onclick: () => keep(key) }) : null,
       el("button", { type: "button", class: "button", text: "Widerrufen", disabled, onclick: () => revoke(key) })))))];
+}
+
+// Rechte der API-Schlüssel – Auswahlfeld und Badge nennen dasselbe Recht gleich (i18n, wie apikeys.SCOPES).
+const API_KEY_SCOPES = ["read", "admin", "clock", "summary"];
+function scopeLabel(scope, fallback) {
+  return API_KEY_SCOPES.includes(scope) && has(`settings.apikey.scope_${scope}`)
+    ? t(`settings.apikey.scope_${scope}`) : (fallback || scope);
 }
 
 function watchKeys(ctx, box, disabled) {
@@ -189,8 +196,17 @@ function apiCard(ctx, readonly, auth) {
   }
   const name = el("input", { type: "text", maxlength: 64, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels", disabled });
   const scope = el("select", { "aria-label": "Recht", disabled },
-    el("option", { value: "read", text: "nur lesen" }), el("option", { value: "admin", text: "lesen und verwalten" }),
-    el("option", { value: "clock", text: "nur On-Air-Signal der Uhr" }));
+    ...API_KEY_SCOPES.map((value) => el("option", { value, text: scopeLabel(value) })));
+  // Erklärung zum gewählten Recht – „summary“ ist neu und nur für die eigenen anderen Instanzen gedacht.
+  const scopeNote = el("p", { class: "field-help apikey-scope-note", id: "apikey-scope-note", hidden: true,
+    text: t("settings.apikey.scope_summary_note") });
+  scope.setAttribute("aria-describedby", "apikey-scope-note");
+  scope.addEventListener("change", () => { scopeNote.hidden = scope.value !== "summary"; });
+  const preset = scopeFromQuery(hashQuery());
+  if (preset) {
+    scope.value = preset;
+    scopeNote.hidden = preset !== "summary";
+  }
   const create = async () => {
     try {
       const result = await apiPost("/api/apikeys", { name: name.value, scope: scope.value });
@@ -203,6 +219,7 @@ function apiCard(ctx, readonly, auth) {
     el("label", {}, el("span", { text: "Name" }), name),
     el("label", {}, el("span", {}, "Recht ", infoButton("api_key_scope", "Recht")), scope),
     el("button", { type: "button", class: "button primary", text: "Schlüssel anlegen", disabled, onclick: create })));
+  body.push(scopeNote);
   const keyBox = el("div", { class: "apikey-box" }, keyListNodes(ctx, keys, disabled));
   body.push(keyBox);
   ctx.afterRender(() => watchKeys(ctx, keyBox, disabled));
@@ -353,6 +370,7 @@ function backupPreview(ctx, preview) {
   const reenter = [
     ...(setts.reenter || []).map((item) => `Einstellung „${item.label}“`),
     ...(channels.reenter || []).map((item) => `Kanal „${item.name}“ (${item.type}): ${item.what}`),
+    ...((preview.peers || {}).note ? [preview.peers.note] : []),
   ];
   const days = isNum(history.days) ? history.days : 0;
   const items = channels.items || [];
@@ -571,6 +589,13 @@ export function tabFromQuery(query) {
   return tabOf(target);
 }
 
+/** Vorausgewähltes Recht im Schlüssel-Dialog aus dem Abfrageteil („scope=summary“, z. B. vom Link der
+ * Instanzen-Seite); nur bekannte Rechte, sonst null (dann steht „read“ als erster Eintrag da). */
+export function scopeFromQuery(query) {
+  const scope = new URLSearchParams(query || "").get("scope") || "";
+  return API_KEY_SCOPES.includes(scope) ? scope : null;
+}
+
 function hashQuery() {
   const hash = window.location.hash || "";
   const index = hash.indexOf("?");
@@ -638,7 +663,7 @@ export function leaveMessage(uiState) {
 }
 
 export function leave(uiState) {
-  if (uiState?.settings) Object.assign(uiState.settings, { draft: {}, defaults: {}, fieldErrors: {}, pending: 0 });
+  if (uiState?.settings) Object.assign(uiState.settings, { draft: {}, defaults: {}, fieldErrors: {}, pending: 0, saveError: null });
 }
 
 // Diff-Zeile → CSS-Klasse; „−“ statt „-“ für entfernte Zeilen (lesbarer), sonst unverändert.
@@ -747,6 +772,7 @@ export function render(ctx) {
     refreshMeta(key);
   };
   function discard() {
+    st.saveError = null;
     leave(ui);
     closePreview();
     st.refocus = { tab: true };
@@ -767,6 +793,7 @@ export function render(ctx) {
     const { changes, defaults, restart } = payload();
     if (!Object.keys(changes).length && !defaults.length) return;
     if (restart && !confirmHoldover()) return;
+    st.saveError = null;
     try {
       const result = await apiPost("/api/settings", { changes, defaults });
       leave(ui);
@@ -779,9 +806,11 @@ export function render(ctx) {
       ctx.rerender();
     } catch (error) {
       st.fieldErrors = error.fields || {};
-      toast(error.message, "crit");
+      // 1.14: Meldung mit Code, Ursache, „Was tun?“ und Details über dem Reiter statt einer flüchtigen Einblendung.
+      st.saveError = error;
       closePreview();
       ctx.rerender();
+      ctx.afterRender(() => document.querySelector(".settings-save-notice")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     }
   }
 
@@ -1135,6 +1164,9 @@ export function render(ctx) {
   }
   if (!panel.filter(Boolean).length) {
     panel.push(card(t(tabEntry.titleKey), {}, emptyState(st.onlyChanged ? t("settings.only_changed_none") : "Hier gibt es nichts einzustellen.")));
+  }
+  if (st.saveError) {
+    out.push(el("div", { class: "settings-save-notice" }, notice(st.saveError, { title: t("settings.save_failed") })));
   }
   out.push(el("div", { class: "settings-panel", id: `panel-${tab}` }, panel));
 

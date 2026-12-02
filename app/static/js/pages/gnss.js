@@ -1,7 +1,7 @@
 // GNSS-Störungen, GPS-Sperre (GPS-Seite) und echter Holdover-Test (Seite Uhrqualität) – 1.5.
 // Daten: GET /api/gnss und /api/holdover; Aktionen per POST (admin). Alles als Text im DOM (el/textContent).
 import { el, fmtNumber, fmtDate, isNum, rich, apiPost } from "../util.js";
-import { card, kv, infoButton, badge, emptyState, loadingOr, toast, explainLine } from "../ui.js";
+import { card, kv, infoButton, badge, emptyState, loadingOr, toast, explainLine, notice } from "../ui.js";
 import { lineChart, stepDecimals } from "../charts.js";
 
 const STAGE = { ok: ["unauffällig", "good"], hinweis: ["Hinweis", "info"], warnung: ["Warnung", "warn"], stoerung: ["Störung", "crit"] };
@@ -30,15 +30,25 @@ function span(seconds) {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
+// Karten mit Meldung (notice) statt Einblendung: Fehler bleiben stehen, bis die nächste Aktion gelingt.
+const NOTICE_KEYS = new Set(["holdover"]);
+
 async function post(ctx, url, body, button, done, key) {
   if (button) button.disabled = true;
+  const failures = ctx.uiState ? (ctx.uiState.actionFailures ||= {}) : {};
   try {
     await apiPost(url, body);
+    delete failures[key];
     if (done) toast(done);
     ctx.invalidate(key);
     ctx.rerender();
   } catch (error) {
-    toast(error.message, "crit");
+    if (NOTICE_KEYS.has(key) && ctx.uiState) {
+      failures[key] = error;
+      ctx.rerender();
+    } else {
+      toast(error.message, "crit");
+    }
     if (button) button.disabled = false;
   }
 }
@@ -253,7 +263,9 @@ export function holdoverCard(ctx, opts = {}) {
   // Kopfzeile: nur echte Holdover-Läufe (alle Quellen abgewählt) mit Messergebnis (fertig oder Grenze).
   const last = results.find((r) => r.include_network !== false && (r.outcome === "done" || r.outcome === "limit"));
   const headBadge = data.active ? badge("läuft", "warn") : last ? badge(`${ms(Math.abs(last.deviation_ms))} in ${span(last.duration_s)}`, "muted") : null;
+  const failed = ctx.uiState.actionFailures?.holdover;
   return card("Holdover-Test", { ...head, badge: headBadge },
+    failed ? notice(failed, { compact: true }) : null,
     data.active && data.run ? runningBlock(ctx, data.run) : startForm(ctx, data, opts.reason),
     el("h3", { class: "mini-head" }, "Ergebnisse ", infoButton("holdover_result", "Ergebnisse")),
     resultsBlock(results));

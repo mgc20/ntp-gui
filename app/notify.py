@@ -88,7 +88,7 @@ KIND_LABELS = {
     "gps": "GPS", "pps": "PPS", "calibration": "Kalibrierung", "cert": "Zertifikat",
     "leap": "Schaltsekunde", "startup": "Start", "clients": "Clients", "api": "API", "dns": "DNS für ntp-gui",
     "update": "Update-Hinweis", "pi": "Pi-Zustand", "access": "Zugang", "heartbeat": "Zeitwächter-Ping",
-    "backup": "Sicherung", "other": "Sonstiges",
+    "backup": "Sicherung", "peer": "Eigene Instanzen", "other": "Sonstiges",
 }
 # Seite im Dashboard, auf die der Link einer Meldung zeigt – Pfade wie die Routen in
 # app/static/js/routes.js (seit 1.6; alte Pfade leitet das Dashboard weiter).
@@ -97,7 +97,7 @@ KIND_PAGES = {"gps": "gps", "pps": "gps", "calibration": "gps", "source": "quell
               "settings": "system/einstellungen", "leap": "quellen", "dns": "system/einstellungen",
               "update": "system/einstellungen", "pi": "uhr/hardware",
               "access": "system/einstellungen", "heartbeat": "system/benachrichtigungen",
-              "backup": "system/einstellungen"}
+              "backup": "system/einstellungen", "peer": "system/instanzen"}
 
 MAX_CHANNELS = 10
 QUEUE_MAX = 50                     # Meldungen je Kanal; bei Überlauf fällt die älteste weg
@@ -382,7 +382,12 @@ class SavedState:
 
 
 class NotifyError(ValueError):
-    """Eingabe für einen Kanal ist ungültig (→ HTTP 422 mit deutscher Meldung)."""
+    """Eingabe für einen Kanal ist ungültig (→ HTTP 422 mit deutscher Meldung). code: Fehlercode der Antwort
+    (apiv1.ERROR_CODES), None = VALIDATION."""
+
+    def __init__(self, message: str = "", code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 # ---------------------------------------------------------------------------
@@ -538,7 +543,7 @@ def validate(data: dict, existing: dict | None = None) -> dict:
                           "Benutzer/Passwort in der Adresse (dafür gibt es das Token-Feld)")
     blocked = _blocked_literal(url)
     if blocked:
-        raise NotifyError(f"Adresse: {blocked}")
+        raise NotifyError(f"Adresse: {blocked}", code="NETGUARD_BLOCKED")
     topic = str(data.get("topic", base.get("topic", "")) or "").strip()
     if kind in ("ntfy", "gotify", "apprise"):
         parts = urllib.parse.urlsplit(url)
@@ -757,7 +762,7 @@ def _record(channel_id: str, ok: bool, error: str | None = None, dropped: int = 
 # „erneuert“, „wieder im Rahmen“ …). Andere Arten (Kalibrierung, Einstellungen, Sonstiges) haben keine
 # solchen Paare. Neue Quellen können data.resolves = true/false setzen, ohne hier etwas zu ändern.
 RESOLVING_KINDS = ("gps", "pps", "service", "source", "reload", "cert", "clients", "dns", "pi", "heartbeat",
-                   "backup")
+                   "backup", "peer")
 # Arten, deren Ereignisse für sich stehen: auch „warn“ ist kein offenes Problem. „Neue Version 1.5.0 –
 # Achtung beim Update“ darf weder die nächste Achtung-Version unterdrücken noch von einem späteren
 # Info-Ereignis als „behoben … – Dauer 30 Tage“ geschlossen werden.
@@ -1190,6 +1195,9 @@ class _Deadline:
         self.fired = False
         self._lock = threading.Lock()
         self._socks: list[socket.socket] = []
+        # Adresse, mit der zuletzt tatsächlich verbunden wurde (nach Auflösung und netguard-Prüfung) – der Verbund
+        # misst genau dort nach, statt den Namen noch einmal aufzulösen.
+        self.connected: str | None = None
         self._timer = threading.Timer(seconds, self.fire)
         self._timer.daemon = True
         self._timer.start()
@@ -1264,6 +1272,7 @@ class _Deadline:
                 with self._lock:
                     self._socks.append(sock.dup())
                 sock.connect(sockaddr)
+                self.connected = str(sockaddr[0])
                 return sock
             except OSError as exc:
                 sock.close()

@@ -205,3 +205,37 @@ node tests/ui/tour.js http://127.0.0.1:18300
 
 Ausgabe ist JSON: `problems` listet die Routen mit Befund (leer = alles in Ordnung), `summary` eine
 Zeile je Route. Rückgabecode 0 ohne Befund, 1 mit Befund, 2 bei einem Fehler im Rundgang selbst.
+
+## Eigene Instanzen (verbund.sh)
+
+`tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle]` (Standard 19800 19801 19802) startet zwei
+Testserver mit erfundenem chronyc und `OUTBOUND_TARGETS=loopback`, legt auf beiden einen Schlüssel mit Recht `summary`
+an und trägt sie gegenseitig unter **System → Instanzen** ein. `verbund.js` stellt dazu eine bösartige Gegenstelle
+bereit (1 MB Antwort, HTML im Titel, falsches Schema) und prüft bei 390 und 1440 px: Kacheln mit Urteil binnen 60 s,
+`169.254.169.254` und Link-local beim Speichern mit Klartextfehler abgelehnt, „Gegenstelle liefert ungültige Daten“,
+Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Link auf „Schlüssel mit Recht summary
+anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
+`/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
+## Quellen-Zeugnis (zeugnis.sh)
+
+`tests/ui/zeugnis.sh [Port mit Verlauf] [Port ohne Verlauf]` (Standard 19930 19931) legt mit `seed_zeugnis.py` sieben
+Tage erfundenen Verlauf an (eine Quelle um +5 ms verstellt, eine nachts unerreichbar, zwei Pool-Mitglieder; das
+erfundene chronyc kennt sie mit `NTPGUI_FAKE_CHRONYC_POOL=1`) und startet dazu einen zweiten Testserver ohne Verlauf.
+`zeugnis.js` prüft bei 390 und 1440 px: Zeile der verstellten Quelle mit schlechter Note, „systematischer Versatz“ und
+etwa +5 ms, Pool-Kopfzeile, Umschalter auf 30 Tage, den Hinweis „… liegt systematisch daneben“ in der Übersicht, den
+Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen Schlüssel mit Recht `summary`, `400` für
+`days=8`, keine Konsolenfehler, CSP-Verletzungen oder Überbreite. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
+## Meldung (meldung.sh)
+
+`tests/ui/meldung.sh [Port]` (Standard 19940) startet einen Testserver mit erfundenem chronyc und Zustandsdatei; seine
+Ausgabe läuft wie im Container durch `logtee.py` (gestempelte Zeilen in `ntp-gui.log`). `meldung.js` prüft bei 1440 und
+390 px: chronyd-Ausfall (Zustand „crit“) → Meldung `CHRONY_UNREACHABLE` auf Uhrqualität und Zeitquellen; Einstellungen
+speichern, wobei die Anfrage unterwegs den Kopf `X-NTP-GUI` verliert → `403` mit Meldung `CSRF`; Instanzen mit
+`169.254.169.254` → `NETGUARD_BLOCKED`. Je Meldung: Titel und Ursache, „Was tun?“ führt auf einen existierenden
+Eintrag der Hilfe, „Details kopieren“ legt Code, Zeit und Endpunkt ohne IPv4-/IPv6-Muster und Namen in die
+Zwischenablage, „Log dieser Minute“ zeigt den Filter-Chip „Um … (± 1 Minute)“ und die neutrale Zeile
+`[web] Antwort CSRF (HTTP 403) …` – auch mit einer Browser-Uhr, die 10 Minuten vor- bzw. nachgeht. Ein abgewiesener
+Speichern-Aufruf zeigt die Meldung `NETWORK` mit der Ursache aus i18n statt des Browsertexts. Dazu keine
+Konsolenfehler, CSP-Verletzungen oder Überbreite. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.

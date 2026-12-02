@@ -446,6 +446,8 @@ const out = { tabs: page.TABS.map((t) => t.id), sectionTab: {}, legacy: {}, sear
 for (const s of schema.sections) out.sectionTab[s.key] = page.tabOf(s.key);
 for (const s of ["gps", "web", "ptp", "ntp", "lan", "nts", "dns", "backup", "api", "auth", "sichern", "zugang", "quatsch", "", null])
   out.legacy[String(s)] = page.tabFromQuery(s === null ? "" : `s=${s}`);
+out.scopes = Object.fromEntries(["s=api&scope=summary", "s=api&scope=admin", "s=api&scope=quatsch", "s=api", ""]
+  .map((q) => [q, page.scopeFromQuery(q)]));
 const index = page.searchIndex(schema.fields, HELP);
 out.entries = index.map((e) => ({ id: e.id, tab: e.tab }));
 const probes = {};
@@ -471,6 +473,13 @@ console.log(JSON.stringify(out));
         if result.returncode:
             raise AssertionError(result.stderr)
         cls.out = json.loads(result.stdout.strip().splitlines()[-1])
+
+    def test_recht_aus_dem_link(self):
+        """Der Link der Instanzen-Seite (?s=api&scope=summary) wählt im Schlüssel-Dialog „summary“ vor."""
+        self.assertEqual(self.out["scopes"], {"s=api&scope=summary": "summary", "s=api&scope=admin": "admin",
+                                              "s=api&scope=quatsch": None, "s=api": None, "": None})
+        source = (JS / "pages" / "instances.js").read_text(encoding="utf-8")
+        self.assertIn('href: "#/system/einstellungen?s=api&scope=summary"', source)
 
     def test_reiter(self):
         self.assertEqual(self.out["tabs"], ["quellen", "lan", "gps", "ptp", "zugang", "sichern"])

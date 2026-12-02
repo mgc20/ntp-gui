@@ -11,8 +11,9 @@ export const HELP_BETRIEB = {
       + "sagt nur, ob chronyd antwortet (für den Docker-Healthcheck), `/readyz`, ob dieser Server gerade Zeit "
       + "verteilen sollte (keepalived, Load-Balancer). `/metrics` liefert Zahlen für Prometheus und Grafana. "
       + "Bekommt ein einzelnes Gerät keine Zeit, hilft die **Fehlersuche** auf der Seite Clients. Was etwas "
-      + "hinausschickt (Benachrichtigungen, Zeitwächter-Ping), ist aus, bis du es einrichtest, und geht nur an "
-      + "Ziele, die du selbst einträgst.",
+      + "hinausschickt (Benachrichtigungen, Zeitwächter-Ping, Abfrage eigener Instanzen), ist aus, bis du es "
+      + "einrichtest, und geht nur an Ziele, die du selbst einträgst. Mehrere eigene Server siehst du unter "
+      + "**System → Instanzen** nebeneinander.",
   },
   readyz: {
     title: "Bereitschaft (/readyz)",
@@ -37,15 +38,93 @@ export const HELP_BETRIEB = {
       + "`ntpgui_backup_nightly_…` (an, Alter, fehlgeschlagen, gespeichert). **Ereignisse**: "
       + "`ntpgui_events_total` je Art und Stufe. **Holdover-Test**: `ntpgui_holdover_last_…` (Ergebnis, Dauer, "
       + "Abweichung, Drift). **GPS-Automatik**: `ntpgui_gps_autocal_…`. **Zeitwächter-Ping**: "
-      + "`ntpgui_heartbeat_…` (an, Fehlversuche in Folge, letzter Erfolg, kritisch gemeldet). Fällt ein Teil aus, "
+      + "`ntpgui_heartbeat_…` (an, Fehlversuche in Folge, letzter Erfolg, kritisch gemeldet). **Eigene Instanzen**: "
+      + "`ntpgui_federation_peer_up` und `ntpgui_federation_peer_offset_seconds` je Gegenstelle – Label nur das "
+      + "Pseudonym (`peer=\"p1\"`), nie Name, Adresse oder IP. Fällt ein Teil aus, "
       + "fehlt nur dieser – `/metrics` bleibt erreichbar. Fertige Alarmregeln liegen im Repository unter "
       + "`docs/prometheus/alerts.yml`, ein Grafana-Dashboard unter `docs/grafana/ntp-gui.json`.",
+  },
+  instances: {
+    title: "Eigene Instanzen im Verbund",
+    text: "Betreibst du mehrere ntp-gui-Server (zu Hause, im Büro, im Ferienhaus), zeigt dir **System → Instanzen** "
+      + "alle auf einen Blick: Ampel, Urteil, Stratum, Abweichung, Fehlerschranke, Zahl der Hinweise, Version und "
+      + "letzter Kontakt. Das Prinzip: **Jede Instanz fragt deine anderen eigenen Instanzen selbst ab** (Pull) – alle "
+      + "60 s, gestaffelt, mit einem Schlüssel, den du auf der Gegenstelle anlegst. Es gibt keinen zentralen Dienst, "
+      + "keinen Server des Projekts, keine automatische Suche und keine Community-Funktion. Ohne Eintrag läuft kein "
+      + "Abfrage-Thread und nichts verlässt den Server. So richtest du es ein: auf der anderen Instanz unter "
+      + "**System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit Recht **„summary“** anlegen, hier Name, "
+      + "Adresse des Dashboards und Schlüssel eintragen. Sollen sich zwei Server gegenseitig sehen, trägst du es auf "
+      + "beiden Seiten ein. Höchstens 16 Einträge.",
+  },
+  instances_tile: {
+    title: "Kachel einer eigenen Instanz",
+    text: "Jede Kachel zeigt den zuletzt abgefragten **Kurzzustand** der Gegenstelle (`GET /api/v1/summary`): das "
+      + "**Urteil** wie die Ampel ihrer Übersicht (alles gut, Warnung, Störung) mit dem genaueren Zustand "
+      + "(synchron, synchronisiert noch, Inselbetrieb …), **Stratum**, **Abweichung** der Systemuhr, "
+      + "**Fehlerschranke** (|Offset| + Root-Dispersion + halber Root-Delay), die Zahl der **Hinweise**, die Art der "
+      + "Referenz (GPS, PPS, NTP …), die **Version** und den **letzten Kontakt**. Ist die Gegenstelle nicht erreichbar, "
+      + "nennt der Badge die Art („nicht erreichbar“, „Schlüssel abgelehnt“, „ungültige Antwort“) und darunter den "
+      + "Grund – z. B. „Gegenstelle liefert ungültige Daten“, wenn die Antwort nicht genau das erwartete Schema hat "
+      + "oder größer als 64 KB ist. Hat die Gegenstelle noch nie richtig geantwortet, heißt es gröber „antwortet nicht "
+      + "wie ntp-gui“. Bei einem Fehler zeigt die Kachel keine alten Werte, nur den letzten Kontakt. Scheitert eine "
+      + "Gegenstelle dreimal hintereinander, wird sie seltener abgefragt (bis alle 5 min). Darunter die **Abweichung "
+      + "zu mir** aus der NTP-Gegenmessung mit Verlauf und Toleranzband (siehe dort). Neben dem Namen steht das "
+      + "Pseudonym (p1 …), unter dem die Instanz in Ereignissen und Metriken erscheint. Der Name auf der Kachel ist dein eigener; den "
+      + "Titel der Gegenstelle gibt es nur, wenn sie „Titel im Verbund zeigen“ eingeschaltet hat (Standard aus). "
+      + "Alles von der Gegenstelle erscheint nur als Text.",
+  },
+  instances_offset: {
+    title: "Abweichung zu mir (NTP-Gegenmessung)",
+    text: "Hat eine Gegenstelle gerade gültig geantwortet, stellt diese Instanz im selben Takt (alle 60 s) **eine "
+      + "NTP-Anfrage an Port 123** ihres Hosts – wie ein ganz normaler NTP-Client, und zwar genau an die Adresse, mit "
+      + "der die Abfrage eben verbunden war (der Name wird nicht noch einmal aufgelöst). Daraus ergibt sich die "
+      + "**Abweichung zu mir**: Uhr der Gegenstelle minus eigene Uhr (positiv = die Gegenstelle geht vor). Die Kachel "
+      + "zeigt den letzten Wert, einen Verlauf über **24 h** (nur im Arbeitsspeicher, nach einem Neustart leer) und "
+      + "das **Toleranzband** (Standard ± 1 ms, je Gegenstelle einstellbar). Liegen **zwei Messungen hintereinander** "
+      + "außerhalb, entsteht ein Ereignis „Abweichung über Toleranz“ (Art „Eigene Instanzen“), nach zwei Messungen "
+      + "innerhalb ein „wieder innerhalb“. Eine Runde ohne Messwert (keine NTP-Antwort, Abfrage gescheitert) "
+      + "unterbricht die Folge; eine offene Meldung bleibt bis zur nächsten gültigen Messung offen. Liegt die Uhr der "
+      + "Gegenstelle Tage daneben, ist das ein Messwert wie jeder andere; antwortet sie ohne gültige Zeit (nicht "
+      + "synchron, Stratum 0), zählt das wie eine Messung außerhalb („Gegenmessung ohne gültige Zeit“). Ebenso nach "
+      + "zwei Fehlschlägen derselben Art in Folge „nicht erreichbar“, „lehnt den Schlüssel ab“ oder „antwortet nicht "
+      + "wie erwartet“ – jeweils mit genau einem „wieder …“. In Ereignissen, Benachrichtigungen und `/metrics` steht nur das **Pseudonym** (p1, p2 …), nie "
+      + "Name oder Adresse. Gemessen wird **nur im eigenen Netz** (privat oder VPN wie WireGuard/Tailscale, mit "
+      + "`OUTBOUND_TARGETS=loopback` auch der eigene Rechner) und mit derselben Zielprüfung wie die Abfrage – eine "
+      + "Gegenstelle mit öffentlicher Adresse (oder einer 6to4-/NAT64-Adresse) wird nicht per NTP angefragt. An `chrony.conf` ändert sich nichts: Die "
+      + "Gegenstelle wird **keine Zeitquelle**. Über WLAN oder VPN schwankt der Wert um einige Zehntel Millisekunden "
+      + "– dann die Toleranz großzügiger wählen.",
+  },
+  instances_key: {
+    title: "Schlüssel der Gegenstelle",
+    text: "Der API-Schlüssel mit Recht **„summary“** darf auf der Gegenstelle ausschließlich den Kurzzustand lesen "
+      + "(`GET /api/v1/summary`) – keine Einstellungen, keine Clients, nichts schreiben. Er geht nur im Kopf "
+      + "`Authorization` der Abfrage hinaus (Zweck „federation“ im Datenschutzfilter, leere Feldliste: über diese "
+      + "Instanz selbst geht nichts mit). Hier wird er wie ein Kanal-Token behandelt: nie wieder angezeigt (nur "
+      + "„gesetzt“), nicht in der Sicherung (nach dem Einspielen neu eintragen), im Diagnosepaket nur „gesetzt“, nie "
+      + "im Ereignisprotokoll. Änderst du Schema, Host oder Port der Adresse, musst du ihn neu eingeben – so geht ein "
+      + "gespeicherter Schlüssel nie an ein neues Ziel. Widerrufen kannst du ihn jederzeit auf der Gegenstelle.",
+  },
+  instances_net: {
+    title: "Adresse und Netz: WireGuard, Tailscale",
+    text: "Trag die Adresse ein, unter der du das Dashboard der Gegenstelle im Browser öffnest, z. B. "
+      + "`http://192.168.1.20:8080`. Über `http://` geht der Schlüssel **nur an Adressen im eigenen Netz** (privat "
+      + "oder VPN): IP-Adressen schon beim Speichern, Namen wie `zeit.fritz.box` oder `pi.tail….ts.net` bei jeder "
+      + "Abfrage nach der Namensauflösung. Für Server an anderen Orten ist ein VPN der "
+      + "einfachste und sicherste Weg: Mit **WireGuard** oder **Tailscale** bekommt jede Instanz eine private Adresse "
+      + "(Tailscale: `100.x.y.z`), und das Dashboard muss nicht ins Internet. Sonst nur über `https://` mit gültigem "
+      + "Zertifikat. Gesperrt sind immer Link-local und Metadaten-Dienste (169.254.0.0/16); Loopback nur mit "
+      + "`OUTBOUND_TARGETS=loopback` (zweite Instanz auf demselben Rechner), mit `OUTBOUND_TARGETS=public` nur "
+      + "öffentliche Adressen – auf einem VPS mit dieser Vorlage gehen VPN-Adressen erst mit "
+      + "`OUTBOUND_TARGETS=lan`, was auch Benachrichtigungen und den DNS-Weiterleiter für private Ziele öffnet. "
+      + "Weiterleitungen werden nicht befolgt, jede Abfrage hat 5 s Frist; nach dem Speichern fragt die Instanz "
+      + "höchstens alle 10 s sofort ab, sonst im normalen Takt.",
   },
 };
 
 export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
-  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "readyz", "metrics_ops"],
+  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_tile", "instances_offset",
+    "instances_key", "instances_net", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

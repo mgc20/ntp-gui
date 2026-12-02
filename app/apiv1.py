@@ -16,6 +16,8 @@ Rechte (scope):
     admin    – Anmeldung oder API-Schlüssel mit Recht „admin“
     clock    – Anmeldung oder API-Schlüssel mit Recht „clock“ oder „admin“ (nur POST /clock/signal). Ein
                Schlüssel mit Recht „clock“ darf nichts anderes: weder lesen noch sonst etwas ändern.
+    summary  – Anmeldung oder API-Schlüssel mit Recht „summary“, „read“ oder „admin“ (nur GET /summary). Ein
+               Schlüssel mit Recht „summary“ darf nichts anderes lesen und nichts ändern.
     session  – nur mit Anmeldung (Benutzer/Passwort), nie per API-Schlüssel:
                Zugang und Schlüssel selbst verwalten. So kann ein entwendeter
                Schlüssel weder das Passwort ändern noch sich neue Schlüssel
@@ -29,6 +31,57 @@ from typing import Any
 PREFIX = "/api/v1"
 VERSION = "1"
 
+# --- Fehlercodes (1.14) -------------------------------------------------------------------------------------
+# Jede JSON-Fehlerantwort (Status ab 400) hat neben „error“ (deutscher Klartext) ein Feld „code“: stabil, in
+# Großbuchstaben, für Skripte und für die Meldung im Dashboard (Titel, Ursache, „Was tun?“). Innerhalb von v1
+# kommen höchstens neue Codes hinzu.
+ERROR_CODES: dict[str, str] = {
+    "VALIDATION": "Eingabe ungültig (400/422); bei Einstellungen nennt „fields“ die betroffenen Felder.",
+    "PEER_INVALID": "Eintrag einer eigenen Instanz ungültig (422): Name, Adresse, Schlüssel oder Toleranz.",
+    "NETGUARD_BLOCKED": "Ziel gesperrt (422): Link-local, Metadaten-Dienst, Loopback oder ein Netz, das "
+                        "OUTBOUND_TARGETS nicht erlaubt.",
+    "AUTH": "Anmeldung fehlt oder stimmt nicht (401), bzw. das bisherige Passwort stimmt nicht (403).",
+    "AUTH_SETUP_REQUIRED": "Zugang verlangt, aber keiner eingerichtet (503, WEB_REQUIRE_AUTH).",
+    "SETTINGS_UNREADABLE": "Die Einstellungen sind nicht lesbar (503).",
+    "FORBIDDEN_SCOPE": "Der API-Schlüssel hat nicht das nötige Recht (403); „scope_required“ nennt es.",
+    "CSRF": "Anfrage abgelehnt, weil sie nicht aus dem Dashboard kam (403): Kopf X-NTP-GUI, Content-Type "
+            "application/json oder Origin passen nicht.",
+    "HOST_NOT_ALLOWED": "Unbekannter Host-Name ohne Anmeldung (403, Schutz vor DNS-Rebinding).",
+    "READONLY": "WEB_READONLY=true ist gesetzt – Änderungen sind gesperrt (403).",
+    "FORBIDDEN": "Sonstige Ablehnung (403).",
+    "NOT_FOUND": "Unbekannter Pfad oder Eintrag (404).",
+    "METHOD_NOT_ALLOWED": "Methode hier nicht möglich (405).",
+    "CONFLICT": "Geht im aktuellen Zustand nicht (409), z. B. ein laufender Test oder eine veraltete Vorschau.",
+    "TOO_LARGE": "Anfrage zu groß (413).",
+    "RATE_LIMITED": "Zu viele Anfragen (429); „retry_after“ bzw. der Kopf Retry-After nennt die Wartezeit.",
+    "INTERNAL": "Interner Fehler (500); Einzelheiten stehen nur im Log.",
+    "NOT_IMPLEMENTED": "Nicht unterstützt (501), z. B. Transfer-Encoding.",
+    "UNAVAILABLE": "Gerade nicht verfügbar (503).",
+    "CHRONY_TIMEOUT": "chronyd hat nicht rechtzeitig geantwortet (überlastet oder hängt).",
+    "CHRONY_UNREACHABLE": "chronyd ist nicht erreichbar (läuft nicht oder Befehlskanal zu).",
+    "CHRONY_UNSUPPORTED": "Diese chronyd-Version kennt den Befehl nicht.",
+    "CHRONY_FAILED": "chronyc ist mit einem anderen Fehler gescheitert.",
+}
+
+# Standardcode je HTTP-Status, wenn die Stelle keinen eigenen nennt.
+STATUS_CODES: dict[int, str] = {
+    400: "VALIDATION", 401: "AUTH", 403: "FORBIDDEN", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED",
+    409: "CONFLICT", 413: "TOO_LARGE", 422: "VALIDATION", 429: "RATE_LIMITED", 500: "INTERNAL",
+    501: "NOT_IMPLEMENTED", 503: "UNAVAILABLE",
+}
+
+
+def error_code(status: int, code: str | None = None) -> str:
+    """Code einer Fehlerantwort: der genannte (wenn bekannt), sonst der Standard zum Status."""
+    if code in ERROR_CODES:
+        return str(code)
+    try:
+        status = int(status)
+    except (TypeError, ValueError):
+        status = 500
+    return STATUS_CODES.get(status, "INTERNAL" if status >= 500 else "VALIDATION")
+
+
 # (Methode, v1-Pfad, bisheriger Pfad oder None = nur v1, Recht, Beschreibung, Antwortschlüssel)
 ENDPOINTS: list[dict[str, Any]] = []
 
@@ -36,7 +89,7 @@ ENDPOINTS: list[dict[str, Any]] = []
 def endpoint(method: str, path: str, legacy: str | None, scope: str, description: str,
              keys: list[str] | None = None, query: dict[str, str] | None = None) -> None:
     """Trägt einen Endpunkt ein (auch für andere Module, die eigene Endpunkte mitbringen)."""
-    assert path.startswith("/") and scope in {"public", "read", "admin", "clock", "session"}
+    assert path.startswith("/") and scope in {"public", "read", "admin", "clock", "summary", "session"}
     method = method.upper()
     for entry in ENDPOINTS:
         if entry["method"] == method and entry["path"] == path:
@@ -52,8 +105,8 @@ endpoint("GET", "/status", "/api/status", "read",
          "Gesamtzustand: Systemuhr, Quellen, Clients, GPS, PTP, Dienste und Hinweise – "
          "dieselben Daten wie die Übersicht im Dashboard.",
          ["system", "tracking", "sources", "activity", "serverstats", "clients", "client_count",
-          "ptp", "gps", "gps_summary", "nts_server", "services", "chrony_running", "update", "heartbeat",
-          "config", "ui", "insights"])
+          "ptp", "gps", "gps_summary", "nts_server", "services", "chrony_running", "chrony_error", "update",
+          "heartbeat", "config", "ui", "insights"])
 endpoint("GET", "/history", "/api/history", "read",
          "Verlauf der Messwerte für Diagramme, auf höchstens „points“ Punkte verdichtet.",
          ["samples", "interval"],
@@ -91,6 +144,16 @@ endpoint("GET", "/events", "/api/events", "read",
          ["events"],
          {"since": "ab Unix-Zeit", "until": "bis Unix-Zeit", "kinds": "Arten, mit Komma getrennt",
           "level": "Mindeststufe: info, warn oder crit", "limit": "höchstens so viele (1–5000)"})
+endpoint("GET", "/sources/report", "/api/sources/report", "read",
+         "Quellen-Zeugnis über 7 oder 30 Tage aus dem vorhandenen Verlauf (5-Minuten-Verdichtung), stündlich "
+         "zwischengespeichert: je Quelle Erreichbarkeit, Anteil ausgewählt (*), kombiniert (+), Falseticker (x) und zu "
+         "unruhig (~) in Prozent, Median und Interquartilsabstand der Abweichung vom Median aller "
+         "Netzquellen (Sekunden, nur Fenster mit mindestens drei Netzquellen, ab vier ohne die Quelle selbst; bei Referenzuhren nicht benotet, "
+         "offset_graded false), Lücken, Note 1–5 mit Gründen (flags) und Pool-Gruppe, soweit bekannt. status „empty“ mit "
+         "message, solange weniger als 1 h Verlauf da ist. Nur lesen; ein Schlüssel mit Recht „summary“ bekommt 403.",
+         ["schema_version", "status", "message", "days", "generated", "cached", "from", "to", "buckets",
+          "coverage_pct", "tolerance_s", "majority_min", "net_sources", "majority", "ready_in_s", "sources", "groups"],
+         {"days": "7 (Standard) oder 30"})
 endpoint("GET", "/timeline", "/api/timeline", "read",
          "„Heute“-Zeitleiste: Zustandsband der letzten 24 h in 5-Minuten-Fenstern (states: g synchron, "
          "w Warnung, c Fehler, h Holdover, n keine Daten), Ereignismarker darin und Tagesbericht für gestern. "
@@ -111,6 +174,20 @@ endpoint("GET", "/instance", None, "read",
          ["instance_id", "since", "note"])
 endpoint("GET", "/metrics", "/metrics", "read",
          "Messwerte im Prometheus-Textformat (kein JSON).", [])
+
+# --- Verbund eigener Instanzen (eigenes Recht „summary“) --------------------------
+endpoint("GET", "/summary", None, "summary",
+         "Kurzzustand dieser Instanz für deine eigenen anderen Instanzen (Verbund, Pull). Feste Felder: "
+         "schema_version, verdict (good|warn|crit), state (good|warn|crit|syncing|island|down|unknown – unknown: "
+         "Hinweise nicht ermittelbar, dann verdict warn), hints (Zahl der Warnungen und Störungen, null = nicht "
+         "ermittelbar), stratum, offset_s, error_bound_s (Sekunden), reference (GPS|PPS|PTP|NTP|DCF77|"
+         "REFCLOCK|LOCAL – nie Quellennamen oder Adressen), gps_fix und holdover (true/false, null = unbekannt bzw. "
+         "nicht genutzt), version, generated (Unix-Zeit) und title – nur mit „Titel im Verbund zeigen“ und nur, wenn er "
+         "nichts Ortsbezogenes enthält (Adressen, Koordinaten, Hostnamen, URLs, Straße mit Hausnummer). Keine "
+         "Client-Adressen, keine Position, keine Satellitenwerte, keine Einstellungen. Lesbar mit einem Schlüssel "
+         "mit Recht „summary“ (darf nur diesen Endpunkt), „read“ oder „admin“ und mit Anmeldung.",
+         ["schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",
+          "gps_fix", "holdover", "version", "generated", "title"])
 
 # --- Ändern -------------------------------------------------------------------
 endpoint("POST", "/settings", "/api/settings", "admin",
@@ -157,7 +234,7 @@ endpoint("POST", "/auth/logout", "/api/auth/logout", "session",
 endpoint("GET", "/apikeys", "/api/apikeys", "session",
          "API-Schlüssel auflisten (Name, Recht, zuletzt benutzt – nie das Geheimnis).", ["keys"])
 endpoint("POST", "/apikeys", "/api/apikeys", "session",
-         "API-Schlüssel anlegen. Body: {\"name\": …, \"scope\": \"read\"|\"admin\"}. Der Schlüssel "
+         "API-Schlüssel anlegen. Body: {\"name\": …, \"scope\": \"read\"|\"admin\"|\"clock\"|\"summary\"}. Der Schlüssel "
          "steht nur in dieser einen Antwort.", ["id", "token", "name", "scope"])
 endpoint("POST", "/apikeys/revoke", "/api/apikeys/revoke", "session",
          "API-Schlüssel widerrufen. Body: {\"id\": …}.", ["ok"])
@@ -231,7 +308,8 @@ def describe() -> dict:
             "basic": "Benutzer und Passwort des Dashboards (HTTP Basic) – darf alles.",
             "bearer": "Header „Authorization: Bearer ntpg_…“ mit einem API-Schlüssel aus "
                       "System → Einstellungen → Dashboard & Zugang. Recht „read“: nur GET. Recht „admin“: auch "
-                      "POST, aber nicht „session“-Endpunkte. Recht „clock“: nur POST /api/v1/clock/signal.",
+                      "POST, aber nicht „session“-Endpunkte. Recht „clock“: nur POST /api/v1/clock/signal. "
+                      "Recht „summary“: nur GET /api/v1/summary (Kurzzustand für eigene andere Instanzen).",
             "csrf": "Mit API-Schlüssel ist kein X-NTP-GUI-Header nötig; POST braucht "
                     "Content-Type: application/json.",
             "note": "Ist kein Passwort gesetzt, ist das Dashboard offen und Schlüssel werden "
@@ -240,6 +318,11 @@ def describe() -> dict:
         },
         "stability": "Innerhalb von v1 kommen höchstens neue Felder hinzu; nichts wird "
                      "umbenannt oder entfernt.",
+        "errors": {
+            "format": "Fehlerantworten (Status ab 400) sind JSON mit „error“ (Klartext, deutsch) und „code“ "
+                      "(stabil, für Skripte); je nach Fall dazu „fields“, „scope_required“ oder „retry_after“.",
+            "codes": dict(ERROR_CODES),
+        },
         "endpoints": [{"method": e["method"], "path": PREFIX + e["path"], "scope": e["scope"],
                        "description": e["description"], "response_keys": list(e["response_keys"]),
                        "query": dict(e["query"])}

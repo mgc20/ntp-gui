@@ -6,6 +6,127 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.14.0] – 2026-12-02
+
+Schwerpunkt: eigene Instanzen im Verbund und Quellen-Zeugnis. Wer mehrere ntp-gui-Instanzen betreibt, kann sie
+jetzt untereinander verbinden: Jede Instanz fragt deine anderen eigenen Instanzen über einen Schlüssel mit dem
+neuen Recht „summary“ nach ihrem Kurzzustand und misst per NTP gegen. Das ist ein Pull zwischen deinen eigenen
+Servern, standardmäßig aus, ohne zentralen Dienst und ohne automatische Suche. Das neue Quellen-Zeugnis zeigt, wie
+sich jede Zeitquelle über 7 oder 30 Tage geschlagen hat. Dazu kommen Fehlermeldungen mit Code, Ursache und
+nächstem Schritt. Lies vor dem Update die Update-Hinweise „Von 1.13 auf 1.14“ in der
+[README](README.md#von-113-auf-114).
+
+### Hinzugefügt
+- **Kurzzustand für eigene Instanzen (`GET /api/v1/summary`):** feste Feldliste mit `schema_version`:
+  Gesamturteil (`verdict`, `state`), Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz (GPS,
+  PPS, PTP, NTP, DCF77, REFCLOCK, LOCAL – nie Namen oder Adressen), GPS-Fix, Holdover, Version und Zeitstempel.
+  Keine Client-Adressen, keine Position, keine Satellitenwerte, keine Einstellungen. Lesbar mit Lese- oder
+  Verwaltungsschlüssel, mit Anmeldung und mit einem Schlüssel des neuen Rechts.
+  - Neues API-Schlüssel-Recht **nur Kurzzustand (eigene Instanzen)** (`summary`): Ein solcher Schlüssel liest
+    ausschließlich `GET /api/v1/summary`, jede andere Seite antwortet mit 403, schreiben geht nicht.
+  - Lassen sich die Hinweise nicht ermitteln, meldet die Instanz den Zustand `unknown`, `verdict` `warn` und
+    `hints` `null` statt fälschlich `good`.
+  - Einstellung **Titel im Verbund zeigen** (`FEDERATION_TITLE`, Standard aus): Nur dann nennt der Kurzzustand
+    den Titel des Dashboards, und auch dann nicht, wenn er Adressen, Koordinaten, Hostnamen, URLs, eine Straße mit
+    Hausnummer oder eine Postleitzahl mit Ort enthält. Vor der Ausgabe prüft der egress-Filter die ganze Antwort.
+- **Eigene Instanzen im Verbund (System → Instanzen):** Trag deine anderen eigenen ntp-gui-Instanzen ein
+  (höchstens 16: Name, Dashboard-Adresse, API-Schlüssel der Gegenstelle mit Recht „summary“). Jede Kachel zeigt
+  Ampel, Urteil, Stratum, Abweichung, Fehlerschranke, Zahl der Hinweise, Version, letzten Kontakt, ein festes
+  Pseudonym (p1 … p16) und einen Link auf das Dashboard der Gegenstelle. Ohne Eintrag gibt es keinen
+  Abfrage-Thread und keine Verbindung.
+  - Abfrage alle 60 s gestaffelt; nach dem Speichern sofort, höchstens alle 10 s. Gegenstellen, die dreimal
+    hintereinander scheitern, werden seltener abgefragt (bis alle 5 min). Lassen sich die eingetragenen Instanzen
+    einmal nicht lesen (z. B. Datenbank kurz gesperrt), laufen die Abfragen weiter.
+  - Der Badge nennt die Fehlerart („nicht erreichbar“, „Schlüssel abgelehnt“, „ungültige Antwort“); bei einem
+    Fehler zeigt die Kachel keine alten Werte. Antworten müssen genau dem Schema des Kurzzustands entsprechen.
+    Vor dem ersten erfolgreichen Kontakt gibt es einen gröberen Fehlertext.
+  - Der Link „Schlüssel mit Recht summary anlegen“ öffnet den Schlüssel-Dialog mit vorgewähltem Recht und
+    Erklärung.
+- **NTP-Gegenmessung „Abweichung zu mir“:** Hat eine Gegenstelle gerade gültig geantwortet, fragt die Instanz im
+  selben Takt per NTP (Port 123) genau die Adresse ab, mit der die Abfrage des Kurzzustands verbunden war – ohne
+  erneute Namensauflösung, nur im eigenen Netz (privat oder VPN), ohne Änderung an `chrony.conf`. 6to4- und
+  NAT64-Adressen werden nicht gemessen. Die Kachel zeigt den Wert, einen Verlauf über 24 h (nur im
+  Arbeitsspeicher) und ein Toleranzband (Standard ± 1 ms, je Instanz einstellbar).
+- **Ereignisart „Eigene Instanzen“ (`peer`):** „Eigene Instanz p1 nicht erreichbar“ (bzw. „lehnt den Schlüssel
+  ab“, „antwortet nicht wie erwartet“) nach zwei Fehlschlägen in Folge und „Abweichung über Toleranz“ nach zwei
+  Messungen in Folge, jeweils mit genau einem „wieder erreichbar“ bzw. „wieder innerhalb der Toleranz“ (in
+  Benachrichtigungen als „behoben“ mit Dauer). Kommt eine Instanz mit abgelehntem Schlüssel zurück, heißt das
+  „wieder erreichbar, lehnt aber den Schlüssel ab“. Antwortet sie per NTP ohne gültige Zeit (Stratum 0), meldet
+  ntp-gui „Gegenmessung ohne gültige Zeit (Gegenstelle nicht synchron)“. Ereignisse, Benachrichtigungen und
+  Metriken nennen nur das Pseudonym, nie Name, Adresse oder IP.
+- **Prometheus:** `ntpgui_federation_peer_up{peer="p1"}` und `ntpgui_federation_peer_offset_seconds{peer="p1"}`,
+  dazu die Alarmregeln `NtpGuiOwnInstanceDown` (jeder Abfragefehler), `NtpGuiOwnInstanceOffset` und
+  `NtpGuiOwnInstanceNoCrossCheck` (Instanz antwortet, aber die Gegenmessung liefert seit 15 min keinen gültigen
+  Wert) in `docs/prometheus/alerts.yml`.
+- API für eigene Instanzen: `GET /api/v1/peers` (Recht `read`; je Eintrag Pseudonym, Toleranz, Gegenmessung
+  `status.ntp` und Verlauf `history`, der Schlüssel nur als `key_set`), `POST /api/v1/peers` (mit `tolerance_ms`)
+  und `POST /api/v1/peers/delete` (Recht `admin`).
+- Neuer Zweck „federation“ im Datenschutzfilter mit leerer Feldliste: Hinaus gehen nur fester User-Agent und der
+  Schlüssel der Gegenstelle; auch die NTP-Gegenmessung (Paket ohne Nutzdaten) läuft über diese Prüfung.
+- **Quellen-Zeugnis** auf der Seite Zeitquellen: wie sich jede Quelle in den letzten 7 oder 30 Tagen geschlagen
+  hat. Gezeigt werden Erreichbarkeit, Anteil ausgewählt/kombiniert/Falseticker/zu unruhig, Versatz gegenüber dem
+  Median der übrigen Netzquellen, Streuung (IQR), Lücken und eine Note von 1 (sehr gut) bis 5 (mangelhaft) mit
+  Begründung. Jede Spalte hat ein ⓘ. Pool-Mitglieder stehen, soweit bekannt, unter dem Pool-Namen. Grundlage ist
+  der vorhandene Verlauf, ohne zusätzliche Abfragen; das Zeugnis wird stündlich neu berechnet. Mit weniger als
+  1 h Verlauf steht dort „Noch keine Daten, erste Auswertung nach 1 h“.
+  - Versatz und Streuung werden erst ab drei Netzquellen verglichen. Eine Referenzuhr (GPS, PPS) bekommt dafür
+    keine Note, beides wird nur angezeigt (Feld `offset_graded`) – Netzquellen liegen oft gemeinsam einige
+    Millisekunden neben PPS.
+  - Hinweise aus dem 7-Tage-Zeugnis stehen als Information in der Übersicht, nur für Quellen, die chrony gerade
+    kennt: Quelle oft Falseticker, Quelle liegt systematisch daneben (über 1 ms), Quelle oft nicht erreichbar und
+    „Nur eine Netzquelle: keine Mehrheitsentscheidung möglich“. Sie färben Ampel und Gesamturteil nicht, auch
+    nicht im Verbund, und an den Quellen ändert ntp-gui nichts.
+  - `GET /api/v1/sources/report?days=7|30` (Leserecht; ein Schlüssel mit Recht `summary` bekommt 403).
+  - Messblatt: Abschnitt 6, Antwortzeit des Quellen-Zeugnisses über 30 Tage.
+- **Fehlermeldungen mit Code:** Jede JSON-Fehlerantwort der API hat neben `error` ein stabiles Feld `code` (z. B.
+  `VALIDATION`, `PEER_INVALID`, `NETGUARD_BLOCKED`, `AUTH`, `FORBIDDEN_SCOPE`, `CSRF`, `READONLY`,
+  `CHRONY_TIMEOUT`, `CHRONY_UNREACHABLE`, `CHRONY_UNSUPPORTED`, `CHRONY_FAILED`). `GET /api/v1` listet alle Codes
+  unter `errors.codes`; `GET /api/v1/status` nennt unter `chrony_error.code`, warum chronyd nicht antwortet.
+- **Baustein „Meldung“ im Dashboard:** Titel, Ursache in einem verständlichen Satz (Rest im ⓘ), „Was tun?“ mit
+  Eintrag im neuen Hilfe-Thema „Fehlermeldungen“, „Details kopieren“ (Code, Status, Zeit, Endpunkt – ohne
+  Adressen und Namen) und „Log dieser Minute“. Fehlerzeit und Minutenfilter folgen der Serveruhr.
+- Diagnose → Log lässt sich auf eine Minute filtern (`#/system/diagnose?minute=…`, `GET /api/v1/logs?minute=`);
+  der Chip lautet z. B. „Um 02.12., 14:05 (± 1 Minute)“.
+- Hilfe „Eigene Instanzen im Verbund“ mit Hinweis auf WireGuard/Tailscale; die Vorschau beim Wiederherstellen
+  einer Sicherung erinnert daran, die eigenen Instanzen neu einzutragen, solange keine eingetragen ist.
+- Rundgänge `tests/ui/verbund.sh` (zwei Instanzen und eine bösartige Gegenstelle) und `tests/ui/meldung.sh`
+  (chronyd-Ausfall, 403, gesperrtes Ziel).
+
+### Geändert
+- Ziele eigener Instanzen werden wie bei den Benachrichtigungen geprüft: `OUTBOUND_TARGETS` (Standard `lan`),
+  Prüfung nach der Namensauflösung, keine Weiterleitungen, Frist 5 s, Antwort höchstens 64 KB. Über `http://` geht
+  der Schlüssel nur an Adressen im eigenen Netz; Namen aus dem Heimnetz oder VPN (z. B. `zeit.fritz.box`,
+  Tailscale-MagicDNS `*.ts.net`) lassen sich speichern und werden bei der Abfrage geprüft.
+- Der Schlüssel der Gegenstelle wird wie ein Kanal-Token behandelt: nie wieder angezeigt, nicht in der Sicherung
+  (nach dem Einspielen neu eintragen), im Diagnosepaket nur „gesetzt“; bei geändertem Ziel neu einzugeben.
+- API-Schlüssel: Der Dialog unter Einstellungen → Dashboard & Zugang bietet das Recht „summary“ mit kurzer
+  Erklärung an; Auswahlfeld und Badge nennen jedes Recht in der gewählten Sprache gleich. API-Hilfe und README
+  beschreiben Recht und Endpunkt.
+- Die 5-Minuten-Verdichtung des Verlaufs speichert je Quelle Zähler für Messungen und Zustände; Sicherungen
+  übernehmen sie, ältere Punkte werden weiter ausgewertet.
+- Uhrqualität (auch der Start des Holdover-Tests), Zeitquellen, Einstellungen speichern und Instanzen zeigen
+  Fehler als Meldung statt als flüchtige Einblendung. Bei einem chronyd-Ausfall zeigt Zeitquellen die Meldung
+  statt „Keine Zeitquellen konfiguriert“. Die Musterseite zeigt die Meldung.
+- `/healthz` und `/readyz` (auch unter `/api/v1`) antworten bei `503` zusätzlich mit `error` und `code`
+  (`CHRONY_UNREACHABLE`, wenn chronyd nicht antwortet, sonst `UNAVAILABLE`). Status, Wahrheitswerte und
+  HTTP-Codes bleiben gleich.
+- Unbekannte Pfade unter `/api` antworten mit JSON (`NOT_FOUND`) statt mit Text.
+- Zeilen in `ntp-gui.log` tragen vorn einen Zeitstempel `@<Unix-Sekunden>`; Log-Seite und Diagnosepaket blenden
+  ihn aus, `docker logs` bleibt unverändert.
+- Log: JSON-Fehlerantworten stehen gedrosselt im Log, ohne Absender und Abfrageteil – 4xx neutral als
+  `[web] Antwort <CODE> …`, nur Serverfehler (5xx) rot als `[web] Fehler <CODE> …`. Abweisungen vor der Anmeldung
+  (falscher Schlüssel, fremder Host-Name, Zugang nicht eingerichtet) und Health-Abfragen schreiben keine Zeile.
+  Dashboard und API-Schlüssel haben getrennte Budgets von je 20 Zeilen pro Minute.
+- Kleine Verlaufskurven (Sparklines) können ein Toleranzband zeigen.
+- Doku VPS: Mit der Vorlage (`OUTBOUND_TARGETS=public`) sind VPN-Adressen gesperrt. Empfohlen ist, dass die
+  anderen Instanzen den VPS abfragen; VPN-Adressen gehen nur mit `OUTBOUND_TARGETS=lan`.
+
+### Behoben
+- Fehler beim Speichern von Einstellungen verschwanden nach wenigen Sekunden; sie bleiben jetzt als Meldung
+  stehen, bis du es erneut versuchst.
+- Wiederherstellen einer Sicherung: Netzfehler beim Hochladen ergeben eine vollständige Fehlermeldung mit Code,
+  Endpunkt und Zeit.
+
 ## [1.13.0] – 2026-12-01
 
 Schwerpunkt: ehrlicher Zustand und Wächter. Das Dashboard zeigt nur noch, was es weiß: Quellen ohne Messung
@@ -2380,6 +2501,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.14.0]: https://github.com/mgc20/ntp-gui/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/mgc20/ntp-gui/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/mgc20/ntp-gui/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/mgc20/ntp-gui/compare/v1.11.0...v1.12.0

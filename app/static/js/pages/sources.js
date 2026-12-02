@@ -1,6 +1,6 @@
 import { t as tr } from "../i18n.js";
 import { el, fmtSeconds, fmtDuration, fmtLogInterval, fmtNumber, fmtDate, isNum, rich } from "../util.js";
-import { card, kv, badge, infoButton, reachRegister, rangeButtons, emptyState, chartCard } from "../ui.js";
+import { card, kv, badge, infoButton, reachRegister, rangeButtons, rangePicker, emptyState, chartCard, loadingNotice, notice, chronyFailure } from "../ui.js";
 import { lineChart } from "../charts.js";
 import { SELECT_STATE_HELP, SELECT_STATE_SHORT } from "../help.js";
 import { axisSeconds } from "./overview.js";
@@ -181,9 +181,104 @@ export function ntsServerCard(nts) {
     ])));
 }
 
+// --- Quellen-Zeugnis (1.14) -----------------------------------------------------------------------------
+// GET /api/sources/report?days=7|30: je Quelle Erreichbarkeit, Anteile der Zustände, Versatz gegenüber dem Median
+// aller Netzquellen (ab drei mit Messung; bei Referenzuhren nur angezeigt, nicht benotet), Streuung, Lücken und eine Note 1–5. Der Server rechnet höchstens stündlich neu.
+export const REPORT_DAYS = [7, 30];
+const GRADE_TONE = { 1: "good", 2: "good", 3: "info", 4: "warn", 5: "crit" };
+const REPORT_FLAGS = ["reach", "falseticker", "offset", "jitter", "spread", "gaps"];
+
+export function reportUrl(days) {
+  return `/api/sources/report?days=${REPORT_DAYS.includes(days) ? days : 7}`;
+}
+
+function pct(value) {
+  return isNum(value) ? `${fmtNumber(value, 1)} %` : "–";
+}
+
+/** Note als Badge: „2 · gut“. */
+export function gradeBadge(src) {
+  const grade = isNum(src?.grade) ? src.grade : null;
+  if (!grade) return el("span", { class: "muted", text: "–" });
+  return badge(`${grade} · ${tr(`pages.sources.report.grade.${grade}`)}`, GRADE_TONE[grade] || "muted");
+}
+
+/** Gründe der Note in Worten („oft Falseticker, Versatz“) oder null. */
+export function flagText(src) {
+  const flags = (src?.flags || []).filter((flag) => REPORT_FLAGS.includes(flag));
+  return flags.length ? flags.map((flag) => tr(`pages.sources.report.flag.${flag}`)).join(", ") : null;
+}
+
+function reportRow(src, statusSources) {
+  const live = statusSources.find((s) => s.name === src.name);
+  const label = src.hostname && !src.group ? src.hostname : src.name;
+  const why = flagText(src);
+  const thin = !src.enough_data;
+  return el("tr", { class: `report-row${src.group ? " in-group" : ""}`, "data-source": src.name },
+    el("td", {}, el("div", { class: "mono", text: label }),
+      src.hostname && !src.group ? el("div", { class: "sub mono", text: src.name }) : null,
+      !live ? el("div", { class: "sub", text: tr("pages.sources.report.gone") }) : null),
+    el("td", {}, gradeBadge(src), why ? el("div", { class: "sub", text: why }) : null,
+      thin ? el("div", { class: "sub", text: tr("pages.sources.report.thin") }) : null),
+    el("td", { class: "num", text: pct(src.reach_pct) }),
+    el("td", { class: "num", text: `${pct(src.selected_pct)} / ${pct(src.combined_pct)}` }),
+    el("td", { class: "num", text: `${pct(src.falseticker_pct)} / ${pct(src.unusable_pct)}` }),
+    el("td", { class: "num", "data-col": "report-offset", text: isNum(src.offset_median_s) ? fmtSeconds(src.offset_median_s, 3, true) : "–" }),
+    el("td", { class: "num", text: isNum(src.offset_iqr_s) ? fmtSeconds(src.offset_iqr_s) : "–" }),
+    el("td", { class: "num", text: src.gaps ? tr("pages.sources.report.gaps_value", { n: src.gaps, longest: fmtDuration(src.longest_gap_s) }) : "0" }));
+}
+
+/** Zeilen des Zeugnisses, Pool-Mitglieder unter einer Kopfzeile mit dem Pool-Namen. */
+export function reportRows(report, statusSources = []) {
+  const rows = [];
+  const columns = 8;
+  const seen = new Set();
+  for (const src of report.sources || []) {
+    if (src.group && !seen.has(src.group)) {
+      seen.add(src.group);
+      const members = (report.sources || []).filter((s) => s.group === src.group).length;
+      rows.push(el("tr", { class: "report-group" }, el("td", { colspan: columns },
+        el("span", { class: "mono", text: src.group }), " ",
+        el("span", { class: "muted", text: tr("pages.sources.report.pool", { count: members }) }))));
+    }
+    rows.push(reportRow(src, statusSources));
+  }
+  return rows;
+}
+
+function reportCard(ctx) {
+  const ui = ctx.uiState;
+  const days = REPORT_DAYS.includes(ui.reportDays) ? ui.reportDays : 7;
+  const url = reportUrl(days);
+  const report = ctx.data(`sources-report-${days}`, url, 300);
+  const picker = rangePicker({ value: days * 86400, options: REPORT_DAYS.map((d) => [d * 86400, tr("pages.sources.report.days", { n: d })]),
+    label: tr("pages.sources.report.range"), focusKey: "reportdays",
+    onChange: (seconds) => { ui.reportDays = Math.round(seconds / 86400); ctx.rerender(); } });
+  const options = { help: "source_report", actions: picker, sub: tr("pages.sources.report.sub") };
+  const title = tr("pages.sources.report.title");
+  if (!report) return card(title, options, loadingNotice(ctx, `sources-report-${days}`, url, tr("pages.sources.report.what")));
+  if (report.status !== "ok") return card(title, options, emptyState(tr("pages.sources.report.empty")));
+  const head = [
+    [tr("pages.sources.report.col.source"), "hostname_vs_ip"], [tr("pages.sources.report.col.grade"), "report_grade"],
+    [tr("pages.sources.report.col.reach"), "report_reach", "num"], [tr("pages.sources.report.col.used"), "report_used", "num"],
+    [tr("pages.sources.report.col.bad"), "report_bad", "num"], [tr("pages.sources.report.col.offset"), "report_offset", "num"],
+    [tr("pages.sources.report.col.iqr"), "report_iqr", "num"], [tr("pages.sources.report.col.gaps"), "report_gaps", "num"],
+  ];
+  const rows = reportRows(report, ctx.status.sources || []);
+  const table = el("div", { class: "table-scroll" }, el("table", { class: "sources-table report-table" },
+    el("thead", {}, el("tr", {}, head.map(([label, help, cls]) => el("th", { class: cls || null },
+      el("span", { text: label }), infoButton(help, label))))),
+    el("tbody", {}, rows.length ? rows : el("tr", {}, el("td", { colspan: head.length, class: "empty-note", text: tr("pages.sources.report.none") })))));
+  const notes = [tr("pages.sources.report.stand", { time: fmtDate(report.generated, { time: "short" }), coverage: fmtNumber(report.coverage_pct, 0) })];
+  if (!report.majority) notes.push(tr("pages.sources.report.no_majority", { n: report.majority_min }));
+  return card(title, options, table, el("p", { class: "card-sub report-note", text: notes.join(" ") }));
+}
+
 export function render(ctx) {
   const { status, history } = ctx;
   const sources = status.sources || [];
+  // 1.14: chronyd antwortet nicht → Meldung mit Code statt „Keine Zeitquellen konfiguriert“.
+  const down = chronyFailure(status, ctx.uiState);
   const expanded = ctx.uiState.expandedSources || (ctx.uiState.expandedSources = new Set());
 
   const rows = [];
@@ -254,8 +349,10 @@ export function render(ctx) {
   });
 
   return [
-    card("Zeitquellen", { help: "source_type", sub: "Klick auf eine Zeile zeigt alles, was chrony über die Quelle weiß." }, table),
+    card("Zeitquellen", { help: "source_type", sub: "Klick auf eine Zeile zeigt alles, was chrony über die Quelle weiß." },
+      down ? notice(down) : null, down && !rows.length ? null : table),
     ntsServerCard(status.nts_server),
+    reportCard(ctx),
     offsetCard,
     card("So wählt chrony seine Quellen", { class: "explain", help: "select_reason",
       sub: tr("pages.sources.steps_line") },

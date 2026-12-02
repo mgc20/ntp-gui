@@ -440,6 +440,306 @@ console.log(JSON.stringify({{ ppm: util.fmtPpm(1234.5), ppmEn: (i18n._setCatalog
         self.assertEqual(out["plain"], "12.345")   # ohne Einheit bleibt die Gruppierung
 
 
+# Muster für Adressen in kopierten Details (1.14): IPv4 und IPv6 (auch verkürzt mit „::“).
+IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+IPV6_RE = re.compile(r"(?i)(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}|(?:[0-9a-f]{0,4}:)*::(?:[0-9a-f]{0,4}:?)*[0-9a-f]")
+I18N_DE = json.loads((STATIC / "i18n" / "de.json").read_text(encoding="utf-8"))
+I18N_EN = json.loads((STATIC / "i18n" / "en.json").read_text(encoding="utf-8"))
+
+
+class MeldungTest(NodeTest):
+    """Baustein „Meldung“ (ui.js notice, 1.14): Titel, Ursache in einer Zeile, „Was tun?“, Details, Log-Link."""
+
+    def js(self, body: str):
+        return self.run_js(f"""
+const ui = await import({mod("ui.js")});
+const util = await import({mod("util.js")});
+const helpnav = await import({mod("helpnav.js")});
+const help = await import({mod("help.js")});
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {json.dumps(I18N_DE)}, en: {{}} }}, "de");
+""" + body)
+
+    def test_meldung_aufbau(self):
+        out = self.js("""
+const error = util.apiFailure("Anfrage abgelehnt (nur aus dem Dashboard heraus)", { status: 403,
+  data: { code: "CSRF" }, method: "POST", path: "/api/settings?x=1" });
+error.time = Date.UTC(2026, 11, 2, 9, 41, 37);
+const node = ui.notice(error);
+const links = withAttr(node, "href", "#");
+console.log(JSON.stringify({
+  code: node.getAttribute("data-code"), tone: node.getAttribute("data-tone"), role: node.getAttribute("role"),
+  text: text(node), endpoint: error.endpoint, method: error.method,
+  links: links.map((n) => [n.attrs.class, n.attrs.href, n.textContent]),
+  buttons: withAttr(node, "class", "button notice-copy").map((n) => n.textContent),
+  details: ui.noticeDetails(error, "#/system/einstellungen?s=zugang"),
+}));
+""")
+        self.assertEqual(out["code"], "CSRF")
+        self.assertEqual(out["tone"], "crit")
+        self.assertEqual(out["role"], "alert")
+        self.assertIn("Anfrage abgelehnt", out["text"])
+        self.assertIn("CSRF", out["text"])
+        self.assertEqual((out["method"], out["endpoint"]), ("POST", "/api/settings"))
+        links = {cls: (href, label) for cls, href, label in out["links"]}
+        self.assertEqual(links["notice-help"], ("#/hilfe/fehlermeldungen/err_csrf", "Was tun?"))
+        minute = (1796204497 // 60) * 60
+        self.assertEqual(links["notice-log"], (f"#/system/diagnose?minute={minute}", "Log dieser Minute"))
+        self.assertEqual(out["buttons"], ["Details kopieren"])
+        self.assertEqual(out["details"].splitlines(), [
+            "ntp-gui · Meldung", "Code: CSRF", "HTTP: 403", "Zeit: 2026-12-02 09h41 UTC",
+            "Endpunkt: POST /api/settings", "Seite: #/system/einstellungen"])
+
+    def test_ursache_eine_zeile_rest_im_info(self):
+        out = self.js("""
+const long = "Adresse: Dieses Ziel ist gesperrt (Link-local). " + "Für eine zweite Instanz auf demselben Rechner ".repeat(4) + "OUTBOUND_TARGETS=loopback setzen.";
+const node = ui.notice({ code: "NETGUARD_BLOCKED", status: 422, message: long, endpoint: "/api/peers", method: "POST", time: 0 });
+const cause = withAttr(node, "class", "notice-cause")[0];
+const plain = (n) => (n.attrs && n.attrs.class === "info") ? ""
+  : (n.childNodes && n.childNodes.length ? n.childNodes.map(plain).join("") : n.textContent);
+const first = plain(cause).trim();
+const tail = withAttr(cause, "class", "explain-tail")[0];
+const tailInfo = tail ? withAttr(tail, "class", "info").filter((n) => n.attrs.class === "info").length : 0;
+console.log(JSON.stringify({ tone: node.getAttribute("data-tone"), first, tail: tail ? tail.textContent : null, tailInfo,
+  info: withAttr(cause, "class", "info").filter((n) => n.attrs.class === "info").length }));
+""")
+        # Letztes Wort und ⓘ in einem Span ohne Umbruch: Das ⓘ steht bei 390 px nie allein in einer Zeile.
+        self.assertTrue(out["tail"].startswith("(Link-local). "), out["tail"])
+        self.assertEqual(out["tailInfo"], 1)
+        self.assertEqual(out["tone"], "warn")
+        self.assertLessEqual(len(out["first"]), 140)
+        self.assertEqual(out["first"], "Adresse: Dieses Ziel ist gesperrt (Link-local).")
+        self.assertEqual(out["info"], 1)
+
+    def test_details_ohne_adressen_und_namen(self):
+        out = self.js("""
+const cases = [
+  { code: "NOT_FOUND", status: 404, method: "GET", endpoint: "/api/clients/192.168.1.23", time: 1796204497000 },
+  { code: "VALIDATION", status: 422, method: "POST", endpoint: "/api/clients/fd00::1:23/meta", time: 1796204497000 },
+  { code: "NETWORK", status: 0, method: "GET", endpoint: "/api/clients/zeit.fritz.box", time: 1796204497000 },
+];
+const pages = ["#/clients/192.168.1.23", "#/clients/2001:db8::7", "#/clients/nas.example.org?q=10.0.0.1"];
+console.log(JSON.stringify({
+  details: cases.flatMap((c) => pages.map((p) => ui.noticeDetails(c, p))),
+  scrub: ui.scrubDetails("an 10.1.2.3 und fe80::1%eth0 bzw. 2001:db8:0:0:0:0:0:1, Name nas.example.org, mail a@b.example"),
+  safe: [ui.safePath("/api/clients/192.168.1.23?x=1"), ui.safePath("/api/peers"), ui.safePath("")],
+}));
+""")
+        for text in out["details"]:
+            with self.subTest(text=text):
+                self.assertIsNone(IPV4_RE.search(text), text)
+                self.assertIsNone(IPV6_RE.search(text), text)
+                for word in ("fritz", "example", "nas"):
+                    self.assertNotIn(word, text)
+                self.assertIn("Endpunkt:", text)
+                self.assertRegex(text, r"Zeit: 2026-12-02 \d\dh\d\d UTC")
+        self.assertNotIn("10.1.2.3", out["scrub"])
+        self.assertNotIn("fe80", out["scrub"])
+        self.assertNotIn("2001:db8", out["scrub"])
+        self.assertNotIn("nas.example.org", out["scrub"])
+        self.assertNotIn("a@b", out["scrub"])
+        self.assertEqual(out["safe"], ["/api/clients/…", "/api/peers", "/"])
+
+    def test_fehlercode_aus_status_und_art(self):
+        out = self.js("""
+console.log(JSON.stringify({
+  given: util.errorCode({ code: "PEER_INVALID", status: 422 }),
+  bogus: util.errorCode({ code: "<script>", status: 403 }),
+  status: [400, 401, 403, 404, 409, 422, 429, 500, 502, 503].map((s) => util.errorCode({ status: s })),
+  timeout: util.errorCode({ status: 0, timeout: true }), network: util.errorCode({ status: 0 }),
+  unexpected: util.errorCode({ status: 200, unexpected: true }),
+}));
+""")
+        self.assertEqual(out["given"], "PEER_INVALID")
+        self.assertEqual(out["bogus"], "FORBIDDEN")
+        self.assertEqual(out["status"], ["VALIDATION", "AUTH", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "VALIDATION",
+                                         "RATE_LIMITED", "INTERNAL", "INTERNAL", "UNAVAILABLE"])
+        self.assertEqual((out["timeout"], out["network"], out["unexpected"]), ("TIMEOUT", "NETWORK", "UNEXPECTED_RESPONSE"))
+
+    def test_api_post_liefert_fehlerobjekt_mit_code(self):
+        out = self.js("""
+const answers = [
+  { ok: false, status: 403, body: JSON.stringify({ error: "Einstellungen sind gesperrt (WEB_READONLY)", code: "READONLY" }) },
+  { ok: false, status: 422, body: JSON.stringify({ error: "Name fehlt", fields: { name: "fehlt" } }) },
+  { ok: false, status: 502, body: "<html>Proxy</html>" },
+];
+globalThis.fetch = async () => { const a = answers.shift(); return { ok: a.ok, status: a.status, text: async () => a.body }; };
+const res = [];
+for (const call of [() => util.apiPost("/api/settings", {}), () => util.apiPost("/api/peers", {}), () => util.apiGet("/api/peers?x=1")]) {
+  try { await call(); res.push(null); } catch (e) { res.push({ code: e.code, status: e.status, endpoint: e.endpoint, method: e.method, time: typeof e.time, fields: e.fields || null }); }
+}
+globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+try { await util.apiGet("/api/status"); } catch (e) { res.push({ code: e.code, endpoint: e.endpoint, method: e.method }); }
+console.log(JSON.stringify(res));
+""")
+        self.assertEqual(out[0], {"code": "READONLY", "status": 403, "endpoint": "/api/settings", "method": "POST",
+                                  "time": "number", "fields": {}})
+        self.assertEqual(out[1]["code"], "VALIDATION")
+        self.assertEqual(out[1]["fields"], {"name": "fehlt"})
+        self.assertEqual((out[2]["code"], out[2]["endpoint"], out[2]["method"]), ("INTERNAL", "/api/peers", "GET"))
+        self.assertEqual(out[3], {"code": "NETWORK", "endpoint": "/api/status", "method": "GET"})
+
+    def test_netzfehler_nennt_die_ursache_aus_i18n(self):
+        """Browsertexte („Failed to fetch“) und Platzhalter („HTTP 503“ ohne JSON) sind keine Ursache – dann der
+        Satz zum Code; der Text einer JSON-Fehlerantwort bleibt die Ursache."""
+        out = self.js("""
+const plain = (n) => (n.attrs && n.attrs.class === "info") ? ""
+  : (n.childNodes && n.childNodes.length ? n.childNodes.map(plain).join("") : n.textContent);
+const cause = (node) => plain(withAttr(node, "class", "notice-cause")[0]).trim();
+const res = {};
+globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+try { await util.apiPost("/api/settings", {}); } catch (e) { res.network = { code: e.code, cause: cause(ui.notice(e)) }; }
+try { await util.apiUpload("/api/restore/preview", new Uint8Array(1)); } catch (e) {
+  res.upload = { code: e.code, method: e.method, endpoint: e.endpoint, time: typeof e.time, cause: cause(ui.notice(e)) }; }
+globalThis.fetch = async () => ({ ok: false, status: 503, text: async () => "<html>Proxy</html>", headers: { get: () => null } });
+try { await util.apiGet("/api/leap"); } catch (e) { res.proxy = { code: e.code, cause: cause(ui.notice(e)) }; }
+globalThis.fetch = async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "chronyd antwortet nicht.", code: "CHRONY_UNREACHABLE" }), headers: { get: () => null } });
+try { await util.apiPost("/api/holdover", {}); } catch (e) { res.server = { code: e.code, cause: cause(ui.notice(e)) }; }
+console.log(JSON.stringify(res));
+""")
+        network = I18N_DE["notice"]["codes"]["network"]["cause"]
+        self.assertEqual(out["network"], {"code": "NETWORK", "cause": network})
+        self.assertEqual(out["upload"], {"code": "NETWORK", "method": "POST", "endpoint": "/api/restore/preview",
+                                         "time": "number", "cause": network})
+        self.assertEqual(out["proxy"], {"code": "UNAVAILABLE", "cause": I18N_DE["notice"]["codes"]["unavailable"]["cause"]})
+        self.assertEqual(out["server"], {"code": "CHRONY_UNREACHABLE", "cause": "chronyd antwortet nicht."})
+
+    def test_fehlerzeit_in_serverzeit(self):
+        """Browser-Uhr 10 min daneben: Zeit der Meldung und „Log dieser Minute“ folgen der Serveruhr (zuletzt
+        gemerkt), ohne gemerkte Serveruhr dem Date-Kopf der Antwort."""
+        out = self.js("""
+const res = {};
+const real = Date.now();
+globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => JSON.stringify({ error: "x", code: "INTERNAL" }),
+  headers: { get: (h) => (h === "Date" ? new Date(real - 600000).toUTCString() : null) } });
+try { await util.apiGet("/api/status"); } catch (e) { res.header = Math.round((real - 600000 - e.time) / 1000); }
+util.noteServerClock(util.serverClock(real / 1000 + 600, real));
+try { await util.apiGet("/api/status"); } catch (e) { res.clock = Math.round((e.time - real) / 1000); }
+globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+try { await util.apiPost("/api/settings", {}); } catch (e) { res.network = Math.round((e.time - real) / 1000); }
+const down = ui.chronyFailure({ chrony_running: false }, {});
+res.chrony = Math.round((down.time - real) / 1000);
+console.log(JSON.stringify(res));
+""")
+        self.assertLessEqual(abs(out["header"]), 1)
+        for key in ("clock", "network", "chrony"):
+            with self.subTest(key=key):
+                self.assertLessEqual(abs(out[key] - 600), 2)
+
+    def test_details_nie_mit_freiem_text(self):
+        """„Details kopieren“ besteht nur aus festen Feldern – error.message (freier Text des Servers) landet nie
+        darin, auch nicht ein Rechnername ohne Punkt."""
+        out = self.js("""
+const e = { code: "PEER_INVALID", status: 422, method: "POST", endpoint: "/api/peers", time: 1796204497000,
+  message: "Instanz wohnzimmer-pi unter 52.4,13.3 JO62 ntpg_geheim nicht erreichbar", serverMessage: true };
+console.log(JSON.stringify({ details: ui.noticeDetails(e, "#/system/instanzen") }));
+""")
+        for word in ("wohnzimmer", "52.4", "JO62", "ntpg_", "erreichbar"):
+            self.assertNotIn(word, out["details"])
+        self.assertEqual([line.split(":")[0] for line in out["details"].splitlines()[1:]],
+                         ["Code", "HTTP", "Zeit", "Endpunkt", "Seite"])
+
+    def test_chronyd_ausfall_als_meldung(self):
+        out = self.js("""
+const ui0 = {};
+const down = ui.chronyFailure({ chrony_running: false, chrony_error: { code: "CHRONY_TIMEOUT" } }, ui0);
+const again = ui.chronyFailure({ chrony_running: false, chrony_error: { code: "CHRONY_TIMEOUT" } }, ui0);
+const node = ui.notice(down);
+const fallback = ui.chronyFailure({ chrony_running: false }, {});
+const up = ui.chronyFailure({ chrony_running: true }, ui0);
+console.log(JSON.stringify({ code: down.code, same: down.time === again.time, text: text(node),
+  help: withAttr(node, "class", "notice-help")[0].attrs.href, fallback: fallback.code, up, reset: ui0.chronyDownAt }));
+""")
+        self.assertEqual(out["code"], "CHRONY_TIMEOUT")
+        self.assertTrue(out["same"])
+        self.assertIn("chronyd antwortet zu langsam", out["text"])
+        self.assertIn("nicht rechtzeitig geantwortet", out["text"])
+        self.assertEqual(out["help"], "#/hilfe/fehlermeldungen/err_chrony_timeout")
+        self.assertEqual(out["fallback"], "CHRONY_UNREACHABLE")
+        self.assertIsNone(out["up"])
+        self.assertIsNone(out["reset"])
+
+    def test_jeder_code_hat_titel_und_hilfe_anker(self):
+        """Alle Codes des Servers (apiv1.ERROR_CODES) und der Seite: Titel und Ursache in de und en, „Was tun?“
+        zeigt auf einen existierenden Eintrag im Thema „Fehlermeldungen“."""
+        sys.path.insert(0, str(ROOT / "app"))
+        import apiv1
+        codes = sorted(set(apiv1.ERROR_CODES) | {"TIMEOUT", "NETWORK", "UNEXPECTED_RESPONSE"})
+        out = self.js(f"""
+const codes = {json.dumps(codes)};
+console.log(JSON.stringify({{
+  hrefs: Object.fromEntries(codes.map((c) => [c, helpnav.helpHref(ui.noticeHelp(c))])),
+  table: Object.keys(ui.NOTICE_HELP), unknown: helpnav.helpHref(ui.noticeHelp("GIBT_ES_NICHT")),
+  keys: helpnav.TOPICS.find((t) => t.id === "fehlermeldungen")?.keys || [],
+}}));
+""")
+        self.assertEqual(sorted(out["table"]), codes)
+        for code in codes:
+            with self.subTest(code=code):
+                self.assertTrue(out["hrefs"][code].startswith("#/hilfe/fehlermeldungen/err_"), out["hrefs"][code])
+                self.assertIn(out["hrefs"][code].rsplit("/", 1)[1], out["keys"])
+                for catalog in (I18N_DE, I18N_EN):
+                    entry = catalog["notice"]["codes"].get(code.lower())
+                    self.assertTrue(entry and entry["title"] and entry["cause"], code)
+        self.assertEqual(out["unknown"], "#/hilfe/fehlermeldungen/err_codes")
+        self.assertEqual(set(I18N_DE["notice"]["codes"]), set(I18N_EN["notice"]["codes"]))
+
+    def test_laden_fehlgeschlagen_als_meldung(self):
+        out = self.js("""
+const failing = { dataError: () => ({ status: 500, message: "Interner Fehler – Einzelheiten stehen im Log.", code: "INTERNAL", time: 0 }) };
+const node = ui.loadingNotice(failing, "k", "/api/leap", "Schaltsekunden-Daten");
+console.log(JSON.stringify({ code: node.getAttribute("data-code"), text: text(node), loading: text(ui.loadingNotice({}, "k", "/u", "die Liste")) }));
+""")
+        self.assertEqual(out["code"], "INTERNAL")
+        self.assertIn("Schaltsekunden-Daten nicht geladen", out["text"])
+        self.assertIn("Einzelheiten stehen im Log", out["text"])
+        self.assertEqual(out["loading"], "Lade die Liste …")
+
+    def test_seiten_nutzen_die_meldung(self):
+        """Umgestellt sind Uhrqualität, Zeitquellen, Einstellungen (Speichern) und Instanzen."""
+        for page, needles in (("clockquality.js", ("chronyFailure(", "notice(down)", "loadingNotice(")),
+                              ("sources.js", ("chronyFailure(", "notice(down)", "loadingNotice(")),
+                              ("settings.js", ("st.saveError = error", "notice(st.saveError")),
+                              ("instances.js", ("notice(ui.peerErrors", "notice(ui.peerNotice", "notice(error")),
+                              # Holdover-Test (Uhrqualität): Fehler der Aktion als Meldung, nicht als Einblendung.
+                              ("gnss.js", ('const NOTICE_KEYS = new Set(["holdover"])', "failures[key] = error",
+                                           "notice(failed"))):
+            source = (JS / "pages" / page).read_text(encoding="utf-8")
+            for needle in needles:
+                with self.subTest(page=page, needle=needle):
+                    self.assertIn(needle, source)
+        instances = (JS / "pages" / "instances.js").read_text(encoding="utf-8")
+        self.assertNotIn('toast(error.message, "crit")', instances)
+
+    def test_diagnose_minute_aus_dem_link(self):
+        out = self.js(f"""
+const diag = await import({mod("pages/diagnose.js")});
+console.log(JSON.stringify([diag.minuteFromQuery("minute=1796204497"), diag.minuteFromQuery("minute=abc"),
+  diag.minuteFromQuery(""), diag.minuteFromQuery("minute=1e9")]));
+""")
+        self.assertEqual(out, [1796204460, None, None, None])
+
+    def test_diagnose_minute_nur_aus_dem_link(self):
+        """Gleicher Link zweimal (nach ✕) filtert wieder; ohne ?minute kein Filter; außerhalb 2000–3000 kein Chip."""
+        out = self.js(f"""
+const diag = await import({mod("pages/diagnose.js")});
+const st = {{}};
+const res = [];
+res.push([diag.minuteState(st, "minute=1796204497"), st.logMinute]);
+res.push([diag.minuteState(st, "minute=1796204497"), st.logMinute]);   // Neuzeichnen: bleibt, kein neues Rollen
+st.logMinute = null;                                                     // Chip ✕
+res.push([diag.minuteState(st, "minute=1796204497"), st.logMinute]);   // derselbe Link noch einmal
+res.push([diag.minuteState(st, ""), st.logMinute]);                     // normal über die Navigation
+res.push([diag.minuteFromQuery("minute=99999999999"), diag.minuteFromQuery("minute=900000000"),
+  diag.minuteFromQuery("minute=946684800")]);
+console.log(JSON.stringify(res));
+""")
+        self.assertEqual(out, [[True, 1796204460], [False, 1796204460], [True, 1796204460], [False, None],
+                               [None, None, 946684800]])
+        for catalog in (I18N_DE, I18N_EN):
+            self.assertIn("1", catalog["pages"]["diagnose"]["minute_filter"])   # Fenster ± 1 Minute genannt
+
+
 class LintTest(unittest.TestCase):
     def test_kein_tofixed_in_seiten(self):
         found = [f"{p.name}:{n}" for p in PAGES for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
@@ -506,6 +806,13 @@ class LintTest(unittest.TestCase):
         self.assertIn("resolve(window.location.hash, devMode())", app)
         nav = routes[routes.index("export const NAV"):routes.index("export const PAGES")]
         self.assertNotIn("muster", nav)
+
+    def test_musterseite_zeigt_die_meldung(self):
+        """Die Musterseite zeigt alle Bausteine – auch die Meldung (1.14), einmal voll und einmal kompakt."""
+        muster = (JS / "pages" / "muster.js").read_text(encoding="utf-8")
+        self.assertRegex(muster, r"import \{[^}]*\bnotice\b[^}]*\} from \"\.\./ui\.js\"")
+        self.assertIn('notice({ code: "CHRONY_TIMEOUT"', muster)
+        self.assertIn("{ compact: true }", muster)
 
     def test_keine_inline_styles(self):
         """Strenge CSP (style-src 'self'): keine style-Attribute im HTML und kein setAttribute("style")."""

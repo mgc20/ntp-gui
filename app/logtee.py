@@ -15,6 +15,9 @@ dort liest die Log-Seite des Dashboards und das Diagnosepaket.
   erklärt statt unverändert weitergegeben (KNOWN_LINES) – „SHM: shmctl(…) for IPC_RMID failed,
   Operation not permitted“ beim Beenden: Das SHM-Segment der Refclock legt chronyd als root an,
   gpsd hat seine Rechte schon abgegeben und darf es nicht löschen. Folgenlos.
+* In der Datei (nicht auf stdout) beginnt jede Zeile mit „@<Unix-Sekunden> “ (STAMP, seit 1.14): Damit zeigt
+  die Log-Seite die Zeilen einer bestimmten Minute (Link „Log dieser Minute“ aus einer Meldung). Die Log-Seite
+  und das Diagnosepaket nehmen den Stempel wieder ab (diagnostics.split_stamp).
 * SIGTERM/SIGINT/SIGHUP werden ignoriert: Der Supervisor wird beim Stoppen
   benachrichtigt und schreibt danach noch Zeilen. Der tee endet erst, wenn
   stdin geschlossen ist (alle Schreiber beendet).
@@ -37,6 +40,11 @@ KNOWN_LINES = [
      "[gps] Hinweis: gpsd darf das SHM-Segment {0} beim Beenden nicht entfernen (IPC_RMID, keine Rechte) – "
      "es gehört chronyd; harmlos."),
 ]
+
+
+def stamp(line: bytes, now: float | None = None) -> bytes:
+    """Zeile für die Datei: „@<Unix-Sekunden> “ davor (ganze Sekunden)."""
+    return b"@%d " % int(time.time() if now is None else now) + line
 
 
 def explain(line: bytes) -> bytes:
@@ -141,7 +149,7 @@ def run(stdin=None, stdout=None, path: str | None = None, max_bytes: int = MAX_B
                 stdout.flush()
             except (OSError, ValueError):
                 stdout_ok = False
-        target.write(line)
+        target.write(stamp(line))
     target.close()
     return 0
 

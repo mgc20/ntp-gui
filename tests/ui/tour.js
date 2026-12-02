@@ -68,7 +68,7 @@ const SHOTS = process.env.TOUR_SHOTS || "";
 // Kanonische Routen seit 1.6 (app/static/js/routes.js).
 const routes = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/192.0.2.10", "/#/clients/192.0.2.10/pass",
   "/#/uhr/qualitaet", "/#/uhr/hardware", "/#/uhr/ptp", "/#/uhr/anzeigen", "/#/system/diagnose", "/#/system/benachrichtigungen",
-  "/#/system/einstellungen", "/#/system/einrichtung", "/#/system/einrichtung/quellen", "/#/system/einrichtung/gps",
+  "/#/system/instanzen", "/#/system/einstellungen", "/#/system/einrichtung", "/#/system/einrichtung/quellen", "/#/system/einrichtung/gps",
   "/#/system/einrichtung/clients", "/#/system/einrichtung/benachrichtigung", "/#/hilfe", "/#/hilfe/betrieb",
   "/#/hilfe/gps/pps", "/clock", "/?dev=1#/muster",
   "/#/muster"];

@@ -97,9 +97,17 @@ _READY: dict[str, Any] = {"for": None}
 
 
 class HoldoverError(ValueError):
-    def __init__(self, message: str, conflict: bool = False) -> None:
+    """kind: Fehlerklasse von chronyc (unreachable, timeout, unsupported, failed), wenn die Aktion an chronyd
+    scheiterte – der Server macht daraus den Code (chrony.error_code: CHRONY_UNREACHABLE …). Sonst None."""
+
+    def __init__(self, message: str, conflict: bool = False, kind: str | None = None) -> None:
         super().__init__(message)
         self.conflict = conflict
+        self.kind = kind
+
+
+# Ursachen der Vorprüfung, die an chronyd selbst liegen (→ Code CHRONY_*), nicht an den Quellen.
+CHRONY_CAUSES = frozenset({"unreachable", "timeout", "unsupported", "failed"})
 
 
 def _ensure() -> None:
@@ -409,7 +417,8 @@ class HoldoverTest:
         running = running_for(select, select_error, sources)
         check = self.check(select, sources, include, select_error, running)
         if not check["ok"]:
-            raise HoldoverError(check["reason"], conflict=True)
+            cause = check.get("cause")
+            raise HoldoverError(check["reason"], conflict=True, kind=cause if cause in CHRONY_CAUSES else None)
         targets = [s["name"] for s in sources if isinstance(s, dict) and s.get("name") in select
                    and (s.get("mode") == "#" or (include and s.get("mode") in {"^", "="}))]
         refs = references(sources)
@@ -417,7 +426,8 @@ class HoldoverTest:
             changed = selectctl.hold(OWNER, targets, select)
         except selectctl.SelectError as exc:
             selectctl.forget(OWNER)
-            raise HoldoverError(f"chronyc selectopts ging nicht: {exc}", conflict=True) from exc
+            raise HoldoverError(f"chronyc selectopts ging nicht: {exc}", conflict=True,
+                                kind=getattr(exc, "kind", None)) from exc
         # selectctl merkt sich: Ziele = targets, selbst abgewählt = changed – zurückgestellt wird nur das.
         now = self.wall()
         self._state = {"active": True, "started": now, "deadline": now + hours * 3600.0, "hours": hours,
