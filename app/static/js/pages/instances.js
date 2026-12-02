@@ -5,7 +5,7 @@
 // nur im Arbeitsspeicher des Servers) und Toleranzband je Gegenstelle; das Pseudonym (p1 …) steht so auch in
 // Ereignissen, Benachrichtigungen und /metrics.
 import { el, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen } from "../ui.js";
+import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
 
@@ -118,9 +118,14 @@ export function peerTile(ctx, peer, disabled) {
       await apiPost("/api/peers/delete", { id: peer.id });
       toast(t("pages.instances.deleted"));
       if (ui.peerDraft && ui.peerDraft.id === peer.id) ui.peerDraft = null;
+      ui.peerNotice = null;
       ctx.invalidate("peers");
       ctx.rerender();
-    } catch (error) { toast(error.message, "crit"); }
+    } catch (error) {
+      // 1.14: Meldung mit Code, „Was tun?“ und Details über den Kacheln statt einer flüchtigen Einblendung.
+      ui.peerNotice = error;
+      ctx.rerender();
+    }
   };
   // Bei einem Fehler keine Werte von früher – nur der letzte Kontakt und der Grund.
   const rows = st.state === "ok" && st.summary ? summaryRows(st.summary) : [];
@@ -170,9 +175,9 @@ export function editorCard(ctx, disabled) {
       ctx.invalidate("peers");
       ctx.rerender();
     } catch (error) {
-      ui.peerErrors = error.message;
-      toast(error.message, "crit");
+      ui.peerErrors = error;   // als Meldung im Editor (Code, Ursache, „Was tun?“, Details)
       ctx.rerender();
+      ctx.afterRender(() => document.querySelector("#peer-editor .notice")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     }
   };
   return card(d.id ? t("pages.instances.editor.edit", { name: d.name }) : t("pages.instances.editor.new"), { id: "peer-editor", help: "instances" },
@@ -181,7 +186,7 @@ export function editorCard(ctx, disabled) {
       fieldBlock(t("pages.instances.editor.url"), "instances_net", url, t("pages.instances.editor.url_note")),
       fieldBlock(t("pages.instances.editor.key"), "instances_key", key, t("pages.instances.editor.key_note")),
       fieldBlock(t("pages.instances.editor.tolerance"), "instances_offset", tolerance, t("pages.instances.editor.tolerance_note"))),
-    ui.peerErrors ? el("p", { class: "field-error", role: "alert", text: ui.peerErrors }) : null,
+    ui.peerErrors ? notice(ui.peerErrors, { compact: true }) : null,
     el("div", { class: "button-row" },
       el("button", { type: "button", class: "button primary", text: t(d.id ? "pages.instances.editor.save" : "pages.instances.editor.create"), disabled, onclick: save }),
       el("button", { type: "button", class: "button", text: t("pages.instances.editor.cancel"),
@@ -218,10 +223,11 @@ export function render(ctx) {
     return out;
   }
   if (failed || !data) {
-    const reason = failed ? (failed.message || `HTTP ${failed.status}`) : "?";
-    out.push(card(t("pages.instances.title"), { class: "card-alert" }, el("p", { class: "empty-note", text: t("pages.instances.load_failed", { error: reason }) })));
+    const error = failed ? { endpoint: "/api/peers", method: "GET", ...failed } : { code: "UNEXPECTED_RESPONSE", endpoint: "/api/peers" };
+    out.push(card(t("pages.instances.title"), {}, notice(error, { title: t("pages.instances.load_failed_title") })));
     return out;
   }
+  if (ui.peerNotice) out.push(notice(ui.peerNotice));
   if (ctx.readonly) out.push(card("WEB_READONLY", { class: "card-alert" }, el("p", { class: "empty-note", text: t("pages.instances.readonly") })));
   const list = data.peers || [];
   const full = list.length >= ((data.limits || {}).peers || 16);

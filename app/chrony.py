@@ -267,8 +267,39 @@ def _safe(func, *args, default):
         return default
 
 
+_LAST_KIND: dict[str, str | None] = {"tracking": None}
+
+
 def tracking() -> dict[str, Any]:
-    return _safe(lambda: parse_tracking(run("-c", "tracking")), default={})
+    values, kind = tracking_query()
+    _LAST_KIND["tracking"] = kind
+    return values
+
+
+def last_tracking_error() -> str | None:
+    """Fehlerklasse der letzten tracking()-Abfrage (None: hat geantwortet) – ohne neue Abfrage."""
+    return _LAST_KIND["tracking"]
+
+
+def tracking_query() -> tuple[dict[str, Any], str | None]:
+    """Wie tracking(), nennt aber bei einem Fehler die Fehlerklasse: (Werte, None) oder ({}, Klasse).
+    Für die Meldung „chronyd antwortet nicht“ mit Code (1.14: CHRONY_TIMEOUT, CHRONY_UNREACHABLE …)."""
+    try:
+        return parse_tracking(run("-c", "tracking")), None
+    except ChronyError as exc:
+        return {}, exc.kind
+
+
+# Fehlerklasse → Code in Fehlerantworten und im Status (apiv1.ERROR_CODES).
+ERROR_CODES = {"timeout": "CHRONY_TIMEOUT", "unsupported": "CHRONY_UNSUPPORTED",
+               "unreachable": "CHRONY_UNREACHABLE", "failed": "CHRONY_FAILED"}
+
+
+def error_code(kind: str | None) -> str | None:
+    """Code zu einer Fehlerklasse (None ohne Fehler; Unbekanntes zählt als CHRONY_FAILED)."""
+    if not kind:
+        return None
+    return ERROR_CODES.get(kind, "CHRONY_FAILED")
 
 
 def sources() -> list[dict[str, Any]]:

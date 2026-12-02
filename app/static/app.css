@@ -789,6 +789,22 @@ input[type="search"] { max-width: 320px; }
 }
 /* Windows-Kontrastmodus: Farbmuster der Legende und Zustandspunkte behalten ihre
    Farbe, sonst wären die Linien (SVG-Farben bleiben) keiner Serie mehr zuzuordnen. */
+/* Meldung (1.14, ui.js notice): Titel mit Code, Ursache in einer Zeile (Rest im ⓘ), Aktionen darunter. */
+.notice { display: grid; gap: 4px; padding: 10px 12px; margin: 0 0 12px; border-radius: 10px; min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--crit) 45%, var(--border-soft)); background: var(--crit-soft); }
+.notice[data-tone="warn"] { border-color: color-mix(in srgb, var(--warn) 50%, var(--border-soft)); background: var(--warn-soft); }
+.notice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.notice-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; flex: none;
+  background: var(--crit); color: var(--on-status); font-weight: 700; font-size: 12px; }
+.notice[data-tone="warn"] .notice-mark { background: var(--warn); }
+.notice.is-compact .notice-mark { display: none; }
+.notice-title { font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.notice-code { font-size: 12px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.notice-cause { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 2px; font-size: 13.5px; }
+.notice-actions .button { padding: 4px 10px; font-size: 13px; }
+.card .notice:last-child { margin-bottom: 0; }
+
 @media (forced-colors: active) {
   .swatch, .reach-bits .bit, .svc-dot, .chart-band, .meter-fill, .insight-icon, .verdict-icon { forced-color-adjust: none; }
   .chart-svg:focus-visible { outline-color: Highlight; }

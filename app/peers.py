@@ -120,7 +120,12 @@ _DB_LOCK = threading.Lock()
 
 
 class PeerError(ValueError):
-    """Eingabe ungültig (→ HTTP 422) – kurzer deutscher Text ohne Schlüssel."""
+    """Eingabe ungültig (→ HTTP 422) – kurzer deutscher Text ohne Schlüssel. code: Fehlercode der Antwort
+    (PEER_INVALID, bei einem gesperrten Ziel NETGUARD_BLOCKED)."""
+
+    def __init__(self, message: str = "", code: str = "PEER_INVALID"):
+        super().__init__(message)
+        self.code = code
 
 
 class FetchError(Exception):
@@ -188,7 +193,7 @@ def validate_url(text: Any, env: dict | None = None) -> str:
     scheme, host, _port = notify._origin(url)
     blocked = _blocked(host, env)
     if blocked:
-        raise PeerError(f"Adresse: {blocked}")
+        raise PeerError(f"Adresse: {blocked}", code="NETGUARD_BLOCKED")
     # IP-Adressen lassen sich schon hier prüfen. Namen (zeit.fritz.box, MagicDNS *.ts.net …) prüft die Abfrage
     # nach der Namensauflösung: Zeigt der Name nicht ins eigene Netz, geht der Schlüssel nicht hinaus.
     if scheme == "http" and netguard.literal(host) is not None and not notify.local_host(host):

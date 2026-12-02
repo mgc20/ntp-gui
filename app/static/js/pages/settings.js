@@ -1,5 +1,5 @@
 import { el, rich, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen } from "../ui.js";
+import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen, notice } from "../ui.js";
 import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
 import { route } from "../routes.js";
@@ -651,7 +651,7 @@ export function leaveMessage(uiState) {
 }
 
 export function leave(uiState) {
-  if (uiState?.settings) Object.assign(uiState.settings, { draft: {}, defaults: {}, fieldErrors: {}, pending: 0 });
+  if (uiState?.settings) Object.assign(uiState.settings, { draft: {}, defaults: {}, fieldErrors: {}, pending: 0, saveError: null });
 }
 
 // Diff-Zeile → CSS-Klasse; „−“ statt „-“ für entfernte Zeilen (lesbarer), sonst unverändert.
@@ -760,6 +760,7 @@ export function render(ctx) {
     refreshMeta(key);
   };
   function discard() {
+    st.saveError = null;
     leave(ui);
     closePreview();
     st.refocus = { tab: true };
@@ -780,6 +781,7 @@ export function render(ctx) {
     const { changes, defaults, restart } = payload();
     if (!Object.keys(changes).length && !defaults.length) return;
     if (restart && !confirmHoldover()) return;
+    st.saveError = null;
     try {
       const result = await apiPost("/api/settings", { changes, defaults });
       leave(ui);
@@ -792,9 +794,11 @@ export function render(ctx) {
       ctx.rerender();
     } catch (error) {
       st.fieldErrors = error.fields || {};
-      toast(error.message, "crit");
+      // 1.14: Meldung mit Code, Ursache, „Was tun?“ und Details über dem Reiter statt einer flüchtigen Einblendung.
+      st.saveError = error;
       closePreview();
       ctx.rerender();
+      ctx.afterRender(() => document.querySelector(".settings-save-notice")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     }
   }
 
@@ -1148,6 +1152,9 @@ export function render(ctx) {
   }
   if (!panel.filter(Boolean).length) {
     panel.push(card(t(tabEntry.titleKey), {}, emptyState(st.onlyChanged ? t("settings.only_changed_none") : "Hier gibt es nichts einzustellen.")));
+  }
+  if (st.saveError) {
+    out.push(el("div", { class: "settings-save-notice" }, notice(st.saveError, { title: t("settings.save_failed") })));
   }
   out.push(el("div", { class: "settings-panel", id: `panel-${tab}` }, panel));
 

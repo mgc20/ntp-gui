@@ -84,7 +84,23 @@ function switchControl(label, checked, onChange, help, disabled = false) {
 }
 
 // --- Log -------------------------------------------------------------------------
-function logCard(state) {
+// 1.14: #/system/diagnose?minute=<Unix-Sekunden> (Link „Log dieser Minute“ aus einer Meldung) filtert das Log auf
+// diese Minute (der Server nimmt eine Minute davor und danach dazu). Ungültige Werte werden ignoriert.
+export function minuteFromQuery(query) {
+  let value = null;
+  try { value = new URLSearchParams(String(query || "")).get("minute"); } catch (error) { value = null; }
+  if (!value || !/^\d{9,11}$/.test(value)) return null;
+  const number = Number(value);
+  return number - (number % 60);
+}
+
+function hashQuery() {
+  const hash = (typeof window !== "undefined" && window.location?.hash) || "";
+  const index = hash.indexOf("?");
+  return index < 0 ? "" : hash.slice(index + 1);
+}
+
+function logCard(state, system) {
   const list = el("div", { class: "diag-log", role: "log", tabindex: "0", "aria-label": "Log" });
   const meta = el("span", { class: "toolbar-label", text: "lädt …" });
   let first = true;
@@ -96,6 +112,7 @@ function logCard(state) {
     const params = new URLSearchParams({ lines: String(LOG_LINES) });
     if (state.q) params.set("q", state.q);
     if (state.problems) params.set("level", "warn");
+    if (state.logMinute) params.set("minute", String(state.logMinute));
     try {
       const data = (await getJson(`/api/logs?${params}`)) || {};
       const lines = Array.isArray(data.lines) ? data.lines : [];
@@ -103,7 +120,7 @@ function logCard(state) {
       if (!lines.length) {
         list.replaceChildren(emptyState(data.available === false
           ? "Noch kein Log vorhanden. Es entsteht, sobald der Container mit dem Supervisor läuft (`ntp-gui.log`)."
-          : "Keine passenden Zeilen."));
+          : state.logMinute ? tr("pages.diagnose.minute_empty") : "Keine passenden Zeilen."));
       } else {
         list.replaceChildren(...lines.map((line) => el("div", { class: "diag-log-line", dataset: { level: line.level || "info" } },
           el("span", { class: "diag-log-n", "aria-hidden": "true", text: String(line.n ?? "") }),
@@ -131,7 +148,19 @@ function logCard(state) {
       clearTimeout(debounce);
       debounce = setTimeout(() => { first = true; load(); }, 300);
     } });
+  // Filter auf eine Minute (aus einer Meldung): als Chip mit „✕“ zum Aufheben.
+  const minuteChip = state.logMinute ? el("button", { type: "button", class: "chip diag-minute", "aria-pressed": "true",
+    "aria-label": tr("pages.diagnose.minute_clear"),
+    text: `${tr("pages.diagnose.minute_filter", { time: fmtDateTime(state.logMinute, system ? system() : null) })} ✕`,
+    onclick: () => {
+      state.logMinute = null;
+      minuteChip.remove();
+      try { window.history.replaceState(window.history.state, "", "#/system/diagnose"); } catch (error) { /* egal */ }
+      first = true;
+      load();
+    } }) : null;
   const toolbar = el("div", { class: "toolbar diag-toolbar" },
+    minuteChip,
     el("span", { class: "diag-field" }, search, infoButton("diag_log_filter", "Log filtern")),
     switchControl("nur Warnungen/Fehler", state.problems, (on) => { state.problems = on; first = true; load(); },
       "diag_log_problems"),
@@ -142,7 +171,7 @@ function logCard(state) {
   load();
   every(LOG_REFRESH_MS, list, () => { if (state.auto) load(); });
 
-  return card("Log", { help: "diag_log",
+  return card("Log", { help: "diag_log", id: "diag-log",
     sub: "Ausgaben aller Dienste, neueste unten. Farbig: gelb = Warnung, rot = Fehler." },
   toolbar,
   el("div", { class: "diag-legend" },
@@ -494,6 +523,12 @@ export function render(ctx) {
   clearTimers();
   const state = uiState(ctx);
   const system = () => ctx.status?.system || null;
+  const minute = minuteFromQuery(hashQuery());
+  if (minute && minute !== state.minuteSeen) {
+    state.minuteSeen = minute;
+    state.logMinute = minute;
+    if (ctx.afterRender) ctx.afterRender(() => document.getElementById("diag-log")?.scrollIntoView({ block: "start" }));
+  }
   return [
     // Eine Zeile: wofür die Seite ist und dass nichts hochgeladen wird; der Rest im ⓘ.
     card("Diagnose", { help: "diag_page", class: "explain" },
@@ -505,7 +540,7 @@ export function render(ctx) {
       el("a", { href: "#/clients?s=fehlersuche", text: tr("pages.diagnose.troubleshoot_link") }), " · ",
       // Statt eines ⓘ direkt am Link (dessen Tippfläche überdeckte den Link): Verweis auf den Hilfe-Eintrag.
       el("a", { href: helpHref("troubleshoot"), text: tr("help.more") }))),
-    logCard(state),
+    logCard(state, system),
     eventsCard(state, system),
     bundleCard(state),
     recordingCard(state, ctx.readonly, system),

@@ -120,7 +120,8 @@ function data(key, url, ttlSeconds) {
       render({ background: true });
     }).catch((error) => {
       const known = record.error;
-      Object.assign(record, { pending: false, time: Date.now(), error: { status: error.status || 0, message: error.message } });
+      Object.assign(record, { pending: false, time: Date.now(), error: { status: error.status || 0, message: error.message,
+        code: error.code, method: error.method, endpoint: error.endpoint, time: error.time } });
       // Nur neu zeichnen, wenn der Fehler neu ist – sonst hinge die Seite in einer Schleife.
       if (!known || known.status !== record.error.status) render({ background: true });
     });

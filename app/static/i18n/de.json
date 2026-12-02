@@ -248,7 +248,8 @@
       "scope_clock": "nur On-Air-Signal der Uhr",
       "scope_summary": "nur Kurzzustand (eigene Instanzen)",
       "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts."
-    }
+    },
+    "save_failed": "Einstellungen nicht gespeichert"
   },
   "help": {
     "german_only": "Die Erklärungen auf dieser Seite gibt es vorerst nur auf Deutsch. Übersetzungen sind willkommen – siehe CONTRIBUTING.md.",
@@ -387,7 +388,10 @@
       "intro": "Log, Ereignisse und Diagnosepaket für die Fehlersuche – nichts davon wird automatisch hochgeladen.",
       "privacy": "Mit Datenschutzfilter.",
       "troubleshoot_hint": "Ein einzelnes Gerät bekommt keine Zeit?",
-      "troubleshoot_link": "Clients → Mein Gerät bekommt keine Zeit"
+      "troubleshoot_link": "Clients → Mein Gerät bekommt keine Zeit",
+      "minute_filter": "Nur um {time}",
+      "minute_clear": "Filter auf die Minute aufheben",
+      "minute_empty": "Keine Zeilen in dieser Minute (eine Minute davor und danach eingeschlossen)."
     },
     "more": "Mehr dazu",
     "timeline": {
@@ -592,7 +596,6 @@
       "empty_link": "Schlüssel mit Recht „summary“ anlegen →",
       "add": "+ Instanz",
       "loading": "Wird geladen …",
-      "load_failed": "Konnte die eigenen Instanzen nicht laden ({error}).",
       "readonly": "WEB_READONLY=true ist gesetzt – Einträge lassen sich nur ansehen.",
       "pending": "wird abgefragt …",
       "unreachable": "nicht erreichbar",
@@ -657,7 +660,8 @@
       "alias_title": "Pseudonym dieser Instanz in Ereignissen, Benachrichtigungen und /metrics",
       "spark_label": "Verlauf der Abweichung zu mir über 24 h, Toleranzband {tol}",
       "spark_foot": "Verlauf seit dem Start, höchstens 24 h · Band = Toleranz {tol}",
-      "spark_empty": "Verlauf erscheint ab der zweiten Messung · Toleranz {tol}"
+      "spark_empty": "Verlauf erscheint ab der zweiten Messung · Toleranz {tol}",
+      "load_failed_title": "Eigene Instanzen nicht geladen"
     }
   },
   "setup": {
@@ -1279,5 +1283,121 @@
     "open_down": "Zurückspielen – so geht’s →",
     "backups": "Sicherungen",
     "close": "Hinweis zum Versionswechsel schließen"
+  },
+  "notice": {
+    "title": "Fehler",
+    "cause": "Etwas ist schiefgegangen.",
+    "what": "Was tun?",
+    "copy": "Details kopieren",
+    "copied": "Details kopiert (ohne Adressen und Namen)",
+    "copy_failed": "Kopieren nicht möglich – bitte erneut versuchen",
+    "log": "Log dieser Minute",
+    "codes": {
+      "chrony_unreachable": {
+        "title": "chronyd antwortet nicht",
+        "cause": "Der Zeitdienst chronyd ist nicht erreichbar – er läuft nicht oder startet gerade neu."
+      },
+      "chrony_timeout": {
+        "title": "chronyd antwortet zu langsam",
+        "cause": "chronyd hat nicht rechtzeitig geantwortet – der Rechner ist überlastet oder chronyd hängt."
+      },
+      "chrony_unsupported": {
+        "title": "chronyd kennt die Abfrage nicht",
+        "cause": "Die laufende chronyd-Version unterstützt eine Abfrage dieser Anzeige nicht."
+      },
+      "chrony_failed": {
+        "title": "chronyd-Abfrage gescheitert",
+        "cause": "chronyc ist mit einem unerwarteten Fehler gescheitert."
+      },
+      "csrf": {
+        "title": "Anfrage abgelehnt",
+        "cause": "Der Server hat die Änderung abgelehnt, weil sie nicht als Anfrage aus dem Dashboard erkennbar war."
+      },
+      "auth": {
+        "title": "Anmeldung nötig",
+        "cause": "Die Anmeldung fehlt oder stimmt nicht."
+      },
+      "auth_setup_required": {
+        "title": "Zugang einrichten",
+        "cause": "Ein Zugang ist verlangt, aber noch keiner eingerichtet."
+      },
+      "forbidden_scope": {
+        "title": "Fehlendes Recht",
+        "cause": "Der API-Schlüssel hat nicht das Recht für diese Aktion."
+      },
+      "forbidden": {
+        "title": "Nicht erlaubt",
+        "cause": "Der Server hat die Anfrage abgelehnt."
+      },
+      "host_not_allowed": {
+        "title": "Unbekannter Host-Name",
+        "cause": "Ohne Passwort antwortet das Dashboard nur bekannten Namen."
+      },
+      "readonly": {
+        "title": "Nur ansehen",
+        "cause": "WEB_READONLY ist gesetzt – Änderungen sind gesperrt."
+      },
+      "netguard_blocked": {
+        "title": "Ziel gesperrt",
+        "cause": "Die Adresse zeigt auf ein gesperrtes Ziel."
+      },
+      "peer_invalid": {
+        "title": "Eintrag ungültig",
+        "cause": "Eine Angabe zur Instanz passt nicht."
+      },
+      "validation": {
+        "title": "Nicht gespeichert",
+        "cause": "Ein Wert ist ungültig – die bisherigen Werte gelten weiter."
+      },
+      "not_found": {
+        "title": "Nicht gefunden",
+        "cause": "Den Eintrag gibt es nicht (mehr)."
+      },
+      "conflict": {
+        "title": "Geht gerade nicht",
+        "cause": "Die Aktion passt nicht zum aktuellen Zustand."
+      },
+      "rate_limited": {
+        "title": "Zu viele Anfragen",
+        "cause": "Der Server bremst kurz – bitte etwas warten."
+      },
+      "internal": {
+        "title": "Interner Fehler",
+        "cause": "Im Server ist etwas Unerwartetes passiert; Einzelheiten stehen im Log."
+      },
+      "unavailable": {
+        "title": "Gerade nicht verfügbar",
+        "cause": "Der Server kann die Anfrage gerade nicht beantworten."
+      },
+      "timeout": {
+        "title": "Keine Antwort vom Server",
+        "cause": "Der Server hat nicht rechtzeitig geantwortet."
+      },
+      "network": {
+        "title": "Server nicht erreicht",
+        "cause": "Der Browser hat keine Verbindung zum Server bekommen."
+      },
+      "unexpected_response": {
+        "title": "Unerwartete Antwort",
+        "cause": "Statt gültiger Daten kam etwas anderes zurück – steht ein Proxy oder eine Anmeldeseite davor?"
+      },
+      "method_not_allowed": {
+        "title": "Nicht möglich",
+        "cause": "Diese Aktion gibt es an dieser Stelle nicht."
+      },
+      "not_implemented": {
+        "title": "Nicht unterstützt",
+        "cause": "Der Server unterstützt diese Art der Anfrage nicht."
+      },
+      "settings_unreadable": {
+        "title": "Einstellungen nicht lesbar",
+        "cause": "Die gespeicherten Einstellungen lassen sich nicht lesen."
+      },
+      "too_large": {
+        "title": "Anfrage zu groß",
+        "cause": "Die Anfrage ist größer, als der Server annimmt."
+      }
+    },
+    "load_failed": "{what} nicht geladen"
   }
 }

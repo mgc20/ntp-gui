@@ -1585,7 +1585,20 @@ Die Seite **Diagnose** bündelt alles, was du für die Fehlersuche brauchst – 
 (ab 2 MB wird sie zu `ntp-gui.log.1`; `docker logs` bekommt weiter alles). Die Seite zeigt die
 letzten Zeilen, filtert nach Text und nach *nur Warnungen* / *nur Fehler*. Das Log bleibt auf
 dem Server und wird darum nicht gefiltert. Abschalten lässt sich die Kopie mit
-`NTPGUI_LOGTEE=0`.
+`NTPGUI_LOGTEE=0`. Seit 1.14 trägt jede Zeile in der Datei vorn einen Zeitstempel `@<Unix-Sekunden>`
+(`docker logs` bleibt unverändert; Seite und Diagnosepaket nehmen ihn wieder ab) – damit zeigt der Link
+**Log dieser Minute** aus einer Fehlermeldung nur die Zeilen von einer Minute davor bis einer danach
+(`#/system/diagnose?minute=…`, für Skripte `GET /api/v1/logs?minute=<Unix-Sekunden>`). Jede Fehlerantwort der
+API steht dort als Zeile `[web] Fehler <CODE> (HTTP <Status>) bei <Methode> <Pfad>` – ohne Absender, ohne
+Abfrageteil, Adressen im Pfad als „…“, höchstens 20 je Minute.
+
+**Fehlermeldungen (ab 1.14).** Geht etwas schief, zeigt das Dashboard statt einer flüchtigen Einblendung eine
+**Meldung**: Titel, die Ursache in einem Satz (der Rest im ⓘ), **Was tun?** (Eintrag im Hilfe-Thema
+„Fehlermeldungen“), **Details kopieren** und **Log dieser Minute**. Kopiert werden nur Code, HTTP-Status, Zeit (UTC,
+auf die Minute), Endpunkt und Seite – keine Meldungstexte, Adressen oder Rechnernamen (Pfadteile wie eine
+Client-Adresse werden zu „…“), so lässt sich das gefahrlos weitergeben. Zuerst umgestellt: Uhrqualität und
+Zeitquellen (z. B. „chronyd antwortet nicht“ mit `CHRONY_UNREACHABLE` oder `CHRONY_TIMEOUT`), Einstellungen
+speichern und Instanzen; die übrigen Seiten folgen. Die Codes stehen unter [Fehlercodes](#fehlercodes).
 
 **Ereignisprotokoll.** Was passiert ist, in einer Zeitleiste: Neustarts und Ausfälle von
 Diensten, angewendete Einstellungen (nur die Namen der Felder, nie die Werte), Wechsel der
@@ -2369,6 +2382,32 @@ Jeder Pfad oben ist dort ohne `/api` erreichbar (`/api/v1/status`, `/api/v1/hist
 `/api/v1/events` …). Innerhalb von 1.x ändern sich diese Pfade und ihre Felder nicht
 inkompatibel. `GET /api/v1` liefert die Liste aller Endpunkte samt Methode, Beschreibung und
 nötigem Recht. Die bisherigen `/api/…`-Pfade funktionieren weiter.
+
+### Fehlercodes
+
+Jede JSON-Fehlerantwort (Status ab 400) hat neben `error` (Klartext, deutsch, kann sich ändern) ein Feld **`code`**
+– stabil, für Skripte. Je nach Fall kommen `fields` (ungültige Einstellungen), `scope_required` oder `retry_after`
+dazu. `GET /api/v1` listet alle Codes unter `errors.codes`; innerhalb von v1 kommen höchstens neue hinzu.
+
+```json
+{"error": "Anfrage abgelehnt (nur aus dem Dashboard heraus)", "code": "CSRF"}
+```
+
+| Code | Bedeutung |
+|---|---|
+| `VALIDATION` | Eingabe ungültig (400/422) |
+| `PEER_INVALID` | Eintrag einer eigenen Instanz ungültig (422) |
+| `NETGUARD_BLOCKED` | Ziel gesperrt: Link-local, Metadaten-Dienst, Loopback ohne `OUTBOUND_TARGETS=loopback` (422) |
+| `AUTH` | Anmeldung fehlt/falsch, Schlüssel ungültig, bisheriges Passwort falsch (401/403) |
+| `FORBIDDEN_SCOPE` | Schlüssel ohne das nötige Recht (403, mit `scope_required`) |
+| `CSRF` | Anfrage nicht aus dem Dashboard: `X-NTP-GUI`, `Content-Type` oder `Origin` passen nicht (403) |
+| `HOST_NOT_ALLOWED` | unbekannter Host-Name ohne Passwort (403) |
+| `READONLY` | `WEB_READONLY=true` (403) |
+| `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `TOO_LARGE`, `RATE_LIMITED` | 404, 405, 409, 413, 429 |
+| `INTERNAL`, `NOT_IMPLEMENTED`, `UNAVAILABLE`, `AUTH_SETUP_REQUIRED`, `SETTINGS_UNREADABLE` | 500, 501, 503 |
+| `CHRONY_TIMEOUT`, `CHRONY_UNREACHABLE`, `CHRONY_UNSUPPORTED`, `CHRONY_FAILED` | chronyd antwortet zu langsam, gar nicht, kennt den Befehl nicht, sonstiger Fehler – auch in `GET /api/v1/status` unter `chrony_error.code`, solange chronyd nicht antwortet |
+
+Unbekannte Pfade unter `/api` antworten jetzt mit JSON (`NOT_FOUND`) statt mit Text.
 
 ### API-Schlüssel
 

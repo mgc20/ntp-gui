@@ -248,7 +248,8 @@
       "scope_clock": "clock on-air signal only",
       "scope_summary": "summary only (own instances)",
       "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything."
-    }
+    },
+    "save_failed": "Settings not saved"
   },
   "help": {
     "german_only": "The explanations on this page are only available in German for now. Translations are welcome – see CONTRIBUTING.md.",
@@ -387,7 +388,10 @@
       "intro": "Log, events and diagnostic bundle for troubleshooting – nothing is uploaded automatically.",
       "privacy": "With privacy filter.",
       "troubleshoot_hint": "A single device gets no time?",
-      "troubleshoot_link": "Clients → My device gets no time"
+      "troubleshoot_link": "Clients → My device gets no time",
+      "minute_filter": "Only around {time}",
+      "minute_clear": "Remove the minute filter",
+      "minute_empty": "No lines in this minute (one minute before and after included)."
     },
     "more": "More",
     "timeline": {
@@ -592,7 +596,6 @@
       "empty_link": "Create a key with scope “summary” →",
       "add": "+ Instance",
       "loading": "Loading …",
-      "load_failed": "Could not load your own instances ({error}).",
       "readonly": "WEB_READONLY=true is set – entries are read-only.",
       "pending": "querying …",
       "unreachable": "unreachable",
@@ -657,7 +660,8 @@
       "alias_title": "Pseudonym of this instance in events, notifications and /metrics",
       "spark_label": "Offset relative to this server over 24 h, tolerance band {tol}",
       "spark_foot": "History since start, at most 24 h · band = tolerance {tol}",
-      "spark_empty": "The history appears from the second measurement · tolerance {tol}"
+      "spark_empty": "The history appears from the second measurement · tolerance {tol}",
+      "load_failed_title": "Own instances not loaded"
     }
   },
   "setup": {
@@ -1279,5 +1283,121 @@
     "open_down": "How to restore →",
     "backups": "Backups",
     "close": "Close the version change note"
+  },
+  "notice": {
+    "title": "Error",
+    "cause": "Something went wrong.",
+    "what": "What to do?",
+    "copy": "Copy details",
+    "copied": "Details copied (without addresses and names)",
+    "copy_failed": "Copying not possible – please try again",
+    "log": "Log of this minute",
+    "codes": {
+      "chrony_unreachable": {
+        "title": "chronyd is not responding",
+        "cause": "The time service chronyd cannot be reached – it is not running or is restarting."
+      },
+      "chrony_timeout": {
+        "title": "chronyd is responding too slowly",
+        "cause": "chronyd did not answer in time – the host is overloaded or chronyd hangs."
+      },
+      "chrony_unsupported": {
+        "title": "chronyd does not know the query",
+        "cause": "The running chronyd version does not support a query this view needs."
+      },
+      "chrony_failed": {
+        "title": "chronyd query failed",
+        "cause": "chronyc failed with an unexpected error."
+      },
+      "csrf": {
+        "title": "Request rejected",
+        "cause": "The server rejected the change because it was not recognisable as a request from the dashboard."
+      },
+      "auth": {
+        "title": "Login required",
+        "cause": "The login is missing or wrong."
+      },
+      "auth_setup_required": {
+        "title": "Set up access",
+        "cause": "Access is required, but none has been set up yet."
+      },
+      "forbidden_scope": {
+        "title": "Missing permission",
+        "cause": "The API key does not have the permission for this action."
+      },
+      "forbidden": {
+        "title": "Not allowed",
+        "cause": "The server rejected the request."
+      },
+      "host_not_allowed": {
+        "title": "Unknown host name",
+        "cause": "Without a password the dashboard only answers known names."
+      },
+      "readonly": {
+        "title": "View only",
+        "cause": "WEB_READONLY is set – changes are locked."
+      },
+      "netguard_blocked": {
+        "title": "Target blocked",
+        "cause": "The address points to a blocked target."
+      },
+      "peer_invalid": {
+        "title": "Invalid entry",
+        "cause": "A detail of the instance does not fit."
+      },
+      "validation": {
+        "title": "Not saved",
+        "cause": "A value is invalid – the previous values still apply."
+      },
+      "not_found": {
+        "title": "Not found",
+        "cause": "The entry does not exist (any more)."
+      },
+      "conflict": {
+        "title": "Not possible right now",
+        "cause": "The action does not fit the current state."
+      },
+      "rate_limited": {
+        "title": "Too many requests",
+        "cause": "The server is throttling briefly – please wait a moment."
+      },
+      "internal": {
+        "title": "Internal error",
+        "cause": "Something unexpected happened in the server; details are in the log."
+      },
+      "unavailable": {
+        "title": "Currently unavailable",
+        "cause": "The server cannot answer the request right now."
+      },
+      "timeout": {
+        "title": "No answer from the server",
+        "cause": "The server did not answer in time."
+      },
+      "network": {
+        "title": "Server not reached",
+        "cause": "The browser could not connect to the server."
+      },
+      "unexpected_response": {
+        "title": "Unexpected response",
+        "cause": "Something other than valid data came back – is there a proxy or login page in front?"
+      },
+      "method_not_allowed": {
+        "title": "Not possible",
+        "cause": "This action does not exist here."
+      },
+      "not_implemented": {
+        "title": "Not supported",
+        "cause": "The server does not support this kind of request."
+      },
+      "settings_unreadable": {
+        "title": "Settings not readable",
+        "cause": "The stored settings cannot be read."
+      },
+      "too_large": {
+        "title": "Request too large",
+        "cause": "The request is larger than the server accepts."
+      }
+    },
+    "load_failed": "{what} not loaded"
   }
 }

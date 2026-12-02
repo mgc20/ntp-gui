@@ -13,7 +13,7 @@ export const HELP_SECTIONS = [
   { title: "GPS und PTP", topics: ["gps", "gps-empfang", "gps-kalibrierung", "ptp"] },
   { title: "Geräte im Netz", topics: ["clients", "client-uhren", "dns"] },
   { title: "Uhr und Hardware", topics: ["uhrqualitaet", "hardware"] },
-  { title: "Betrieb und Wartung", topics: ["betrieb", "benachrichtigungen", "diagnose", "api", "sicherung", "update", "web"] },
+  { title: "Betrieb und Wartung", topics: ["betrieb", "benachrichtigungen", "diagnose", "fehlermeldungen", "api", "sicherung", "update", "web"] },
 ];
 
 const BY_ID = new Map(HELP_GROUPS.map((group) => [group.id, group]));

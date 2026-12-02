@@ -382,7 +382,12 @@ class SavedState:
 
 
 class NotifyError(ValueError):
-    """Eingabe für einen Kanal ist ungültig (→ HTTP 422 mit deutscher Meldung)."""
+    """Eingabe für einen Kanal ist ungültig (→ HTTP 422 mit deutscher Meldung). code: Fehlercode der Antwort
+    (apiv1.ERROR_CODES), None = VALIDATION."""
+
+    def __init__(self, message: str = "", code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 # ---------------------------------------------------------------------------
@@ -538,7 +543,7 @@ def validate(data: dict, existing: dict | None = None) -> dict:
                           "Benutzer/Passwort in der Adresse (dafür gibt es das Token-Feld)")
     blocked = _blocked_literal(url)
     if blocked:
-        raise NotifyError(f"Adresse: {blocked}")
+        raise NotifyError(f"Adresse: {blocked}", code="NETGUARD_BLOCKED")
     topic = str(data.get("topic", base.get("topic", "")) or "").strip()
     if kind in ("ntfy", "gotify", "apprise"):
         parts = urllib.parse.urlsplit(url)

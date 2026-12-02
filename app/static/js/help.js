@@ -11,6 +11,7 @@ import { HELP_GNSS, HELP_GROUP_GNSS } from "./help-gnss.js";
 import { HELP_WEB, HELP_GROUP_WEB } from "./help-web.js";
 import { HELP_BACKUP, HELP_GROUP_BACKUP } from "./help-backup.js";
 import { HELP_BETRIEB, HELP_GROUP_BETRIEB } from "./help-betrieb.js";
+import { HELP_FEHLER, HELP_GROUP_FEHLER } from "./help-fehler.js";
 
 // Alle Erklärungen an einer Stelle. Die ⓘ-Knöpfe im Dashboard und die
 // Hilfeseite nutzen dieselben Texte. **fett** und `code` werden formatiert.
@@ -1143,6 +1144,7 @@ export const HELP_GROUPS = [
   HELP_GROUP_UPDATE,
   HELP_GROUP_WEB,
   HELP_GROUP_DIAGNOSE,
+  HELP_GROUP_FEHLER,
   HELP_GROUP_HARDWARE,
 ];
 
@@ -1159,3 +1161,4 @@ Object.assign(HELP, HELP_GNSS);
 Object.assign(HELP, HELP_WEB);
 Object.assign(HELP, HELP_BACKUP);
 Object.assign(HELP, HELP_BETRIEB);
+Object.assign(HELP, HELP_FEHLER);

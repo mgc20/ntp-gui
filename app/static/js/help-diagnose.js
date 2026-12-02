@@ -13,7 +13,9 @@ export const HELP_DIAGNOSE = {
     text: "Die Ausgaben von Supervisor, chronyd, gpsd, phc2sys und Dashboard – dasselbe wie `docker logs`, "
       + "zusätzlich in `/run/ntp-gui/ntp-gui.log` gespeichert (höchstens 2 MB plus eine ältere Datei). "
       + "Das Kürzel in eckigen Klammern sagt, wer schreibt: `[chrony]`, `[gps]`, `[ptp]`, `[main]` "
-      + "(Supervisor), `[web]` (Dashboard). Nach einem Neustart des Containers beginnt das Log neu.",
+      + "(Supervisor), `[web]` (Dashboard). Nach einem Neustart des Containers beginnt das Log neu. Kommst du über "
+      + "**Log dieser Minute** aus einer Fehlermeldung hierher, zeigt das Log nur die Zeilen von einer Minute davor bis "
+      + "einer danach (Chip über dem Filter, ✕ hebt ihn auf); Fehlerantworten stehen dort als `[web] Fehler <CODE> …`.",
   },
   diag_log_filter: {
     title: "Log filtern",

@@ -1,6 +1,6 @@
 import { t as tr } from "../i18n.js";
 import { el, fmtSeconds, fmtDuration, fmtLogInterval, fmtNumber, fmtDate, isNum, rich } from "../util.js";
-import { card, kv, badge, infoButton, reachRegister, rangeButtons, rangePicker, emptyState, chartCard, loadingOr } from "../ui.js";
+import { card, kv, badge, infoButton, reachRegister, rangeButtons, rangePicker, emptyState, chartCard, loadingNotice, notice, chronyFailure } from "../ui.js";
 import { lineChart } from "../charts.js";
 import { SELECT_STATE_HELP, SELECT_STATE_SHORT } from "../help.js";
 import { axisSeconds } from "./overview.js";
@@ -256,7 +256,7 @@ function reportCard(ctx) {
     onChange: (seconds) => { ui.reportDays = Math.round(seconds / 86400); ctx.rerender(); } });
   const options = { help: "source_report", actions: picker, sub: tr("pages.sources.report.sub") };
   const title = tr("pages.sources.report.title");
-  if (!report) return card(title, options, loadingOr(ctx, `sources-report-${days}`, url, tr("pages.sources.report.what")));
+  if (!report) return card(title, options, loadingNotice(ctx, `sources-report-${days}`, url, tr("pages.sources.report.what")));
   if (report.status !== "ok") return card(title, options, emptyState(tr("pages.sources.report.empty")));
   const head = [
     [tr("pages.sources.report.col.source"), "hostname_vs_ip"], [tr("pages.sources.report.col.grade"), "report_grade"],
@@ -277,6 +277,8 @@ function reportCard(ctx) {
 export function render(ctx) {
   const { status, history } = ctx;
   const sources = status.sources || [];
+  // 1.14: chronyd antwortet nicht → Meldung mit Code statt „Keine Zeitquellen konfiguriert“.
+  const down = chronyFailure(status, ctx.uiState);
   const expanded = ctx.uiState.expandedSources || (ctx.uiState.expandedSources = new Set());
 
   const rows = [];
@@ -347,7 +349,8 @@ export function render(ctx) {
   });
 
   return [
-    card("Zeitquellen", { help: "source_type", sub: "Klick auf eine Zeile zeigt alles, was chrony über die Quelle weiß." }, table),
+    card("Zeitquellen", { help: "source_type", sub: "Klick auf eine Zeile zeigt alles, was chrony über die Quelle weiß." },
+      down ? notice(down) : null, down && !rows.length ? null : table),
     ntsServerCard(status.nts_server),
     reportCard(ctx),
     offsetCard,

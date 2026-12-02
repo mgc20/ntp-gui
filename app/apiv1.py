@@ -31,6 +31,57 @@ from typing import Any
 PREFIX = "/api/v1"
 VERSION = "1"
 
+# --- Fehlercodes (1.14) -------------------------------------------------------------------------------------
+# Jede JSON-Fehlerantwort (Status ab 400) hat neben „error“ (deutscher Klartext) ein Feld „code“: stabil, in
+# Großbuchstaben, für Skripte und für die Meldung im Dashboard (Titel, Ursache, „Was tun?“). Innerhalb von v1
+# kommen höchstens neue Codes hinzu.
+ERROR_CODES: dict[str, str] = {
+    "VALIDATION": "Eingabe ungültig (400/422); bei Einstellungen nennt „fields“ die betroffenen Felder.",
+    "PEER_INVALID": "Eintrag einer eigenen Instanz ungültig (422): Name, Adresse, Schlüssel oder Toleranz.",
+    "NETGUARD_BLOCKED": "Ziel gesperrt (422): Link-local, Metadaten-Dienst, Loopback oder ein Netz, das "
+                        "OUTBOUND_TARGETS nicht erlaubt.",
+    "AUTH": "Anmeldung fehlt oder stimmt nicht (401), bzw. das bisherige Passwort stimmt nicht (403).",
+    "AUTH_SETUP_REQUIRED": "Zugang verlangt, aber keiner eingerichtet (503, WEB_REQUIRE_AUTH).",
+    "SETTINGS_UNREADABLE": "Die Einstellungen sind nicht lesbar (503).",
+    "FORBIDDEN_SCOPE": "Der API-Schlüssel hat nicht das nötige Recht (403); „scope_required“ nennt es.",
+    "CSRF": "Anfrage abgelehnt, weil sie nicht aus dem Dashboard kam (403): Kopf X-NTP-GUI, Content-Type "
+            "application/json oder Origin passen nicht.",
+    "HOST_NOT_ALLOWED": "Unbekannter Host-Name ohne Anmeldung (403, Schutz vor DNS-Rebinding).",
+    "READONLY": "WEB_READONLY=true ist gesetzt – Änderungen sind gesperrt (403).",
+    "FORBIDDEN": "Sonstige Ablehnung (403).",
+    "NOT_FOUND": "Unbekannter Pfad oder Eintrag (404).",
+    "METHOD_NOT_ALLOWED": "Methode hier nicht möglich (405).",
+    "CONFLICT": "Geht im aktuellen Zustand nicht (409), z. B. ein laufender Test oder eine veraltete Vorschau.",
+    "TOO_LARGE": "Anfrage zu groß (413).",
+    "RATE_LIMITED": "Zu viele Anfragen (429); „retry_after“ bzw. der Kopf Retry-After nennt die Wartezeit.",
+    "INTERNAL": "Interner Fehler (500); Einzelheiten stehen nur im Log.",
+    "NOT_IMPLEMENTED": "Nicht unterstützt (501), z. B. Transfer-Encoding.",
+    "UNAVAILABLE": "Gerade nicht verfügbar (503).",
+    "CHRONY_TIMEOUT": "chronyd hat nicht rechtzeitig geantwortet (überlastet oder hängt).",
+    "CHRONY_UNREACHABLE": "chronyd ist nicht erreichbar (läuft nicht oder Befehlskanal zu).",
+    "CHRONY_UNSUPPORTED": "Diese chronyd-Version kennt den Befehl nicht.",
+    "CHRONY_FAILED": "chronyc ist mit einem anderen Fehler gescheitert.",
+}
+
+# Standardcode je HTTP-Status, wenn die Stelle keinen eigenen nennt.
+STATUS_CODES: dict[int, str] = {
+    400: "VALIDATION", 401: "AUTH", 403: "FORBIDDEN", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED",
+    409: "CONFLICT", 413: "TOO_LARGE", 422: "VALIDATION", 429: "RATE_LIMITED", 500: "INTERNAL",
+    501: "NOT_IMPLEMENTED", 503: "UNAVAILABLE",
+}
+
+
+def error_code(status: int, code: str | None = None) -> str:
+    """Code einer Fehlerantwort: der genannte (wenn bekannt), sonst der Standard zum Status."""
+    if code in ERROR_CODES:
+        return str(code)
+    try:
+        status = int(status)
+    except (TypeError, ValueError):
+        status = 500
+    return STATUS_CODES.get(status, "INTERNAL" if status >= 500 else "VALIDATION")
+
+
 # (Methode, v1-Pfad, bisheriger Pfad oder None = nur v1, Recht, Beschreibung, Antwortschlüssel)
 ENDPOINTS: list[dict[str, Any]] = []
 
@@ -54,8 +105,8 @@ endpoint("GET", "/status", "/api/status", "read",
          "Gesamtzustand: Systemuhr, Quellen, Clients, GPS, PTP, Dienste und Hinweise – "
          "dieselben Daten wie die Übersicht im Dashboard.",
          ["system", "tracking", "sources", "activity", "serverstats", "clients", "client_count",
-          "ptp", "gps", "gps_summary", "nts_server", "services", "chrony_running", "update", "heartbeat",
-          "config", "ui", "insights"])
+          "ptp", "gps", "gps_summary", "nts_server", "services", "chrony_running", "chrony_error", "update",
+          "heartbeat", "config", "ui", "insights"])
 endpoint("GET", "/history", "/api/history", "read",
          "Verlauf der Messwerte für Diagramme, auf höchstens „points“ Punkte verdichtet.",
          ["samples", "interval"],
@@ -267,6 +318,11 @@ def describe() -> dict:
         },
         "stability": "Innerhalb von v1 kommen höchstens neue Felder hinzu; nichts wird "
                      "umbenannt oder entfernt.",
+        "errors": {
+            "format": "Fehlerantworten (Status ab 400) sind JSON mit „error“ (Klartext, deutsch) und „code“ "
+                      "(stabil, für Skripte); je nach Fall dazu „fields“, „scope_required“ oder „retry_after“.",
+            "codes": dict(ERROR_CODES),
+        },
         "endpoints": [{"method": e["method"], "path": PREFIX + e["path"], "scope": e["scope"],
                        "description": e["description"], "response_keys": list(e["response_keys"]),
                        "query": dict(e["query"])}

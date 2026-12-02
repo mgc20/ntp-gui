@@ -226,3 +226,14 @@ erfundene chronyc kennt sie mit `NTPGUI_FAKE_CHRONYC_POOL=1`) und startet dazu e
 etwa +5 ms, Pool-Kopfzeile, Umschalter auf 30 Tage, den Hinweis „… liegt systematisch daneben“ in der Übersicht, den
 Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen Schlüssel mit Recht `summary`, `400` für
 `days=8`, keine Konsolenfehler, CSP-Verletzungen oder Überbreite. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
+## Meldung (meldung.sh)
+
+`tests/ui/meldung.sh [Port]` (Standard 19940) startet einen Testserver mit erfundenem chronyc und Zustandsdatei; seine
+Ausgabe läuft wie im Container durch `logtee.py` (gestempelte Zeilen in `ntp-gui.log`). `meldung.js` prüft bei 1440 und
+390 px: chronyd-Ausfall (Zustand „crit“) → Meldung `CHRONY_UNREACHABLE` auf Uhrqualität und Zeitquellen; Einstellungen
+speichern, wobei die Anfrage unterwegs den Kopf `X-NTP-GUI` verliert → `403` mit Meldung `CSRF`; Instanzen mit
+`169.254.169.254` → `NETGUARD_BLOCKED`. Je Meldung: Titel und Ursache, „Was tun?“ führt auf einen existierenden
+Eintrag der Hilfe, „Details kopieren“ legt Code, Zeit und Endpunkt ohne IPv4-/IPv6-Muster und Namen in die
+Zwischenablage, „Log dieser Minute“ zeigt den Filter-Chip und die Zeile `[web] Fehler CSRF (HTTP 403) …`. Dazu keine
+Konsolenfehler, CSP-Verletzungen oder Überbreite. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
