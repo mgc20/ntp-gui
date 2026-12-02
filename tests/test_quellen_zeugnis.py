@@ -1,7 +1,7 @@
 """Quellen-Zeugnis (1.14): Auswertung je Quelle über 7/30 Tage, Hinweise, API und Dashboard-Bausteine.
 
 * history: Zähler je Quelle im 5-Minuten-Punkt (SOURCE_COUNTS), source_buckets aus SQLite und im Speicher gleich.
-* sourcereport: Erreichbarkeit, Anteile, Versatz gegen den Median der übrigen Netzquellen, IQR, Lücken, Note,
+* sourcereport: Erreichbarkeit, Anteile, Versatz gegen den Median aller Netzquellen, IQR, Lücken, Note,
   Pool-Gruppen, Zwischenspeicher (stündlich), Leerzustand „noch keine Daten, erste Auswertung nach 1 h“.
 * Abnahme: Replay mit einer um +5 ms verstellten Quelle – das Zeugnis markiert sie und ein Hinweis erscheint.
 * insights: hoher Falseticker-Anteil, systematischer Versatz, geringe Erreichbarkeit, nur eine Netzquelle.
@@ -204,8 +204,77 @@ class ComputeTest(unittest.TestCase):
         self.assertEqual(len(single), 1)
         self.assertEqual(single[0]["title"], "Nur eine Netzquelle: keine Mehrheitsentscheidung möglich")
         gps = next(s for s in report["sources"] if s["name"] == "GPS")
-        self.assertAlmostEqual(gps["offset_median_s"], 0.03)   # Referenzuhr gegen das Netz
+        self.assertIsNone(gps["offset_median_s"])   # gegen eine einzelne Netzquelle wird nicht verglichen
         self.assertFalse(any(h["key"].endswith(":GPS") for h in hints))  # Hinweise nur für Netzquellen
+
+    def test_three_net_sources_one_shifted(self):
+        """Genau drei Netzquellen, eine um +5 ms verstellt: nur sie wird markiert, die beiden guten nicht."""
+        samples = [point(NOW - 86400 + i * 60, {"a": net(0.0001, "*"), "b": net(-0.0001),
+                                                 "X": net(0.005, "x")}) for i in range(1440)]
+        report = report_from(samples)
+        src = {s["name"]: s for s in report["sources"]}
+        self.assertAlmostEqual(src["X"]["offset_median_s"], 0.0049, delta=1e-4)
+        self.assertIn("offset", src["X"]["flags"])
+        for name in ("a", "b"):
+            self.assertLessEqual(src[name]["grade"], 2, src[name])
+            self.assertNotIn("offset", src[name]["flags"])
+            self.assertLessEqual(abs(src[name]["offset_median_s"]), 0.00025)
+        keys = {h["key"] for h in insights.source_report_insights(report)}
+        self.assertEqual(keys, {"report_offset:X", "report_falseticker:X"})
+
+    def test_refclock_against_single_net_source(self):
+        """GPS und eine Netzquelle mit asymmetrischem Weg: kein Versatz, keine schlechtere Note für das GPS."""
+        samples = [point(NOW - 86400 + i * 60, {"a": net(0.003), "GPS": {"o": 1e-6, "s": "*", "k": "#"}})
+                   for i in range(1440)]
+        src = {s["name"]: s for s in report_from(samples)["sources"]}
+        self.assertIsNone(src["GPS"]["offset_median_s"])
+        self.assertIsNone(src["a"]["offset_median_s"])
+        self.assertEqual(src["GPS"]["grade"], 1)
+
+    def test_refclock_offset_shown_not_graded(self):
+        """PPS stellt die Uhr, die Netzquellen liegen gemeinsam 1,5 ms daneben: Versatz sichtbar, Note bleibt gut."""
+        samples = [point(NOW - 86400 + i * 60, {
+            "A": net(-0.0015), "B": net(-0.0014), "C": net(-0.0016), "D": net(-0.0015),
+            "PPS": {"o": 1e-7, "s": "*", "k": "#"}}) for i in range(1440)]
+        src = {s["name"]: s for s in report_from(samples)["sources"]}
+        pps = src["PPS"]
+        self.assertAlmostEqual(pps["offset_median_s"], 0.0015, delta=1e-4)
+        self.assertFalse(pps["offset_graded"])
+        self.assertEqual(pps["grade"], 1)
+        self.assertNotIn("offset", pps["flags"])
+        self.assertTrue(src["A"]["offset_graded"])
+        # Streuung gegen das Netz zählt bei der Referenzuhr ebenfalls nicht.
+        rows = [(b, {"A": net(0.0), "B": net(0.0), "C": net(0.0),
+                     "PPS": {"o": 0.02 if b % 2 else -0.02, "s": "*", "k": "#"}}) for b in range(48)]
+        pps = next(s for s in sourcereport.compute(rows, 7, NOW)["sources"] if s["name"] == "PPS")
+        self.assertGreater(pps["offset_iqr_s"], 0.005)
+        self.assertEqual((pps["grade"], pps["flags"]), (1, []))
+
+    def test_removed_source_no_hint(self):
+        """Eine entfernte Quelle steht noch im Zeugnis, bekommt aber keinen Hinweis mehr."""
+        report = report_from(steady(24, extra=lambda i, t: {SHIFTED: net(0.005, "x")} if i < 720 else {}))
+        keys = {h["key"] for h in insights.source_report_insights(report)}
+        self.assertIn(f"report_offset:{SHIFTED}", keys)
+        self.assertTrue(any(s["name"] == SHIFTED for s in report["sources"]))
+        self.assertEqual(insights.source_report_insights(report, {"a", "b", "c"}), [])
+        keys = {h["key"] for h in insights.source_report_insights(report, {"a", "b", "c", SHIFTED})}
+        self.assertIn(f"report_offset:{SHIFTED}", keys)
+
+    def test_bad_counters_from_backup(self):
+        """Text, negative, bool- und Unendlich-Zähler (z. B. aus einer Sicherung) brechen die Auswertung nicht ab."""
+        bad = ({"m": "x", "a": "7"}, {"m": -5, "a": -1, "p": True}, {"m": float("inf"), "f": "1"},
+               {"m": [1], "u": {"x": 1}})
+        rows = []
+        for b in range(40):
+            entries = {"a": net(0.0001, c=30, m=30, a=30), "b": net(-0.0001, c=30, m=30, p=30),
+                       "c": net(0.0, c=30, m=30, p=30), "d": net(0.0, c=30, **bad[b % len(bad)])}
+            rows.append((b, entries))
+        report = sourcereport.compute(rows, 7, NOW)
+        src = {s["name"]: s for s in report["sources"]}
+        self.assertEqual(src["a"]["selected_pct"], 100.0)
+        self.assertEqual(src["d"]["reach_pct"], 0.0)
+        for key in ("selected_pct", "combined_pct", "falseticker_pct", "unusable_pct"):
+            self.assertEqual(src["d"][key], 0.0)
 
     def test_gaps_and_absent_windows(self):
         # Quelle d fehlt in zwei Stunden ganz (nicht in den Messpunkten) und ist eine Stunde ohne Messung.
@@ -259,6 +328,10 @@ class ComputeTest(unittest.TestCase):
         for change, note, flags in cases:
             with self.subTest(change=change):
                 self.assertEqual(sourcereport.grade({**base, **change}, 7), (note, flags))
+
+    def test_median(self):
+        for values, expected in (([1, 2, 3], 2), ([1, 2, 3, 10], 2.5), ([5], 5), ([0, 4, 1, 3, 2], 2)):
+            self.assertEqual(sourcereport._median(values), expected)
 
     def test_median_without(self):
         for values, own in (([1, 2, 3], 2), ([1, 2, 3, 10], 10), ([5, 5, 5, 6], 5), ([0, 1, 2, 3, 4], 0)):
@@ -333,6 +406,50 @@ class DecorateAndCacheTest(unittest.TestCase):
             time.sleep(0.02)
         self.assertIsNone(sourcereport.cached(7))
 
+    def test_warm_waits_after_failure(self):
+        """Nach einem Fehlschlag nicht in jedem Messtakt neu rechnen, erst nach der Sperrfrist."""
+        calls = []
+
+        class Broken:
+            def source_buckets(self, lo, hi):
+                calls.append(1)
+                raise RuntimeError("kaputt")
+
+        def settle():
+            for _ in range(100):
+                if not sourcereport._WARMING.is_set():
+                    return
+                time.sleep(0.02)
+
+        with mock.patch("builtins.print"):
+            for _ in range(3):
+                sourcereport.warm(Broken())
+                settle()
+            self.assertEqual(len(calls), 1)
+            later = time.monotonic() + sourcereport.EMPTY_CACHE_SECONDS + 1
+            with mock.patch.object(sourcereport.time, "monotonic", return_value=later):
+                sourcereport.warm(Broken())
+                settle()
+        self.assertEqual(len(calls), 2)
+        sourcereport.reset()
+        self.assertEqual(sourcereport._STATE["failed_until"], 0.0)
+
+    def test_reset_during_compute_not_overwritten(self):
+        """Läuft beim Einspielen einer Sicherung gerade eine Auswertung, legt sie den alten Stand nicht ab."""
+        hist = memory_history(steady(3))
+        original = hist.source_buckets
+
+        def slow(lo, hi):
+            sourcereport.reset()   # Sicherung eingespielt, während die Auswertung liest
+            return original(lo, hi)
+        hist.source_buckets = slow
+        out = sourcereport.build(hist, 7, now=NOW, names=lambda n: None, pools=set())
+        self.assertEqual(out["status"], "ok")
+        self.assertIsNone(sourcereport.cached(7))
+        hist.source_buckets = original
+        sourcereport.build(hist, 7, now=NOW, names=lambda n: None, pools=set())
+        self.assertIsNotNone(sourcereport.cached(7))
+
     def test_parse_days(self):
         self.assertEqual(sourcereport.parse_days(None), 7)
         self.assertEqual(sourcereport.parse_days("30"), 30)
@@ -349,6 +466,12 @@ class DecorateAndCacheTest(unittest.TestCase):
             sourcereport._CACHE[7] = (time.monotonic(), report)
         keys = {h["key"] for h in server._report_insights()}
         self.assertIn(f"report_offset:{SHIFTED}", keys)
+        # Nur Quellen, die chrony gerade kennt; meldet chrony keine, wird nicht gefiltert.
+        current = [{"name": n} for n in ("a", "b", "c")]
+        self.assertEqual(server._report_insights(current), [])
+        keys = {h["key"] for h in server._report_insights(current + [{"name": SHIFTED}])}
+        self.assertIn(f"report_offset:{SHIFTED}", keys)
+        self.assertIn(f"report_offset:{SHIFTED}", {h["key"] for h in server._report_insights([])})
 
 
 class PerformanceTest(unittest.TestCase):

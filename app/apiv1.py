@@ -96,8 +96,9 @@ endpoint("GET", "/events", "/api/events", "read",
 endpoint("GET", "/sources/report", "/api/sources/report", "read",
          "Quellen-Zeugnis über 7 oder 30 Tage aus dem vorhandenen Verlauf (5-Minuten-Verdichtung), stündlich "
          "zwischengespeichert: je Quelle Erreichbarkeit, Anteil ausgewählt (*), kombiniert (+), Falseticker (x) und zu "
-         "unruhig (~) in Prozent, Median und Interquartilsabstand der Abweichung vom Median der übrigen "
-         "Netzquellen (Sekunden; Referenzuhren gegen alle Netzquellen), Lücken, Note 1–5 mit Gründen (flags) und Pool-Gruppe, soweit bekannt. status „empty“ mit "
+         "unruhig (~) in Prozent, Median und Interquartilsabstand der Abweichung vom Median aller "
+         "Netzquellen (Sekunden, nur Fenster mit mindestens drei Netzquellen, ab vier ohne die Quelle selbst; bei Referenzuhren nicht benotet, "
+         "offset_graded false), Lücken, Note 1–5 mit Gründen (flags) und Pool-Gruppe, soweit bekannt. status „empty“ mit "
          "message, solange weniger als 1 h Verlauf da ist. Nur lesen; ein Schlüssel mit Recht „summary“ bekommt 403.",
          ["schema_version", "status", "message", "days", "generated", "cached", "from", "to", "buckets",
           "coverage_pct", "tolerance_s", "majority_min", "net_sources", "majority", "ready_in_s", "sources", "groups"],

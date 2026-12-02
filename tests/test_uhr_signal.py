@@ -419,8 +419,20 @@ class SignalHttpTest(unittest.TestCase):
         self.assertEqual(payload["signal"], "rec")
         self.assertRegex(payload["signal_rev"], r"\A[0-9a-f]{12}\Z")
         text = json.dumps(payload)
-        for secret in (self.clock_id, "Regiepult", "Studio 2", "fritz", "ttl", "expires", "600", "api_key"):
+        for secret in (self.clock_id, "Regiepult", "Studio 2", "fritz", "ttl", "expires", "api_key"):
             self.assertNotIn(secret, text)
+        # Die Haltezeit (600 s) steht in keinem Feld – geprüft an den Werten, nicht als Ziffernfolge im Text
+        # (die steckt sonst zufällig in einem Zeitstempel).
+        def values(node):
+            if isinstance(node, dict):
+                for item in node.values():
+                    yield from values(item)
+            elif isinstance(node, list):
+                for item in node:
+                    yield from values(item)
+            else:
+                yield node
+        self.assertNotIn(600, [v for v in values(payload) if not isinstance(v, bool)])
         self.assertEqual({k for k in payload if "signal" in k}, {"signal", "signal_rev"})
         self.assertEqual(self.request("GET", PATH, headers={"Host": "uhr.example.org"})[0], 401)
 

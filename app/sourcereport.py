@@ -1,7 +1,8 @@
 """Quellen-Zeugnis (1.14): Wie gut waren die Zeitquellen in den letzten 7 bzw. 30 Tagen?
 
 Grundlage ist der vorhandene Verlauf – keine zusätzliche Messung, nichts geht hinaus. Gelesen wird die
-5-Minuten-Vorverdichtung (History.source_buckets, SQL über json_each): Für 30 Tage sind das etwa 8640 Zeilen
+5-Minuten-Vorverdichtung (History.source_buckets: SQLite liest je Zeile das Objekt „sources“ per json_extract,
+ausgewertet wird in Python): Für 30 Tage sind das etwa 8640 Zeilen
 statt etwa 260 000 Rohpunkten, so bleibt die Auswertung auch auf einem Raspberry Pi schnell. Seit 1.14 trägt
 jeder 5-Minuten-Punkt je Quelle Zähler (history.SOURCE_COUNTS); ältere Punkte ohne Zähler zählen mit ihrem
 letzten Zustand und ihrem gemittelten Offset.
@@ -12,12 +13,17 @@ Je Quelle:
   combined_pct     Anteil „kombiniert“ (+)
   falseticker_pct  Anteil „Falseticker“ (x)
   unusable_pct     Anteil „zu unruhig“ (~), für chrony unbrauchbar
-  offset_median_s  Median der Abweichung vom Median der Netzquellen im selben 5-Minuten-Fenster. Eine Netzquelle wird
-                   mit dem Median der ÜBRIGEN Netzquellen verglichen (sonst wäre sie bei drei Quellen oft selbst der
-                   Median und hätte scheinbar 0), nur aus Fenstern mit mindestens MAJORITY Netzquellen mit Messung –
-                   bei zweien lässt sich nicht sagen, welche danebenliegt. Eine Referenzuhr (GPS, PPS) wird mit dem
-                   Median aller Netzquellen verglichen. Vorzeichen wie die Spalte „Offset“.
+  offset_median_s  Median der Abweichung vom Median der Netzquellen mit Messung im selben 5-Minuten-Fenster, nur
+                   aus Fenstern mit mindestens MAJORITY Netzquellen mit Messung – bei zweien lässt sich nicht sagen,
+                   welche danebenliegt. Verglichen wird mit dem Median ALLER Netzquellen: Ab drei verschiebt ein
+                   Ausreißer ihn nicht, und die Quelle, die selbst der Median ist, ist nicht der Ausreißer. Bleiben
+                   ohne die Quelle selbst noch mindestens MAJORITY übrig, wird eine Netzquelle mit dem Median der
+                   übrigen verglichen (dann genauso robust, aber ohne den eigenen Einfluss). Bei genau drei Quellen
+                   wäre der Median der übrigen zwei ihr Mittelwert – ein Ausreißer zöge die guten mit. Referenzuhren
+                   (GPS, PPS) werden mit dem Median aller Netzquellen verglichen. Vorzeichen wie die Spalte „Offset“.
   offset_iqr_s     Interquartilsabstand derselben Abweichungen (Streuung über die Zeit)
+                   Bei einer Referenzuhr werden Versatz und Streuung nur angezeigt, nicht benotet: Netzquellen liegen
+                   oft gemeinsam ein bis drei Millisekunden neben PPS (asymmetrische Wege), das ist kein Fehler der Uhr.
   gaps             Zahl der Lücken (mindestens ein 5-Minuten-Fenster ohne Messung), longest_gap_s die längste
   grade            Note 1 (sehr gut) bis 5 (mangelhaft), flags: was die Note drückt
 
@@ -51,6 +57,7 @@ _CACHE: dict[int, tuple[float, dict]] = {}
 _CACHE_LOCK = threading.Lock()
 _COMPUTE_LOCK = threading.Lock()
 _WARMING = threading.Event()
+_STATE = {"generation": 0, "failed_until": 0.0}   # unter _CACHE_LOCK
 
 
 def _num(value: Any) -> float | None:
@@ -143,6 +150,12 @@ def _finite(value: Any) -> bool:
     return type(value) in (int, float) and math.isfinite(value)
 
 
+def _count(value: Any) -> float:
+    """Zähler aus einem 5-Minuten-Punkt: nur endliche Zahlen ab 0 (kein Text, kein bool) – sonst 0. Eingespielte
+    Sicherungen dürfen die Auswertung nicht abbrechen."""
+    return value if type(value) in (int, float) and math.isfinite(value) and value > 0 else 0
+
+
 class _Acc:
     """Sammelt die Werte einer Quelle über die Fenster (Index in der Liste der aufgezeichneten Fenster)."""
     __slots__ = ("present", "a", "p", "f", "u", "devs", "mode")
@@ -174,7 +187,7 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
             if type(v) is dict and v.get("k") in net_modes:
                 offset = v.get("o")
                 count = v.get("c")
-                if _finite(offset) and (not (type(count) is int and count > 0) or v.get("m")):
+                if _finite(offset) and (not (type(count) is int and count > 0) or _count(v.get("m")) > 0):
                     net.append(offset)
         net.sort()
         count_net = len(net)
@@ -192,11 +205,23 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
             count = get("c")
             if type(count) is int and count > 0:
                 inv = 1.0 / count
-                frac = (get("m") or 0) * inv
-                a.a += (get("a") or 0) * inv
-                a.p += (get("p") or 0) * inv
-                a.f += (get("f") or 0) * inv
-                a.u += (get("u") or 0) * inv
+                # Ganzzahl ab 0 ist der Normalfall (schnell), alles andere prüft _count.
+                m, sel, comb, false, rough = get("m", 0), get("a", 0), get("p", 0), get("f", 0), get("u", 0)
+                if type(m) is not int or m < 0:
+                    m = _count(m)
+                if type(sel) is not int or sel < 0:
+                    sel = _count(sel)
+                if type(comb) is not int or comb < 0:
+                    comb = _count(comb)
+                if type(false) is not int or false < 0:
+                    false = _count(false)
+                if type(rough) is not int or rough < 0:
+                    rough = _count(rough)
+                frac = min(1.0, m * inv)
+                a.a += sel * inv
+                a.p += comb * inv
+                a.f += false * inv
+                a.u += rough * inv
             else:  # 5-Minuten-Punkt von vor 1.14: letzter Zustand, Offset nur bei Messung
                 frac = 1.0 if offset is not None else 0.0
                 state = get("s")
@@ -212,12 +237,12 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
             mode = get("k")
             if mode:
                 a.mode = mode
-            if offset is None or frac <= 0 or median is None:
+            if offset is None or frac <= 0 or count_net < MAJORITY:
                 continue
             if mode == "#":
                 a.devs.append(offset - median)
-            elif mode in net_modes and count_net >= MAJORITY:
-                a.devs.append(offset - _median_without(net, offset))
+            elif mode in net_modes:
+                a.devs.append(offset - (_median_without(net, offset) if count_net > MAJORITY else median))
     sources = []
     for name in sorted(acc):
         a = acc[name]
@@ -259,7 +284,10 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
             "longest_gap_s": longest * ROLLUP_SECONDS,
             "enough_data": present >= MIN_BUCKETS,
         }
-        src["grade"], src["flags"] = grade(src, days)
+        # Referenzuhr: Versatz und Streuung gegen das Netz nur zeigen, nicht benoten (siehe Modulkopf).
+        src["offset_graded"] = not refclock
+        src["grade"], src["flags"] = grade({**src, "offset_median_s": None, "offset_iqr_s": None}
+                                           if refclock else src, days)
         src["grade_label"] = GRADE_LABELS[src["grade"]]
         sources.append(src)
     usable_net = [s for s in sources if s["kind"] == "net" and s["enough_data"] and s["reach_pct"] >= 50]
@@ -334,13 +362,16 @@ def build(history, days: int = DEFAULT_DAYS, now: float | None = None,
     with _COMPUTE_LOCK:
         with _CACHE_LOCK:
             entry = _CACHE.get(days)
+            generation = _STATE["generation"]
         cached = _fresh(entry, time.monotonic())
         if not cached:
             wall = time.time() if now is None else now
             result = compute(history.source_buckets(wall - days * 86400, wall), days, wall)
             entry = (time.monotonic(), result)
             with _CACHE_LOCK:
-                _CACHE[days] = entry
+                # Nach reset() (eingespielte Sicherung) nicht das Ergebnis aus dem alten Verlauf ablegen.
+                if _STATE["generation"] == generation:
+                    _CACHE[days] = entry
     out = copy.deepcopy(entry[1])
     out["cached"] = cached
     return decorate(out, names, pools)
@@ -363,7 +394,9 @@ def warm(history) -> None:
     try:
         with _CACHE_LOCK:
             entry = _CACHE.get(DEFAULT_DAYS)
-        if _fresh(entry, time.monotonic()) or _WARMING.is_set():
+            failed_until = _STATE["failed_until"]
+        now_mono = time.monotonic()
+        if _fresh(entry, now_mono) or now_mono < failed_until or _WARMING.is_set():
             return
         _WARMING.set()
 
@@ -371,6 +404,8 @@ def warm(history) -> None:
             try:
                 build(history, DEFAULT_DAYS)
             except Exception as exc:  # noqa: BLE001 – die Auswertung darf nichts aufhalten
+                with _CACHE_LOCK:   # nicht in jedem Messtakt erneut versuchen
+                    _STATE["failed_until"] = time.monotonic() + EMPTY_CACHE_SECONDS
                 print(f"[web] Quellen-Zeugnis nicht berechnet: {exc}", flush=True)
             finally:
                 _WARMING.clear()
@@ -384,3 +419,5 @@ def reset() -> None:
     """Zwischenspeicher leeren (Tests, Wiederherstellung einer Sicherung)."""
     with _CACHE_LOCK:
         _CACHE.clear()
+        _STATE["generation"] += 1
+        _STATE["failed_until"] = 0.0

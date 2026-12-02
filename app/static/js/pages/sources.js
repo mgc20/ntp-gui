@@ -183,7 +183,7 @@ export function ntsServerCard(nts) {
 
 // --- Quellen-Zeugnis (1.14) -----------------------------------------------------------------------------
 // GET /api/sources/report?days=7|30: je Quelle Erreichbarkeit, Anteile der Zustände, Versatz gegenüber dem Median
-// aller Netzquellen, Streuung, Lücken und eine Note 1–5. Der Server rechnet höchstens stündlich neu.
+// aller Netzquellen (ab drei mit Messung; bei Referenzuhren nur angezeigt, nicht benotet), Streuung, Lücken und eine Note 1–5. Der Server rechnet höchstens stündlich neu.
 export const REPORT_DAYS = [7, 30];
 const GRADE_TONE = { 1: "good", 2: "good", 3: "info", 4: "warn", 5: "crit" };
 const REPORT_FLAGS = ["reach", "falseticker", "offset", "jitter", "spread", "gaps"];

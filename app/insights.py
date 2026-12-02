@@ -159,9 +159,12 @@ def _pct_text(value: Any) -> str:
     return f"{numfmt.number(value, 1)} %" if isinstance(value, (int, float)) else "?"
 
 
-def source_report_insights(report: dict[str, Any] | None) -> list[dict[str, Any]]:
+def source_report_insights(report: dict[str, Any] | None,
+                           current: set[str] | None = None) -> list[dict[str, Any]]:
     """Regelbasierte Hinweise aus dem Quellen-Zeugnis: hoher Falseticker-Anteil, systematischer Versatz, geringe
-    Erreichbarkeit und „nur eine Netzquelle“. Ohne Zeugnis (noch nicht berechnet, zu wenig Verlauf): keine."""
+    Erreichbarkeit und „nur eine Netzquelle“. Ohne Zeugnis (noch nicht berechnet, zu wenig Verlauf): keine.
+    current: die Quellen, die chrony gerade kennt – eine schon entfernte Quelle bekommt keinen Hinweis mehr, auch
+    wenn sie noch im Zeitraum des Zeugnisses liegt (None: nicht filtern)."""
     if not isinstance(report, dict) or report.get("status") != "ok":
         return []
     out: list[dict[str, Any]] = []
@@ -173,6 +176,8 @@ def source_report_insights(report: dict[str, Any] | None) -> list[dict[str, Any]
 
     for src in report.get("sources") or []:
         if not isinstance(src, dict) or src.get("kind") != "net" or not src.get("enough_data"):
+            continue
+        if current is not None and src.get("name") not in current:
             continue
         label = _report_label(src)
         name = src.get("name")
@@ -188,7 +193,7 @@ def source_report_insights(report: dict[str, Any] | None) -> list[dict[str, Any]
         offset = src.get("offset_median_s")
         if isinstance(offset, (int, float)) and abs(offset) > tolerance:
             add("warn", f"{label} liegt systematisch daneben",
-                f"Im Median der letzten {days} Tage lag {label} {numfmt.seconds(offset, 2, signed=True)} neben dem Median der übrigen Netzquellen "
+                f"Im Median der letzten {days} Tage lag {label} {numfmt.seconds(offset, 2, signed=True)} neben dem Median der anderen Netzquellen "
                 f"(Toleranz {_ms(tolerance)}). Typische Ursachen: ein schlecht synchronisierter Server, ein "
                 "asymmetrischer Netzweg (z. B. Mobilfunk, VPN) oder eine Quelle hinter einem überlasteten Router. "
                 "Nur ein Hinweis – ntp-gui ändert nichts; mit genug guten Quellen verwirft chrony sie selbst." + pool,

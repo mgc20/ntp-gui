@@ -1150,17 +1150,19 @@ def build_status() -> dict:
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
                                           holdover.insights(holdover.TEST.status()),
                                           webtransport.WATCH.insights(cfg.get("trusted_proxies")),
-                                          _report_insights())
+                                          _report_insights(status["sources"]))
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
 
 
-def _report_insights() -> list[dict]:
+def _report_insights(sources: list[dict] | None = None) -> list[dict]:
     """1.14: Hinweise aus dem zwischengespeicherten Quellen-Zeugnis (7 Tage) – rechnet nie selbst; neu berechnet
-    wird im Takt der Messung (sourcereport.warm)."""
+    wird im Takt der Messung (sourcereport.warm). Nur für Quellen, die chrony gerade kennt: Eine entfernte Quelle
+    bleibt sonst bis zu 7 Tage im Zeugnis. Meldet chrony gar keine Quelle (nicht erreichbar), wird nicht gefiltert."""
     try:
-        return insights.source_report_insights(sourcereport.cached())
+        current = {str(s.get("name")) for s in sources or [] if isinstance(s, dict) and s.get("name")} or None
+        return insights.source_report_insights(sourcereport.cached(), current)
     except Exception:  # noqa: BLE001 – ein Fehler im Zeugnis darf den Status nicht kosten
         return []
 

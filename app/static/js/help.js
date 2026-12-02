@@ -321,9 +321,10 @@ export const HELP = {
     text: "**1 sehr gut** bis **5 mangelhaft**. Es zählt der schlechteste Einzelwert: Erreichbarkeit unter 99 % "
       + "(2), 95 % (3), 80 % (4), 50 % (5); Falseticker über 1 % (2), 5 % (3), 20 % (4), 50 % (5); zu unruhig über 5 % "
       + "(2), 20 % (3), 50 % (4); Versatz über 0,25 ms (2), 1 ms (4), 10 ms (5); Streuung über 1 ms (2), 5 ms (3); "
-      + "mehr als eine Lücke je zwei Tage (2), mehr als zwei je Tag (3). Darunter steht, was die Note drückt. Ein "
-      + "USB-GPS ohne PPS liegt oft einige Millisekunden neben dem Netz – das ist dort normal und Sache der "
-      + "Kalibrierung.",
+      + "mehr als eine Lücke je zwei Tage (2), mehr als zwei je Tag (3). Darunter steht, was die Note drückt. Bei "
+      + "einer **Referenzuhr** (GPS, PPS) zählen Versatz und Streuung nicht zur Note: Netzquellen liegen oft gemeinsam "
+      + "einige Millisekunden neben PPS (asymmetrische Wege), und ein USB-GPS ohne PPS liegt oft daneben – das ist "
+      + "Sache der Kalibrierung.",
   },
   report_reach: {
     title: "Erreichbar (Zeugnis)",
@@ -345,12 +346,13 @@ export const HELP = {
   },
   report_offset: {
     title: "Versatz (Zeugnis)",
-    text: "Median der Abweichung vom **Median der Netzquellen** im selben 5-Minuten-Fenster, Vorzeichen wie die "
-      + "Spalte „Offset“. Eine Netzquelle wird mit dem Median der **übrigen** Netzquellen verglichen, eine Referenzuhr "
-      + "(GPS, PPS) mit dem aller Netzquellen. Für eine Netzquelle zählen nur Fenster mit mindestens **drei** "
-      + "Netzquellen mit Messung – bei zweien lässt sich nicht sagen, welche danebenliegt. Über **1 ms** gilt als systematischer Versatz (Hinweis in "
-      + "der Übersicht). Ursachen: ein schlecht synchronisierter Server oder ein asymmetrischer Netzweg (Mobilfunk, "
-      + "VPN). Ohne genug Fenster steht **–** da.",
+    text: "Median der Abweichung vom **Median aller Netzquellen** im selben 5-Minuten-Fenster, Vorzeichen wie die "
+      + "Spalte „Offset“. Es zählen nur Fenster mit mindestens **drei** Netzquellen mit Messung – bei zweien lässt "
+      + "sich nicht sagen, welche danebenliegt; ab drei verschiebt eine einzelne verstellte Quelle den Median nicht. "
+      + "Ab vier Netzquellen wird eine Netzquelle mit dem Median der **übrigen** verglichen (ohne ihren eigenen Einfluss). "
+      + "Das gilt auch für eine Referenzuhr (GPS, PPS); dort wird der Versatz nur gezeigt, nicht benotet. Bei einer "
+      + "Netzquelle gilt über **1 ms** als systematischer Versatz (Hinweis in der Übersicht). Ursachen: ein schlecht "
+      + "synchronisierter Server oder ein asymmetrischer Netzweg (Mobilfunk, VPN). Ohne genug Fenster steht **–** da.",
   },
   report_iqr: {
     title: "Streuung (Zeugnis)",
