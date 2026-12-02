@@ -292,9 +292,11 @@ class ParseTest(unittest.TestCase):
 
 class FetchTest(unittest.TestCase):
     def test_get_with_key_only(self):
+        connected = {}
         with FakePeer() as fake, mock.patch.dict(os.environ, LOOPBACK):
-            out = peers.fetch(fake.url("/prafix"), KEY)
+            out = peers.fetch(fake.url("/prafix"), KEY, peer=connected)
         self.assertEqual(out["verdict"], "good")
+        self.assertEqual(connected, {"address": "127.0.0.1"})   # die tatsächlich verbundene Adresse
         self.assertEqual(len(fake.hits), 1)
         hit = fake.hits[0]
         self.assertEqual(hit["path"], "/prafix/api/v1/summary")
@@ -396,7 +398,7 @@ class PollerTest(unittest.TestCase):
         self.list = [{"id": f"{i:010x}", "name": f"p{i}", "url": f"http://192.168.1.{i + 1}", "key": KEY}
                      for i in range(4)]
 
-        def fetcher(url, key):
+        def fetcher(url, key, peer=None):
             self.calls.append(url)
             if url.endswith(".2"):
                 raise peers.FetchError("Gegenstelle liefert ungültige Daten (falsches Schema)")
@@ -471,7 +473,7 @@ class PollerTest(unittest.TestCase):
     def test_result_for_old_target_is_dropped(self):
         pid = self.list[0]["id"]
 
-        def changed_meanwhile(url, key):
+        def changed_meanwhile(url, key, peer=None):
             self.poller.reset(pid)                       # während der Abfrage gespeichert
             return dict(GOOD)
         self.poller.fetcher = changed_meanwhile
@@ -519,6 +521,34 @@ class PollerTest(unittest.TestCase):
         # nach einem Erfolg bleibt der genaue Text stehen
         self.assertEqual(peers.error_kind("Gegenstelle kennt den Kurzzustand nicht (HTTP 404) – x"), "data")
         self.assertEqual(peers.error_kind(peers._timeout_text()), "net")
+
+
+class ThreadReadErrorTest(unittest.TestCase):
+    def test_read_error_does_not_end_the_thread(self):
+        """Ein einzelner Lesefehler (z. B. „database is locked“) ist nicht „keine Einträge“: Der Abfrage-Thread
+        läuft weiter, fragt beim nächsten Takt wieder ab und endet erst, wenn wirklich nichts mehr eingetragen ist."""
+        entry = {"id": "0000000001"}
+        reads = [RuntimeError("database is locked"), [entry], [entry], []]
+
+        def list_raw():
+            item = reads.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+        poll = mock.Mock()
+        stop = threading.Event()
+        with mock.patch.object(peers, "list_raw", side_effect=list_raw), mock.patch.object(peers, "TICK", 0.01), \
+                mock.patch.object(peers, "_THREAD", None), mock.patch("builtins.print") as log:
+            worker = threading.Thread(target=peers._run, args=(poll, stop), daemon=True)
+            worker.start()
+            worker.join(5)
+            alive = worker.is_alive()
+            stop.set()
+        self.assertFalse(alive)
+        self.assertEqual(reads, [])
+        self.assertEqual(poll.tick.call_count, 2)
+        self.assertEqual(log.call_count, 1)
+        self.assertIn("nicht lesbar", log.call_args[0][0])
 
 
 class StoreAndThreadTest(DataDirMixin, unittest.TestCase):

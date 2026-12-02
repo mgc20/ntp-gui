@@ -35,6 +35,15 @@ import store  # noqa: E402
 IP = ipaddress.ip_address
 
 
+def fetch_ok(address="192.168.1.20"):
+    """Ersatz für peers.fetch: gültiger Kurzzustand, verbunden mit address (wie fetch(peer=…))."""
+    def fetcher(url, key, peer=None):
+        if peer is not None:
+            peer["address"] = address
+        return dict(GOOD)
+    return fetcher
+
+
 def peer(i=1, url="http://192.168.1.20:8080", tolerance=1.0, slot=None):
     return {"id": f"{i:010x}", "name": f"Ferienhaus {i}", "url": url, "key": KEY, "tolerance_ms": tolerance,
             "slot": i if slot is None else slot}
@@ -49,6 +58,17 @@ class MeasureTest(unittest.TestCase):
             self.queries.append((ip, port))
             return {"stratum": 2, "offset": offset, "rtt": 0.0008}
         return fn
+
+    def test_given_address_replaces_resolution(self):
+        resolver = mock.Mock(return_value=[IP("192.168.1.99")])
+        peers.measure("https://zeit.lan:8080", query=self.query(), resolver=resolver, address="::ffff:192.168.1.20")
+        self.assertEqual(self.queries, [("192.168.1.20", 123)])
+        resolver.assert_not_called()
+        for bad, text in (("8.8.8.8", "öffentlich"), ("fe80::1%eth0", "gesperrt"), ("kein-ip", "unbekannt")):
+            with self.assertRaises(peers.MeasureError, msg=bad) as ctx:
+                peers.measure("https://zeit.lan:8080", query=self.query(), resolver=resolver, address=bad)
+            self.assertIn(text, str(ctx.exception))
+        self.assertEqual(len(self.queries), 1)
 
     def test_private_address_is_measured_on_port_123(self):
         result = peers.measure("http://192.168.1.20:8080/ntp", query=self.query())
@@ -176,15 +196,19 @@ class PollerEventsTest(unittest.TestCase):
         self.offset = [0.0]
         self.failing = [False]
         self.measured = []
+        self.addresses = []
         self.list = [peer(1)]
 
-        def fetcher(url, key):
+        def fetcher(url, key, peer=None):
             if self.failing[0]:
                 raise peers.FetchError("Ziel nicht erreichbar oder nicht erlaubt – Adresse und Port prüfen")
+            if peer is not None:
+                peer["address"] = "192.168.1.2"
             return dict(GOOD)
 
-        def measurer(url):
+        def measurer(url, address=None):
             self.measured.append(url)
+            self.addresses.append(address)
             return {"offset_s": self.offset[0], "rtt_s": 0.001, "stratum": 2}
 
         self.poller = peers.Poller(load=lambda: list(self.list), fetcher=fetcher, clock=lambda: self.now[0],
@@ -213,6 +237,32 @@ class PollerEventsTest(unittest.TestCase):
         ntp = self.poller.status_of(self.list[0]["id"])["ntp"]
         self.assertEqual(ntp["offset_s"], 0.0)
         self.assertIsNone(ntp["error"])
+
+    def test_measures_the_address_the_summary_came_from(self):
+        """Die Gegenmessung löst den Namen nicht neu auf: Zeigt er inzwischen auf ein anderes Gerät im eigenen
+        Netz, geht das NTP-Paket trotzdem an die Adresse, die eben als ntp-gui geantwortet hat."""
+        queries = []
+        resolver = mock.Mock(return_value=[IP("192.168.1.99")])   # zweite Auflösung: anderes Gerät
+
+        def query(ip, port):
+            queries.append((ip, port))
+            return {"stratum": 2, "offset": 0.0, "rtt": 0.0008}
+        self.list[0]["url"] = "http://zeit.lan:8080"
+        self.poller.fetcher = fetch_ok("192.168.1.20")
+        self.poller.measurer = lambda url, address=None: peers.measure(url, query=query, resolver=resolver,
+                                                                         address=address)
+        self.step()
+        self.assertEqual(queries, [("192.168.1.20", 123)])
+        resolver.assert_not_called()
+        self.assertIsNone(self.poller.status_of(self.list[0]["id"])["ntp"]["error"])
+
+    def test_no_measurement_without_connected_address(self):
+        self.poller.fetcher = lambda url, key, peer=None: dict(GOOD)    # Adresse nicht bekannt
+        self.step()
+        self.assertEqual(self.measured, [])
+        st = self.poller.status_of(self.list[0]["id"])
+        self.assertEqual(st["state"], "ok")
+        self.assertIn("keine Gegenmessung", st["ntp"]["error"])
 
     def test_measure_error_is_shown_not_fatal(self):
         self.poller.measurer = mock.Mock(side_effect=peers.MeasureError("keine NTP-Antwort (UDP-Port 123)"))
@@ -258,7 +308,7 @@ class PollerEventsTest(unittest.TestCase):
         self.step(3)
         self.assertEqual(self.titles(), ["p1 lehnt den Schlüssel ab"])
         self.assertEqual(self.events[0][3]["subject"], f"{pid}:down")
-        self.poller.fetcher = lambda url, key: dict(GOOD)
+        self.poller.fetcher = fetch_ok()
         self.step()
         self.assertEqual(self.titles()[-1], "p1 nimmt den Schlüssel wieder an")
         self.assertFalse(self.poller.alarm_state(pid)["down"])
@@ -280,7 +330,7 @@ class PollerEventsTest(unittest.TestCase):
         self.step(2)
         self.assertEqual(self.titles()[3:], ["p1: Meldung Schlüssel abgelehnt beendet – jetzt unerwartete Antwort",
                                              "p1 antwortet nicht wie erwartet"])
-        self.poller.fetcher = lambda url, key: dict(GOOD)
+        self.poller.fetcher = fetch_ok()
         self.step()
         self.assertEqual(self.titles()[5:], ["p1 antwortet wieder wie erwartet"])
         opened = sum(1 for e in self.events if not e[3]["resolves"])
@@ -292,7 +342,7 @@ class PollerEventsTest(unittest.TestCase):
         errors = iter(["Ziel nicht erreichbar oder nicht erlaubt – Adresse und Port prüfen",
                        "Gegenstelle lehnt den Schlüssel ab (HTTP 401)"] * 3)
 
-        def fetcher(url, key):
+        def fetcher(url, key, peer=None):
             raise peers.FetchError(next(errors))
         self.poller.fetcher = fetcher
         self.step(6)
@@ -303,7 +353,7 @@ class PollerEventsTest(unittest.TestCase):
         self.step()
         self.poller.measurer = mock.Mock(side_effect=peers.MeasureError("keine NTP-Antwort (UDP-Port 123)"))
         self.step(5)
-        self.poller.measurer = lambda url: {"offset_s": 0.005, "rtt_s": 0.001, "stratum": 2}
+        self.poller.measurer = lambda url, address=None: {"offset_s": 0.005, "rtt_s": 0.001, "stratum": 2}
         self.step()
         self.assertEqual(self.events, [])
         self.failing[0] = True                           # auch ein Ausfall der Abfrage unterbricht die Folge
@@ -334,7 +384,7 @@ class PollerEventsTest(unittest.TestCase):
         st = self.poller.status_of(pid)["ntp"]
         self.assertTrue(st["unsynced"])
         self.assertEqual(st["stratum"], 0)
-        self.poller.measurer = lambda url: {"offset_s": 0.0001, "rtt_s": 0.001, "stratum": 2}
+        self.poller.measurer = lambda url, address=None: {"offset_s": 0.0001, "rtt_s": 0.001, "stratum": 2}
         self.step(2)
         self.assertEqual(self.titles()[-1], "p1: Abweichung wieder innerhalb der Toleranz (1 ms)")
 
@@ -570,8 +620,8 @@ class StoreSlotsTest(unittest.TestCase):
     def test_metrics_only_pseudonyms(self):
         entry = peers.save_peer({"name": "Ferienhaus Keller", "url": "http://192.168.1.20:8080", "key": KEY})
         poller = peers.poller()
-        poller.fetcher = lambda url, key: dict(GOOD)
-        poller.measurer = lambda url: {"offset_s": 0.0021, "rtt_s": 0.001, "stratum": 2}
+        poller.fetcher = fetch_ok()
+        poller.measurer = lambda url, address=None: {"offset_s": 0.0021, "rtt_s": 0.001, "stratum": 2}
         poller.emit = lambda *a: None
         poller.poke(entry["id"])
         poller.tick()

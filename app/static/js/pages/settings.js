@@ -202,6 +202,11 @@ function apiCard(ctx, readonly, auth) {
     text: t("settings.apikey.scope_summary_note") });
   scope.setAttribute("aria-describedby", "apikey-scope-note");
   scope.addEventListener("change", () => { scopeNote.hidden = scope.value !== "summary"; });
+  const preset = scopeFromQuery(hashQuery());
+  if (preset) {
+    scope.value = preset;
+    scopeNote.hidden = preset !== "summary";
+  }
   const create = async () => {
     try {
       const result = await apiPost("/api/apikeys", { name: name.value, scope: scope.value });
@@ -582,6 +587,13 @@ export function tabFromQuery(query) {
   const target = new URLSearchParams(query || "").get("s") || "";
   if (TABS.some((tab) => tab.id === target)) return target;
   return tabOf(target);
+}
+
+/** Vorausgewähltes Recht im Schlüssel-Dialog aus dem Abfrageteil („scope=summary“, z. B. vom Link der
+ * Instanzen-Seite); nur bekannte Rechte, sonst null (dann steht „read“ als erster Eintrag da). */
+export function scopeFromQuery(query) {
+  const scope = new URLSearchParams(query || "").get("scope") || "";
+  return API_KEY_SCOPES.includes(scope) ? scope : null;
 }
 
 function hashQuery() {

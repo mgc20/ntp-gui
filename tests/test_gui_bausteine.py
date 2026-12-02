@@ -495,9 +495,17 @@ console.log(JSON.stringify({
 const long = "Adresse: Dieses Ziel ist gesperrt (Link-local). " + "Für eine zweite Instanz auf demselben Rechner ".repeat(4) + "OUTBOUND_TARGETS=loopback setzen.";
 const node = ui.notice({ code: "NETGUARD_BLOCKED", status: 422, message: long, endpoint: "/api/peers", method: "POST", time: 0 });
 const cause = withAttr(node, "class", "notice-cause")[0];
-const first = cause.childNodes.filter((n) => !(n.attrs && n.attrs.class === "info")).map((n) => n.textContent).join("").trim();
-console.log(JSON.stringify({ tone: node.getAttribute("data-tone"), first, info: withAttr(cause, "class", "info").filter((n) => n.attrs.class === "info").length }));
+const plain = (n) => (n.attrs && n.attrs.class === "info") ? ""
+  : (n.childNodes && n.childNodes.length ? n.childNodes.map(plain).join("") : n.textContent);
+const first = plain(cause).trim();
+const tail = withAttr(cause, "class", "explain-tail")[0];
+const tailInfo = tail ? withAttr(tail, "class", "info").filter((n) => n.attrs.class === "info").length : 0;
+console.log(JSON.stringify({ tone: node.getAttribute("data-tone"), first, tail: tail ? tail.textContent : null, tailInfo,
+  info: withAttr(cause, "class", "info").filter((n) => n.attrs.class === "info").length }));
 """)
+        # Letztes Wort und ⓘ in einem Span ohne Umbruch: Das ⓘ steht bei 390 px nie allein in einer Zeile.
+        self.assertTrue(out["tail"].startswith("(Link-local). "), out["tail"])
+        self.assertEqual(out["tailInfo"], 1)
         self.assertEqual(out["tone"], "warn")
         self.assertLessEqual(len(out["first"]), 140)
         self.assertEqual(out["first"], "Adresse: Dieses Ziel ist gesperrt (Link-local).")
@@ -575,8 +583,9 @@ console.log(JSON.stringify(res));
         """Browsertexte („Failed to fetch“) und Platzhalter („HTTP 503“ ohne JSON) sind keine Ursache – dann der
         Satz zum Code; der Text einer JSON-Fehlerantwort bleibt die Ursache."""
         out = self.js("""
-const cause = (node) => withAttr(node, "class", "notice-cause")[0].childNodes
-  .filter((n) => !(n.attrs && n.attrs.class === "info")).map((n) => n.textContent).join("").trim();
+const plain = (n) => (n.attrs && n.attrs.class === "info") ? ""
+  : (n.childNodes && n.childNodes.length ? n.childNodes.map(plain).join("") : n.textContent);
+const cause = (node) => plain(withAttr(node, "class", "notice-cause")[0]).trim();
 const res = {};
 globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
 try { await util.apiPost("/api/settings", {}); } catch (e) { res.network = { code: e.code, cause: cause(ui.notice(e)) }; }

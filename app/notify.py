@@ -1195,6 +1195,9 @@ class _Deadline:
         self.fired = False
         self._lock = threading.Lock()
         self._socks: list[socket.socket] = []
+        # Adresse, mit der zuletzt tatsächlich verbunden wurde (nach Auflösung und netguard-Prüfung) – der Verbund
+        # misst genau dort nach, statt den Namen noch einmal aufzulösen.
+        self.connected: str | None = None
         self._timer = threading.Timer(seconds, self.fire)
         self._timer.daemon = True
         self._timer.start()
@@ -1269,6 +1272,7 @@ class _Deadline:
                 with self._lock:
                     self._socks.append(sock.dup())
                 sock.connect(sockaddr)
+                self.connected = str(sockaddr[0])
                 return sock
             except OSError as exc:
                 sock.close()

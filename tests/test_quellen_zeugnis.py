@@ -160,10 +160,23 @@ class ComputeTest(unittest.TestCase):
         self.assertIn(f"report_offset:{SHIFTED}", keys)
         self.assertIn(f"report_falseticker:{SHIFTED}", keys)
         offset_hint = next(h for h in hints if h["key"] == f"report_offset:{SHIFTED}")
-        self.assertEqual(offset_hint["level"], "warn")
+        self.assertEqual(offset_hint["level"], "info")
         self.assertRegex(offset_hint["text"], r"\+5(,\d+)? ms")
         self.assertTrue(all(h["action"] == "sources" for h in hints))
         self.assertFalse(any(k.endswith((":a", ":b", ":c")) for k in keys))
+
+    def test_bad_report_alone_keeps_verdict_good(self):
+        """Ein schlechtes Zeugnis (Versatz, Falseticker, Erreichbarkeit unter 50 %) färbt Ampel und Urteil nicht."""
+        import summary
+        report = {"status": "ok", "days": 7, "tolerance_s": 0.001, "net_sources": 1, "sources": [
+            {"name": "X", "kind": "net", "enough_data": True, "falseticker_pct": 60.0, "offset_median_s": 0.02,
+             "reach_pct": 10.0, "gaps": 40}]}
+        hints = insights.source_report_insights(report)
+        self.assertEqual({h["key"] for h in hints},
+                         {"report_falseticker:X", "report_offset:X", "report_reach:X", "report_single_source"})
+        self.assertTrue(all(h["level"] == "info" for h in hints), hints)
+        tracking = {"synchronised": True, "stratum": 2}
+        self.assertEqual(summary.overall(tracking, hints), ("good", "good", 0))
 
     def test_seeded_replay(self):
         """Der Verlauf des Rundgangs (seed_zeugnis.py): +5 ms markiert, nachts unerreichbare Quelle mit Lücken."""

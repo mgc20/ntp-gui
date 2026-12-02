@@ -72,9 +72,20 @@ async function main() {
       await page.goto(`${B}/#/system/instanzen`, { waitUntil: "load" });
       await page.waitForSelector(".peer-empty", { timeout: 15000 });
       const link = await page.$eval(".peer-empty a", (a) => ({ href: a.getAttribute("href"), text: a.textContent }));
-      if (link.href !== "#/system/einstellungen?s=api" || !link.text.includes("summary")) found.push(`Leerzustand: Link ${JSON.stringify(link)}`);
+      if (link.href !== "#/system/einstellungen?s=api&scope=summary" || !link.text.includes("summary")) found.push(`Leerzustand: Link ${JSON.stringify(link)}`);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/instanzen_leer_390.png`, fullPage: true });
       await pageChecks(page, found, "leer 390");
+      // Dem Link folgen: Im Schlüssel-Dialog steht „summary“ schon ausgewählt, samt Erklärung.
+      await page.click(".peer-empty a");
+      await page.waitForSelector('select[aria-label="Recht"]', { timeout: 15000 });
+      const picked = await page.$eval('select[aria-label="Recht"]', (s) => ({ value: s.value,
+        note: !document.getElementById("apikey-scope-note")?.hidden }));
+      if (picked.value !== "summary" || !picked.note) found.push(`Link → Schlüssel-Dialog: ${JSON.stringify(picked)}`);
+      if (SHOTS) {
+        const box = await page.$eval('select[aria-label="Recht"]', (s) => s.closest(".card") ? true : false);
+        const cardEl = box ? await page.$('select[aria-label="Recht"] >> xpath=ancestor::section[contains(@class,"card")][1]') : null;
+        if (cardEl) await cardEl.screenshot({ path: `${SHOTS}/instanzen_leer_schluessel_390.png` });
+      }
       await ctx.close();
     }
 

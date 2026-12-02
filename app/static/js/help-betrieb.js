@@ -76,7 +76,8 @@ export const HELP_BETRIEB = {
   instances_offset: {
     title: "Abweichung zu mir (NTP-Gegenmessung)",
     text: "Hat eine Gegenstelle gerade gültig geantwortet, stellt diese Instanz im selben Takt (alle 60 s) **eine "
-      + "NTP-Anfrage an Port 123** ihres Hosts – wie ein ganz normaler NTP-Client. Daraus ergibt sich die "
+      + "NTP-Anfrage an Port 123** ihres Hosts – wie ein ganz normaler NTP-Client, und zwar genau an die Adresse, mit "
+      + "der die Abfrage eben verbunden war (der Name wird nicht noch einmal aufgelöst). Daraus ergibt sich die "
       + "**Abweichung zu mir**: Uhr der Gegenstelle minus eigene Uhr (positiv = die Gegenstelle geht vor). Die Kachel "
       + "zeigt den letzten Wert, einen Verlauf über **24 h** (nur im Arbeitsspeicher, nach einem Neustart leer) und "
       + "das **Toleranzband** (Standard ± 1 ms, je Gegenstelle einstellbar). Liegen **zwei Messungen hintereinander** "

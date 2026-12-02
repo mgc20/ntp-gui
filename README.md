@@ -570,8 +570,8 @@ Mitglieder eines Pools stehen, soweit chrony den Namen kennt, unter dem Pool-Nam
 Stunde Verlauf steht „Noch keine Daten, erste Auswertung nach 1 h“ da. Aus dem 7-Tage-Zeugnis entstehen
 **Hinweise** in der Übersicht – Falseticker in mindestens 5 % der Zeit, Versatz über 1 ms, Erreichbarkeit
 unter 80 % und „Nur eine Netzquelle: keine Mehrheitsentscheidung möglich“; zu einer Quelle nur, solange chrony sie
-kennt. Es sind nur Hinweise: ntp-gui
-ändert an den Quellen nichts. Für Skripte: `GET /api/v1/sources/report?days=7|30` (Leserecht).
+kennt. Es sind nur Hinweise (Stufe „Info“): Sie zählen nicht zum Gesamturteil, färben die Ampel also nicht
+gelb – auch nicht im Verbund –, und ntp-gui ändert an den Quellen nichts. Für Skripte: `GET /api/v1/sources/report?days=7|30` (Leserecht).
 
 ### Schleifen erkennen (DNS-Umschreibung / NAT-Umleitung)
 
@@ -2526,7 +2526,8 @@ Zahl der Hinweise, Version, letzten Kontakt und einen Link auf das Dashboard der
   Badge nennt die Art: „nicht erreichbar“, „Schlüssel abgelehnt“ oder „ungültige Antwort“. Texte der
   Gegenstelle erscheinen nur als Text.
 - **Gegenmessung „Abweichung zu mir“:** Hat eine Gegenstelle gerade gültig geantwortet, stellt die
-  Instanz im selben Takt eine NTP-Anfrage an Port 123 ihres Hosts (wie ein normaler NTP-Client) und
+  Instanz im selben Takt eine NTP-Anfrage an Port 123 ihres Hosts (wie ein normaler NTP-Client) – genau an
+  die Adresse, mit der die Abfrage eben verbunden war; der Name wird dafür nicht noch einmal aufgelöst – und
   zeigt auf der Kachel die Abweichung der Gegenstelle zu dieser Uhr, einen Verlauf über 24 h (nur im
   Arbeitsspeicher) und ein Toleranzband (Standard ± 1 ms, je Eintrag einstellbar). Gemessen wird nur
   im eigenen Netz (privat oder VPN; mit `OUTBOUND_TARGETS=loopback` auch der eigene Rechner) und nach

@@ -197,7 +197,7 @@ function emptyExplain() {
   return el("div", { class: "peer-empty" },
     el("p", { class: "empty-note", text: t("pages.instances.empty") }),
     el("p", { class: "field-help", text: t("pages.instances.empty_how") }),
-    el("p", {}, el("a", { href: "#/system/einstellungen?s=api", text: t("pages.instances.empty_link") })));
+    el("p", {}, el("a", { href: "#/system/einstellungen?s=api&scope=summary", text: t("pages.instances.empty_link") })));
 }
 
 // Zustand alle 10 s nachladen – nicht, solange jemand im Editor tippt oder eine Erklärung offen ist.

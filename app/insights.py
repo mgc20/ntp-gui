@@ -142,10 +142,12 @@ def ptp_role_insights(cfg: dict[str, Any]) -> list[dict[str, Any]]:
 
 # 1.14: Hinweise aus dem Quellen-Zeugnis (sourcereport.py, 7 Tage). Nur Hinweise – an den Quellen ändert ntp-gui
 # nichts. Grenzen: Falseticker ab 5 % der Zeit, Versatz ab der Toleranz des Zeugnisses (1 ms), Erreichbarkeit
-# unter 80 % (unter 50 % als Warnung).
+# unter 80 %. Alle mit level "info": Sie blicken bis zu 7 Tage zurück und zählen deshalb nicht zum Gesamturteil
+# (Ampel, summary.overall) – sonst stünde eine Instanz tagelang auf „Warnung“, obwohl chrony die Quelle längst
+# verwirft oder sie wieder gut ist. Aktuelle Störungen melden die übrigen Hinweise.
 REPORT_FALSETICKER_PCT = 5.0
 REPORT_REACH_INFO_PCT = 80.0
-REPORT_REACH_WARN_PCT = 50.0
+REPORT_LEVEL = "info"
 
 
 def _report_label(src: dict) -> str:
@@ -185,14 +187,14 @@ def source_report_insights(report: dict[str, Any] | None,
             if src.get("group") else ""
         falseticker = src.get("falseticker_pct") or 0
         if falseticker >= REPORT_FALSETICKER_PCT:
-            add("warn", f"{label} widerspricht oft den anderen Quellen",
+            add(REPORT_LEVEL, f"{label} widerspricht oft den anderen Quellen",
                 f"In den letzten {days} Tagen war {label} {_pct_text(falseticker)} der Zeit Falseticker (x): Ihre "
                 "Zeit passte nicht zur Mehrheit, chrony hat sie verworfen. Das ist nur ein Hinweis – ntp-gui ändert "
                 "nichts. Prüfe die Quelle im Zeugnis; liegt sie dauerhaft daneben, entferne sie oder setze sie auf "
                 "„nur beobachten“." + pool, f"report_falseticker:{name}")
         offset = src.get("offset_median_s")
         if isinstance(offset, (int, float)) and abs(offset) > tolerance:
-            add("warn", f"{label} liegt systematisch daneben",
+            add(REPORT_LEVEL, f"{label} liegt systematisch daneben",
                 f"Im Median der letzten {days} Tage lag {label} {numfmt.seconds(offset, 2, signed=True)} neben dem Median der anderen Netzquellen "
                 f"(Toleranz {_ms(tolerance)}). Typische Ursachen: ein schlecht synchronisierter Server, ein "
                 "asymmetrischer Netzweg (z. B. Mobilfunk, VPN) oder eine Quelle hinter einem überlasteten Router. "
@@ -200,7 +202,7 @@ def source_report_insights(report: dict[str, Any] | None,
                 f"report_offset:{name}")
         reach = src.get("reach_pct")
         if isinstance(reach, (int, float)) and reach < REPORT_REACH_INFO_PCT:
-            add("warn" if reach < REPORT_REACH_WARN_PCT else "info", f"{label} ist oft nicht erreichbar",
+            add(REPORT_LEVEL, f"{label} ist oft nicht erreichbar",
                 f"In den letzten {days} Tagen hatte {label} nur {_pct_text(reach)} der Zeit eine Messung "
                 f"({src.get('gaps') or 0} Lücken). Häufige Ursachen: Server überlastet oder außer Betrieb, Port "
                 "123/udp zeitweise gesperrt, Ratelimit beim Anbieter. Nur ein Hinweis – ntp-gui ändert nichts." + pool,
@@ -208,7 +210,7 @@ def source_report_insights(report: dict[str, Any] | None,
     nets = [s for s in report.get("sources") or [] if isinstance(s, dict) and s.get("kind") == "net"
             and s.get("enough_data")]
     if report.get("net_sources") == 1 and len(nets) >= 1:
-        add("info", "Nur eine Netzquelle: keine Mehrheitsentscheidung möglich",
+        add(REPORT_LEVEL, "Nur eine Netzquelle: keine Mehrheitsentscheidung möglich",
             f"In den letzten {days} Tagen war nur eine Netzquelle verlässlich da. Liegt sie daneben, kann chrony das "
             "nicht bemerken – dafür braucht es mindestens drei Quellen, die sich gegenseitig prüfen. Trag weitere "
             "Server oder einen Pool ein (System → Einstellungen → Quellen).", "report_single_source")

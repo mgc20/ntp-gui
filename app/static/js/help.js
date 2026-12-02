@@ -314,7 +314,8 @@ export const HELP = {
       + "**stündlich** neu berechnet, „Stand“ nennt den Zeitpunkt. Mit weniger als einer Stunde Verlauf steht „Noch "
       + "keine Daten“ da. Mitglieder eines Pools stehen, soweit chrony den Namen kennt, unter dem Namen des Pools. "
       + "Aus dem 7-Tage-Zeugnis entstehen **Hinweise** in der Übersicht: Falseticker in mindestens 5 % der Zeit, "
-      + "Versatz über 1 ms, Erreichbarkeit unter 80 % und „nur eine Netzquelle“. Das sind nur Hinweise – ntp-gui "
+      + "Versatz über 1 ms, Erreichbarkeit unter 80 % und „nur eine Netzquelle“. Das sind nur Hinweise (Stufe „Info“): "
+      + "Sie färben die Ampel nicht und zählen nicht zum Gesamturteil, auch nicht im Verbund; ntp-gui "
       + "ändert an den Quellen nichts. Lesbar auch unter `GET /api/v1/sources/report?days=7|30` (Recht „read“).",
   },
   report_grade: {

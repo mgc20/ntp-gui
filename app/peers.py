@@ -462,8 +462,10 @@ def _timeout_text() -> str:
     return f"Zeitüberschreitung ({int(TIMEOUT)} s)"
 
 
-def fetch(base_url: str, key: str, timeout: float = TIMEOUT) -> dict:
-    """Kurzzustand einer Gegenstelle holen und prüfen. Wirft FetchError (kurz, deutsch, ohne Adresse/Schlüssel)."""
+def fetch(base_url: str, key: str, timeout: float = TIMEOUT, peer: dict | None = None) -> dict:
+    """Kurzzustand einer Gegenstelle holen und prüfen. Wirft FetchError (kurz, deutsch, ohne Adresse/Schlüssel).
+    peer: wird nach einer gültigen Antwort um „address“ ergänzt – die Adresse, mit der die Abfrage tatsächlich
+    verbunden war (nach Auflösung und Zielprüfung). Die Gegenmessung misst genau dort (measure(address=…))."""
     try:
         url, headers = egress.federation_request(base_url, key)
     except egress.FederationRejected as exc:
@@ -509,7 +511,10 @@ def fetch(base_url: str, key: str, timeout: float = TIMEOUT) -> dict:
         raise FetchError(_timeout_text() if deadline.fired else _describe(exc)) from None
     finally:
         deadline.close()
-    return parse_summary(bytes(body))
+    summary = parse_summary(bytes(body))
+    if peer is not None:
+        peer["address"] = deadline.connected
+    return summary
 
 
 # ---------------------------------------------------------------------------
@@ -572,17 +577,28 @@ def _wrapped(ip) -> bool:
 
 
 def measure(base_url: str, query: Callable[..., dict | None] | None = None,
-            resolver: Callable[[str, float], list] = _resolve, timeout: float = TIMEOUT) -> dict:
+            resolver: Callable[[str, float], list] = _resolve, timeout: float = TIMEOUT,
+            address: str | None = None) -> dict:
     """NTP-Abfrage an Port 123 der Gegenstelle (Host aus der Dashboard-Adresse): Abweichung zu mir in Sekunden
     (Uhr der Gegenstelle minus eigene Uhr) und Umlaufzeit. Wirft MeasureError.
 
     Dieselbe Zielprüfung wie die Abfrage des Kurzzustands (netguard nach der Namensauflösung, OUTBOUND_TARGETS),
     dazu: aktiv gemessen wird nur eine Adresse im eigenen Netz (privat, VPN, mit „loopback“ auch der Rechner
-    selbst) – nie eine öffentliche. Keine Änderung an chrony.conf: die Gegenstelle wird keine Zeitquelle."""
+    selbst) – nie eine öffentliche. Keine Änderung an chrony.conf: die Gegenstelle wird keine Zeitquelle.
+
+    address: die Adresse, mit der die Abfrage des Kurzzustands verbunden war (fetch(peer=…)). Dann wird der Name
+    nicht noch einmal aufgelöst – das NTP-Paket geht genau an das Gerät, das eben als ntp-gui geantwortet hat,
+    auch bei kurzer TTL oder mehreren Einträgen. Der Poller misst nur mit dieser Adresse."""
     host = urllib.parse.urlsplit(str(base_url or "")).hostname or ""
     if not host:
         raise MeasureError("Adresse ungültig")
-    addresses = resolver(host, timeout)
+    if address is not None:
+        known = netguard.parse(str(address).split("%", 1)[0])
+        if known is None:
+            raise MeasureError("Adresse der Abfrage unbekannt – keine Gegenmessung")
+        addresses = [known]
+    else:
+        addresses = resolver(host, timeout)
     public_seen = wrapped_seen = False
     target = None
     for ip in addresses:
@@ -811,18 +827,22 @@ class Poller:
         with self.lock:
             generation = self.generation.get(peer["id"], 0)
         error, result = None, None
+        connected: dict = {}
         try:
-            result = self.fetcher(peer["url"], peer["key"])
+            result = self.fetcher(peer["url"], peer["key"], peer=connected)
         except FetchError as exc:
             error = textsafe.clean(exc, 200)
         except Exception:  # noqa: BLE001 – nie den Thread verlieren
             error = "Abfrage fehlgeschlagen"
         # Gegenmessung nur, wenn die Gegenstelle gerade als ntp-gui mit gültigem Schlüssel geantwortet hat –
-        # so geht die NTP-Abfrage nie an ein Ziel, das nur eingetragen, aber nicht die eigene Instanz ist.
+        # so geht die NTP-Abfrage nie an ein Ziel, das nur eingetragen, aber nicht die eigene Instanz ist. Gemessen
+        # wird an der Adresse, mit der diese Abfrage verbunden war – ohne sie keine Gegenmessung.
         ntp = None
         if error is None and self.measurer is not None:
             try:
-                ntp = {"t": now, "error": None, **self.measurer(peer["url"])}
+                if not connected.get("address"):
+                    raise MeasureError("Adresse der Abfrage unbekannt – keine Gegenmessung")
+                ntp = {"t": now, "error": None, **self.measurer(peer["url"], address=connected["address"])}
             except MeasureError as exc:
                 ntp = {"t": now, "error": textsafe.clean(exc, 200), "offset_s": None, "rtt_s": None, "stratum": None}
                 if isinstance(exc, UnsyncedError):
@@ -986,15 +1006,37 @@ def running() -> bool:
     return thread is not None and thread.is_alive()
 
 
+_UNREADABLE_LOG_EVERY = 600.0   # höchstens eine Logzeile je 10 min, solange die Einträge nicht lesbar sind
+
+
+def _stored_count() -> int | None:
+    """Zahl der Einträge; None, wenn sie sich gerade nicht lesen lassen (I/O-Fehler, „database is locked“ …).
+    Anders als count(): „nicht lesbar“ ist nicht „keine Einträge“ – der Abfrage-Thread darf daran nicht enden."""
+    try:
+        return len(list_raw())
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _run(poll: Poller, stop: threading.Event) -> None:
     global _THREAD
+    logged = float("-inf")
     while not stop.is_set():
         with _START_LOCK:
             # Unter der Sperre prüfen: ensure_running() wartet, bis hier entschieden ist.
-            if count() == 0:
+            stored = _stored_count()
+            if stored == 0:
                 if _THREAD is threading.current_thread():
                     _THREAD = None
                 return
+        if stored is None:
+            # Ein Lesefehler beendet die Überwachung nicht still: weiterlaufen und beim nächsten Takt neu lesen.
+            if time.monotonic() - logged >= _UNREADABLE_LOG_EVERY:
+                logged = time.monotonic()
+                print("[web] Eigene Instanzen: Einträge gerade nicht lesbar – neuer Versuch im nächsten Takt",
+                      flush=True)
+            stop.wait(TICK)
+            continue
         try:
             poll.tick()
         except Exception as exc:  # noqa: BLE001 – nie den Thread verlieren

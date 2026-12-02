@@ -106,7 +106,15 @@ async function main() {
       await view.done();
 
       const overview = await openPage(browser, A, "#/", width, found, `A Übersicht ${width}`);
-      await overview.page.waitForSelector("text=liegt systematisch daneben", { timeout: 20000 }).catch(() => found.push(`A ${width}: Hinweis nicht in der Übersicht`));
+      // Zeugnis-Hinweise sind „Info“ (färben die Ampel nicht) und stehen in der zugeklappten Zeile darunter.
+      await overview.page.waitForSelector(".hint-summary", { timeout: 20000 }).catch(() => {});
+      const pill = await overview.page.$eval(".hint-summary", (b) => b.getAttribute("aria-expanded")).catch(() => null);
+      if (pill === "false") await overview.page.click(".hint-summary");
+      await overview.page.waitForSelector("#hints-rest >> text=liegt systematisch daneben", { timeout: 20000 })
+        .catch(() => found.push(`A ${width}: Hinweis nicht in der Übersicht`));
+      const warnHint = await overview.page.$$eval('li.hint-row[data-level="warn"]', (rows) => rows.filter((r) =>
+        /liegt systematisch daneben|widerspricht oft/.test(r.textContent)).length);
+      if (warnHint) found.push(`A ${width}: Zeugnis-Hinweis als Warnung (${warnHint})`);
       if (SHOTS) await overview.page.screenshot({ path: `${SHOTS}/zeugnis_hinweis_${width}.png`, fullPage: false });
       await overview.done();
 

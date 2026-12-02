@@ -136,7 +136,14 @@ export function explainLine(text, opts = {}) {
   const { first, rest } = splitExplain(text, opts.max);
   const more = rest ? infoButton(opts.help, opts.title || tr("pages.more"), { title: opts.title, text: rest, withHelp: true })
     : opts.help ? infoButton(opts.help, opts.title) : null;
-  return el(opts.tag || "p", { class: opts.class || "card-sub" }, rich(first), more ? " " : null, more);
+  const cls = opts.class || "card-sub";
+  // Das ⓘ bleibt beim letzten Wort (white-space: nowrap) und rutscht in schmalen Spalten nie allein in eine eigene
+  // Zeile. Ein geschütztes Leerzeichen reicht dafür nicht: Vor einem Knopf darf der Browser immer umbrechen.
+  const split = more ? /^([\s\S]*\s)(\S+)$/.exec(String(first)) : null;
+  if (split && !/[*`]/.test(split[2])) {
+    return el(opts.tag || "p", { class: cls }, rich(split[1]), el("span", { class: "explain-tail" }, split[2], " ", more));
+  }
+  return el(opts.tag || "p", { class: cls }, rich(first), more ? " " : null, more);
 }
 
 // --- Bausteine ---------------------------------------------------------------
