@@ -513,6 +513,13 @@ def source_name(address: str) -> str | None:
     return name or None
 
 
+def cached_source_name(address: str) -> str | None:
+    """Wie source_name, aber nur aus dem Zwischenspeicher (auch abgelaufen) – ruft nie chronyc auf. Für
+    Auswertungen über Quellen, die es womöglich nicht mehr gibt (Quellen-Zeugnis)."""
+    cached = _NAME_CACHE.get(address)
+    return (cached[1] or None) if cached else None
+
+
 def detailed_sources() -> list[dict[str, Any]]:
     """Alles, was chrony je Quelle weiß, zusammengeführt."""
     merged = merged_sources()

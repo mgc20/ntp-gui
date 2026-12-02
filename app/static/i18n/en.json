@@ -340,6 +340,47 @@
         "self_signed": "self-signed",
         "count_one": "{count} certificate in the file",
         "count_other": "{count} certificates in the file"
+      },
+      "report": {
+        "title": "Report card",
+        "what": "the source report card",
+        "sub": "How each source has performed over the last days – computed from the history, refreshed hourly. For assessment only: ntp-gui does not change your sources.",
+        "range": "Period of the report card",
+        "days": "{n} days",
+        "empty": "No data yet, first evaluation after 1 h.",
+        "none": "No source delivered measurements in this period.",
+        "gone": "no longer configured",
+        "thin": "less than 1 h of data",
+        "pool_one": "pool · {count} server",
+        "pool_other": "pool · {count} servers",
+        "gaps_value": "{n} (longest {longest})",
+        "stand": "As of {time} · history covers {coverage} % of the period.",
+        "no_majority": "Offset only from time windows with at least {n} network sources – with fewer it is impossible to tell which one is off.",
+        "col": {
+          "source": "Source",
+          "grade": "Grade",
+          "reach": "Reachable",
+          "used": "selected / combined",
+          "bad": "falseticker / jittery",
+          "offset": "Offset",
+          "iqr": "Spread",
+          "gaps": "Gaps"
+        },
+        "grade": {
+          "1": "very good",
+          "2": "good",
+          "3": "fair",
+          "4": "weak",
+          "5": "poor"
+        },
+        "flag": {
+          "reach": "often unreachable",
+          "falseticker": "often falseticker",
+          "offset": "systematic offset",
+          "jitter": "often too jittery",
+          "spread": "large spread",
+          "gaps": "many gaps"
+        }
       }
     },
     "diagnose": {

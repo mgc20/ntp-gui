@@ -68,7 +68,8 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 
 Sieben Bereiche: **Übersicht** (Hinweise, Kennzahlen, Verlauf, Zustand der Dienste, „Heute“-Zeitleiste
 der letzten 24 h mit Tagesbericht für gestern), **Zeitquellen**
-(jede Quelle mit Zustand *und Grund* – ausgewählt, kombiniert, nicht kombiniert, Falseticker …),
+(jede Quelle mit Zustand *und Grund* – ausgewählt, kombiniert, nicht kombiniert, Falseticker … – und einem
+Zeugnis über 7/30 Tage),
 **GPS** (Himmelskarte, Signalstärken, Kalibrierassistent, Empfangsbewertung, Antennen-Test,
 Störungserkennung), **Clients** (wer fragt, wie oft,
 wie genau seine Uhr geht – mit Uhrgüte, Gruppen, Regeln und Gerätepass –, Snippets für DHCP-Server und
@@ -548,6 +549,26 @@ ihren Namen – mit nur einem eigenen DNS-Server rät ntp-gui zu einem zweiten, 
 Link-local-Adressen (`169.254.0.0/16`, `fe80::/10`) und bekannte Metadaten-Adressen nimmt ntp-gui
 nie als DNS-Server, DoT-/DoH-Server oder feste Adresse an. Ein Resolver auf Loopback (anderer Port
 als 53) bleibt im LAN möglich; mit `OUTBOUND_TARGETS=public` sind nur öffentliche Adressen erlaubt.
+
+### Quellen-Zeugnis
+
+Auf der Seite **Zeitquellen** steht unter der Tabelle das **Zeugnis**: wie sich jede Quelle in den letzten
+**7 oder 30 Tagen** geschlagen hat (Umschalter in der Karte). Berechnet wird es aus dem vorhandenen Verlauf –
+ohne zusätzliche Abfragen, nichts davon geht hinaus – und höchstens stündlich neu:
+
+- **Erreichbar**: Anteil der Zeit mit Messung (vom ersten bis zum letzten Auftreten der Quelle),
+- **ausgewählt / kombiniert** (`*` / `+`) und **Falseticker / zu unruhig** (`x` / `~`) in Prozent,
+- **Versatz**: Median der Abweichung vom Median der übrigen Netzquellen im selben 5-Minuten-Fenster (nur
+  Fenster mit mindestens drei Netzquellen – mit zweien lässt sich nicht sagen, welche danebenliegt; eine
+  Referenzuhr wie GPS gegen alle Netzquellen), dazu die **Streuung** (Interquartilsabstand),
+- **Lücken**: wie oft die Quelle mindestens 5 Minuten ohne Messung war, und die längste Lücke,
+- eine **Note** von 1 (sehr gut) bis 5 (mangelhaft) mit dem Grund, jede Spalte mit ⓘ.
+
+Mitglieder eines Pools stehen, soweit chrony den Namen kennt, unter dem Pool-Namen. Mit weniger als einer
+Stunde Verlauf steht „Noch keine Daten, erste Auswertung nach 1 h“ da. Aus dem 7-Tage-Zeugnis entstehen
+**Hinweise** in der Übersicht – Falseticker in mindestens 5 % der Zeit, Versatz über 1 ms, Erreichbarkeit
+unter 80 % und „Nur eine Netzquelle: keine Mehrheitsentscheidung möglich“. Es sind nur Hinweise: ntp-gui
+ändert an den Quellen nichts. Für Skripte: `GET /api/v1/sources/report?days=7|30` (Leserecht).
 
 ### Schleifen erkennen (DNS-Umschreibung / NAT-Umleitung)
 
@@ -2308,6 +2329,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/clockquality/allan` | Allan-Abweichung der Systemuhr (Seite Uhrqualität, ab 1.5.4) |
 | `/api/v1/time` | Serverzeit mit Zeitstempeln für die Vollbild-Uhr `/clock`, dazu `leap_next` (nächste angekündigte Schaltsekunde), `ptp_state` (`off`, `down`, `master`, `locked`, `acquiring`, `passive`, `fault`, `unknown`), `holdover` mit `holdover_seconds` sowie `signal` (`off`, `on_air`, `rec`) und `signal_rev` |
 | `POST /api/v1/clock/signal` | On-Air/REC-Signal der Vollbild-Uhr setzen: `{"state": "on_air"\|"rec"\|"off", "ttl": Sekunden}` (`ttl` optional, 1–86400). Mit Anmeldung oder API-Schlüssel mit dem Recht `clock` (oder `admin`); andere Werte `400`, mehr als 10 Anfragen je Sekunde und Schlüssel `429` |
+| `/api/v1/sources/report?days=7\|30` | Quellen-Zeugnis aus dem Verlauf (stündlich zwischengespeichert): je Quelle Erreichbarkeit, Anteil ausgewählt/kombiniert/Falseticker/zu unruhig, Versatz gegen den Median der übrigen Netzquellen, Streuung (IQR), Lücken, Note 1–5, Pool-Gruppe; Leserecht (ein `summary`-Schlüssel bekommt `403`), siehe [Quellen-Zeugnis](#quellen-zeugnis) |
 | `/api/v1/summary` | Kurzzustand für deine eigenen anderen Instanzen (Verbund): Gesamturteil, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover, Version, Zeitstempel – ohne Adressen, Position, Satellitenwerte und Einstellungen; Recht `summary`, `read` oder `admin`, siehe [Kurzzustand für eigene Instanzen](#kurzzustand-für-eigene-instanzen) |
 | `/api/update` | Zustand des Update-Hinweises (ohne Netzzugriff, wenn ausgeschaltet) |
 | `/api/setup` | Willkommens-Assistent: Erststart oder Update, Prüfpunkte mit Abhilfe, Checkliste der Übersicht; `POST {"action": "done"\|"never"\|"close_hint"\|"close_checklist"\|"reset"}` mit Verwaltungsrecht (ändert keine Einstellungen) |

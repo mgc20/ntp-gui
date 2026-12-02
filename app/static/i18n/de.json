@@ -340,6 +340,47 @@
         "self_signed": "selbst signiert",
         "count_one": "{count} Zertifikat in der Datei",
         "count_other": "{count} Zertifikate in der Datei"
+      },
+      "report": {
+        "title": "Zeugnis",
+        "what": "das Zeugnis der Quellen",
+        "sub": "Wie sich jede Quelle in den letzten Tagen geschlagen hat – aus dem Verlauf berechnet, stündlich neu. Nur zur Einschätzung: ntp-gui ändert an den Quellen nichts.",
+        "range": "Zeitraum des Zeugnisses",
+        "days": "{n} Tage",
+        "empty": "Noch keine Daten, erste Auswertung nach 1 h.",
+        "none": "Im Zeitraum hat keine Quelle Messwerte geliefert.",
+        "gone": "nicht mehr eingetragen",
+        "thin": "weniger als 1 h Daten",
+        "pool_one": "Pool · {count} Server",
+        "pool_other": "Pool · {count} Server",
+        "gaps_value": "{n} (längste {longest})",
+        "stand": "Stand {time} · Verlauf deckt {coverage} % des Zeitraums ab.",
+        "no_majority": "Versatz nur aus Zeitfenstern mit mindestens {n} Netzquellen – mit weniger lässt sich nicht sagen, welche danebenliegt.",
+        "col": {
+          "source": "Quelle",
+          "grade": "Note",
+          "reach": "Erreichbar",
+          "used": "ausgewählt / kombiniert",
+          "bad": "Falseticker / unruhig",
+          "offset": "Versatz",
+          "iqr": "Streuung",
+          "gaps": "Lücken"
+        },
+        "grade": {
+          "1": "sehr gut",
+          "2": "gut",
+          "3": "befriedigend",
+          "4": "schwach",
+          "5": "mangelhaft"
+        },
+        "flag": {
+          "reach": "oft nicht erreichbar",
+          "falseticker": "oft Falseticker",
+          "offset": "systematischer Versatz",
+          "jitter": "oft zu unruhig",
+          "spread": "große Streuung",
+          "gaps": "viele Lücken"
+        }
       }
     },
     "diagnose": {

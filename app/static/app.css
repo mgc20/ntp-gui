@@ -446,6 +446,12 @@ td .badge { margin-left: 6px; }
 .state-cell, .reason { display: inline-flex; align-items: center; gap: 5px; }
 .reason { color: var(--ink-2); }
 .src-detail td { background: var(--surface-2); padding: 4px 14px 16px; }
+/* Quellen-Zeugnis (1.14): Pool-Kopfzeile, Mitglieder eingerückt, Note ohne Abstand links */
+.report-table .report-group td { background: var(--surface-2); font-size: 12.5px; font-weight: 500; padding-top: 6px; padding-bottom: 6px; }
+.report-table .report-row.in-group td:first-child { padding-left: 22px; }
+.report-table td .badge { margin-left: 0; }
+.report-table td .sub { white-space: nowrap; }
+.report-note { margin-top: 10px; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; padding-top: 8px; white-space: normal; }
 .detail-block h3 { font-size: 13px; color: var(--ink-2); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
 .mini-table th, .mini-table td { padding: 5px 8px; overflow-wrap: anywhere; }

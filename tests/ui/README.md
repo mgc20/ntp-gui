@@ -216,3 +216,13 @@ bereit (1 MB Antwort, HTML im Titel, falsches Schema) und prüft bei 390 und 144
 Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Link auf „Schlüssel mit Recht summary
 anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
 `/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
+## Quellen-Zeugnis (zeugnis.sh)
+
+`tests/ui/zeugnis.sh [Port mit Verlauf] [Port ohne Verlauf]` (Standard 19930 19931) legt mit `seed_zeugnis.py` sieben
+Tage erfundenen Verlauf an (eine Quelle um +5 ms verstellt, eine nachts unerreichbar, zwei Pool-Mitglieder; das
+erfundene chronyc kennt sie mit `NTPGUI_FAKE_CHRONYC_POOL=1`) und startet dazu einen zweiten Testserver ohne Verlauf.
+`zeugnis.js` prüft bei 390 und 1440 px: Zeile der verstellten Quelle mit schlechter Note, „systematischer Versatz“ und
+etwa +5 ms, Pool-Kopfzeile, Umschalter auf 30 Tage, den Hinweis „… liegt systematisch daneben“ in der Übersicht, den
+Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen Schlüssel mit Recht `summary`, `400` für
+`days=8`, keine Konsolenfehler, CSP-Verletzungen oder Überbreite. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.

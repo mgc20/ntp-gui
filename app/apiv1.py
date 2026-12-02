@@ -93,6 +93,15 @@ endpoint("GET", "/events", "/api/events", "read",
          ["events"],
          {"since": "ab Unix-Zeit", "until": "bis Unix-Zeit", "kinds": "Arten, mit Komma getrennt",
           "level": "Mindeststufe: info, warn oder crit", "limit": "höchstens so viele (1–5000)"})
+endpoint("GET", "/sources/report", "/api/sources/report", "read",
+         "Quellen-Zeugnis über 7 oder 30 Tage aus dem vorhandenen Verlauf (5-Minuten-Verdichtung), stündlich "
+         "zwischengespeichert: je Quelle Erreichbarkeit, Anteil ausgewählt (*), kombiniert (+), Falseticker (x) und zu "
+         "unruhig (~) in Prozent, Median und Interquartilsabstand der Abweichung vom Median der übrigen "
+         "Netzquellen (Sekunden; Referenzuhren gegen alle Netzquellen), Lücken, Note 1–5 mit Gründen (flags) und Pool-Gruppe, soweit bekannt. status „empty“ mit "
+         "message, solange weniger als 1 h Verlauf da ist. Nur lesen; ein Schlüssel mit Recht „summary“ bekommt 403.",
+         ["schema_version", "status", "message", "days", "generated", "cached", "from", "to", "buckets",
+          "coverage_pct", "tolerance_s", "majority_min", "net_sources", "majority", "ready_in_s", "sources", "groups"],
+         {"days": "7 (Standard) oder 30"})
 endpoint("GET", "/timeline", "/api/timeline", "read",
          "„Heute“-Zeitleiste: Zustandsband der letzten 24 h in 5-Minuten-Fenstern (states: g synchron, "
          "w Warnung, c Fehler, h Holdover, n keine Daten), Ereignismarker darin und Tagesbericht für gestern. "

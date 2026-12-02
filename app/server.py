@@ -89,6 +89,7 @@ import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis s
 import providers
 import ptp
 import settings
+import sourcereport
 import confgen
 import statewatch
 import summary
@@ -545,6 +546,7 @@ def collector() -> None:
             HISTORY.add(sample)
             HISTORY.save()
             timeline.warm_report(HISTORY)  # Tagesbericht für gestern im Hintergrund, einmal am Tag; wirft nie
+            sourcereport.warm(HISTORY)     # Quellen-Zeugnis (7 Tage) im Hintergrund, stündlich; wirft nie
             STATE_WATCH.sample(sample)
             client_alarms()
             clients3.tick(settings.values(), events.emit)  # Regeln je Gerät, Inventar, Stundenwerte; wirft nie
@@ -1147,10 +1149,20 @@ def build_status() -> dict:
                                           gpsquality.insights(status.get("gps_summary")),
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
                                           holdover.insights(holdover.TEST.status()),
-                                          webtransport.WATCH.insights(cfg.get("trusted_proxies")))
+                                          webtransport.WATCH.insights(cfg.get("trusted_proxies")),
+                                          _report_insights())
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
+
+
+def _report_insights() -> list[dict]:
+    """1.14: Hinweise aus dem zwischengespeicherten Quellen-Zeugnis (7 Tage) – rechnet nie selbst; neu berechnet
+    wird im Takt der Messung (sourcereport.warm)."""
+    try:
+        return insights.source_report_insights(sourcereport.cached())
+    except Exception:  # noqa: BLE001 – ein Fehler im Zeugnis darf den Status nicht kosten
+        return []
 
 
 # Diagnosepaket: die zuletzt angezeigten Hinweise (das Dashboard fragt den Status alle paar
@@ -3063,6 +3075,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(gnssguard.GUARD.status(settings.values()))
         elif path == "/api/holdover":
             self._send_json(holdover.api_status())
+        elif path == "/api/sources/report":
+            # 1.14: Quellen-Zeugnis über 7/30 Tage (sourcereport.py), stündlich zwischengespeichert.
+            days = sourcereport.parse_days(query.get("days"))
+            if days is None:
+                self._send_json({"error": "days muss 7 oder 30 sein"}, HTTPStatus.BAD_REQUEST)
+            else:
+                self._send_json(sourcereport.build(HISTORY, days))
         elif path == "/api/timeline":
             # 1.6 (T7): Zustandsband 24 h, Marker darin, Tagesbericht für gestern – vorverdichtet (timeline.py).
             self._send_json(timeline.build(HISTORY, titles=clientinfo.with_display_titles))
@@ -3550,6 +3569,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._settings_event("Einstellungen wiederhergestellt", result, ident)
             onboarding.restored()  # Sicherung auf frischer Installation: „Einrichtung prüfen“ statt Assistent
+            sourcereport.reset()   # Quellen-Zeugnis aus dem eingespielten Verlauf neu rechnen
             self._send_json(self._after_change(result))
         elif path == "/api/restore/cancel":
             token = data.get("token")
