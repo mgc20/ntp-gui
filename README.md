@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.13.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.14.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -2630,6 +2630,31 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
 
+### Von 1.13 auf 1.14
+
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Neu ist nur `FEDERATION_TITLE` (Standard
+aus). Was neu ist, bleibt aus, bis du es einrichtest. Am Verhalten ändert sich Folgendes:
+
+- **Eigene Instanzen im Verbund sind aus, bis du eine einträgst:** Ohne Eintrag unter System → Instanzen
+  läuft keine Abfrage und es geht keine Verbindung hinaus. `GET /api/v1/summary` ist neu und wie jede andere
+  API-Seite nur mit Anmeldung oder Schlüssel lesbar. Für die Gegenstelle legst du dort einen Schlüssel
+  mit Recht `summary` an, siehe [Kurzzustand für eigene Instanzen](#kurzzustand-für-eigene-instanzen) und
+  [Eigene Instanzen im Dashboard](#eigene-instanzen-im-dashboard-system--instanzen). Die Schlüssel der
+  Gegenstellen stehen nie in einer Sicherung: Nach dem Einspielen trägst du sie neu ein.
+- **`ntp-gui.log` hat ein Präfix:** Jede Zeile der Datei beginnt mit `@<Unix-Sekunden>`. Liest ein eigenes
+  Skript die Datei direkt, muss es das Präfix abschneiden; `docker logs`, die Log-Seite und das Diagnosepaket
+  bleiben ohne.
+- **Fehlerantworten der API tragen einen Code:** Jede JSON-Fehlerantwort hat neben `error` das Feld `code`, siehe
+  [Fehlercodes](#fehlercodes). Unbekannte Pfade unter `/api` antworten mit JSON (`NOT_FOUND`) statt mit Text.
+  `/healthz` und `/readyz` liefern bei `503` zusätzlich `error` und `code`; Status, Wahrheitswerte und
+  HTTP-Codes bleiben gleich, ein Healthcheck muss nicht angepasst werden.
+- **Quellen-Zeugnis:** Die 5-Minuten-Verdichtung speichert ab 1.14 je Quelle Zähler. Ältere Punkte werden
+  weiter ausgewertet; die erste Auswertung erscheint eine Stunde nach dem Start. Die Hinweise daraus sind nur
+  Information und färben Ampel und Gesamturteil nicht.
+- **Zurück auf 1.13:** Beim ersten Start von 1.14 legt ntp-gui wie seit 1.13 eine Sicherung
+  `sicherungen/vor-update-1.13.0-<Zeit>/` an. Zurückspielen geht wie unter [Von 1.12 auf 1.13](#von-112-auf-113)
+  beschrieben, nur mit diesem Ordner und dem Image `:1.13.0`.
+
 ### Von 1.12 auf 1.13
 
 Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Am Verhalten ändert sich Folgendes:
@@ -2889,7 +2914,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.13.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.14.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository
