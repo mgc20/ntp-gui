@@ -33,6 +33,8 @@ export const PAGES = [
   { id: "displays", path: "uhr/anzeigen", nav: "uhr", tab: true, titleKey: "nav.displays", history: false },
   { id: "diagnose", path: "system/diagnose", nav: "system", tab: true, titleKey: "nav.diagnose", history: false },
   { id: "notify", path: "system/benachrichtigungen", nav: "system", tab: true, titleKey: "nav.notify", history: false },
+  // 1.14: Verbund eigener Instanzen – Kacheln der anderen eigenen Server (pages/instances.js).
+  { id: "instances", path: "system/instanzen", nav: "system", tab: true, titleKey: "nav.instances", history: false },
   { id: "settings", path: "system/einstellungen", nav: "system", tab: true, titleKey: "nav.settings" },
   // 1.6 (T3): Willkommens-Assistent – Reiter „Einrichtung“ unter System, kein eigener Navigationseintrag.
   // Die Schritte sind Unterpfade (#/system/einrichtung/quellen), damit „Zurück“ im Browser einen Schritt zurückgeht.

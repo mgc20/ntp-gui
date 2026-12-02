@@ -11,6 +11,7 @@ import { HELP_GNSS, HELP_GROUP_GNSS } from "./help-gnss.js";
 import { HELP_WEB, HELP_GROUP_WEB } from "./help-web.js";
 import { HELP_BACKUP, HELP_GROUP_BACKUP } from "./help-backup.js";
 import { HELP_BETRIEB, HELP_GROUP_BETRIEB } from "./help-betrieb.js";
+import { HELP_FEHLER, HELP_GROUP_FEHLER } from "./help-fehler.js";
 
 // Alle Erklärungen an einer Stelle. Die ⓘ-Knöpfe im Dashboard und die
 // Hilfeseite nutzen dieselben Texte. **fett** und `code` werden formatiert.
@@ -305,6 +306,66 @@ export const HELP = {
     text: "Wie lange die letzte gültige Antwort dieser Quelle zurückliegt. Normal ist etwa ein "
       + "Abfrageintervall. Deutlich mehr heißt: Die Antworten kommen nicht mehr an – chrony "
       + "arbeitet dann mit älteren Messwerten, bis die Quelle als veraltet gilt.",
+  },
+  source_report: {
+    title: "Zeugnis der Quellen",
+    text: "Wie gut jede Quelle in den letzten **7 oder 30 Tagen** war – berechnet aus dem vorhandenen Verlauf (je "
+      + "5 Minuten ein verdichteter Punkt), ohne zusätzliche Abfragen; nichts davon geht hinaus. Das Ergebnis wird "
+      + "**stündlich** neu berechnet, „Stand“ nennt den Zeitpunkt. Mit weniger als einer Stunde Verlauf steht „Noch "
+      + "keine Daten“ da. Mitglieder eines Pools stehen, soweit chrony den Namen kennt, unter dem Namen des Pools. "
+      + "Aus dem 7-Tage-Zeugnis entstehen **Hinweise** in der Übersicht: Falseticker in mindestens 5 % der Zeit, "
+      + "Versatz über 1 ms, Erreichbarkeit unter 80 % und „nur eine Netzquelle“. Das sind nur Hinweise (Stufe „Info“): "
+      + "Sie färben die Ampel nicht und zählen nicht zum Gesamturteil, auch nicht im Verbund; ntp-gui "
+      + "ändert an den Quellen nichts. Lesbar auch unter `GET /api/v1/sources/report?days=7|30` (Recht „read“).",
+  },
+  report_grade: {
+    title: "Note im Zeugnis",
+    text: "**1 sehr gut** bis **5 mangelhaft**. Es zählt der schlechteste Einzelwert: Erreichbarkeit unter 99 % "
+      + "(2), 95 % (3), 80 % (4), 50 % (5); Falseticker über 1 % (2), 5 % (3), 20 % (4), 50 % (5); zu unruhig über 5 % "
+      + "(2), 20 % (3), 50 % (4); Versatz über 0,25 ms (2), 1 ms (4), 10 ms (5); Streuung über 1 ms (2), 5 ms (3); "
+      + "mehr als eine Lücke je zwei Tage (2), mehr als zwei je Tag (3). Darunter steht, was die Note drückt. Bei "
+      + "einer **Referenzuhr** (GPS, PPS) zählen Versatz und Streuung nicht zur Note: Netzquellen liegen oft gemeinsam "
+      + "einige Millisekunden neben PPS (asymmetrische Wege), und ein USB-GPS ohne PPS liegt oft daneben – das ist "
+      + "Sache der Kalibrierung.",
+  },
+  report_reach: {
+    title: "Erreichbar (Zeugnis)",
+    text: "Anteil der Zeit mit einer Messung dieser Quelle – vom ersten bis zum letzten Auftreten im Zeitraum. Zeiten, "
+      + "in denen ntp-gui selbst nicht lief, zählen nicht. Eine Quelle, die erst später dazukam oder ersetzt wurde "
+      + "(Pool), wird nur über ihre eigene Zeit bewertet.",
+  },
+  report_used: {
+    title: "Ausgewählt / kombiniert",
+    text: "Anteil der Zeit, in der chrony diese Quelle **ausgewählt** (`*`, sie stellt die Uhr) bzw. **kombiniert** "
+      + "(`+`, sie wird mitgemittelt) hat. Der Rest ist „nicht kombiniert“ (Reserve), Falseticker, zu unruhig oder "
+      + "ohne Messung.",
+  },
+  report_bad: {
+    title: "Falseticker / unruhig",
+    text: "Anteil der Zeit als **Falseticker** (`x`: passte nicht zur Mehrheit und wurde verworfen) bzw. **zu unruhig** "
+      + "(`~`: zu große Streuung, für chrony unbrauchbar). Einzelne Minuten kommen vor, etwa nach einem Neustart; "
+      + "ein hoher Anteil über Tage heißt, dass die Quelle nicht viel taugt.",
+  },
+  report_offset: {
+    title: "Versatz (Zeugnis)",
+    text: "Median der Abweichung vom **Median aller Netzquellen** im selben 5-Minuten-Fenster, Vorzeichen wie die "
+      + "Spalte „Offset“. Es zählen nur Fenster mit mindestens **drei** Netzquellen mit Messung – bei zweien lässt "
+      + "sich nicht sagen, welche danebenliegt; ab drei verschiebt eine einzelne verstellte Quelle den Median nicht. "
+      + "Ab vier Netzquellen wird eine Netzquelle mit dem Median der **übrigen** verglichen (ohne ihren eigenen Einfluss). "
+      + "Das gilt auch für eine Referenzuhr (GPS, PPS); dort wird der Versatz nur gezeigt, nicht benotet. Bei einer "
+      + "Netzquelle gilt über **1 ms** als systematischer Versatz (Hinweis in der Übersicht). Ursachen: ein schlecht "
+      + "synchronisierter Server oder ein asymmetrischer Netzweg (Mobilfunk, VPN). Ohne genug Fenster steht **–** da.",
+  },
+  report_iqr: {
+    title: "Streuung (Zeugnis)",
+    text: "Interquartilsabstand derselben Abweichungen: Die mittlere Hälfte der 5-Minuten-Werte liegt in einem so "
+      + "breiten Band. Klein heißt: Die Quelle läuft gleichmäßig neben den anderen her. Weil je 5 Minuten gemittelt "
+      + "wird, zeigt sie langsames Wandern, nicht das Rauschen einzelner Pakete (dafür „Jitter“).",
+  },
+  report_gaps: {
+    title: "Lücken (Zeugnis)",
+    text: "Wie oft die Quelle mindestens 5 Minuten am Stück keine Messung hatte, dahinter die längste Lücke. Häufige "
+      + "kurze Lücken deuten auf verlorene Pakete oder ein Ratelimit beim Anbieter hin, lange auf einen Ausfall.",
   },
   source_offset: {
     title: "Offset der Quelle",
@@ -1052,7 +1113,8 @@ export const HELP_GROUPS = [
   { id: "systemuhr", title: "Werte der Systemuhr", keys: ["reference", "system_offset", "uncertainty", "rms_offset", "frequency",
     "skew", "root_delay", "root_dispersion", "leap", "leap_source", "update_interval", "ref_time"] },
   { id: "zeitquellen", title: "Zeitquellen", keys: ["source_type", "hostname_vs_ip", "poll", "reach", "last_rx", "source_offset",
-    "jitter", "interval", "samples", "score", "select_options", "server_reference"] },
+    "jitter", "interval", "samples", "score", "select_options", "server_reference", "source_report", "report_grade",
+    "report_reach", "report_used", "report_bad", "report_offset", "report_iqr", "report_gaps"] },
   { id: "quellenauswahl", title: "Warum eine Quelle (nicht) genutzt wird", keys: ["select_reason", "state_best", "state_combined",
     "state_not_combined", "state_falseticker", "state_jittery", "state_unreachable", "sel_best", "sel_combined",
     "sel_not_combined", "sel_falseticker", "sel_jittery", "sel_large_distance",
@@ -1083,6 +1145,7 @@ export const HELP_GROUPS = [
   HELP_GROUP_UPDATE,
   HELP_GROUP_WEB,
   HELP_GROUP_DIAGNOSE,
+  HELP_GROUP_FEHLER,
   HELP_GROUP_HARDWARE,
 ];
 
@@ -1099,3 +1162,4 @@ Object.assign(HELP, HELP_GNSS);
 Object.assign(HELP, HELP_WEB);
 Object.assign(HELP, HELP_BACKUP);
 Object.assign(HELP, HELP_BETRIEB);
+Object.assign(HELP, HELP_FEHLER);

@@ -50,7 +50,8 @@
       "overview": "Übersicht",
       "sources": "Quellen"
     },
-    "displays": "Anzeigen"
+    "displays": "Anzeigen",
+    "instances": "Instanzen"
   },
   "overview": {
     "band_label": "Gesamtzustand",
@@ -240,7 +241,15 @@
       "none_restart": "chrony.conf und ptp4l.conf bleiben, wie sie sind – die Änderung wirkt beim Neustart der Zeitdienste (z. B. gpsd, phc2sys, DNS).",
       "error": "Vorschau nicht möglich: {message}"
     },
-    "leave": "Die Einstellungen haben ungespeicherte Änderungen. Trotzdem verlassen? Die Änderungen gehen verloren."
+    "leave": "Die Einstellungen haben ungespeicherte Änderungen. Trotzdem verlassen? Die Änderungen gehen verloren.",
+    "apikey": {
+      "scope_read": "nur lesen",
+      "scope_admin": "lesen und verwalten",
+      "scope_clock": "nur On-Air-Signal der Uhr",
+      "scope_summary": "nur Kurzzustand (eigene Instanzen)",
+      "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts."
+    },
+    "save_failed": "Einstellungen nicht gespeichert"
   },
   "help": {
     "german_only": "Die Erklärungen auf dieser Seite gibt es vorerst nur auf Deutsch. Übersetzungen sind willkommen – siehe CONTRIBUTING.md.",
@@ -332,13 +341,57 @@
         "self_signed": "selbst signiert",
         "count_one": "{count} Zertifikat in der Datei",
         "count_other": "{count} Zertifikate in der Datei"
+      },
+      "report": {
+        "title": "Zeugnis",
+        "what": "das Zeugnis der Quellen",
+        "sub": "Wie sich jede Quelle in den letzten Tagen geschlagen hat – aus dem Verlauf berechnet, stündlich neu. Nur zur Einschätzung: ntp-gui ändert an den Quellen nichts.",
+        "range": "Zeitraum des Zeugnisses",
+        "days": "{n} Tage",
+        "empty": "Noch keine Daten, erste Auswertung nach 1 h.",
+        "none": "Im Zeitraum hat keine Quelle Messwerte geliefert.",
+        "gone": "nicht mehr eingetragen",
+        "thin": "weniger als 1 h Daten",
+        "pool_one": "Pool · {count} Server",
+        "pool_other": "Pool · {count} Server",
+        "gaps_value": "{n} (längste {longest})",
+        "stand": "Stand {time} · Verlauf deckt {coverage} % des Zeitraums ab.",
+        "no_majority": "Versatz nur aus Zeitfenstern mit mindestens {n} Netzquellen – mit weniger lässt sich nicht sagen, welche danebenliegt.",
+        "col": {
+          "source": "Quelle",
+          "grade": "Note",
+          "reach": "Erreichbar",
+          "used": "ausgewählt / kombiniert",
+          "bad": "Falseticker / unruhig",
+          "offset": "Versatz",
+          "iqr": "Streuung",
+          "gaps": "Lücken"
+        },
+        "grade": {
+          "1": "sehr gut",
+          "2": "gut",
+          "3": "befriedigend",
+          "4": "schwach",
+          "5": "mangelhaft"
+        },
+        "flag": {
+          "reach": "oft nicht erreichbar",
+          "falseticker": "oft Falseticker",
+          "offset": "systematischer Versatz",
+          "jitter": "oft zu unruhig",
+          "spread": "große Streuung",
+          "gaps": "viele Lücken"
+        }
       }
     },
     "diagnose": {
       "intro": "Log, Ereignisse und Diagnosepaket für die Fehlersuche – nichts davon wird automatisch hochgeladen.",
       "privacy": "Mit Datenschutzfilter.",
       "troubleshoot_hint": "Ein einzelnes Gerät bekommt keine Zeit?",
-      "troubleshoot_link": "Clients → Mein Gerät bekommt keine Zeit"
+      "troubleshoot_link": "Clients → Mein Gerät bekommt keine Zeit",
+      "minute_filter": "Um {time} (± 1 Minute)",
+      "minute_clear": "Filter auf die Minute aufheben",
+      "minute_empty": "Keine Zeilen in dieser Minute (eine Minute davor und danach eingeschlossen)."
     },
     "more": "Mehr dazu",
     "timeline": {
@@ -534,6 +587,81 @@
         "empty_select": "Die Quellenauswahl kam leer zurück, obwohl chrony Zeitquellen führt (laut Quellenliste: {n}). chronyd läuft – gleich noch einmal versuchen.",
         "failed": "Die Quellenauswahl ließ sich gerade nicht abfragen, obwohl chronyd antwortet. Details stehen im Container-Log."
       }
+    },
+    "instances": {
+      "title": "Eigene Instanzen",
+      "sub": "Deine anderen ntp-gui-Server auf einen Blick: Diese Instanz fragt jede eingetragene alle 60 s nach ihrem Kurzzustand (Urteil, Stratum, Abweichung) und misst im eigenen Netz per NTP nach, wie weit ihre Uhr von dieser abweicht. Das ist Pull zwischen deinen eigenen Servern mit einem Schlüssel, den du dort anlegst – kein zentraler Dienst, keine automatische Suche, nichts geht an Dritte. Ohne Eintrag verlässt nichts den Server.",
+      "empty": "Noch keine eigene Instanz eingetragen.",
+      "empty_how": "So geht's: Auf der anderen Instanz unter System → Einstellungen → Dashboard & Zugang → API-Schlüssel einen Schlüssel mit Recht „summary“ anlegen. Dann hier Name, Adresse des Dashboards und diesen Schlüssel eintragen. Der Schlüssel darf dort nur den Kurzzustand lesen – sonst nichts.",
+      "empty_link": "Schlüssel mit Recht „summary“ anlegen →",
+      "add": "+ Instanz",
+      "loading": "Wird geladen …",
+      "readonly": "WEB_READONLY=true ist gesetzt – Einträge lassen sich nur ansehen.",
+      "pending": "wird abgefragt …",
+      "unreachable": "nicht erreichbar",
+      "key_rejected": "Schlüssel abgelehnt",
+      "bad_answer": "ungültige Antwort",
+      "open_dashboard": "Dashboard öffnen ↗",
+      "edit": "Bearbeiten",
+      "delete": "Entfernen",
+      "delete_confirm": "„{name}“ entfernen? Diese Instanz fragt sie dann nicht mehr ab.",
+      "deleted": "Entfernt",
+      "saved": "Gespeichert – die Abfrage läuft gleich.",
+      "added": "Eingetragen – die erste Abfrage läuft gleich.",
+      "verdict": {
+        "good": "alles gut",
+        "warn": "Warnung",
+        "crit": "Störung"
+      },
+      "state": {
+        "good": "synchron",
+        "warn": "mit Hinweisen",
+        "crit": "Störung",
+        "syncing": "synchronisiert noch",
+        "island": "Inselbetrieb",
+        "down": "Zeitdienst antwortet nicht",
+        "unknown": "Hinweise nicht ermittelbar"
+      },
+      "row": {
+        "verdict": "Urteil",
+        "stratum": "Stratum",
+        "offset": "Abweichung",
+        "bound": "Fehlerschranke",
+        "hints": "Hinweise",
+        "version": "Version",
+        "contact": "Letzter Kontakt",
+        "reference": "Referenz",
+        "title": "Titel dort",
+        "error": "Letzter Fehler",
+        "offset_me": "Abweichung zu mir"
+      },
+      "never": "noch nie",
+      "editor": {
+        "new": "Instanz eintragen",
+        "edit": "„{name}“ bearbeiten",
+        "name": "Name",
+        "name_hint": "z. B. Ferienhaus",
+        "name_note": "Nur für dich – steht auf der Kachel, geht nie hinaus.",
+        "url": "Adresse des Dashboards",
+        "url_hint": "z. B. http://192.168.1.20:8080",
+        "url_note": "So wie du das Dashboard dort im Browser öffnest. http:// nur im eigenen Netz (auch über WireGuard oder Tailscale), sonst https://. Weiterleitungen werden nicht befolgt.",
+        "key": "Schlüssel der Gegenstelle",
+        "key_set": "gesetzt – leer lassen, um ihn zu behalten",
+        "key_note": "API-Schlüssel mit Recht „summary“ von der anderen Instanz (ntpg_…). Er wird hier nie wieder angezeigt und geht nicht in die Sicherung.",
+        "save": "Speichern",
+        "create": "Eintragen",
+        "cancel": "Abbrechen",
+        "tolerance": "Toleranz (ms)",
+        "tolerance_note": "Weicht die Uhr der Gegenstelle zweimal hintereinander um mehr ab (NTP-Gegenmessung), gibt es ein Ereignis „Abweichung über Toleranz“. Leer = 1 ms."
+      },
+      "foot": "Stand {time} · Abfrage alle {interval} s, Frist {timeout} s · Ziele: OUTBOUND_TARGETS={targets}",
+      "offset_ok": "innerhalb der Toleranz",
+      "offset_over": "über Toleranz",
+      "alias_title": "Pseudonym dieser Instanz in Ereignissen, Benachrichtigungen und /metrics",
+      "spark_label": "Verlauf der Abweichung zu mir über 24 h, Toleranzband {tol}",
+      "spark_foot": "Verlauf seit dem Start, höchstens 24 h · Band = Toleranz {tol}",
+      "spark_empty": "Verlauf erscheint ab der zweiten Messung · Toleranz {tol}",
+      "load_failed_title": "Eigene Instanzen nicht geladen"
     }
   },
   "setup": {
@@ -1155,5 +1283,121 @@
     "open_down": "Zurückspielen – so geht’s →",
     "backups": "Sicherungen",
     "close": "Hinweis zum Versionswechsel schließen"
+  },
+  "notice": {
+    "title": "Fehler",
+    "cause": "Etwas ist schiefgegangen.",
+    "what": "Was tun?",
+    "copy": "Details kopieren",
+    "copied": "Details kopiert (ohne Adressen und Namen)",
+    "copy_failed": "Kopieren nicht möglich – bitte erneut versuchen",
+    "log": "Log dieser Minute",
+    "codes": {
+      "chrony_unreachable": {
+        "title": "chronyd antwortet nicht",
+        "cause": "Der Zeitdienst chronyd ist nicht erreichbar – er läuft nicht oder startet gerade neu."
+      },
+      "chrony_timeout": {
+        "title": "chronyd antwortet zu langsam",
+        "cause": "chronyd hat nicht rechtzeitig geantwortet – der Rechner ist überlastet oder chronyd hängt."
+      },
+      "chrony_unsupported": {
+        "title": "chronyd kennt die Abfrage nicht",
+        "cause": "Die laufende chronyd-Version unterstützt eine Abfrage dieser Anzeige nicht."
+      },
+      "chrony_failed": {
+        "title": "chronyd-Abfrage gescheitert",
+        "cause": "chronyc ist mit einem unerwarteten Fehler gescheitert."
+      },
+      "csrf": {
+        "title": "Anfrage abgelehnt",
+        "cause": "Der Server hat die Änderung abgelehnt, weil sie nicht als Anfrage aus dem Dashboard erkennbar war."
+      },
+      "auth": {
+        "title": "Anmeldung nötig",
+        "cause": "Die Anmeldung fehlt oder stimmt nicht."
+      },
+      "auth_setup_required": {
+        "title": "Zugang einrichten",
+        "cause": "Ein Zugang ist verlangt, aber noch keiner eingerichtet."
+      },
+      "forbidden_scope": {
+        "title": "Fehlendes Recht",
+        "cause": "Der API-Schlüssel hat nicht das Recht für diese Aktion."
+      },
+      "forbidden": {
+        "title": "Nicht erlaubt",
+        "cause": "Der Server hat die Anfrage abgelehnt."
+      },
+      "host_not_allowed": {
+        "title": "Unbekannter Host-Name",
+        "cause": "Ohne Passwort antwortet das Dashboard nur bekannten Namen."
+      },
+      "readonly": {
+        "title": "Nur ansehen",
+        "cause": "WEB_READONLY ist gesetzt – Änderungen sind gesperrt."
+      },
+      "netguard_blocked": {
+        "title": "Ziel gesperrt",
+        "cause": "Die Adresse zeigt auf ein gesperrtes Ziel."
+      },
+      "peer_invalid": {
+        "title": "Eintrag ungültig",
+        "cause": "Eine Angabe zur Instanz passt nicht."
+      },
+      "validation": {
+        "title": "Nicht gespeichert",
+        "cause": "Ein Wert ist ungültig – die bisherigen Werte gelten weiter."
+      },
+      "not_found": {
+        "title": "Nicht gefunden",
+        "cause": "Den Eintrag gibt es nicht (mehr)."
+      },
+      "conflict": {
+        "title": "Geht gerade nicht",
+        "cause": "Die Aktion passt nicht zum aktuellen Zustand."
+      },
+      "rate_limited": {
+        "title": "Zu viele Anfragen",
+        "cause": "Der Server bremst kurz – bitte etwas warten."
+      },
+      "internal": {
+        "title": "Interner Fehler",
+        "cause": "Im Server ist etwas Unerwartetes passiert; Einzelheiten stehen im Log."
+      },
+      "unavailable": {
+        "title": "Gerade nicht verfügbar",
+        "cause": "Der Server kann die Anfrage gerade nicht beantworten."
+      },
+      "timeout": {
+        "title": "Keine Antwort vom Server",
+        "cause": "Der Server hat nicht rechtzeitig geantwortet."
+      },
+      "network": {
+        "title": "Server nicht erreicht",
+        "cause": "Der Browser hat keine Verbindung zum Server bekommen."
+      },
+      "unexpected_response": {
+        "title": "Unerwartete Antwort",
+        "cause": "Statt gültiger Daten kam etwas anderes zurück – steht ein Proxy oder eine Anmeldeseite davor?"
+      },
+      "method_not_allowed": {
+        "title": "Nicht möglich",
+        "cause": "Diese Aktion gibt es an dieser Stelle nicht."
+      },
+      "not_implemented": {
+        "title": "Nicht unterstützt",
+        "cause": "Der Server unterstützt diese Art der Anfrage nicht."
+      },
+      "settings_unreadable": {
+        "title": "Einstellungen nicht lesbar",
+        "cause": "Die gespeicherten Einstellungen lassen sich nicht lesen."
+      },
+      "too_large": {
+        "title": "Anfrage zu groß",
+        "cause": "Die Anfrage ist größer, als der Server annimmt."
+      }
+    },
+    "load_failed": "{what} nicht geladen"
   }
 }

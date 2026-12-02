@@ -2,7 +2,7 @@
 // Zeigt alle Bausteine aus ui.js und die Zahlenformate aus util.js mit festen Beispielwerten,
 // damit neue Seiten und Änderungen an den Bausteinen an einer Stelle geprüft werden können.
 import { el, fmtSeconds, fmtDuration, fmtNumber, fmtPpm, fmtDate, fmtRate } from "../util.js";
-import { card, statCard, kv, kvRow, badge, infoButton, rangePicker, emptyState, errorState, chartCard } from "../ui.js";
+import { card, statCard, kv, kvRow, badge, infoButton, rangePicker, emptyState, errorState, chartCard, notice } from "../ui.js";
 import { lineChart } from "../charts.js";
 import { axisSeconds } from "./overview.js";
 
@@ -68,6 +68,10 @@ export function render(ctx) {
           options: [900, 3600, 21600, 86400, 7 * 86400, 30 * 86400], focusKey: "muster-range" }),
         emptyState(`Gewählt: ${fmtDuration(ui.musterRange)}`),
         errorState({ status: 503, message: "HTTP 503" }, "die Beispieldaten"),
+        // Meldung (1.14): Fehler mit Code, Ursache, „Was tun?“, „Details kopieren“ und „Log dieser Minute“.
+        notice({ code: "CHRONY_TIMEOUT", status: 0, method: "GET", endpoint: "/api/status", time: end * 1000 }),
+        notice({ code: "PEER_INVALID", status: 422, method: "POST", endpoint: "/api/peers", time: end * 1000,
+          message: "Name: 1 bis 64 Zeichen" }, { compact: true }),
         el("p", { class: "card-sub" }, "infoButton: ", infoButton("number_format", "Zahlen und Einheiten")))),
     el("div", { class: "charts-grid" },
       chartCard(ctx, { title: "Verlauf mit Bewegung", help: "system_offset", key: "muster-wavy", series: [{ points: wavy }],

@@ -16,6 +16,7 @@ gehört nicht in die Tabelle.
 | Sicherung mit 30 Tagen Verlauf | < 10 s, andere Anfragen laufen weiter | [3](#3-sicherung-mit-30-tagen-verlauf) |
 | Übersicht | < 500 ms Serverzeit | [4](#4-übersicht-serverzeit) |
 | Sicherung vor einem Update, 30 Tage Verlauf | < 2 s zusätzlich beim Start | [5](#5-startverzögerung-durch-die-sicherung-vor-einem-update) |
+| Quellen-Zeugnis über 30 Tage | < 300 ms ohne, < 20 ms mit Zwischenspeicher | [6](#6-quellen-zeugnis-über-30-tage) |
 
 ## Angaben zum Aufbau
 
@@ -273,6 +274,44 @@ Zum Vergleich (kein Pi-Wert, gehört nicht in die Tabelle): `tests/test_versions
 10-s-Takt, 259 200 Messpunkte, 73 MiB). Auf dem Entwicklungsrechner (4 Kerne, SSD) war der Start mit
 Versionswechsel 0,13 s langsamer als ohne (0,43 s statt 0,30 s), die Kopie selbst dauerte 0,2 s. Eine
 Datenbank mit 396 MiB kopierte er in rund 1 s.
+
+## 6. Quellen-Zeugnis über 30 Tage
+
+**Grenze:** `GET /api/v1/sources/report?days=30` antwortet ohne Zwischenspeicher in weniger als 300 ms und
+mit Zwischenspeicher in weniger als 20 ms. Gemessen wird die Zeit bis zum ersten Byte (`time_starttransfer`)
+direkt auf dem Pi über 127.0.0.1. Bedingung wie in Abschnitt 3: 30 Tage Verlauf vorhanden. Schlüssel mit dem
+Recht „nur lesen“ ([Schlüssel bereitlegen](#schlüssel-bereitlegen)).
+
+Das Zeugnis wird je Zeitraum eine Stunde zwischengespeichert; nach dem Start rechnet ntp-gui nur das
+7-Tage-Zeugnis im Hintergrund vor. Der erste Abruf mit `days=30` nach einem Neustart läuft deshalb ohne
+Zwischenspeicher, der zweite mit. Das Feld `cached` in der Antwort zeigt, welcher Fall vorlag – ein Lauf, bei
+dem der erste Abruf `"cached": true` meldet, ist **ungültig**.
+
+```sh
+docker restart ntp-gui; sleep 60   # Dashboard und Verlauf sind wieder da
+for n in 1 2; do
+  curl -s -o report.json "${AUTH[@]}" -w "HTTP %{http_code}, %{time_starttransfer} s, " \
+    "$BASE/api/v1/sources/report?days=30"
+  grep -o '"cached": *[a-z]*' report.json
+done
+rm -f report.json
+```
+
+Dreimal messen, vor jedem Lauf neu starten.
+
+| Feld | Lauf 1 | Lauf 2 | Lauf 3 |
+|---|---|---|---|
+| ohne Zwischenspeicher, `"cached": false` (ms) | | | |
+| mit Zwischenspeicher, `"cached": true` (ms) | | | |
+
+| Grenze | bestanden? |
+|---|---|
+| ohne < 300 ms, mit < 20 ms, jeweils HTTP 200 | |
+
+Zum Vergleich (kein Pi-Wert, gehört nicht in die Tabelle): Auf dem Entwicklungsrechner (4 Kerne, SSD) brauchte
+`sourcereport.build` für 30 Tage Verlauf im 10-s-Takt mit sechs Quellen (8640 Fenster in der 5-Minuten-
+Verdichtung) 0,18–0,27 s ohne und unter 1 ms mit Zwischenspeicher; `tests/test_quellen_zeugnis.py`
+(`PerformanceTest`) misst denselben Aufbau mit großzügiger Grenze.
 
 ## Ablage
 

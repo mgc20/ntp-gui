@@ -255,6 +255,16 @@ class BackupTestBase(_DataDir, unittest.TestCase):
 
 
 class RoundTripTest(BackupTestBase):
+    def test_peers_hint_only_without_own_instances(self):
+        import peers
+        data = self.make_backup()
+        self.use_dir(os.path.join(self.tmp, "mit-instanzen"))
+        with mock.patch.object(peers, "count", return_value=2):
+            staged = backup.stage_upload(io.BytesIO(data), len(data))
+        self.assertEqual(staged["preview"]["peers"], {"note": ""})
+        text = json.dumps(staged["preview"], ensure_ascii=False)
+        self.assertNotIn("federation_peers", text)
+
     def test_round_trip_into_fresh_data_dir(self):
         data = self.make_backup()
         before_settings = settings.export_values()["values"]
@@ -270,6 +280,7 @@ class RoundTripTest(BackupTestBase):
         self.assertEqual({c["name"] for c in preview["channels"]["reenter"]}, {"Handy", "Gotify", "Hausautomation"})
         self.assertGreater(preview["history"]["days"], 1.3)
         self.assertEqual([r["key"] for r in preview["settings"]["reenter"]], ["dns_doh"])
+        self.assertEqual(preview["peers"], {"note": backup.PEERS_REENTER})  # eigene Instanzen: fester Hinweis
         self.assertAlmostEqual(preview["calibration"]["last_change"], self.now - 86400, places=1)
         # Die Vorschau ändert nichts.
         self.assertFalse(os.path.exists(settings.SETTINGS_FILE))
@@ -316,6 +327,7 @@ class RoundTripTest(BackupTestBase):
         self.assertEqual(os.listdir(backup.staging_root()), [])
         self.assertIn("Kanal „Gotify“: Token", result["reenter"])
         self.assertIn("Kanal „Handy“: Token und Thema", result["reenter"])
+        self.assertIn(backup.PEERS_REENTER, result["reenter"])
         self.assertTrue(result["restart"])
 
     def test_restore_keeps_tables_outside_allowlist(self):

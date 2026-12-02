@@ -230,7 +230,7 @@ class History:
                         points[t] = json.loads(text)
                     except ValueError:
                         continue
-            merged.append(downsample([points[t] for t in sorted(points)], 1)[0])
+            merged.append(_rollup_point([points[t] for t in sorted(points)]))
         return _dumps(merged)
 
     # --- schreiben -----------------------------------------------------------
@@ -545,6 +545,49 @@ class History:
             out[b] = timeline.state_counts(chunk)
         return out
 
+    # --- Quellen-Zeugnis (1.14) -------------------------------------------------
+    def source_buckets(self, lower: float, upper: float) -> list[tuple[int, Any]]:
+        """Je 5-Minuten-Fenster b = t // ROLLUP_SECONDS in [lower, upper] die Quellen des 5-Minuten-Punkts:
+        [(b, {Name: {"o", "s", "k", Zähler wie SOURCE_COUNTS}})], nach b sortiert – für das Quellen-Zeugnis
+        (sourcereport.py). Aus der Vorverdichtung samples_5m (30 Tage ≈ 8640 Zeilen statt ≈ 260 000 Rohpunkten);
+        die Fenster, die der Puffer berührt, kommen frisch verdichtet dazu. SQLite liest je Zeile nur das Objekt
+        „sources“ (json_extract) – je Quelle einzeln per json_each und json_extract war es dreimal so langsam."""
+        lo_b = int(lower) // ROLLUP_SECONDS
+        if not self._sql:
+            groups: dict[int, list[dict]] = {}
+            for sample in self.snapshot(lo_b * ROLLUP_SECONDS):
+                if sample["t"] <= upper:
+                    groups.setdefault(int(sample["t"]) // ROLLUP_SECONDS, []).append(sample)
+            return [(b, _rollup_point(groups[b]).get("sources") or {}) for b in sorted(groups)]
+        with self._lock:
+            pending = self._pending_rollup_json()
+        sql = (_cte("samples_5m") + f"SELECT CAST(d.t / {ROLLUP_SECONDS} AS INTEGER), json_extract(d.j, '$.sources') "
+               "FROM d WHERE json_type(d.j, '$.sources') = 'object' ORDER BY d.t")
+        params = {"lo": lo_b * ROLLUP_SECONDS, "hi": upper, "p": pending}
+        # Eigene Leseverbindung wie query(): Die Auswertung hält die gemeinsame Verbindung nicht auf.
+        try:
+            conn = sqlite3.connect(f"file:{quote(os.path.abspath(self.db_path))}?mode=ro", uri=True,
+                                   timeout=10.0, check_same_thread=False)
+        except sqlite3.Error:
+            conn = None
+        try:
+            rows = conn.execute(sql, params).fetchall() if conn else self._db(sql, params)
+        finally:
+            if conn:
+                conn.close()
+        # Ein json.loads für alle Zeilen statt eines je Zeile (spart auf dem Pi spürbar Zeit); scheitert es an einer
+        # kaputten Zeile, einzeln.
+        try:
+            values = json.loads("[" + ",".join(text for _b, text in rows) + "]")
+        except (TypeError, ValueError):
+            values = []
+            for _b, text in rows:
+                try:
+                    values.append(json.loads(text))
+                except (TypeError, ValueError):
+                    values.append(None)
+        return [(int(b), value) for (b, _text), value in zip(rows, values) if isinstance(value, dict)]
+
     def nearest(self, at: float, window: float) -> dict | None:
         """Der Messpunkt, der `at` am nächsten liegt (höchstens `window` Sekunden entfernt), sonst None."""
         best = None
@@ -748,12 +791,44 @@ def _store_bucket(conn, b: int, rows: list[tuple]) -> None:
     if not chunk:
         conn.execute("DELETE FROM samples_5m WHERE b = ?", (b,))
         return
+    merged = _rollup_point(chunk)
+    conn.execute("INSERT OR REPLACE INTO samples_5m(b, t, json) VALUES(?, ?, ?)",
+                 (b, int(merged["t"]), _dumps(merged)))
+
+
+# 1.14: Zähler je Quelle im 5-Minuten-Punkt für das Quellen-Zeugnis (sourcereport.py) – einzelne Zahlen statt
+# einer Liste, damit die Sicherung sie wie die übrigen Felder einer Quelle übernimmt (backup._SAMPLE_SOURCE):
+# c Punkte mit dieser Quelle, m davon mit Messung (point_measured), a ausgewählt („*“), p kombiniert („+“),
+# f Falseticker („x“), u zu unruhig („~“). Ältere Zeilen ohne diese Zähler wertet das Zeugnis über „s“/„o“ aus.
+SOURCE_COUNTS = {"*": "a", "+": "p", "x": "f", "~": "u"}
+
+
+def _rollup_point(chunk: list[dict]) -> dict:
+    """Ein 5-Minuten-Punkt aus den Rohpunkten des Fensters: Mittel (downsample), Zähler je Zustand „z“ und
+    Zähler je Quelle (SOURCE_COUNTS)."""
     merged = downsample(chunk, 1)[0]
+    if len(chunk) <= 1:
+        merged = copy.deepcopy(merged)  # downsample gibt einen einzelnen Punkt unverändert zurück (Puffer!)
     # 1.6 (T7): Zähler je Zustand für das Zustandsband (timeline.py) – so liest das Band 288 Zeilen statt
     # des Rohverlaufs. Ältere Zeilen ohne „z“ leitet timeline aus dem gemittelten Punkt ab.
     merged["z"] = timeline.state_counts(chunk)
-    conn.execute("INSERT OR REPLACE INTO samples_5m(b, t, json) VALUES(?, ?, ?)",
-                 (b, int(merged["t"]), _dumps(merged)))
+    counts: dict[str, dict[str, int]] = {}
+    for sample in chunk:
+        for name, values in (sample.get("sources") or {}).items():
+            if not isinstance(values, dict):
+                continue
+            entry = counts.setdefault(name, {"c": 0, "m": 0})
+            entry["c"] += 1
+            if point_measured(values):
+                entry["m"] += 1
+            key = SOURCE_COUNTS.get(values.get("s"))
+            if key:
+                entry[key] = entry.get(key, 0) + 1
+    if counts:
+        sources = merged.setdefault("sources", {})
+        for name, entry in counts.items():
+            sources.setdefault(name, {"o": None, "s": None, "k": None}).update(entry)
+    return merged
 
 
 def _backfill_rollup(db_path: str | None) -> int:

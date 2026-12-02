@@ -50,7 +50,8 @@
       "overview": "Overview",
       "sources": "Sources"
     },
-    "displays": "Displays"
+    "displays": "Displays",
+    "instances": "Instances"
   },
   "overview": {
     "band_label": "Overall status",
@@ -240,7 +241,15 @@
       "none_restart": "chrony.conf and ptp4l.conf stay as they are – the change takes effect when the time services restart (e.g. gpsd, phc2sys, DNS).",
       "error": "Preview not possible: {message}"
     },
-    "leave": "The settings have unsaved changes. Leave anyway? The changes will be lost."
+    "leave": "The settings have unsaved changes. Leave anyway? The changes will be lost.",
+    "apikey": {
+      "scope_read": "read only",
+      "scope_admin": "read and manage",
+      "scope_clock": "clock on-air signal only",
+      "scope_summary": "summary only (own instances)",
+      "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything."
+    },
+    "save_failed": "Settings not saved"
   },
   "help": {
     "german_only": "The explanations on this page are only available in German for now. Translations are welcome – see CONTRIBUTING.md.",
@@ -332,13 +341,57 @@
         "self_signed": "self-signed",
         "count_one": "{count} certificate in the file",
         "count_other": "{count} certificates in the file"
+      },
+      "report": {
+        "title": "Report card",
+        "what": "the source report card",
+        "sub": "How each source has performed over the last days – computed from the history, refreshed hourly. For assessment only: ntp-gui does not change your sources.",
+        "range": "Period of the report card",
+        "days": "{n} days",
+        "empty": "No data yet, first evaluation after 1 h.",
+        "none": "No source delivered measurements in this period.",
+        "gone": "no longer configured",
+        "thin": "less than 1 h of data",
+        "pool_one": "pool · {count} server",
+        "pool_other": "pool · {count} servers",
+        "gaps_value": "{n} (longest {longest})",
+        "stand": "As of {time} · history covers {coverage} % of the period.",
+        "no_majority": "Offset only from time windows with at least {n} network sources – with fewer it is impossible to tell which one is off.",
+        "col": {
+          "source": "Source",
+          "grade": "Grade",
+          "reach": "Reachable",
+          "used": "selected / combined",
+          "bad": "falseticker / jittery",
+          "offset": "Offset",
+          "iqr": "Spread",
+          "gaps": "Gaps"
+        },
+        "grade": {
+          "1": "very good",
+          "2": "good",
+          "3": "fair",
+          "4": "weak",
+          "5": "poor"
+        },
+        "flag": {
+          "reach": "often unreachable",
+          "falseticker": "often falseticker",
+          "offset": "systematic offset",
+          "jitter": "often too jittery",
+          "spread": "large spread",
+          "gaps": "many gaps"
+        }
       }
     },
     "diagnose": {
       "intro": "Log, events and diagnostic bundle for troubleshooting – nothing is uploaded automatically.",
       "privacy": "With privacy filter.",
       "troubleshoot_hint": "A single device gets no time?",
-      "troubleshoot_link": "Clients → My device gets no time"
+      "troubleshoot_link": "Clients → My device gets no time",
+      "minute_filter": "At {time} (± 1 minute)",
+      "minute_clear": "Remove the minute filter",
+      "minute_empty": "No lines in this minute (one minute before and after included)."
     },
     "more": "More",
     "timeline": {
@@ -534,6 +587,81 @@
         "empty_select": "The source selection came back empty although chrony lists time sources (source list: {n}). chronyd is running – try again shortly.",
         "failed": "The source selection could not be queried although chronyd responds. Details are in the container log."
       }
+    },
+    "instances": {
+      "title": "Own instances",
+      "sub": "Your other ntp-gui servers at a glance: this instance asks each entry for its short status every 60 s (verdict, stratum, offset) and, within your own network, cross-checks its clock against this one via NTP. It is a pull between your own servers using a key you create there – no central service, no automatic discovery, nothing goes to third parties. Without an entry nothing leaves the server.",
+      "empty": "No own instance added yet.",
+      "empty_how": "How it works: on the other instance create a key with scope “summary” under System → Settings → Dashboard & access → API keys. Then enter a name, the dashboard address and that key here. The key may only read the short status there – nothing else.",
+      "empty_link": "Create a key with scope “summary” →",
+      "add": "+ Instance",
+      "loading": "Loading …",
+      "readonly": "WEB_READONLY=true is set – entries are read-only.",
+      "pending": "querying …",
+      "unreachable": "unreachable",
+      "key_rejected": "key rejected",
+      "bad_answer": "invalid answer",
+      "open_dashboard": "Open dashboard ↗",
+      "edit": "Edit",
+      "delete": "Remove",
+      "delete_confirm": "Remove “{name}”? This instance will stop querying it.",
+      "deleted": "Removed",
+      "saved": "Saved – the query runs shortly.",
+      "added": "Added – the first query runs shortly.",
+      "verdict": {
+        "good": "all good",
+        "warn": "warning",
+        "crit": "fault"
+      },
+      "state": {
+        "good": "synchronised",
+        "warn": "with notes",
+        "crit": "fault",
+        "syncing": "still synchronising",
+        "island": "island mode",
+        "down": "time service not answering",
+        "unknown": "notes unavailable"
+      },
+      "row": {
+        "verdict": "Verdict",
+        "stratum": "Stratum",
+        "offset": "Offset",
+        "bound": "Error bound",
+        "hints": "Notes",
+        "version": "Version",
+        "contact": "Last contact",
+        "reference": "Reference",
+        "title": "Title there",
+        "error": "Last error",
+        "offset_me": "Offset to me"
+      },
+      "never": "never",
+      "editor": {
+        "new": "Add instance",
+        "edit": "Edit “{name}”",
+        "name": "Name",
+        "name_hint": "e.g. Holiday home",
+        "name_note": "Only for you – shown on the tile, never sent anywhere.",
+        "url": "Dashboard address",
+        "url_hint": "e.g. http://192.168.1.20:8080",
+        "url_note": "As you open that dashboard in the browser. http:// only inside your own network (also via WireGuard or Tailscale), otherwise https://. Redirects are not followed.",
+        "key": "Key of the other instance",
+        "key_set": "set – leave empty to keep it",
+        "key_note": "API key with scope “summary” from the other instance (ntpg_…). It is never shown again here and is not included in backups.",
+        "save": "Save",
+        "create": "Add",
+        "cancel": "Cancel",
+        "tolerance": "Tolerance (ms)",
+        "tolerance_note": "If the peer's clock deviates by more than this twice in a row (NTP cross-check), an event “offset above tolerance” is recorded. Empty = 1 ms."
+      },
+      "foot": "As of {time} · query every {interval} s, deadline {timeout} s · targets: OUTBOUND_TARGETS={targets}",
+      "offset_ok": "within tolerance",
+      "offset_over": "above tolerance",
+      "alias_title": "Pseudonym of this instance in events, notifications and /metrics",
+      "spark_label": "Offset relative to this server over 24 h, tolerance band {tol}",
+      "spark_foot": "History since start, at most 24 h · band = tolerance {tol}",
+      "spark_empty": "The history appears from the second measurement · tolerance {tol}",
+      "load_failed_title": "Own instances not loaded"
     }
   },
   "setup": {
@@ -1155,5 +1283,121 @@
     "open_down": "How to restore →",
     "backups": "Backups",
     "close": "Close the version change note"
+  },
+  "notice": {
+    "title": "Error",
+    "cause": "Something went wrong.",
+    "what": "What to do?",
+    "copy": "Copy details",
+    "copied": "Details copied (without addresses and names)",
+    "copy_failed": "Copying not possible – please try again",
+    "log": "Log of this minute",
+    "codes": {
+      "chrony_unreachable": {
+        "title": "chronyd is not responding",
+        "cause": "The time service chronyd cannot be reached – it is not running or is restarting."
+      },
+      "chrony_timeout": {
+        "title": "chronyd is responding too slowly",
+        "cause": "chronyd did not answer in time – the host is overloaded or chronyd hangs."
+      },
+      "chrony_unsupported": {
+        "title": "chronyd does not know the query",
+        "cause": "The running chronyd version does not support a query this view needs."
+      },
+      "chrony_failed": {
+        "title": "chronyd query failed",
+        "cause": "chronyc failed with an unexpected error."
+      },
+      "csrf": {
+        "title": "Request rejected",
+        "cause": "The server rejected the change because it was not recognisable as a request from the dashboard."
+      },
+      "auth": {
+        "title": "Login required",
+        "cause": "The login is missing or wrong."
+      },
+      "auth_setup_required": {
+        "title": "Set up access",
+        "cause": "Access is required, but none has been set up yet."
+      },
+      "forbidden_scope": {
+        "title": "Missing permission",
+        "cause": "The API key does not have the permission for this action."
+      },
+      "forbidden": {
+        "title": "Not allowed",
+        "cause": "The server rejected the request."
+      },
+      "host_not_allowed": {
+        "title": "Unknown host name",
+        "cause": "Without a password the dashboard only answers known names."
+      },
+      "readonly": {
+        "title": "View only",
+        "cause": "WEB_READONLY is set – changes are locked."
+      },
+      "netguard_blocked": {
+        "title": "Target blocked",
+        "cause": "The address points to a blocked target."
+      },
+      "peer_invalid": {
+        "title": "Invalid entry",
+        "cause": "A detail of the instance does not fit."
+      },
+      "validation": {
+        "title": "Not saved",
+        "cause": "A value is invalid – the previous values still apply."
+      },
+      "not_found": {
+        "title": "Not found",
+        "cause": "The entry does not exist (any more)."
+      },
+      "conflict": {
+        "title": "Not possible right now",
+        "cause": "The action does not fit the current state."
+      },
+      "rate_limited": {
+        "title": "Too many requests",
+        "cause": "The server is throttling briefly – please wait a moment."
+      },
+      "internal": {
+        "title": "Internal error",
+        "cause": "Something unexpected happened in the server; details are in the log."
+      },
+      "unavailable": {
+        "title": "Currently unavailable",
+        "cause": "The server cannot answer the request right now."
+      },
+      "timeout": {
+        "title": "No answer from the server",
+        "cause": "The server did not answer in time."
+      },
+      "network": {
+        "title": "Server not reached",
+        "cause": "The browser could not connect to the server."
+      },
+      "unexpected_response": {
+        "title": "Unexpected response",
+        "cause": "Something other than valid data came back – is there a proxy or login page in front?"
+      },
+      "method_not_allowed": {
+        "title": "Not possible",
+        "cause": "This action does not exist here."
+      },
+      "not_implemented": {
+        "title": "Not supported",
+        "cause": "The server does not support this kind of request."
+      },
+      "settings_unreadable": {
+        "title": "Settings not readable",
+        "cause": "The stored settings cannot be read."
+      },
+      "too_large": {
+        "title": "Request too large",
+        "cause": "The request is larger than the server accepts."
+      }
+    },
+    "load_failed": "{what} not loaded"
   }
 }

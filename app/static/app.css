@@ -446,6 +446,12 @@ td .badge { margin-left: 6px; }
 .state-cell, .reason { display: inline-flex; align-items: center; gap: 5px; }
 .reason { color: var(--ink-2); }
 .src-detail td { background: var(--surface-2); padding: 4px 14px 16px; }
+/* Quellen-Zeugnis (1.14): Pool-Kopfzeile, Mitglieder eingerückt, Note ohne Abstand links */
+.report-table .report-group td { background: var(--surface-2); font-size: 12.5px; font-weight: 500; padding-top: 6px; padding-bottom: 6px; }
+.report-table .report-row.in-group td:first-child { padding-left: 22px; }
+.report-table td .badge { margin-left: 0; }
+.report-table td .sub { white-space: nowrap; }
+.report-note { margin-top: 10px; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; padding-top: 8px; white-space: normal; }
 .detail-block h3 { font-size: 13px; color: var(--ink-2); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
 .mini-table th, .mini-table td { padding: 5px 8px; overflow-wrap: anywhere; }
@@ -783,6 +789,23 @@ input[type="search"] { max-width: 320px; }
 }
 /* Windows-Kontrastmodus: Farbmuster der Legende und Zustandspunkte behalten ihre
    Farbe, sonst wären die Linien (SVG-Farben bleiben) keiner Serie mehr zuzuordnen. */
+/* Meldung (1.14, ui.js notice): Titel mit Code, Ursache in einer Zeile (Rest im ⓘ), Aktionen darunter. */
+.notice { display: grid; gap: 4px; padding: 10px 12px; margin: 0 0 12px; border-radius: 10px; min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--crit) 45%, var(--border-soft)); background: var(--crit-soft); }
+.notice[data-tone="warn"] { border-color: color-mix(in srgb, var(--warn) 50%, var(--border-soft)); background: var(--warn-soft); }
+.notice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.notice-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; flex: none;
+  background: var(--crit); color: var(--on-status); font-weight: 700; font-size: 12px; }
+.notice[data-tone="warn"] .notice-mark { background: var(--warn); }
+.notice.is-compact .notice-mark { display: none; }
+.notice-title { font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.notice-code { font-size: 12px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.notice-cause { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.explain-tail { white-space: nowrap; }
+.notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 2px; font-size: 13.5px; }
+.notice-actions .button { padding: 4px 10px; font-size: 13px; }
+.card .notice:last-child { margin-bottom: 0; }
+
 @media (forced-colors: active) {
   .swatch, .reach-bits .bit, .svc-dot, .chart-band, .meter-fill, .insight-icon, .verdict-icon { forced-color-adjust: none; }
   .chart-svg:focus-visible { outline-color: Highlight; }
@@ -972,6 +995,34 @@ details.enforce-names { margin-top: 10px; }
 .notify-secret { display: grid; gap: 6px; }
 .notify-inline { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-muted); }
 .notify-foot { margin-top: 4px; }
+/* 1.14: System → Instanzen – Kacheln der eigenen anderen Instanzen (Ampel links, Name, Urteil als Badge). */
+.peer-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.peer-tile { position: relative; border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 12px 10px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow: hidden; }
+.peer-tile > .button-row { margin-top: auto; }
+.peer-tile::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--border-soft); }
+.peer-tile[data-tone="good"]::before { background: var(--good); }
+.peer-tile[data-tone="warn"]::before { background: var(--warn); }
+.peer-tile[data-tone="crit"]::before { background: var(--crit); }
+.peer-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.peer-light { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--border-soft); }
+.peer-light[data-tone="good"] { background: var(--good); }
+.peer-light[data-tone="warn"] { background: var(--warn); }
+.peer-light[data-tone="crit"] { background: var(--crit); }
+.peer-name { margin: 0; font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
+.peer-link { align-self: flex-start; font-size: 13px; min-height: 24px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.peer-title, .peer-error { overflow-wrap: anywhere; }
+.peer-tile .kv-list { margin: 0; }
+.peer-empty { display: grid; gap: 6px; }
+.peer-empty a { display: inline-flex; min-height: 24px; align-items: center; }
+.peer-alias { font-size: 12px; color: var(--ink-muted); border: 1px solid var(--border-soft); border-radius: 6px; padding: 0 5px; }
+.peer-offset { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border-soft); min-width: 0; }
+.peer-offset[data-over="1"] { border-color: var(--warn); }
+.peer-offset-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; min-width: 0; }
+.peer-offset-label { font-size: 13px; color: var(--ink-muted); display: inline-flex; align-items: center; gap: 4px; }
+.peer-offset-value { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.peer-spark .spark { height: 36px; }
+.peer-offset-foot { margin: 0; }
+.spark-band { fill: var(--good); opacity: 0.14; }
 
 /* DNS für ntp-gui: Zustand über den Feldern (Einstellungen) */
 .dns-status { margin: 4px 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }

@@ -169,7 +169,30 @@ def log_path() -> str:
     return os.path.join(RUN_DIR, "ntp-gui.log")
 
 
+# Stempel, den logtee.py jeder Zeile in der Datei voranstellt (ab 1.14): „@<Unix-Sekunden> “. Jede Länge wird
+# abgenommen – auch eine Uhr nahe 1970 (Gerät ohne Echtzeituhr vor der ersten Synchronisation) gibt „@12 “;
+# unplausible Zeiten verwirft erst der Minutenfilter (parse_minute).
+_STAMP_RE = re.compile(r"^@(\d{1,12}) ")
+
+
+def split_stamp(line: str) -> tuple[int | None, str]:
+    """(Unix-Sekunden oder None, Zeile ohne Stempel). Zeilen von vor 1.14 haben keinen Stempel."""
+    match = _STAMP_RE.match(line)
+    if not match:
+        return None, line
+    return int(match.group(1)), line[match.end():]
+
+
+def _log_entries(max_lines: int) -> list[tuple[int | None, str]]:
+    return [split_stamp(line) for line in _raw_log_lines(max_lines)]
+
+
 def _log_lines(max_lines: int) -> list[str]:
+    """Die letzten Zeilen ohne Stempel (Diagnosepaket, Log-Seite)."""
+    return [text for _t, text in _log_entries(max_lines)]
+
+
+def _raw_log_lines(max_lines: int) -> list[str]:
     lines: list[str] = []
     path = log_path()
     try:
@@ -205,23 +228,42 @@ def line_level(text: str) -> str:
     return "info"
 
 
-def logs(lines: int = 500, q: str = "", level: str = "") -> dict:
+# Fenster um eine Minute (Link „Log dieser Minute“): eine Minute davor bis eine danach – die Uhr des Browsers,
+# der die Meldung festhielt, kann etwas neben der des Servers liegen.
+MINUTE_MARGIN = 60
+
+
+def parse_minute(value) -> int | None:
+    """?minute=<Unix-Sekunden> → Beginn der Minute, oder None bei fehlendem/ungültigem Wert."""
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    if not 946684800 <= number <= 32503680000:   # 2000 bis 3000 – sonst kein Zeitpunkt
+        return None
+    return number - number % 60
+
+
+def logs(lines: int = 500, q: str = "", level: str = "", minute: int | None = None) -> dict:
     """Für GET /api/logs: die letzten Zeilen des Supervisor-Logs, optional gefiltert.
 
     q: Text, der vorkommen muss (Groß/Klein egal). level: "warn" zeigt nur
-    Warnungen und Fehler, "crit" nur Fehler. Bleibt lokal – kein Filter nötig.
+    Warnungen und Fehler, "crit" nur Fehler. minute: Beginn einer Minute (Unix-Sekunden) – nur Zeilen von
+    einer Minute davor bis einer danach (Zeilen ohne Stempel fallen dann weg). Bleibt lokal – kein Filter nötig.
     """
     try:
         wanted = max(1, min(int(lines), 5000))
     except (TypeError, ValueError):
         wanted = 500
     available = os.path.exists(log_path())
-    raw = _log_lines(20000 if (q or level) else wanted)
+    raw = _log_entries(20000 if (q or level or minute is not None) else wanted)
     needle = (q or "").strip().lower()[:200]
     rank = {"info": 0, "warn": 1, "crit": 2}
     minimum = rank.get(level or "info", 0)
     out = []
-    for number, text in enumerate(raw, 1):
+    for number, (stamp, text) in enumerate(raw, 1):
+        if minute is not None and (stamp is None or not minute - MINUTE_MARGIN <= stamp < minute + 60 + MINUTE_MARGIN):
+            continue
         lvl = line_level(text)
         if rank[lvl] < minimum:
             continue
@@ -229,7 +271,7 @@ def logs(lines: int = 500, q: str = "", level: str = "") -> dict:
             continue
         match = _SOURCE_RE.match(text)
         out.append({"n": number, "text": text[:2000], "level": lvl,
-                    "source": match.group(1) if match else ""})
+                    "source": match.group(1) if match else "", "t": stamp})
     truncated = len(out) > wanted
     return {"available": available, "file": "ntp-gui.log", "total": len(raw),
             "lines": out[-wanted:], "truncated": truncated}
@@ -434,7 +476,13 @@ def _collect_settings(cfg: dict, options: dict) -> dict:
     if "heartbeat_url" in values:
         # Die Adresse des Zeitwächters enthält dessen Schlüssel – im Paket steht nur, ob sie gesetzt ist.
         values["heartbeat_url"] = "gesetzt" if values["heartbeat_url"] else ""
-    return {"values": values, "herkunft": sources}
+    try:
+        import peers
+        own = peers.diagnostics_info()
+    except Exception:
+        own = {"anzahl": 0}
+    # Eigene Instanzen im Verbund: nur Anzahl, Zustand und „gesetzt“ – nie Namen, Adressen oder Schlüssel.
+    return {"values": values, "herkunft": sources, "eigene_instanzen": own}
 
 
 def _stats(values: list[float]) -> dict | None:

@@ -1,7 +1,7 @@
 // Seite „Uhrqualität“ (1.4): Temperatur ↔ Frequenz, Schaltsekunden, Vollbild-Uhr; ab 1.5 echter Holdover-Test,
 // ab 1.5.4 Allan-Abweichung (wie stabil ist der Quarz über 10 s … 1 Tag).
 import { el, isNum, fmtFixed, fmtNumber, fmtSeconds, fmtPpm, fmtDate, rich } from "../util.js";
-import { card, statCard, kv, badge, emptyState, infoButton, loadingOr, rangePicker, explainLine } from "../ui.js";
+import { card, statCard, kv, badge, emptyState, infoButton, loadingNotice, rangePicker, explainLine, notice, chronyFailure } from "../ui.js";
 import { lineChart, logLogChart, scatterChart, stepDecimals } from "../charts.js";
 import { holdoverCard } from "./gnss.js";
 import { route } from "../routes.js";
@@ -314,17 +314,20 @@ export function render(ctx) {
   const temp = ctx.data("temperature", tempUrl, 60);
   const leapInfo = ctx.data("leap", "/api/leap", 300);
   const allanData = ctx.data("allan", "/api/clockquality/allan", 600);
-  const adev = allanSection(allanData, loadingOr(ctx, "allan", "/api/clockquality/allan", "Allan-Abweichung"));
+  const adev = allanSection(allanData, loadingNotice(ctx, "allan", "/api/clockquality/allan", "Allan-Abweichung"));
   if (adev.draw) ctx.afterRender(adev.draw);
+  // 1.14: chronyd antwortet nicht → eine Meldung mit Code oben auf der Seite (Holdover, Allan und Uhr brauchen ihn).
+  const down = chronyFailure(ctx.status, ui);
   return [
     el("div", { class: "toolbar section-head" },
       el("h2", { class: "section-title" }, "Uhrqualität ", infoButton("uq_page", "Uhrqualität"))),
+    down ? notice(down) : null,
     holdoverCard(ctx, { reason: (check) => holdoverReason(check, ctx.status) }),
-    ...temperatureSection(ctx, temp, loadingOr(ctx, "temperature", tempUrl, "Temperaturdaten")),
+    ...temperatureSection(ctx, temp, loadingNotice(ctx, "temperature", tempUrl, "Temperaturdaten")),
     adev.node || adev,
     // Schaltsekunden ist meist viel höher als die Vollbild-Uhr – jede Karte in ihrer natürlichen Höhe statt
     // einer gestreckten Vollbild-Uhr mit leerer Fläche darunter (bei 2000 px über 200 px).
-    el("div", { class: "grid-2 grid-natural" }, leapSection(leapInfo, ctx.status, loadingOr(ctx, "leap", "/api/leap", "Schaltsekunden-Daten")),
+    el("div", { class: "grid-2 grid-natural" }, leapSection(leapInfo, ctx.status, loadingNotice(ctx, "leap", "/api/leap", "Schaltsekunden-Daten")),
       clockSection(ctx)),
   ];
 }

@@ -20,8 +20,11 @@ gnss_state, gps_bound, antenna_tests, holdover_*), API-Schlüssel (api_keys), Pa
 Kanal-Tokens (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern das einzige
 Zugangsmerkmal), Adressen mit Pfad (dort stecken oft Webhook-IDs – gespeichert wird dann nur
 Schema://Host:Port), DNS-over-HTTPS-Adressen (Konto-Kennung im Pfad), NTS-Schlüssel und
--Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen). Die Vorschau beim
-Wiederherstellen nennt, was neu einzugeben ist.
+-Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
+Schlüsseln (Tabelle federation_peers, 1.14 – nach dem Einspielen neu eintragen; Einträge auf dem Gerät
+bleiben beim Wiederherstellen stehen). Die Vorschau beim Wiederherstellen nennt, was neu einzugeben ist –
+bei den eigenen Instanzen nur ein fester Hinweis, wenn hier noch keine eingetragen ist (ohne Namen und
+Adressen, die Sicherung kennt sie nicht).
 
 Wiederherstellen in zwei Schritten (stage_upload → preview → apply):
   * Upload höchstens MAX_UPLOAD Bytes (eigenes Limit statt MAX_BODY) in einen privaten
@@ -172,7 +175,7 @@ SECRET_SETTINGS = frozenset(settings.MASKED_FOR_READ) | {"dns_dot", "dns_pin"}
 # Zeit betrifft – die Vorschau nennt sie zuerst und einzeln mit altem und neuem Wert (ein präpariertes
 # Archiv soll nichts still ändern). Alle übrigen Änderungen stehen darunter („changes“).
 SECURITY_SETTINGS = ("bind_address", "allow_networks", "deny_networks", "trusted_proxies", "web_allowed_hosts",
-                     "clock_public", "notify_lan_addresses", "notify_dashboard_url", "update_check",
+                     "clock_public", "federation_title", "notify_lan_addresses", "notify_dashboard_url", "update_check",
                      "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
                      "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "serve_unsynced",
                      "local_stratum", "local_orphan", "ntp_ratelimit", "makestep", "ntp_minsources",
@@ -206,7 +209,8 @@ _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "ro
                          "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z"})
 _SAMPLE_GPS = frozenset({"used", "seen", "hdop", "snr", "mode", "cn4"})
 _SAMPLE_PTP = frozenset({"offset_ns", "delay_ns", "freq_ppb", "rms_ns"})
-_SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n"})  # 1.13: „n“ = ohne Messung
+# 1.13: „n“ = ohne Messung. 1.14: Zähler je Quelle in samples_5m für das Quellen-Zeugnis (history.SOURCE_COUNTS).
+_SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n", "c", "m", "a", "p", "f", "u"})
 _SAMPLE_Z = frozenset({"g", "w", "c", "h"})
 _SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z}
 
@@ -2041,7 +2045,21 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                      "reenter": settings_plan["reenter"], "kept": settings_plan["kept"],
                      "restart": settings_plan["restart"], "notes": settings_plan["notes"],
                      "security": settings_plan["security"], "changes": settings_plan["changes"]},
+        "peers": {"note": _peers_note()},
     }
+
+
+PEERS_REENTER = ("Eigene Instanzen (System → Instanzen) – stehen nie in der Sicherung; falls du welche "
+                 "verbunden hattest, bitte neu eintragen")
+
+
+def _peers_note() -> str:
+    """Fester Hinweis für die Vorschau, solange hier keine eigene Instanz eingetragen ist – sonst leer."""
+    try:
+        import peers
+        return "" if peers.count() else PEERS_REENTER
+    except Exception:  # noqa: BLE001 – ein Hinweis darf die Vorschau nicht verhindern
+        return PEERS_REENTER
 
 
 class RestoreBusy(RestoreError):
@@ -2613,6 +2631,8 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
         preview = entry["preview"]
         reenter = [f"Einstellung „{item['label']}“" for item in plan["reenter"]]
         reenter += [f"Kanal „{item['name']}“: {item['what']}" for item in preview["channels"]["reenter"]]
+        if _peers_note():
+            reenter.append(PEERS_REENTER)
         return {"ok": True, "created": created, "rows": counts, "before": before,
                 "changed": result.get("changed") or [], "restart": bool(result.get("restart")),
                 "reenter": reenter, "notes": plan["notes"]}

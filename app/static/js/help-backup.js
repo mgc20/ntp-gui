@@ -106,7 +106,8 @@ export const HELP_BACKUP = {
     title: "Bitte neu eingeben",
     text: "Was absichtlich nicht in der Sicherung steht und nach dem Übernehmen fehlt: Tokens, ntfy-Themen, "
       + "Apprise-Schlüssel und vollständige Adressen neuer Benachrichtigungskanäle, DNS-over-HTTPS- und "
-      + "DNS-over-TLS-Server und feste DNS-Adressen. Was hier schon eingetragen ist, bleibt erhalten.",
+      + "DNS-over-TLS-Server, feste DNS-Adressen und die eigenen Instanzen im Verbund mit ihren Schlüsseln (System → "
+      + "Instanzen). Was hier schon eingetragen ist, bleibt erhalten.",
   },
   backup_security: {
     title: "Sicherheitsrelevante Einstellungen",

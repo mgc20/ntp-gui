@@ -229,14 +229,16 @@ class ReadyzEndpointTests(_ServerBase):
         self.assertEqual(status, 503)
         self.assertEqual(body["status"], "not_ready")
         self.tracking = {}
-        self.assertEqual(self.get("/readyz")[0], 503)
+        status, body, _ = self.get("/readyz")
+        self.assertEqual(status, 503)
+        self.assertEqual(body["code"], "CHRONY_UNREACHABLE")   # wie jede JSON-Fehlerantwort mit code
 
     def test_limit_from_settings(self):
         settings.save({"ready_max_error_ms": 5})
         status, body, _ = self.get("/readyz")
         self.assertEqual(status, 503)
         self.assertEqual(body, {"status": "not_ready", "chrony": True, "synchronised": True, "source_selected": True,
-                                "within_limit": False})
+                                "within_limit": False, "error": "nicht bereit", "code": "UNAVAILABLE"})
         settings.save({"ready_max_error_ms": 10})
         self.assertEqual(self.get("/readyz")[0], 200)
 
@@ -245,7 +247,8 @@ class ReadyzEndpointTests(_ServerBase):
             status, body, _ = self.get("/readyz")
         self.assertEqual(status, 503)
         self.assertEqual(body, {"status": "not_ready", "chrony": True, "synchronised": True,
-                                "source_selected": False, "within_limit": True})
+                                "source_selected": False, "within_limit": True, "error": "nicht bereit",
+                                "code": "UNAVAILABLE"})
         with mock.patch.object(server.holdover.TEST, "running", return_value=True):
             self.assertEqual(self.get("/readyz")[0], 503)
         self.assertEqual(self.get("/readyz")[0], 200)
@@ -262,6 +265,11 @@ class ReadyzEndpointTests(_ServerBase):
         status, body, _ = self.get("/healthz")
         self.assertEqual(status, 200)
         self.assertEqual(body, {"status": "ok", "chrony": True})
+        self.tracking = {}
+        status, body, _ = self.get("/healthz")
+        self.assertEqual(status, 503)
+        self.assertEqual(body, {"status": "degraded", "chrony": False, "error": "chronyd antwortet nicht",
+                                "code": "CHRONY_UNREACHABLE"})
 
     def test_head_and_foreign_host_name(self):
         status, _, _ = self.get("/readyz", method="HEAD")

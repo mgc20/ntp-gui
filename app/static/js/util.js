@@ -286,6 +286,20 @@ export function serverNow(clock, browserMs = Date.now()) {
   return clock ? clock.server + (browserMs - clock.browser) / 1000 : browserMs / 1000;
 }
 
+// Zeitpunkt eines Fehlers für die Meldung (ms) in Serverzeit: Das Server-Log ist mit der Serveruhr gestempelt,
+// „Log dieser Minute“ und die kopierte Zeit müssen dazu passen, auch wenn die Uhr des Betrachter-PCs falsch geht.
+// Vorrang: zuletzt gemerkte Serveruhr (app.js nach jedem Status), sonst der Date-Kopf der Antwort, sonst Browser.
+let FAILURE_CLOCK = null;
+export function noteServerClock(clock) {
+  if (clock && isNum(clock.server) && isNum(clock.browser)) FAILURE_CLOCK = clock;
+}
+
+export function failureTime(dateHeader = null, browserMs = Date.now()) {
+  if (FAILURE_CLOCK) return Math.round(serverNow(FAILURE_CLOCK, browserMs) * 1000);
+  const fromHeader = dateHeader ? Date.parse(dateHeader) : NaN;
+  return Number.isFinite(fromHeader) ? fromHeader : browserMs;
+}
+
 // Neustart der Zeitdienste abgeschlossen? Nur ein Ergebnis, das nach dem Auslösen (Serverzeit) geschrieben wurde.
 export function reloadSettled(status, started) {
   return Boolean(status) && isNum(status.time) && status.time >= started && (status.state === "done" || status.state === "error");
@@ -354,39 +368,99 @@ function unexpected(status) {
   const failure = new Error(UNEXPECTED_RESPONSE);
   failure.status = status;
   failure.unexpected = true;
+  failure.code = "UNEXPECTED_RESPONSE";
   return failure;
 }
 
+// --- Fehlercodes (1.14) --------------------------------------------------------------------------------------
+// Jede JSON-Fehlerantwort des Servers nennt einen Code (apiv1.ERROR_CODES). Fehlt er (alter Server, Proxy davor),
+// gilt der Standard zum HTTP-Status – wie auf dem Server. Ohne Antwort: TIMEOUT bzw. NETWORK.
+export const STATUS_CODES = {
+  400: "VALIDATION", 401: "AUTH", 403: "FORBIDDEN", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 409: "CONFLICT",
+  413: "TOO_LARGE", 422: "VALIDATION", 429: "RATE_LIMITED", 500: "INTERNAL", 501: "NOT_IMPLEMENTED", 503: "UNAVAILABLE",
+};
+
+/** Code eines Fehlers: der vom Server (nur A–Z, 0–9, _), sonst aus Status bzw. Art des Fehlers. */
+export function errorCode(error) {
+  const given = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{1,39}$/.test(error.code) ? error.code : null;
+  if (given) return given;
+  if (error?.timeout) return "TIMEOUT";
+  if (error?.unexpected) return "UNEXPECTED_RESPONSE";
+  const status = Number(error?.status) || 0;
+  if (!status) return "NETWORK";
+  return STATUS_CODES[status] || (status >= 500 ? "INTERNAL" : "VALIDATION");
+}
+
+/**
+ * Fehler einer API-Anfrage mit allem, was die Meldung braucht: code, status, Endpunkt (Methode und Pfad ohne
+ * Abfrage), Zeitpunkt (Serverzeit, ms – failureTime) und ggf. die Felder einer Formularprüfung.
+ * serverMessage: true nur, wenn message der Text „error“ einer JSON-Fehlerantwort ist – sonst (Platzhalter wie
+ * „HTTP 503“ hinter einem Proxy) nimmt die Meldung die Ursache zum Code aus i18n.
+ */
+export function apiFailure(message, { status = 0, data = null, method = "GET", path = "", date = null } = {}) {
+  const failure = new Error(message);
+  failure.status = status;
+  if (data && typeof data.code === "string") failure.code = data.code;
+  failure.code = errorCode(failure);
+  failure.method = method;
+  failure.endpoint = String(path || "").split("?")[0];
+  failure.time = failureTime(date);
+  failure.serverMessage = Boolean(data && typeof data.error === "string" && data.error.trim());
+  return failure;
+}
+
+// Netz- und Zeitfehler von fetch um Endpunkt, Zeit und Code ergänzen (die Meldung nennt sie). Der Text stammt
+// vom Browser („Failed to fetch“) bzw. von hier – nie als Ursache in der Meldung (serverMessage false).
+function annotate(error, method, path) {
+  if (error && typeof error === "object") {
+    if (!error.method) error.method = method;
+    if (!error.endpoint) error.endpoint = String(path || "").split("?")[0];
+    if (!error.time) error.time = failureTime();
+    error.code = errorCode(error);
+    error.serverMessage = false;
+  }
+  return error;
+}
+
+function dateOf(response) {
+  try { return response?.headers?.get?.("Date") || null; } catch (error) { return null; }
+}
+
 export async function apiGet(path, { timeout = API_TIMEOUT_MS } = {}) {
-  const response = await fetchWithin(path, { cache: "no-store", headers: { Accept: "application/json" } }, timeout);
+  let response;
+  try {
+    response = await fetchWithin(path, { cache: "no-store", headers: { Accept: "application/json" } }, timeout);
+  } catch (error) { throw annotate(error, "GET", path); }
   const data = await readJson(response);
   if (!response.ok) {
-    const failure = new Error(data?.error || `${path}: HTTP ${response.status}`);
-    failure.status = response.status;
-    throw failure;
+    throw apiFailure(data?.error || `${path}: HTTP ${response.status}`, { status: response.status, data, method: "GET", path,
+      date: dateOf(response) });
   }
-  if (data === null || typeof data !== "object") throw unexpected(response.status);
+  if (data === null || typeof data !== "object") throw annotate(unexpected(response.status), "GET", path);
   return data;
 }
 
 // POST: Erfolg nur mit einer JSON-Antwort (Objekt oder Liste). Ein 2xx mit leerem Rumpf oder einer HTML-Seite
 // (Proxy, Anmeldeseite eines Portals) ist kein „Gespeichert“.
 export async function apiPost(path, body, { timeout = POST_TIMEOUT_MS } = {}) {
-  const response = await fetchWithin(path, {
-    method: "POST",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" },
-    body: JSON.stringify(body || {}),
-  }, timeout);
+  let response;
+  try {
+    response = await fetchWithin(path, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" },
+      body: JSON.stringify(body || {}),
+    }, timeout);
+  } catch (error) { throw annotate(error, "POST", path); }
   const data = await readJson(response);
   if (!response.ok) {
-    const failure = new Error(data?.error || `HTTP ${response.status}`);
+    const failure = apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, method: "POST", path,
+      date: dateOf(response) });
     failure.fields = data?.fields || {};
-    failure.status = response.status;
     throw failure;
   }
   if (data === null || typeof data !== "object") {
-    const failure = unexpected(response.status);
+    const failure = annotate(unexpected(response.status), "POST", path);
     failure.fields = {};
     throw failure;
   }
@@ -411,15 +485,21 @@ export async function logout() {
 
 // Datei als Body hochladen (Sicherung wiederherstellen). Gleicher Schutz wie apiPost: Pflicht-Kopf X-NTP-GUI.
 export async function apiUpload(path, file, type = "application/gzip") {
-  const response = await fetch(path, {
-    method: "POST",
-    cache: "no-store",
-    headers: { "Content-Type": type, "X-NTP-GUI": "1" },
-    body: file,
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": type, "X-NTP-GUI": "1" },
+      body: file,
+    });
+  } catch (error) { throw annotate(error, "POST", path); }
   const data = await readJson(response);
-  if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`);
-  if (data === null || typeof data !== "object") throw unexpected(response.status);
+  if (!response.ok) {
+    throw apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, method: "POST", path,
+      date: dateOf(response) });
+  }
+  if (data === null || typeof data !== "object") throw annotate(unexpected(response.status), "POST", path);
   return data;
 }
 

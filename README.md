@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.13.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.14.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -54,7 +54,7 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 - **Diagnose ohne Datenleck** – Log-Seite, Ereignisprotokoll und ein Diagnosepaket mit Vorschau; ein zentraler Datenschutzfilter sorgt dafür, dass sich aus dem Paket kein Standort ablesen lässt. Hochgeladen wird nichts
 - **Fällt nicht um** – stirbt gpsd oder ptp4l (Kabel gezogen, Karte weg), startet der Supervisor nur diesen Dienst neu; NTP läuft weiter
 - **Dashboard ohne Ballast** – reines Python aus der Distribution, kein npm, kein pip; Diagramme in eigenem SVG
-- **Monitoring eingebaut** – versionierte JSON-API `/api/v1` mit API-Schlüsseln (nur lesen / verwalten), Prometheus-`/metrics` und `/healthz`; Verlauf über 30 Tage (SQLite), übersteht Neustarts; fertiges Grafana-Dashboard, Alarmregeln und Anleitungen für Home Assistant, Homepage, Glance und Uptime Kuma; optional ein Zeitwächter-Ping an deinen eigenen Wächter
+- **Monitoring eingebaut** – versionierte JSON-API `/api/v1` mit API-Schlüsseln (nur lesen / verwalten / Kurzzustand für eigene Instanzen), Prometheus-`/metrics` und `/healthz`; Verlauf über 30 Tage (SQLite), übersteht Neustarts; fertiges Grafana-Dashboard, Alarmregeln und Anleitungen für Home Assistant, Homepage, Glance und Uptime Kuma; optional ein Zeitwächter-Ping an deinen eigenen Wächter
 - **Sichern und wiederherstellen** – eine Datei mit Einstellungen, Verlauf, Ereignissen, Geräten und Kalibrierung, ohne Position und Geheimnisse; auf Wunsch jede Nacht, Wiederherstellen mit Vorschau ([mehr](#sichern-und-wiederherstellen))
 - **Nachprüfbare Lieferkette** – SBOM, Schwachstellen-Bericht und Herkunftsnachweis zu jedem Release
 - **Getestet** – knapp 2000 Unittests und ein 173-Punkte-Integrationstest gegen das gebaute Image in der CI
@@ -68,7 +68,8 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 
 Sieben Bereiche: **Übersicht** (Hinweise, Kennzahlen, Verlauf, Zustand der Dienste, „Heute“-Zeitleiste
 der letzten 24 h mit Tagesbericht für gestern), **Zeitquellen**
-(jede Quelle mit Zustand *und Grund* – ausgewählt, kombiniert, nicht kombiniert, Falseticker …),
+(jede Quelle mit Zustand *und Grund* – ausgewählt, kombiniert, nicht kombiniert, Falseticker … – und einem
+Zeugnis über 7/30 Tage),
 **GPS** (Himmelskarte, Signalstärken, Kalibrierassistent, Empfangsbewertung, Antennen-Test,
 Störungserkennung), **Clients** (wer fragt, wie oft,
 wie genau seine Uhr geht – mit Uhrgüte, Gruppen, Regeln und Gerätepass –, Snippets für DHCP-Server und
@@ -548,6 +549,29 @@ ihren Namen – mit nur einem eigenen DNS-Server rät ntp-gui zu einem zweiten, 
 Link-local-Adressen (`169.254.0.0/16`, `fe80::/10`) und bekannte Metadaten-Adressen nimmt ntp-gui
 nie als DNS-Server, DoT-/DoH-Server oder feste Adresse an. Ein Resolver auf Loopback (anderer Port
 als 53) bleibt im LAN möglich; mit `OUTBOUND_TARGETS=public` sind nur öffentliche Adressen erlaubt.
+
+### Quellen-Zeugnis
+
+Auf der Seite **Zeitquellen** steht unter der Tabelle das **Zeugnis**: wie sich jede Quelle in den letzten
+**7 oder 30 Tagen** geschlagen hat (Umschalter in der Karte). Berechnet wird es aus dem vorhandenen Verlauf –
+ohne zusätzliche Abfragen, nichts davon geht hinaus – und höchstens stündlich neu:
+
+- **Erreichbar**: Anteil der Zeit mit Messung (vom ersten bis zum letzten Auftreten der Quelle),
+- **ausgewählt / kombiniert** (`*` / `+`) und **Falseticker / zu unruhig** (`x` / `~`) in Prozent,
+- **Versatz**: Median der Abweichung vom Median aller Netzquellen im selben 5-Minuten-Fenster (nur
+  Fenster mit mindestens drei Netzquellen – mit zweien lässt sich nicht sagen, welche danebenliegt; ab drei
+  verschiebt eine einzelne verstellte Quelle den Median nicht; ab vier zählen für eine Netzquelle die übrigen
+  ohne sie selbst), dazu die **Streuung** (Interquartilsabstand).
+  Bei einer Referenzuhr wie GPS oder PPS stehen beide nur zur Information da und zählen nicht zur Note,
+- **Lücken**: wie oft die Quelle mindestens 5 Minuten ohne Messung war, und die längste Lücke,
+- eine **Note** von 1 (sehr gut) bis 5 (mangelhaft) mit dem Grund, jede Spalte mit ⓘ.
+
+Mitglieder eines Pools stehen, soweit chrony den Namen kennt, unter dem Pool-Namen. Mit weniger als einer
+Stunde Verlauf steht „Noch keine Daten, erste Auswertung nach 1 h“ da. Aus dem 7-Tage-Zeugnis entstehen
+**Hinweise** in der Übersicht – Falseticker in mindestens 5 % der Zeit, Versatz über 1 ms, Erreichbarkeit
+unter 80 % und „Nur eine Netzquelle: keine Mehrheitsentscheidung möglich“; zu einer Quelle nur, solange chrony sie
+kennt. Es sind nur Hinweise (Stufe „Info“): Sie zählen nicht zum Gesamturteil, färben die Ampel also nicht
+gelb – auch nicht im Verbund –, und ntp-gui ändert an den Quellen nichts. Für Skripte: `GET /api/v1/sources/report?days=7|30` (Leserecht).
 
 ### Schleifen erkennen (DNS-Umschreibung / NAT-Umleitung)
 
@@ -1561,7 +1585,24 @@ Die Seite **Diagnose** bündelt alles, was du für die Fehlersuche brauchst – 
 (ab 2 MB wird sie zu `ntp-gui.log.1`; `docker logs` bekommt weiter alles). Die Seite zeigt die
 letzten Zeilen, filtert nach Text und nach *nur Warnungen* / *nur Fehler*. Das Log bleibt auf
 dem Server und wird darum nicht gefiltert. Abschalten lässt sich die Kopie mit
-`NTPGUI_LOGTEE=0`.
+`NTPGUI_LOGTEE=0`. Seit 1.14 trägt jede Zeile in der Datei vorn einen Zeitstempel `@<Unix-Sekunden>`
+(`docker logs` bleibt unverändert; Seite und Diagnosepaket nehmen ihn wieder ab) – damit zeigt der Link
+**Log dieser Minute** aus einer Fehlermeldung nur die Zeilen von einer Minute davor bis einer danach
+(`#/system/diagnose?minute=…`, für Skripte `GET /api/v1/logs?minute=<Unix-Sekunden>`). JSON-Fehlerantworten der
+API auf angemeldete bzw. erlaubte Anfragen stehen dort als Zeile `[web] Antwort <CODE> (HTTP <Status>) bei <Methode>
+<Pfad>` (4xx, Eingabe und Bedienung – im Log neutral) bzw. `[web] Fehler <CODE> …` (5xx, rot) – ohne Absender, ohne
+Abfrageteil, Adressen im Pfad als „…“, höchstens 20 je Minute für das Dashboard und getrennt davon 20 für Abrufe mit
+API-Schlüssel. Abweisungen vor der Anmeldung (falscher Schlüssel, fremder Host-Name, Zugang noch nicht eingerichtet)
+und die Antworten von `/healthz` und `/readyz` stehen nicht darin, damit ein falsch eingerichteter Abrufer das Log
+nicht füllt.
+
+**Fehlermeldungen (ab 1.14).** Geht etwas schief, zeigt das Dashboard statt einer flüchtigen Einblendung eine
+**Meldung**: Titel, die Ursache in einem Satz (der Rest im ⓘ), **Was tun?** (Eintrag im Hilfe-Thema
+„Fehlermeldungen“), **Details kopieren** und **Log dieser Minute**. Kopiert werden nur Code, HTTP-Status, Zeit (UTC,
+auf die Minute), Endpunkt und Seite – keine Meldungstexte, Adressen oder Rechnernamen (Pfadteile wie eine
+Client-Adresse werden zu „…“), so lässt sich das gefahrlos weitergeben. Zuerst umgestellt: Uhrqualität und
+Zeitquellen (z. B. „chronyd antwortet nicht“ mit `CHRONY_UNREACHABLE` oder `CHRONY_TIMEOUT`), Einstellungen
+speichern und Instanzen; die übrigen Seiten folgen. Die Codes stehen unter [Fehlercodes](#fehlercodes).
 
 **Ereignisprotokoll.** Was passiert ist, in einer Zeitleiste: Neustarts und Ausfälle von
 Diensten, angewendete Einstellungen (nur die Namen der Felder, nie die Werte), Wechsel der
@@ -1985,10 +2026,11 @@ PHC-Refclock dient ihm als Referenz für Stratum und Statistik.
 | `NOTIFY_LAN_ADDRESSES` | `false` | Private LAN-Adresse eines Geräts zusätzlich zu seinem Namen in Benachrichtigungen |
 | `TRUSTED_PROXIES` | – (niemandem trauen) | Adressen deiner Reverse Proxys, siehe [HTTPS fürs Dashboard](#https-fürs-dashboard) |
 | `TEMP_SENSOR` | `auto` | Temperatursensor für die Seite [Uhrqualität](#uhrqualität-temperatur-schaltsekunden-vollbild-uhr) (`auto`, `off` oder Kennung aus dem Hardware-Check) |
+| `FEDERATION_TITLE` | `false` | `true` = `GET /api/v1/summary` (Kurzzustand für eigene andere Instanzen) nennt auch den Titel des Dashboards |
 | `CLOCK_PUBLIC` | `false` | `true` = `/clock` und `/api/v1/time` ohne Anmeldung und über jeden Host-Namen (nur Zeit und Status; alle anderen Seiten bleiben gegen DNS-Rebinding geprüft). Nicht einschalten, wenn das Dashboard aus dem Internet erreichbar ist |
 | `BACKUP_BEFORE_UPDATE` | `true` | Beim ersten Start einer anderen Version `settings.json` und `ntp-gui.db` vorher nach `sicherungen/vor-update-…` kopieren (die letzten 3 bleiben), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `UPDATE_CHECK` | `false` | Einmal am Tag bei GitHub nach einer neuen Version fragen, siehe [Update-Hinweis](#update-hinweis-opt-in) |
-| `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
+| `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen, Zeitwächter-Ping, eigene Instanzen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
 
 Nur per Umgebung (sie betreffen den Start selbst oder sind Expertenwerte): `WEB_PORT`,
 `WEB_BIND`, `WEB_READONLY`, `WEB_USER`/`WEB_PASSWORD`/`WEB_PASSWORD_FILE`, `WEB_REQUIRE_AUTH`, `WEB_ALLOWED_HOSTS`, `WEB_ACCESS_LOG`, `WEB_MAX_CONNECTIONS`, `OUTBOUND_TARGETS`, `HISTORY_SIZE`, `BACKUP_BEFORE_UPDATE`,
@@ -2307,13 +2349,15 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/clockquality/allan` | Allan-Abweichung der Systemuhr (Seite Uhrqualität, ab 1.5.4) |
 | `/api/v1/time` | Serverzeit mit Zeitstempeln für die Vollbild-Uhr `/clock`, dazu `leap_next` (nächste angekündigte Schaltsekunde), `ptp_state` (`off`, `down`, `master`, `locked`, `acquiring`, `passive`, `fault`, `unknown`), `holdover` mit `holdover_seconds` sowie `signal` (`off`, `on_air`, `rec`) und `signal_rev` |
 | `POST /api/v1/clock/signal` | On-Air/REC-Signal der Vollbild-Uhr setzen: `{"state": "on_air"\|"rec"\|"off", "ttl": Sekunden}` (`ttl` optional, 1–86400). Mit Anmeldung oder API-Schlüssel mit dem Recht `clock` (oder `admin`); andere Werte `400`, mehr als 10 Anfragen je Sekunde und Schlüssel `429` |
+| `/api/v1/sources/report?days=7\|30` | Quellen-Zeugnis aus dem Verlauf (stündlich zwischengespeichert): je Quelle Erreichbarkeit, Anteil ausgewählt/kombiniert/Falseticker/zu unruhig, Versatz gegen den Median aller Netzquellen, Streuung (IQR), Lücken, Note 1–5, Pool-Gruppe; Leserecht (ein `summary`-Schlüssel bekommt `403`), siehe [Quellen-Zeugnis](#quellen-zeugnis) |
+| `/api/v1/summary` | Kurzzustand für deine eigenen anderen Instanzen (Verbund): Gesamturteil, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover, Version, Zeitstempel – ohne Adressen, Position, Satellitenwerte und Einstellungen; Recht `summary`, `read` oder `admin`, siehe [Kurzzustand für eigene Instanzen](#kurzzustand-für-eigene-instanzen) |
 | `/api/update` | Zustand des Update-Hinweises (ohne Netzzugriff, wenn ausgeschaltet) |
 | `/api/setup` | Willkommens-Assistent: Erststart oder Update, Prüfpunkte mit Abhilfe, Checkliste der Übersicht; `POST {"action": "done"\|"never"\|"close_hint"\|"close_checklist"\|"reset"}` mit Verwaltungsrecht (ändert keine Einstellungen) |
 | `/api/apikeys` (Alias `/api/keys`) | API-Schlüssel auflisten, `POST` legt an, `/api/apikeys/revoke` widerruft (nur mit Benutzer/Passwort) |
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |
@@ -2326,7 +2370,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | Antwort | Wann |
 |---|---|
 | `200 {"status": "ready", "chrony": true, "synchronised": true, "source_selected": true, "within_limit": true}` | chrony ist synchronisiert (kein Inselbetrieb), hat gerade eine Quelle ausgewählt (kein Holdover, kein Holdover-Test) und die Fehlerschranke (\|Offset\| + Root-Dispersion + halber Root-Delay) liegt unter der Grenze |
-| `503 {"status": "not_ready", …}` | chronyd antwortet nicht, ist nicht synchronisiert, läuft im Inselbetrieb oder im Holdover, oder liegt über der Grenze |
+| `503 {"status": "not_ready", …, "error": "nicht bereit", "code": …}` | chronyd antwortet nicht (`code` `CHRONY_UNREACHABLE`), ist nicht synchronisiert, läuft im Inselbetrieb oder im Holdover, oder liegt über der Grenze (`UNAVAILABLE`) |
 
 Die Grenze steht in **Einstellungen → Dashboard & Zugang → Bereitschaft (/readyz): Fehlergrenze**
 bzw. in `READY_MAX_ERROR_MS` (Standard 100 ms; mit GPS und PPS z. B. `1`). `/readyz` ist wie
@@ -2343,6 +2387,34 @@ Jeder Pfad oben ist dort ohne `/api` erreichbar (`/api/v1/status`, `/api/v1/hist
 inkompatibel. `GET /api/v1` liefert die Liste aller Endpunkte samt Methode, Beschreibung und
 nötigem Recht. Die bisherigen `/api/…`-Pfade funktionieren weiter.
 
+### Fehlercodes
+
+Jede JSON-Fehlerantwort (Status ab 400, auch `503` von `/healthz` und `/readyz`) hat neben `error` (Klartext,
+deutsch, kann sich ändern) ein Feld **`code`** – stabil, für Skripte. Nicht JSON sind die Anmeldeaufforderung
+(`401` mit `text/plain` an Browser ohne API-Schlüssel) und Methoden, die der Server gar nicht kennt (`PUT`,
+`DELETE`, `PATCH`, `OPTIONS`: `501` als HTML). Je nach Fall kommen `fields` (ungültige Einstellungen), `scope_required` oder `retry_after`
+dazu. `GET /api/v1` listet alle Codes unter `errors.codes`; innerhalb von v1 kommen höchstens neue hinzu.
+
+```json
+{"error": "Anfrage abgelehnt (nur aus dem Dashboard heraus)", "code": "CSRF"}
+```
+
+| Code | Bedeutung |
+|---|---|
+| `VALIDATION` | Eingabe ungültig (400/422) |
+| `PEER_INVALID` | Eintrag einer eigenen Instanz ungültig (422) |
+| `NETGUARD_BLOCKED` | Ziel gesperrt: Link-local, Metadaten-Dienst, Loopback ohne `OUTBOUND_TARGETS=loopback` (422) |
+| `AUTH` | Anmeldung fehlt/falsch, Schlüssel ungültig, bisheriges Passwort falsch (401/403) |
+| `FORBIDDEN_SCOPE` | Schlüssel ohne das nötige Recht (403, mit `scope_required`) |
+| `CSRF` | Anfrage nicht aus dem Dashboard: `X-NTP-GUI`, `Content-Type` oder `Origin` passen nicht (403) |
+| `HOST_NOT_ALLOWED` | unbekannter Host-Name ohne Passwort (403) |
+| `READONLY` | `WEB_READONLY=true` (403) |
+| `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `TOO_LARGE`, `RATE_LIMITED` | 404, 405, 409, 413, 429 |
+| `INTERNAL`, `NOT_IMPLEMENTED`, `UNAVAILABLE`, `AUTH_SETUP_REQUIRED`, `SETTINGS_UNREADABLE` | 500, 501, 503 |
+| `CHRONY_TIMEOUT`, `CHRONY_UNREACHABLE`, `CHRONY_UNSUPPORTED`, `CHRONY_FAILED` | chronyd antwortet zu langsam, gar nicht, kennt den Befehl nicht, sonstiger Fehler – auch in `GET /api/v1/status` unter `chrony_error.code`, solange chronyd nicht antwortet |
+
+Unbekannte Pfade unter `/api` antworten jetzt mit JSON (`NOT_FOUND`) statt mit Text.
+
 ### API-Schlüssel
 
 Statt das Dashboard-Passwort in Skripte zu schreiben, legst du unter **Einstellungen →
@@ -2354,6 +2426,7 @@ widerrufen.
 | **nur lesen** (`read`) | alle `GET`-Endpunkte, auch `/metrics` und das Diagnosepaket |
 | **lesen und verwalten** (`admin`) | zusätzlich Änderungen per `POST` (Einstellungen, Neustart, Kalibrierung zurücknehmen, Aufzeichnung) |
 | **nur On-Air-Signal der Uhr** (`clock`) | allein `POST /api/v1/clock/signal` – liest nichts und ändert sonst nichts (für Stream Deck, Bitfocus Companion) |
+| **nur Kurzzustand (eigene Instanzen)** (`summary`) | allein `GET /api/v1/summary` – liest sonst nichts und ändert nichts (für den Verbund deiner eigenen Instanzen) |
 | nur mit Benutzer und Passwort | Passwort ändern, API-Schlüssel anlegen/widerrufen, Instanz-Kennung neu erzeugen |
 
 Die letzte Zeile ist Absicht: Kein Schlüssel – auch kein `admin`-Schlüssel – kann das Passwort
@@ -2389,6 +2462,97 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 Ein falscher oder widerrufener Schlüssel ergibt `401`, ein zu schwaches Recht `403` mit
 dem nötigen Recht in `scope_required`.
+
+### Kurzzustand für eigene Instanzen
+
+Betreibst du mehrere Instanzen, kann jede die anderen nach ihrem Kurzzustand fragen – du richtest
+das selbst ein, Instanz zu Instanz (Pull). Es gibt keinen zentralen Dienst, keinen Server des
+Projekts und keine automatische Suche nach anderen Instanzen. Auf der abgefragten Instanz legst
+du dafür einen Schlüssel mit Recht **nur Kurzzustand (eigene Instanzen)** (`summary`) an.
+Er liest ausschließlich `GET /api/v1/summary`; jeder andere Pfad antwortet mit `403`.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
+# {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
+#  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
+#  "holdover": false, "version": "1.14.0", "generated": 1790000000}
+```
+
+| Feld | Inhalt |
+|---|---|
+| `schema_version` | Form der Antwort (derzeit `1`) |
+| `verdict` | Gesamturteil wie die Ampel im Dashboard: `good`, `warn`, `crit` |
+| `state` | genauer: zusätzlich `syncing`, `island` (Inselbetrieb), `down` (chronyd antwortet nicht), `unknown` (Hinweise nicht ermittelbar – dann `verdict` mindestens `warn`, nie `good`) |
+| `hints` | Zahl der Warnungen und Störungen; `null` = nicht ermittelbar |
+| `stratum`, `offset_s`, `error_bound_s` | Stratum, Abweichung der Systemuhr und Fehlerschranke in Sekunden (auf 100 ns gerundet) |
+| `reference` | Art der Referenz: `GPS`, `PPS`, `PTP`, `NTP`, `DCF77`, `REFCLOCK`, `LOCAL` – nie Namen oder Adressen der Quellen |
+| `gps_fix`, `holdover` | `true`/`false`; `null` = GPS nicht genutzt bzw. unbekannt |
+| `version`, `generated` | Version von ntp-gui und Zeitpunkt der Antwort (Unix-Zeit) |
+| `title` | Titel des Dashboards – nur mit **Titel im Verbund zeigen** (`FEDERATION_TITLE`, Standard aus) und nur, wenn er nichts Ortsbezogenes enthält (Adressen, Koordinaten, Hostnamen, URLs, Straße mit Hausnummer) |
+
+Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel gibt die
+Antwort standardmäßig nicht mit, weil er oft einen Raum oder Ort beschreibt. Lese-Schlüssel und
+Anmeldung dürfen den Kurzzustand ebenfalls lesen.
+
+### Eigene Instanzen im Dashboard (System → Instanzen)
+
+Statt mit `curl` geht es auch im Dashboard: Unter **System → Instanzen** trägst du deine anderen
+Instanzen ein (höchstens 16) – Name, Adresse des Dashboards (z. B. `http://192.168.1.20:8080`),
+den dort angelegten Schlüssel mit Recht `summary` und optional die Toleranz der Gegenmessung. Sollen sich zwei Server gegenseitig sehen, trägst
+du es auf beiden Seiten ein. Jede Kachel zeigt Ampel, Urteil, Stratum, Abweichung, Fehlerschranke,
+Zahl der Hinweise, Version, letzten Kontakt und einen Link auf das Dashboard der Gegenstelle.
+
+- **Aus, bis du etwas einträgst:** Ohne Eintrag läuft kein Abfrage-Thread, es gibt keine DNS-Abfrage
+  und keine Verbindung. Mit Eintrag fragt die Instanz jede Gegenstelle alle 60 s ab (gestaffelt,
+  nacheinander; scheitert eine Gegenstelle dreimal hintereinander, fragt sie sie seltener ab, bis alle
+  5 min – eine hängende Gegenstelle kann die Runde um bis zu 5 s verzögern):
+  `GET <Adresse>/api/v1/summary`, nur mit dem Schlüssel im Kopf `Authorization` und dem User-Agent
+  `ntp-gui` – über diese Instanz selbst geht nichts mit (Zweck „federation“ im Datenschutzfilter).
+- **Ziele wie bei den Benachrichtigungen:** geprüft nach der Namensauflösung (`OUTBOUND_TARGETS`,
+  Standard `lan`; Loopback nur mit `loopback`, Link-local und Metadaten-Dienste nie), keine
+  Weiterleitungen, Frist 5 s, Antwort höchstens 64 KB. Über `http://` geht der Schlüssel nur an
+  Adressen im eigenen Netz – bei IP-Adressen schon beim Speichern, bei Namen (z. B. `zeit.fritz.box`
+  oder Tailscale-MagicDNS `pi.tail….ts.net`) bei jeder Abfrage nach der Namensauflösung. Für Server an
+  anderen Orten am besten ein VPN wie **WireGuard** oder **Tailscale** (private Adressen, das Dashboard
+  bleibt aus dem Internet heraus), sonst `https://`. Mit `OUTBOUND_TARGETS=public` (VPS-Vorlage) sind
+  private und VPN-Adressen gesperrt, siehe [VPS](docs/integrationen/vps.md).
+- **Sofortabfrage gedrosselt:** Nach dem Speichern fragt die Instanz bald ab, aber höchstens eine
+  solche Sofortabfrage alle 10 s; sonst wartet der Eintrag auf den normalen Takt.
+- **Strenge Prüfung der Antwort:** Weicht sie vom Schema oben ab oder ist sie zu groß, zeigt die
+  Kachel „Gegenstelle liefert ungültige Daten“. Solange eine Gegenstelle noch nie richtig geantwortet
+  hat, heißt es gröber „Gegenstelle antwortet nicht wie ntp-gui ab Version 1.14“ (auch bei HTTP 404
+  oder anderen Status), damit ein frisch eingetragenes Ziel nicht verrät, welcher Dienst dort läuft.
+  Bei einem Fehler zeigt die Kachel keine alten Werte, sondern den letzten Kontakt und den Grund; der
+  Badge nennt die Art: „nicht erreichbar“, „Schlüssel abgelehnt“ oder „ungültige Antwort“. Texte der
+  Gegenstelle erscheinen nur als Text.
+- **Gegenmessung „Abweichung zu mir“:** Hat eine Gegenstelle gerade gültig geantwortet, stellt die
+  Instanz im selben Takt eine NTP-Anfrage an Port 123 ihres Hosts (wie ein normaler NTP-Client) – genau an
+  die Adresse, mit der die Abfrage eben verbunden war; der Name wird dafür nicht noch einmal aufgelöst – und
+  zeigt auf der Kachel die Abweichung der Gegenstelle zu dieser Uhr, einen Verlauf über 24 h (nur im
+  Arbeitsspeicher) und ein Toleranzband (Standard ± 1 ms, je Eintrag einstellbar). Gemessen wird nur
+  im eigenen Netz (privat oder VPN; mit `OUTBOUND_TARGETS=loopback` auch der eigene Rechner) und nach
+  derselben Zielprüfung – Gegenstellen mit öffentlicher Adresse (und 6to4-/NAT64-Adressen) werden nicht
+  per NTP angefragt. Das Paket trägt keine Daten (Zweck „federation“ in `app/egress.py`). Der Verlauf
+  bleibt bei Sprüngen der eigenen Uhr zusammenhängend.
+  `chrony.conf` bleibt unberührt, die Gegenstelle wird keine Zeitquelle.
+- **Ereignisse und Benachrichtigungen:** Neue Ereignisart „Eigene Instanzen“ (`peer`): nach zwei
+  Fehlschlägen derselben Art in Folge „Eigene Instanz p1 nicht erreichbar“, „… lehnt den Schlüssel ab“
+  oder „… antwortet nicht wie erwartet“ (kommt sie mit abgelehntem Schlüssel zurück, heißt das „wieder
+  erreichbar, lehnt aber den Schlüssel ab“), dazu „Abweichung über Toleranz“ nach zwei Messungen
+  hintereinander – eine Runde ohne Messwert unterbricht die Folge; eine Uhr, die Tage danebenliegt,
+  zählt als Messwert, eine nicht synchrone Gegenstelle (Stratum 0) meldet sich als „Gegenmessung ohne
+  gültige Zeit“. Jede Meldung endet mit genau einem „wieder …“ (in Benachrichtigungen als „behoben“
+  mit Dauer). Titel, Benachrichtigungen und `/metrics`
+  (`ntpgui_federation_peer_up{peer="p1"}`, `ntpgui_federation_peer_offset_seconds`) nennen nur das
+  Pseudonym (`p1` … `p16`, steht auch auf der Kachel) – nie Name, Adresse oder IP.
+- **Der Schlüssel bleibt geheim:** Er wird nach dem Speichern nie wieder angezeigt (nur „gesetzt“),
+  steht nicht in `/api/settings`, nicht in der Sicherung (die eigenen Instanzen fehlen danach auf einem
+  neuen Gerät – die Vorschau beim Wiederherstellen erinnert daran) und im
+  Diagnosepaket nur als „gesetzt“. Änderst du Schema, Host oder Port der Adresse, musst du ihn neu
+  eingeben.
+
+API: `GET /api/v1/peers` (Recht `read`), `POST /api/v1/peers` und `POST /api/v1/peers/delete`
+(Recht `admin`).
 
 ### Prometheus
 
@@ -2465,6 +2629,31 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 - **Verlauf:** Ein vorhandenes `history.json.gz` (bis 1.2) wird beim ersten Start in
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
+
+### Von 1.13 auf 1.14
+
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Neu ist nur `FEDERATION_TITLE` (Standard
+aus). Was neu ist, bleibt aus, bis du es einrichtest. Am Verhalten ändert sich Folgendes:
+
+- **Eigene Instanzen im Verbund sind aus, bis du eine einträgst:** Ohne Eintrag unter System → Instanzen
+  läuft keine Abfrage und es geht keine Verbindung hinaus. `GET /api/v1/summary` ist neu und wie jede andere
+  API-Seite nur mit Anmeldung oder Schlüssel lesbar. Für die Gegenstelle legst du dort einen Schlüssel
+  mit Recht `summary` an, siehe [Kurzzustand für eigene Instanzen](#kurzzustand-für-eigene-instanzen) und
+  [Eigene Instanzen im Dashboard](#eigene-instanzen-im-dashboard-system--instanzen). Die Schlüssel der
+  Gegenstellen stehen nie in einer Sicherung: Nach dem Einspielen trägst du sie neu ein.
+- **`ntp-gui.log` hat ein Präfix:** Jede Zeile der Datei beginnt mit `@<Unix-Sekunden>`. Liest ein eigenes
+  Skript die Datei direkt, muss es das Präfix abschneiden; `docker logs`, die Log-Seite und das Diagnosepaket
+  bleiben ohne.
+- **Fehlerantworten der API tragen einen Code:** Jede JSON-Fehlerantwort hat neben `error` das Feld `code`, siehe
+  [Fehlercodes](#fehlercodes). Unbekannte Pfade unter `/api` antworten mit JSON (`NOT_FOUND`) statt mit Text.
+  `/healthz` und `/readyz` liefern bei `503` zusätzlich `error` und `code`; Status, Wahrheitswerte und
+  HTTP-Codes bleiben gleich, ein Healthcheck muss nicht angepasst werden.
+- **Quellen-Zeugnis:** Die 5-Minuten-Verdichtung speichert ab 1.14 je Quelle Zähler. Ältere Punkte werden
+  weiter ausgewertet; die erste Auswertung erscheint eine Stunde nach dem Start. Die Hinweise daraus sind nur
+  Information und färben Ampel und Gesamturteil nicht.
+- **Zurück auf 1.13:** Beim ersten Start von 1.14 legt ntp-gui wie seit 1.13 eine Sicherung
+  `sicherungen/vor-update-1.13.0-<Zeit>/` an. Zurückspielen geht wie unter [Von 1.12 auf 1.13](#von-112-auf-113)
+  beschrieben, nur mit diesem Ordner und dem Image `:1.13.0`.
 
 ### Von 1.12 auf 1.13
 
@@ -2725,7 +2914,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.13.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.14.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository

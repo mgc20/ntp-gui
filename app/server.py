@@ -83,13 +83,16 @@ import instance
 import leap
 import notify
 import opsmetrics
+import peers
 import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
 import providers
 import ptp
 import settings
+import sourcereport
 import confgen
 import statewatch
+import summary
 import pistate
 import thermal
 import timeline
@@ -104,7 +107,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.13.0")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.14.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
@@ -174,10 +177,12 @@ UPLOAD_READ_DEADLINE = 900.0  # Upload einer Sicherung (bis 200 MiB) – statt R
 
 # Endpunkte von 1.3, die auch unter /api/v1 erreichbar sind (Recht je Endpunkt).
 apiv1.endpoint("GET", "/logs", "/api/logs", "read",
-               "Die letzten Zeilen des Container-Logs (lokal, ungefiltert).",
+               "Die letzten Zeilen des Container-Logs (lokal, ungefiltert). Je Zeile n, text, level, source und "
+               "t (Unix-Sekunden, ab 1.14; null bei älteren Zeilen).",
                ["available", "file", "total", "truncated", "lines"],
                {"lines": "Anzahl (1–5000, Standard 500)", "q": "Text, der vorkommen muss",
-                "level": "warn oder crit: nur Warnungen/Fehler"})
+                "level": "warn oder crit: nur Warnungen/Fehler",
+                "minute": "Unix-Sekunden: nur Zeilen dieser Minute (eine Minute davor bis eine danach)"})
 apiv1.endpoint("GET", "/diagnostics/preview", "/api/diagnostics/preview", "read",
                "Vorschau des Diagnosepakets – genau das, was beim Herunterladen drinstünde, gefiltert.",
                ["ok", "generated", "filename", "sections", "removed", "content", "reuse"],
@@ -306,6 +311,21 @@ apiv1.endpoint("POST", "/notify/heartbeat/test", "/api/notify/heartbeat/test", "
                "2 min Haltezeit), höchstens alle 10 s. ok nur, wenn etwas angekommen ist; note, wenn bei "
                "„nur Lebenszeichen“ nichts gesendet wurde; 409, solange gerade ein Ping läuft. Body: {}.",
                ["ok", "error", "note", "heartbeat"])
+apiv1.endpoint("GET", "/peers", "/api/peers", "read",
+               "Eigene Instanzen im Verbund (opt-in): eingetragene andere eigene ntp-gui-Instanzen mit Name, "
+               "Dashboard-Adresse und zuletzt abgefragtem Kurzzustand (GET /api/v1/summary der Gegenstelle, "
+               "alle 60 s), dazu je Eintrag Pseudonym (alias), Toleranz und die Gegenmessung per NTP "
+               "(status.ntp: Abweichung zu mir, Verlauf 24 h in history). Der Schlüssel der Gegenstelle steht nie "
+               "in der Antwort, nur key_set.",
+               ["peers", "limits", "interval_s", "timeout_s", "running", "outbound_targets", "tolerance_default_ms",
+                "tolerance_limits_ms", "confirm", "history_hours"])
+apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
+               "Eigene Instanz eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
+               "http:// nur im eigenen Netz), key (API-Schlüssel der Gegenstelle mit Recht „summary“; beim Ändern "
+               "weglassen = behalten, nur bei gleichem Ziel), tolerance_ms (Toleranz der Gegenmessung in ms, "
+               "0,01 bis 10000, leer = 1). Höchstens 16 Einträge.", ["peer"])
+apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
+               "Eigene Instanz entfernen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/gps/autocal", "/api/gps/autocal", "read",
                "Automatische GPS-Kalibrierung: Modus, aktuelle Entscheidung, letzte Änderungen.",
                ["mode", "decision", "changes", "rollback"], {"fresh": "0 = letzte gespeicherte Entscheidung"})
@@ -528,6 +548,7 @@ def collector() -> None:
             HISTORY.add(sample)
             HISTORY.save()
             timeline.warm_report(HISTORY)  # Tagesbericht für gestern im Hintergrund, einmal am Tag; wirft nie
+            sourcereport.warm(HISTORY)     # Quellen-Zeugnis (7 Tage) im Hintergrund, stündlich; wirft nie
             STATE_WATCH.sample(sample)
             client_alarms()
             clients3.tick(settings.values(), events.emit)  # Regeln je Gerät, Inventar, Stundenwerte; wirft nie
@@ -1064,6 +1085,7 @@ def auth_public(info: dict, ident: dict | None) -> dict:
 def build_status() -> dict:
     cfg = settings.values()
     tracking = chrony.tracking()
+    tracking_kind = chrony.last_tracking_error()   # je Thread gemerkt: gehört zu genau dieser Abfrage
     clients = chrony.clients()
     status = {
         "system": system_info(cfg),
@@ -1079,6 +1101,8 @@ def build_status() -> dict:
         "services": services_status(),
         "dns": dnsfwd.api_status(cfg),
         "chrony_running": bool(tracking),
+        # 1.14: Warum chronyd nicht antwortet, als Code (CHRONY_TIMEOUT, CHRONY_UNREACHABLE …) – für die Meldung.
+        "chrony_error": None if tracking else {"code": chrony.error_code(tracking_kind) or "CHRONY_UNREACHABLE"},
         "update": _update_status(),
         "config": {key: cfg[key] for key in (
             "gps_enable", "gps_device", "gps_offset", "gps_delay", "gps_select", "gps_refid", "gps_bound_mode",
@@ -1130,10 +1154,22 @@ def build_status() -> dict:
                                           gpsquality.insights(status.get("gps_summary")),
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
                                           holdover.insights(holdover.TEST.status()),
-                                          webtransport.WATCH.insights(cfg.get("trusted_proxies")))
+                                          webtransport.WATCH.insights(cfg.get("trusted_proxies")),
+                                          _report_insights(status["sources"]))
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
+
+
+def _report_insights(sources: list[dict] | None = None) -> list[dict]:
+    """1.14: Hinweise aus dem zwischengespeicherten Quellen-Zeugnis (7 Tage) – rechnet nie selbst; neu berechnet
+    wird im Takt der Messung (sourcereport.warm). Nur für Quellen, die chrony gerade kennt: Eine entfernte Quelle
+    bleibt sonst bis zu 7 Tage im Zeugnis. Meldet chrony gar keine Quelle (nicht erreichbar), wird nicht gefiltert."""
+    try:
+        current = {str(s.get("name")) for s in sources or [] if isinstance(s, dict) and s.get("name")} or None
+        return insights.source_report_insights(sourcereport.cached(), current)
+    except Exception:  # noqa: BLE001 – ein Fehler im Zeugnis darf den Status nicht kosten
+        return []
 
 
 # Diagnosepaket: die zuletzt angezeigten Hinweise (das Dashboard fragt den Status alle paar
@@ -1648,6 +1684,30 @@ def time_payload(received: float, public: bool) -> dict:
     return out
 
 
+def summary_payload(now: float | None = None) -> dict:
+    """GET /api/v1/summary: Kurzzustand für eigene andere Instanzen (summary.py, feste Allowlist)."""
+    try:
+        cfg = settings.values()
+    except Exception:
+        cfg = {}
+    tracking = _clock_tracking()
+    try:
+        hints = current_insights()
+    except Exception:
+        hints = None   # nicht ermittelbar: summary meldet dann state=unknown (nie good) und hints=null
+    try:
+        gps_state = gps.status() if cfg.get("gps_enable") else None
+    except Exception:
+        gps_state = None
+    extra = clock_extra(interval=cfg.get("history_interval"))
+    out = summary.build(tracking, hints, cfg, gps_state, extra, VERSION, time.time() if now is None else now,
+                        lambda ref: source_kind(ref, cfg))
+    # Schlussprüfung wie bei jedem Export: Findet der egress-Filter etwas, geht der Titel nicht mit.
+    if "title" in out and egress.check_no_leaks(out):
+        out.pop("title", None)
+    return out
+
+
 def profile_payload(name) -> tuple[dict, HTTPStatus]:
     """GET /api/v1/clock/profile?p=…: (Antwort, Status). Nur Allowlist-Felder, unbekannt → 404, Name ungültig → 400.
     Ohne p nur die Namen der festen Voreinstellungen (nie die Namen gespeicherter Profile)."""
@@ -2005,6 +2065,52 @@ LOCAL_HOST_SUFFIXES = (".localhost", ".local", ".lan", ".home.arpa", ".internal"
                        ".localdomain", ".intranet", ".private", ".speedport.ip")
 _REJECTED_HOSTS: set[str] = set()
 _REJECTED_LOCK = threading.Lock()
+
+
+# --- Fehlercodes im Log (1.14) ------------------------------------------------------------------------------
+# JSON-Fehlerantworten auf erkannte Anfragen (Anmeldung bzw. offener Zugang und Host-Name geprüft) bekommen eine
+# Logzeile mit Code, Status, Methode und Pfad – damit führt der Link „Log dieser Minute“ aus einer Meldung im
+# Dashboard zu etwas. Abweisungen vor der Erkennung (falscher Schlüssel, fremder Host-Name, Einrichtung nötig)
+# stehen nicht darin: Ein falsch eingerichteter Abrufer soll das Log nicht dauerhaft füllen. Ohne Adresse des
+# Absenders und ohne Abfrageteil; Pfadteile außer einfachen Wörtern (z. B. eine Client-Adresse in
+# /api/clients/<ip>) werden zu „…“. 4xx heißt „Antwort“ (Bedienung, Eingabe – im Log neutral), nur 5xx „Fehler“
+# (rot). Höchstens API_ERROR_LOG_RATE Zeilen je Minute und Budget: Abrufe mit API-Schlüssel („key“) und das
+# Dashboard („dashboard“) zählen getrennt, damit Skripte die Zeilen des Dashboards nicht verdrängen.
+API_ERROR_LOG_RATE = 20
+_API_ERROR_LOG: dict[str, dict[str, int]] = {}
+_API_ERROR_LOCK = threading.Lock()
+_PATH_WORD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
+
+
+def log_path_text(raw: str) -> str:
+    """Pfad für Log und kopierte Details: ohne Abfrage, nur einfache Wörter, höchstens 8 Teile."""
+    path = urlparse(str(raw or "")).path if raw else ""
+    parts = [p for p in path.split("/") if p][:8]
+    return "/" + "/".join(p if _PATH_WORD_RE.match(p) else "…" for p in parts)
+
+
+def note_api_error(method: str | None, raw_path: str | None, status: int, code: str,
+                   budget: str = "dashboard") -> None:
+    """Fehlerantwort ins Log (gedrosselt je Budget). Wirft nie."""
+    try:
+        minute = int(time.time() // 60)
+        bucket = "key" if budget == "key" else "dashboard"
+        with _API_ERROR_LOCK:
+            entry = _API_ERROR_LOG.setdefault(bucket, {"minute": 0, "count": 0})
+            if entry["minute"] != minute:
+                entry.update(minute=minute, count=0)
+            entry["count"] += 1
+            count = entry["count"]
+        if count > API_ERROR_LOG_RATE:
+            return
+        method_text = method if method in {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"} else "?"
+        word = "Fehler" if int(status) >= 500 else "Antwort"
+        line = f"[web] {word} {code} (HTTP {status}) bei {method_text} {log_path_text(raw_path or '')}"
+        if count == API_ERROR_LOG_RATE:
+            line += " – weitere Antworten dieser Art in dieser Minute nicht mehr im Log"
+        print(line, flush=True)
+    except Exception:  # noqa: BLE001 – das Log darf keine Antwort kosten
+        pass
 
 
 def _host_name(header: str) -> str:
@@ -2398,10 +2504,11 @@ class Handler(BaseHTTPRequestHandler):
         if user == LOGOUT_USER:
             self._send_json({"ok": True, "logged_out": True})
         elif user is None:
-            self._send_json({"ok": False, "logged_out": False}, HTTPStatus.UNAUTHORIZED,
-                            {"WWW-Authenticate": 'Basic realm="ntp-gui", charset="UTF-8"'})
+            self._send_json({"ok": False, "logged_out": False, "error": "Nicht angemeldet", "code": "AUTH"},
+                            HTTPStatus.UNAUTHORIZED, {"WWW-Authenticate": 'Basic realm="ntp-gui", charset="UTF-8"'})
         else:
-            self._send_json({"ok": False, "logged_out": False}, HTTPStatus.UNAUTHORIZED)
+            self._send_json({"ok": False, "logged_out": False, "error": "Noch angemeldet – Abmelden nicht bestätigt",
+                             "code": "AUTH"}, HTTPStatus.UNAUTHORIZED)
 
     def _set_auth(self, data: dict) -> None:
         """POST /api/auth: Zugang setzen, ändern oder entfernen.
@@ -2442,7 +2549,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self._auth_retry > 0:
                     self._deny_auth()
                     return
-                self._error(HTTPStatus.FORBIDDEN, "Das bisherige Passwort stimmt nicht.",
+                self._error(HTTPStatus.FORBIDDEN, "Das bisherige Passwort stimmt nicht.", code="AUTH",
                             fields={"current_password": "Bitte das bisherige Passwort eingeben"})
                 return
         if not info["enabled"]:
@@ -2520,13 +2627,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
 
     def _send_json(self, payload, status: HTTPStatus = HTTPStatus.OK, extra: dict | None = None) -> None:
+        if int(status) >= 400 and isinstance(payload, dict) and "error" in payload:
+            # 1.14: Jede JSON-Fehlerantwort trägt einen Code (apiv1.ERROR_CODES) – auch, wo die Stelle keinen nennt.
+            if payload.get("code") not in apiv1.ERROR_CODES:
+                payload = {**payload, "code": apiv1.error_code(status, payload.get("code"))}
+            logged = getattr(self, "_log_ident", None)
+            if logged:   # nur erkannte Anfragen (Anmeldung/offener Zugang und Host-Name geprüft)
+                note_api_error(self.command, self.path, int(status), payload["code"], logged)
         body = json.dumps(payload, default=str).encode()
         headers = {"Cache-Control": "no-store"}
         headers.update(extra or {})
         self._send(status, body, "application/json; charset=utf-8", headers)
 
-    def _error(self, status: HTTPStatus, message: str, **extra) -> None:
-        self._send_json({"error": message, **extra}, status)
+    def _error(self, status: HTTPStatus, message: str, code: str | None = None, **extra) -> None:
+        """JSON-Fehlerantwort mit Klartext und Code (ohne code: Standard zum Status, apiv1.error_code)."""
+        self._send_json({"error": message, "code": apiv1.error_code(status, code), **extra}, status)
 
     def _identity(self) -> dict | None:
         """Wer fragt? {"kind": "open"|"basic"|"key", "scope"?} oder None (abgelehnt).
@@ -2562,7 +2677,7 @@ class Handler(BaseHTTPRequestHandler):
                     "Container neu erstellen. /healthz und /readyz bleiben erreichbar.")
         path = urlparse(self.path).path
         if path.startswith("/api") or path == "/metrics" or "json" in self.headers.get("Accept", ""):
-            self._error(HTTPStatus.SERVICE_UNAVAILABLE, text, reason=code)
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, text, code=code.upper(), reason=code)
             return
         body = (f"<!doctype html><html lang=\"de\"><meta charset=\"utf-8\"><title>{heading}</title>"
                 f"<body><h1>{heading}</h1><p>{html.escape(text)}</p></body></html>\n")
@@ -2600,7 +2715,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True  # ein evtl. POST-Body bleibt ungelesen
         path = urlparse(self.path).path
         if path.startswith("/api") or path == "/metrics" or "json" in self.headers.get("Accept", ""):
-            self._error(HTTPStatus.FORBIDDEN, text, reason="host_not_allowed")
+            self._error(HTTPStatus.FORBIDDEN, text, code="HOST_NOT_ALLOWED", reason="host_not_allowed")
         else:
             body = ("<!doctype html><html lang=\"de\"><meta charset=\"utf-8\"><title>Zugriff abgelehnt</title>"
                     "<body>"
@@ -2625,6 +2740,10 @@ class Handler(BaseHTTPRequestHandler):
             # Das On-Air-Signal setzt ein Schlüssel mit Recht „clock“ (oder „admin“). Umgekehrt darf ein
             # „clock“-Schlüssel nichts anderes – weder lesen noch schreiben.
             return needed == "clock" and ident["scope"] in ("clock", "admin")
+        if needed == "summary" or ident["scope"] == "summary":
+            # Kurzzustand für eigene andere Instanzen: lesbar mit „summary“, „read“ oder „admin“. Ein
+            # „summary“-Schlüssel darf nichts anderes – weder sonst lesen noch schreiben.
+            return needed == "summary" and ident["scope"] in ("summary", *apikeys.READ_SCOPES)
         if needed == "admin" and ident["scope"] != "admin":
             return False
         return apikeys.allows(ident["scope"], method)
@@ -2637,10 +2756,13 @@ class Handler(BaseHTTPRequestHandler):
         elif ident.get("scope") == "clock":
             text = ("Dieser API-Schlüssel hat das Recht „clock“ und darf nur das On-Air-Signal der Uhr setzen "
                     "(POST /api/v1/clock/signal).")
+        elif ident.get("scope") == "summary":
+            text = ("Dieser API-Schlüssel hat das Recht „summary“ und darf nur den Kurzzustand für eigene andere "
+                    "Instanzen lesen (GET /api/v1/summary).")
         else:
             text = (f"Dieser API-Schlüssel hat das Recht „{ident.get('scope')}“; hier ist "
                     f"„{needed}“ nötig.")
-        self._error(HTTPStatus.FORBIDDEN, text, scope_required=needed)
+        self._error(HTTPStatus.FORBIDDEN, text, code="FORBIDDEN_SCOPE", scope_required=needed)
 
     def _client_key(self) -> str:
         """Zählschlüssel für die Anmeldebremse: echte Adresse (Proxy-Köpfe nur von TRUSTED_PROXIES)."""
@@ -2767,12 +2889,12 @@ class Handler(BaseHTTPRequestHandler):
             seconds = max(1, int(retry + 0.999))
             self.close_connection = True
             text = (f"Zu viele fehlgeschlagene Anmeldungen – bitte in {seconds} s erneut versuchen.")
-            self._send_json({"error": text, "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS,
+            self._send_json({"error": text, "code": "RATE_LIMITED", "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS,
                             {"Retry-After": str(seconds)})
             return
         if self.headers.get("Authorization", "")[:7].lower() == "bearer ":
             # Kein Basic-Dialog im Browser für ein Skript mit falschem Schlüssel.
-            self._send_json({"error": "API-Schlüssel ungültig oder widerrufen"}, HTTPStatus.UNAUTHORIZED,
+            self._send_json({"error": "API-Schlüssel ungültig oder widerrufen", "code": "AUTH"}, HTTPStatus.UNAUTHORIZED,
                             {"WWW-Authenticate": 'Bearer realm="ntp-gui"'})
             return
         self._send(HTTPStatus.UNAUTHORIZED, b"authentication required\n", "text/plain; charset=utf-8",
@@ -2847,6 +2969,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         received = time.time()   # t1 für /api/v1/time – so früh wie möglich
+        self._log_ident = None   # Handler lebt bei Keep-Alive über mehrere Anfragen
         path, index = self._api_path(self.path)
         if path in CLOCK_PUBLIC_PATHS and self._clock_public() and not auth_info().get("locked"):
             # Wer gültig angemeldet ist, bekommt die volle Antwort (mit Quellennamen); sonst die
@@ -2864,14 +2987,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/healthz":
             healthy = bool(_healthz_tracking())
-            self._send_json({"status": "ok" if healthy else "degraded", "chrony": healthy},
-                            HTTPStatus.OK if healthy else HTTPStatus.SERVICE_UNAVAILABLE)
+            if healthy:
+                self._send_json({"status": "ok", "chrony": True})
+            else:
+                # Inhaltsarm wie bisher, aber wie jede JSON-Fehlerantwort mit error und code (nicht im Log:
+                # der Docker-Healthcheck fragt alle 30 s).
+                self._send_json({"status": "degraded", "chrony": False, "error": "chronyd antwortet nicht",
+                                 "code": "CHRONY_UNREACHABLE"}, HTTPStatus.SERVICE_UNAVAILABLE)
             return
         if path == "/readyz":
             # Strenge Variante für keepalived, Load-Balancer und Uptime-Monitore: wie /healthz ohne Anmeldung
             # und für jeden Host-Namen, die Antwort enthält nur Wahrheitswerte.
             state = readiness(_healthz_tracking(), ready_limit_ms(), ready_holdover())
-            self._send_json(state, HTTPStatus.OK if state["status"] == "ready" else HTTPStatus.SERVICE_UNAVAILABLE)
+            if state["status"] == "ready":
+                self._send_json(state)
+            else:
+                code = "CHRONY_UNREACHABLE" if not state.get("chrony") else "UNAVAILABLE"
+                self._send_json({**state, "error": "nicht bereit", "code": code}, HTTPStatus.SERVICE_UNAVAILABLE)
             return
         if path == LOGOUT_PATH:
             self._logout_probe()
@@ -2885,11 +3017,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._host_ok(ident):
             return
+        self._log_ident = "key" if ident.get("kind") == "key" else "dashboard"
         if not self._scope_ok(ident, "GET", path):
             self._deny_scope(ident, "GET", path)
             return
         if self._cross_site_get(ident, path):
-            self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)")
+            self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)", code="CSRF")
             return
         self._ident = ident
         self._note_transport(ident)
@@ -2929,6 +3062,8 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_static("index.html")
         elif path.startswith("/static/"):
             self._serve_static(path[len("/static/"):])
+        elif path == "/api/v1/summary":
+            self._send_json(summary_payload())
         elif path == "/api/status":
             status = build_status()
             if isinstance(status.get("ui"), dict):
@@ -3013,6 +3148,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(gnssguard.GUARD.status(settings.values()))
         elif path == "/api/holdover":
             self._send_json(holdover.api_status())
+        elif path == "/api/sources/report":
+            # 1.14: Quellen-Zeugnis über 7/30 Tage (sourcereport.py), stündlich zwischengespeichert.
+            days = sourcereport.parse_days(query.get("days"))
+            if days is None:
+                self._send_json({"error": "days muss 7 oder 30 sein"}, HTTPStatus.BAD_REQUEST)
+            else:
+                self._send_json(sourcereport.build(HISTORY, days))
         elif path == "/api/timeline":
             # 1.6 (T7): Zustandsband 24 h, Marker darin, Tagesbericht für gestern – vorverdichtet (timeline.py).
             self._send_json(timeline.build(HISTORY, titles=clientinfo.with_display_titles))
@@ -3036,7 +3178,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/logs":
             level = query.get("level") if query.get("level") in {"warn", "crit"} else ""
             self._send_json(diagnostics.logs(int(env_like(query.get("lines"), 500)),
-                                             str(query.get("q") or ""), level))
+                                             str(query.get("q") or ""), level,
+                                             diagnostics.parse_minute(query.get("minute"))))
         elif path == "/api/diagnostics/preview":
             # ?async=1 (die Seite): Bau im Hintergrund, Antwort spätestens nach JOB_WAIT – fertig
             # oder 202 mit Auftragsnummer; ?job=… fragt den Stand ab. Ohne beides wie bisher
@@ -3160,6 +3303,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(payload)
         elif path == "/api/notify/status":
             self._send_json(notify.api_status())
+        elif path == "/api/peers":
+            self._send_json(peers.api_payload())
         elif path == "/api/apikeys":
             self._send_json({"keys": apikeys.list(), "auth_enabled": auth_info()["enabled"]})
         elif path == "/api/v1/instance":
@@ -3170,6 +3315,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(updatecheck.checker(VERSION).status())
         elif path == "/metrics":
             self._send(HTTPStatus.OK, build_metrics().encode(), "text/plain; version=0.0.4; charset=utf-8")
+        elif path == "/api" or path.startswith("/api/"):
+            self._error(HTTPStatus.NOT_FOUND, "Unbekannter API-Pfad – die Liste steht unter GET /api/v1.")
         else:
             self._send(HTTPStatus.NOT_FOUND, b"not found\n", "text/plain; charset=utf-8")
 
@@ -3300,6 +3447,7 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def do_POST(self) -> None:
+        self._log_ident = None
         path, index = self._api_path(self.path)
         ident = self._identity()
         if ident is None:
@@ -3311,6 +3459,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._host_ok(ident):
             return
+        self._log_ident = "key" if ident.get("kind") == "key" else "dashboard"
         self._note_transport(ident)
         if index:
             self._error(HTTPStatus.METHOD_NOT_ALLOWED, "GET /api/v1 beschreibt die API; hier gibt es nichts zu senden")
@@ -3322,11 +3471,11 @@ class Handler(BaseHTTPRequestHandler):
         upload = path == "/api/restore/preview"
         if not (self._csrf_upload_ok(ident) if upload else self._csrf_ok(ident)):
             self.close_connection = True  # ein evtl. Body bleibt ungelesen
-            self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)")
+            self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)", code="CSRF")
             return
         if env_flag("WEB_READONLY"):
             self.close_connection = True
-            self._error(HTTPStatus.FORBIDDEN, "Einstellungen sind gesperrt (WEB_READONLY)")
+            self._error(HTTPStatus.FORBIDDEN, "Einstellungen sind gesperrt (WEB_READONLY)", code="READONLY")
             return
         if upload:
             try:
@@ -3498,6 +3647,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._settings_event("Einstellungen wiederhergestellt", result, ident)
             onboarding.restored()  # Sicherung auf frischer Installation: „Einrichtung prüfen“ statt Assistent
+            sourcereport.reset()   # Quellen-Zeugnis aus dem eingespielten Verlauf neu rechnen
             self._send_json(self._after_change(result))
         elif path == "/api/restore/cancel":
             token = data.get("token")
@@ -3524,12 +3674,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self._send_json(gnssguard.GUARD.action(settings.values(), data))
             except gnssguard.GuardError as exc:
-                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc))
+                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc),
+                            code=chrony.error_code(getattr(exc, "kind", None)))
         elif path == "/api/holdover":
             try:
                 self._send_json(holdover.action(data))
             except holdover.HoldoverError as exc:
-                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc))
+                # An chronyd gescheitert: Code der Fehlerklasse (CHRONY_UNREACHABLE, CHRONY_TIMEOUT …).
+                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc),
+                            code=chrony.error_code(exc.kind))
         elif path == "/api/recording":
             action = "stop" if data.get("stop") else str(data.get("action", "start"))
             if action == "stop":
@@ -3577,7 +3730,17 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self._send_json({"channel": notify.save_channel(data)})
             except notify.NotifyError as exc:
-                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
+                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=getattr(exc, "code", None))
+        elif path == "/api/peers":
+            try:
+                self._send_json({"peer": peers.save_peer(data)})
+            except peers.PeerError as exc:
+                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path == "/api/peers/delete":
+            if not peers.delete_peer(data.get("id")):
+                self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
+                return
+            self._send_json({"ok": True})
         elif path == "/api/notify/channels/delete":
             if not notify.delete_channel(str(data.get("id", ""))):
                 self._error(HTTPStatus.NOT_FOUND, "Diesen Kanal gibt es nicht (mehr)")
@@ -3921,6 +4084,7 @@ def main() -> None:
     notify.start(VERSION)  # eigener Thread je Kanal; ohne angelegte Kanäle geht nichts hinaus
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
+    peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
     # Folgt clientmon_enable/ntp_port ohne Neustart.
     threading.Thread(target=clientmon.watch, args=(settings.values,), daemon=True, name="clientmon-watch").start()

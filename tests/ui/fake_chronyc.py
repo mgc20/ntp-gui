@@ -4,7 +4,10 @@ leicht schwankende Werte. Wird über NTPGUI_CHRONYC eingebunden, siehe README.md
 
 Zustand umschalten (Rundgang „Zustand im Browser-Tab“): NTPGUI_FAKE_CHRONYC_STATE nennt eine Datei mit einem Wort –
 „ok“ (alle Quellen erreichbar), „sync“ (alle erreichbar, chronyd aber noch nicht synchron), „crit“ (chronyd antwortet
-nicht) oder „warn“ bzw. ohne Datei wie bisher (eine unerreichbare Quelle)."""
+nicht) oder „warn“ bzw. ohne Datei wie bisher (eine unerreichbare Quelle).
+
+NTPGUI_FAKE_CHRONYC_POOL=1 (Rundgang „Quellen-Zeugnis“, zeugnis.sh): zwei Pool-Mitglieder 192.0.2.21 und 192.0.2.22
+dazu, „sourcename“ nennt für sie pool.example.org und für alle anderen die Adresse selbst."""
 import math
 import os
 import sys
@@ -32,6 +35,7 @@ args = [a for a in sys.argv[1:] if a not in ("-c", "-n", "-m")]
 now = time.time()
 w = math.sin(now / 30)
 cmd = args[0] if args else ""
+pool = os.environ.get("NTPGUI_FAKE_CHRONYC_POOL") == "1"
 if cmd == "tracking":
     print(f"C0000201,192.0.2.1,2,{now:.6f},{0.000012 * w:.9f},{0.000010 * w:.9f},0.000020,1.457,-0.001,0.029,"
           f"0.02,0.000627907,64.0,{'Not synchronised' if mode == 'sync' else 'Normal'}")
@@ -41,6 +45,11 @@ elif cmd == "sources":
     print(f"^,-,198.51.100.7,2,6,377,22,{-0.000420 * w:.9f},-0.000400,0.020")
     if mode not in ("ok", "sync"):
         print("^,?,203.0.113.9,2,6,0,0,0.0,0.0,0.0")
+    if pool:
+        print(f"^,+,192.0.2.21,2,6,377,30,{0.000180 * w:.9f},0.000170,0.012")
+        print(f"^,-,192.0.2.22,2,6,377,31,{-0.000210 * w:.9f},-0.000200,0.015")
+elif cmd == "sourcename" and pool and len(args) > 1:
+    print("pool.example.org" if args[1] in ("192.0.2.21", "192.0.2.22") else args[1])
 elif cmd == "sourcestats":
     print("GPS,10,5,150,0.010,0.002,0.0000010,0.0000020")
     print("192.0.2.1,10,5,600,0.050,0.010,0.000140,0.000050")

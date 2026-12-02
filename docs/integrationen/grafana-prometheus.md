@@ -113,12 +113,14 @@ bleiben leer – die Metriken gibt es nur, wenn die Funktion an ist.
 | `ntpgui_holdover_last_result{outcome=…}` | Ergebnis des letzten Holdover-Tests (`done`, `limit`, `invalid`, `restart`, `aborted`); dazu `_last_deviation_seconds`, `_last_duration_seconds`, `_last_drift_ppm`, `_last_end_timestamp_seconds`, `_last_free_running` |
 | `ntpgui_gps_autocal_mode{mode=…}`, `ntpgui_gps_autocal_phase{phase=…}` | GPS-Automatik: Modus (`off`, `suggest`, `auto`) und Phase der letzten stündlichen Prüfung; dazu `_active_changes`, `_last_change_timestamp_seconds` und `ntpgui_gps_offset_seconds` (nur mit GPS) |
 | `ntpgui_heartbeat_enabled`, `_consecutive_failures`, `_last_success_timestamp_seconds`, `_reported_down` | Zeitwächter-Ping: eingerichtet, Fehlschläge in Folge, letzter Erfolg, 1 = zuletzt „kritisch“ gemeldet |
+| `ntpgui_federation_peer_up{peer=…}`, `ntpgui_federation_peer_offset_seconds{peer=…}` | eigene Instanzen im Verbund (System → Instanzen): 1 = letzte Abfrage beantwortet (0 bei jedem Fehler: nicht erreichbar, Schlüssel abgelehnt, unerwartete Antwort), Abweichung zu dieser Instanz aus der NTP-Gegenmessung (fehlt ohne gültige Messung, etwa bei einer nicht synchronen Gegenstelle – dafür die Regel `NtpGuiOwnInstanceNoCrossCheck`); `peer` ist nur das Pseudonym (`p1` … `p16`), nie Name, Adresse oder IP |
 
 ## Datenschutz in den Metriken
 
 Zu Clients, Benachrichtigungen, Sicherung, Ereignissen und Automatiken enthält `/metrics` nur
 Summen und feste Werte: keine Client-Adressen, keine Gerätenamen, keine Namen oder Adressen von
-Benachrichtigungskanälen, keine Adresse des Zeitwächters und keine Dateinamen. Frei vergebene Texte
+Benachrichtigungskanälen, keine Adresse des Zeitwächters, keine Namen oder Adressen eigener Instanzen
+(nur das Pseudonym `p1` …) und keine Dateinamen. Frei vergebene Texte
 stehen nur an zwei Stellen:
 
 - **Zeitquellen** (Label `source` der Reihen `ntpgui_source_*`): die Namen bzw. Adressen der Server,

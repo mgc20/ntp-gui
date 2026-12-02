@@ -20,7 +20,9 @@ export const HELP_API = {
       + "das reicht für Monitoring und Diagramme. **lesen und verwalten**: zusätzlich Einstellungen ändern "
       + "und die Zeitdienste neu starten. **nur On-Air-Signal der Uhr**: darf allein das On-Air/REC-Signal der "
       + "Vollbild-Uhr setzen (`POST /api/v1/clock/signal`) – für Stream Deck oder Bitfocus Companion. Dieser Schlüssel "
-      + "liest nichts und ändert sonst nichts. Gib einem Programm nur so viel Recht, wie es braucht: Gerät ein "
+      + "liest nichts und ändert sonst nichts. **nur Kurzzustand (eigene Instanzen)**: für eigene andere Instanzen, darf allein "
+      + "`GET /api/v1/summary` lesen – gedacht für den Verbund deiner eigenen Instanzen, siehe „Kurzzustand für eigene "
+      + "Instanzen“. Gib einem Programm nur so viel Recht, wie es braucht: Gerät ein "
       + "Lese-Schlüssel in falsche Hände, kann damit niemand deine Zeitversorgung verstellen. Passwort und "
       + "Schlüssel selbst lassen sich mit **keinem** Schlüssel verwalten, nur mit Benutzer und Passwort – so "
       + "reicht Widerrufen, um einen entwendeten Schlüssel loszuwerden.",
@@ -42,6 +44,22 @@ export const HELP_API = {
     text: "Für Skripte gibt es eine stabile Schnittstelle unter `/api/v1`. Was dort steht, ändert sich innerhalb "
       + "von v1 nur so, dass bestehende Skripte weiterlaufen: Es kommen höchstens neue Felder hinzu, nichts "
       + "wird umbenannt oder entfernt. `GET /api/v1` beschreibt alle Endpunkte mit dem nötigen Recht.",
+  },
+  federation_summary: {
+    title: "Kurzzustand für eigene Instanzen (/api/v1/summary)",
+    text: "Betreibst du mehrere Instanzen, kann jede die anderen abfragen – selbst eingerichtet, Instanz zu Instanz, "
+      + "ohne zentralen Dienst und ohne automatische Suche. Dafür legst du auf der abgefragten Instanz einen Schlüssel "
+      + "mit Recht **nur Kurzzustand** an. Er liest ausschließlich `GET /api/v1/summary`; jede andere Seite antwortet "
+      + "mit 403. Die Antwort hat feste Felder: `schema_version`, `verdict` (good, warn, crit), `state` (zusätzlich "
+      + "syncing, island, down und unknown – Hinweise nicht ermittelbar, dann nie good), `hints` (Zahl der "
+      + "Warnungen und Störungen, null = nicht ermittelbar), `stratum`, `offset_s` und `error_bound_s` "
+      + "(Sekunden), `reference` (GPS, PPS, PTP, NTP, DCF77, REFCLOCK, LOCAL – nie Namen oder Adressen der Quellen), "
+      + "`gps_fix` und `holdover` (true/false, null = unbekannt bzw. GPS nicht genutzt), `version` und `generated` "
+      + "(Unix-Zeit). **Nie** dabei: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel des "
+      + "Dashboards (`title`) gibt die Antwort nur mit, wenn du **Titel im Verbund zeigen** einschaltest – Standard "
+      + "aus, weil ein Titel oft einen Raum oder Ort beschreibt. Enthält er Adressen, Koordinaten, Hostnamen, URLs "
+      + "oder eine Straße mit Hausnummer, bleibt er auch dann weg. Lese-Schlüssel und Anmeldung dürfen den Kurzzustand "
+      + "ebenfalls lesen.",
   },
   instance_id: {
     title: "Instanz-Kennung",
@@ -72,5 +90,5 @@ export const HELP_API = {
 export const HELP_GROUP_API = {
   id: "api",
   title: "API, Schlüssel und Updates",
-  keys: ["api_keys", "api_key_scope", "api_key_token", "api_key_used", "api_v1", "instance_id", "metrics_privacy", "settings_notes"],
+  keys: ["api_keys", "api_key_scope", "api_key_token", "api_key_used", "api_v1", "federation_summary", "instance_id", "metrics_privacy", "settings_notes"],
 };

@@ -31,7 +31,8 @@ const { chromium } = require("playwright");
         const page = await browser.newPage({ viewport: { width, height: 800 } });
         await page.goto(`${process.argv[2]}/#/einstellungen`, { waitUntil: "networkidle" });
         await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
-        await page.waitForSelector(".src-editor-row", { timeout: 15000 });
+        // Großzügige Frist: Läuft der Test neben anderer Last (z. B. einem Containertest), braucht die Seite länger.
+        await page.waitForSelector(".src-editor-row", { timeout: 45000 });
         out[`${width}/${theme}`] = await page.evaluate((vw) => {
           const over = [];
           for (const e of document.querySelectorAll("body *")) {
@@ -134,7 +135,7 @@ class HandyBreiteTest(unittest.TestCase):
             script = Path(tmp) / "check.cjs"
             script.write_text(CHECK, encoding="utf-8")
             url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
-            result = subprocess.run(["node", str(script), url], capture_output=True, text=True, timeout=180)
+            result = subprocess.run(["node", str(script), url], capture_output=True, text=True, timeout=300)
         if result.returncode == 2 and "Executable doesn't exist" in result.stderr:
             skip_tool(self, "Playwright-Browser nicht installiert")
         self.assertEqual(result.returncode, 0, result.stderr)

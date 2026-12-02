@@ -101,6 +101,9 @@ def full_metrics(extra: dict | None = None) -> str:
             mock.patch.object(server.gpsquality, "overview", return_value={"level": "green", "stability": "stabil"}),
             mock.patch.object(server.heartbeat, "status", return_value={
                 "enabled": True, "failures": 0, "last_ok": time.time(), "last_state": "up"}),
+            # 1.14: eigene Instanzen im Verbund (nur Pseudonym als Label)
+            mock.patch.object(server.peers, "metrics_info", return_value=[
+                {"alias": "p1", "state": "ok", "offset_s": 0.0003}, {"alias": "p2", "state": "error", "offset_s": None}]),
             mock.patch.object(settings, "values", side_effect=lambda *a, **k: dict(VALUES(*a, **k), gps_enable=True,
                                                                        **(extra or {}))),
         ]

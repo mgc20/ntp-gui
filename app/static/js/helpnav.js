@@ -13,7 +13,7 @@ export const HELP_SECTIONS = [
   { title: "GPS und PTP", topics: ["gps", "gps-empfang", "gps-kalibrierung", "ptp"] },
   { title: "Geräte im Netz", topics: ["clients", "client-uhren", "dns"] },
   { title: "Uhr und Hardware", topics: ["uhrqualitaet", "hardware"] },
-  { title: "Betrieb und Wartung", topics: ["betrieb", "benachrichtigungen", "diagnose", "api", "sicherung", "update", "web"] },
+  { title: "Betrieb und Wartung", topics: ["betrieb", "benachrichtigungen", "diagnose", "fehlermeldungen", "api", "sicherung", "update", "web"] },
 ];
 
 const BY_ID = new Map(HELP_GROUPS.map((group) => [group.id, group]));
@@ -91,7 +91,7 @@ export function resolveHelp(sub, query = "") {
 export const PAGE_TOPICS = {
   overview: "uebersicht", sources: "zeitquellen", gps: "gps", clients: "client-uhren",
   clockquality: "uhrqualitaet", hardware: "hardware", ptp: "ptp", displays: "uhrqualitaet",
-  diagnose: "diagnose", notify: "benachrichtigungen",
+  diagnose: "diagnose", notify: "benachrichtigungen", instances: "betrieb",
   // settings: keiner – dort steht die Speicherleiste am Seitenende, ein Link dahinter läge unter ihr. Jedes Feld
   // der Einstellungen hat sein ⓘ mit „Mehr in der Hilfe“.
 };
