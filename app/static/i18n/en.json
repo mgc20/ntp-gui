@@ -389,7 +389,7 @@
       "privacy": "With privacy filter.",
       "troubleshoot_hint": "A single device gets no time?",
       "troubleshoot_link": "Clients → My device gets no time",
-      "minute_filter": "Only around {time}",
+      "minute_filter": "At {time} (± 1 minute)",
       "minute_clear": "Remove the minute filter",
       "minute_empty": "No lines in this minute (one minute before and after included)."
     },

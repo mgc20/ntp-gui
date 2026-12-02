@@ -15,6 +15,7 @@ import re
 import shutil
 import time
 import subprocess
+import threading
 from typing import Any
 
 import certwatch
@@ -267,18 +268,20 @@ def _safe(func, *args, default):
         return default
 
 
-_LAST_KIND: dict[str, str | None] = {"tracking": None}
+# Je Thread: Hintergrund-Threads (Messung, Überwachung) fragen tracking() ebenfalls ab – die Fehlerklasse, die
+# build_status nach seiner eigenen Abfrage liest, darf von ihnen nicht überschrieben werden.
+_LAST_KIND = threading.local()
 
 
 def tracking() -> dict[str, Any]:
     values, kind = tracking_query()
-    _LAST_KIND["tracking"] = kind
+    _LAST_KIND.tracking = kind
     return values
 
 
 def last_tracking_error() -> str | None:
-    """Fehlerklasse der letzten tracking()-Abfrage (None: hat geantwortet) – ohne neue Abfrage."""
-    return _LAST_KIND["tracking"]
+    """Fehlerklasse der letzten tracking()-Abfrage dieses Threads (None: hat geantwortet) – ohne neue Abfrage."""
+    return getattr(_LAST_KIND, "tracking", None)
 
 
 def tracking_query() -> tuple[dict[str, Any], str | None]:

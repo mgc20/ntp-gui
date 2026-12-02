@@ -571,6 +571,65 @@ console.log(JSON.stringify(res));
         self.assertEqual((out[2]["code"], out[2]["endpoint"], out[2]["method"]), ("INTERNAL", "/api/peers", "GET"))
         self.assertEqual(out[3], {"code": "NETWORK", "endpoint": "/api/status", "method": "GET"})
 
+    def test_netzfehler_nennt_die_ursache_aus_i18n(self):
+        """Browsertexte („Failed to fetch“) und Platzhalter („HTTP 503“ ohne JSON) sind keine Ursache – dann der
+        Satz zum Code; der Text einer JSON-Fehlerantwort bleibt die Ursache."""
+        out = self.js("""
+const cause = (node) => withAttr(node, "class", "notice-cause")[0].childNodes
+  .filter((n) => !(n.attrs && n.attrs.class === "info")).map((n) => n.textContent).join("").trim();
+const res = {};
+globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+try { await util.apiPost("/api/settings", {}); } catch (e) { res.network = { code: e.code, cause: cause(ui.notice(e)) }; }
+try { await util.apiUpload("/api/restore/preview", new Uint8Array(1)); } catch (e) {
+  res.upload = { code: e.code, method: e.method, endpoint: e.endpoint, time: typeof e.time, cause: cause(ui.notice(e)) }; }
+globalThis.fetch = async () => ({ ok: false, status: 503, text: async () => "<html>Proxy</html>", headers: { get: () => null } });
+try { await util.apiGet("/api/leap"); } catch (e) { res.proxy = { code: e.code, cause: cause(ui.notice(e)) }; }
+globalThis.fetch = async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "chronyd antwortet nicht.", code: "CHRONY_UNREACHABLE" }), headers: { get: () => null } });
+try { await util.apiPost("/api/holdover", {}); } catch (e) { res.server = { code: e.code, cause: cause(ui.notice(e)) }; }
+console.log(JSON.stringify(res));
+""")
+        network = I18N_DE["notice"]["codes"]["network"]["cause"]
+        self.assertEqual(out["network"], {"code": "NETWORK", "cause": network})
+        self.assertEqual(out["upload"], {"code": "NETWORK", "method": "POST", "endpoint": "/api/restore/preview",
+                                         "time": "number", "cause": network})
+        self.assertEqual(out["proxy"], {"code": "UNAVAILABLE", "cause": I18N_DE["notice"]["codes"]["unavailable"]["cause"]})
+        self.assertEqual(out["server"], {"code": "CHRONY_UNREACHABLE", "cause": "chronyd antwortet nicht."})
+
+    def test_fehlerzeit_in_serverzeit(self):
+        """Browser-Uhr 10 min daneben: Zeit der Meldung und „Log dieser Minute“ folgen der Serveruhr (zuletzt
+        gemerkt), ohne gemerkte Serveruhr dem Date-Kopf der Antwort."""
+        out = self.js("""
+const res = {};
+const real = Date.now();
+globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => JSON.stringify({ error: "x", code: "INTERNAL" }),
+  headers: { get: (h) => (h === "Date" ? new Date(real - 600000).toUTCString() : null) } });
+try { await util.apiGet("/api/status"); } catch (e) { res.header = Math.round((real - 600000 - e.time) / 1000); }
+util.noteServerClock(util.serverClock(real / 1000 + 600, real));
+try { await util.apiGet("/api/status"); } catch (e) { res.clock = Math.round((e.time - real) / 1000); }
+globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+try { await util.apiPost("/api/settings", {}); } catch (e) { res.network = Math.round((e.time - real) / 1000); }
+const down = ui.chronyFailure({ chrony_running: false }, {});
+res.chrony = Math.round((down.time - real) / 1000);
+console.log(JSON.stringify(res));
+""")
+        self.assertLessEqual(abs(out["header"]), 1)
+        for key in ("clock", "network", "chrony"):
+            with self.subTest(key=key):
+                self.assertLessEqual(abs(out[key] - 600), 2)
+
+    def test_details_nie_mit_freiem_text(self):
+        """„Details kopieren“ besteht nur aus festen Feldern – error.message (freier Text des Servers) landet nie
+        darin, auch nicht ein Rechnername ohne Punkt."""
+        out = self.js("""
+const e = { code: "PEER_INVALID", status: 422, method: "POST", endpoint: "/api/peers", time: 1796204497000,
+  message: "Instanz wohnzimmer-pi unter 52.4,13.3 JO62 ntpg_geheim nicht erreichbar", serverMessage: true };
+console.log(JSON.stringify({ details: ui.noticeDetails(e, "#/system/instanzen") }));
+""")
+        for word in ("wohnzimmer", "52.4", "JO62", "ntpg_", "erreichbar"):
+            self.assertNotIn(word, out["details"])
+        self.assertEqual([line.split(":")[0] for line in out["details"].splitlines()[1:]],
+                         ["Code", "HTTP", "Zeit", "Endpunkt", "Seite"])
+
     def test_chronyd_ausfall_als_meldung(self):
         out = self.js("""
 const ui0 = {};
@@ -632,7 +691,10 @@ console.log(JSON.stringify({ code: node.getAttribute("data-code"), text: text(no
         for page, needles in (("clockquality.js", ("chronyFailure(", "notice(down)", "loadingNotice(")),
                               ("sources.js", ("chronyFailure(", "notice(down)", "loadingNotice(")),
                               ("settings.js", ("st.saveError = error", "notice(st.saveError")),
-                              ("instances.js", ("notice(ui.peerErrors", "notice(ui.peerNotice", "notice(error"))):
+                              ("instances.js", ("notice(ui.peerErrors", "notice(ui.peerNotice", "notice(error")),
+                              # Holdover-Test (Uhrqualität): Fehler der Aktion als Meldung, nicht als Einblendung.
+                              ("gnss.js", ('const NOTICE_KEYS = new Set(["holdover"])', "failures[key] = error",
+                                           "notice(failed"))):
             source = (JS / "pages" / page).read_text(encoding="utf-8")
             for needle in needles:
                 with self.subTest(page=page, needle=needle):
@@ -647,6 +709,26 @@ console.log(JSON.stringify([diag.minuteFromQuery("minute=1796204497"), diag.minu
   diag.minuteFromQuery(""), diag.minuteFromQuery("minute=1e9")]));
 """)
         self.assertEqual(out, [1796204460, None, None, None])
+
+    def test_diagnose_minute_nur_aus_dem_link(self):
+        """Gleicher Link zweimal (nach ✕) filtert wieder; ohne ?minute kein Filter; außerhalb 2000–3000 kein Chip."""
+        out = self.js(f"""
+const diag = await import({mod("pages/diagnose.js")});
+const st = {{}};
+const res = [];
+res.push([diag.minuteState(st, "minute=1796204497"), st.logMinute]);
+res.push([diag.minuteState(st, "minute=1796204497"), st.logMinute]);   // Neuzeichnen: bleibt, kein neues Rollen
+st.logMinute = null;                                                     // Chip ✕
+res.push([diag.minuteState(st, "minute=1796204497"), st.logMinute]);   // derselbe Link noch einmal
+res.push([diag.minuteState(st, ""), st.logMinute]);                     // normal über die Navigation
+res.push([diag.minuteFromQuery("minute=99999999999"), diag.minuteFromQuery("minute=900000000"),
+  diag.minuteFromQuery("minute=946684800")]);
+console.log(JSON.stringify(res));
+""")
+        self.assertEqual(out, [[True, 1796204460], [False, 1796204460], [True, 1796204460], [False, None],
+                               [None, None, 946684800]])
+        for catalog in (I18N_DE, I18N_EN):
+            self.assertIn("1", catalog["pages"]["diagnose"]["minute_filter"])   # Fenster ± 1 Minute genannt
 
 
 class LintTest(unittest.TestCase):

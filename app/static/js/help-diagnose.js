@@ -15,7 +15,8 @@ export const HELP_DIAGNOSE = {
       + "Das Kürzel in eckigen Klammern sagt, wer schreibt: `[chrony]`, `[gps]`, `[ptp]`, `[main]` "
       + "(Supervisor), `[web]` (Dashboard). Nach einem Neustart des Containers beginnt das Log neu. Kommst du über "
       + "**Log dieser Minute** aus einer Fehlermeldung hierher, zeigt das Log nur die Zeilen von einer Minute davor bis "
-      + "einer danach (Chip über dem Filter, ✕ hebt ihn auf); Fehlerantworten stehen dort als `[web] Fehler <CODE> …`.",
+      + "einer danach (Chip über dem Filter, ✕ hebt ihn auf). Fehlerantworten des Dashboards stehen dort als "
+      + "`[web] Antwort <CODE> …` (Eingabe, Bedienung – neutral) bzw. `[web] Fehler <CODE> …` (Serverfehler, rot).",
   },
   diag_log_filter: {
     title: "Log filtern",

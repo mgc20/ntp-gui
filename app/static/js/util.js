@@ -286,6 +286,20 @@ export function serverNow(clock, browserMs = Date.now()) {
   return clock ? clock.server + (browserMs - clock.browser) / 1000 : browserMs / 1000;
 }
 
+// Zeitpunkt eines Fehlers für die Meldung (ms) in Serverzeit: Das Server-Log ist mit der Serveruhr gestempelt,
+// „Log dieser Minute“ und die kopierte Zeit müssen dazu passen, auch wenn die Uhr des Betrachter-PCs falsch geht.
+// Vorrang: zuletzt gemerkte Serveruhr (app.js nach jedem Status), sonst der Date-Kopf der Antwort, sonst Browser.
+let FAILURE_CLOCK = null;
+export function noteServerClock(clock) {
+  if (clock && isNum(clock.server) && isNum(clock.browser)) FAILURE_CLOCK = clock;
+}
+
+export function failureTime(dateHeader = null, browserMs = Date.now()) {
+  if (FAILURE_CLOCK) return Math.round(serverNow(FAILURE_CLOCK, browserMs) * 1000);
+  const fromHeader = dateHeader ? Date.parse(dateHeader) : NaN;
+  return Number.isFinite(fromHeader) ? fromHeader : browserMs;
+}
+
 // Neustart der Zeitdienste abgeschlossen? Nur ein Ergebnis, das nach dem Auslösen (Serverzeit) geschrieben wurde.
 export function reloadSettled(status, started) {
   return Boolean(status) && isNum(status.time) && status.time >= started && (status.state === "done" || status.state === "error");
@@ -379,28 +393,37 @@ export function errorCode(error) {
 
 /**
  * Fehler einer API-Anfrage mit allem, was die Meldung braucht: code, status, Endpunkt (Methode und Pfad ohne
- * Abfrage), Zeitpunkt (Browser-Uhr, ms) und ggf. die Felder einer Formularprüfung.
+ * Abfrage), Zeitpunkt (Serverzeit, ms – failureTime) und ggf. die Felder einer Formularprüfung.
+ * serverMessage: true nur, wenn message der Text „error“ einer JSON-Fehlerantwort ist – sonst (Platzhalter wie
+ * „HTTP 503“ hinter einem Proxy) nimmt die Meldung die Ursache zum Code aus i18n.
  */
-export function apiFailure(message, { status = 0, data = null, method = "GET", path = "" } = {}) {
+export function apiFailure(message, { status = 0, data = null, method = "GET", path = "", date = null } = {}) {
   const failure = new Error(message);
   failure.status = status;
   if (data && typeof data.code === "string") failure.code = data.code;
   failure.code = errorCode(failure);
   failure.method = method;
   failure.endpoint = String(path || "").split("?")[0];
-  failure.time = Date.now();
+  failure.time = failureTime(date);
+  failure.serverMessage = Boolean(data && typeof data.error === "string" && data.error.trim());
   return failure;
 }
 
-// Netz- und Zeitfehler von fetch um Endpunkt, Zeit und Code ergänzen (die Meldung nennt sie).
+// Netz- und Zeitfehler von fetch um Endpunkt, Zeit und Code ergänzen (die Meldung nennt sie). Der Text stammt
+// vom Browser („Failed to fetch“) bzw. von hier – nie als Ursache in der Meldung (serverMessage false).
 function annotate(error, method, path) {
   if (error && typeof error === "object") {
     if (!error.method) error.method = method;
     if (!error.endpoint) error.endpoint = String(path || "").split("?")[0];
-    if (!error.time) error.time = Date.now();
+    if (!error.time) error.time = failureTime();
     error.code = errorCode(error);
+    error.serverMessage = false;
   }
   return error;
+}
+
+function dateOf(response) {
+  try { return response?.headers?.get?.("Date") || null; } catch (error) { return null; }
 }
 
 export async function apiGet(path, { timeout = API_TIMEOUT_MS } = {}) {
@@ -410,7 +433,8 @@ export async function apiGet(path, { timeout = API_TIMEOUT_MS } = {}) {
   } catch (error) { throw annotate(error, "GET", path); }
   const data = await readJson(response);
   if (!response.ok) {
-    throw apiFailure(data?.error || `${path}: HTTP ${response.status}`, { status: response.status, data, method: "GET", path });
+    throw apiFailure(data?.error || `${path}: HTTP ${response.status}`, { status: response.status, data, method: "GET", path,
+      date: dateOf(response) });
   }
   if (data === null || typeof data !== "object") throw annotate(unexpected(response.status), "GET", path);
   return data;
@@ -430,7 +454,8 @@ export async function apiPost(path, body, { timeout = POST_TIMEOUT_MS } = {}) {
   } catch (error) { throw annotate(error, "POST", path); }
   const data = await readJson(response);
   if (!response.ok) {
-    const failure = apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, method: "POST", path });
+    const failure = apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, method: "POST", path,
+      date: dateOf(response) });
     failure.fields = data?.fields || {};
     throw failure;
   }
@@ -460,14 +485,20 @@ export async function logout() {
 
 // Datei als Body hochladen (Sicherung wiederherstellen). Gleicher Schutz wie apiPost: Pflicht-Kopf X-NTP-GUI.
 export async function apiUpload(path, file, type = "application/gzip") {
-  const response = await fetch(path, {
-    method: "POST",
-    cache: "no-store",
-    headers: { "Content-Type": type, "X-NTP-GUI": "1" },
-    body: file,
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": type, "X-NTP-GUI": "1" },
+      body: file,
+    });
+  } catch (error) { throw annotate(error, "POST", path); }
   const data = await readJson(response);
-  if (!response.ok) throw apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, method: "POST", path });
+  if (!response.ok) {
+    throw apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, method: "POST", path,
+      date: dateOf(response) });
+  }
   if (data === null || typeof data !== "object") throw annotate(unexpected(response.status), "POST", path);
   return data;
 }

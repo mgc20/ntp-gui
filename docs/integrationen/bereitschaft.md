@@ -10,7 +10,7 @@ Alarm im Monitoring), nimmt die strenge Variante `/readyz`.
 | Status | Körper | Bedeutung |
 |---|---|---|
 | `200` | `{"status": "ready", "chrony": true, "synchronised": true, "source_selected": true, "within_limit": true}` | chrony ist synchronisiert, hat gerade eine Quelle ausgewählt (kein Holdover) und die Fehlerschranke liegt unter der Grenze |
-| `503` | `{"status": "not_ready", "chrony": …, "synchronised": …, "source_selected": …, "within_limit": …}` | eine der Bedingungen fehlt |
+| `503` | `{"status": "not_ready", "chrony": …, "synchronised": …, "source_selected": …, "within_limit": …, "error": "nicht bereit", "code": …}` | eine der Bedingungen fehlt; `code` ist `CHRONY_UNREACHABLE`, wenn chronyd nicht antwortet, sonst `UNAVAILABLE` |
 
 - **chrony**: chronyd antwortet.
 - **synchronised**: Stratum unter 16, Schaltsekunden-Status gültig und **kein** Inselbetrieb (`local`).
@@ -34,9 +34,11 @@ Anhaltspunkte:
 | GPS mit PPS | `1` |
 
 `/readyz` ist wie `/healthz` **ohne Anmeldung** und für jeden Host-Namen erreichbar, auch mit
-`WEB_REQUIRE_AUTH=true` ohne eingerichteten Zugang. Die Antwort enthält nur Wahrheitswerte –
-keine Messwerte, keine Quellen, keine Grenze. chronyd wird dafür höchstens alle 2 Sekunden gefragt,
-egal wie viele Anfragen kommen. `/healthz` bleibt unverändert.
+`WEB_REQUIRE_AUTH=true` ohne eingerichteten Zugang. Die Antwort enthält nur Wahrheitswerte (bei `503`
+dazu wie jede JSON-Fehlerantwort `error` und `code`) – keine Messwerte, keine Quellen, keine Grenze.
+chronyd wird dafür höchstens alle 2 Sekunden gefragt, egal wie viele Anfragen kommen. `/healthz` antwortet
+wie bisher mit `{"status": "ok", "chrony": true}` bzw. bei `503` mit `"status": "degraded"`, `"chrony": false`,
+`"error"` und `"code": "CHRONY_UNREACHABLE"`.
 
 Auf einem Server im Internet (siehe [vps.md](vps.md)) ist `/readyz` damit wie `/healthz` offen: Wer
 den Port erreicht, erfährt, ob chronyd läuft, ob der Server synchron ist, ob gerade eine Quelle

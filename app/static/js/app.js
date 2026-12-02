@@ -1,5 +1,5 @@
 // Einstieg: Navigation, Aktualisierung, Datencache, Neustart-Anzeige.
-import { el, apiGet, storageGet, storageSet, fmtTime, fmtServerDateTime, serverZone, staleText, isNum, serverClock, serverNow, reloadSettled, logout } from "./util.js";
+import { el, apiGet, storageGet, storageSet, fmtTime, fmtServerDateTime, serverZone, staleText, isNum, serverClock, serverNow, reloadSettled, logout, noteServerClock } from "./util.js";
 import { toast, isPopoverOpen, infoButton, badge } from "./ui.js";
 import { resetChartState, setChartMarkers } from "./charts.js";
 import * as overview from "./pages/overview.js";
@@ -121,7 +121,8 @@ function data(key, url, ttlSeconds) {
     }).catch((error) => {
       const known = record.error;
       Object.assign(record, { pending: false, time: Date.now(), error: { status: error.status || 0, message: error.message,
-        code: error.code, method: error.method, endpoint: error.endpoint, time: error.time } });
+        code: error.code, method: error.method, endpoint: error.endpoint, time: error.time,
+        serverMessage: error.serverMessage } });
       // Nur neu zeichnen, wenn der Fehler neu ist – sonst hinge die Seite in einer Schleife.
       if (!known || known.status !== record.error.status) render({ background: true });
     });
@@ -309,6 +310,7 @@ async function refresh() {
     state.failed = 0;
     state.lastOk = (isNum(status?.system?.time) ? status.system.time : Date.now() / 1000) * 1000;
     state.clock = serverClock(status?.system?.time) || state.clock;
+    noteServerClock(state.clock);   // Fehlerzeitpunkte der Meldungen in Serverzeit („Log dieser Minute“)
     document.body.classList.remove("is-stale");
     showStale(false);
     const header = renderHeader();

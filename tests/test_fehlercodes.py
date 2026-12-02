@@ -100,8 +100,25 @@ class CodesTest(unittest.TestCase):
     def test_status_nennt_den_code(self):
         """build_status: chrony_error nur, wenn chronyd nicht antwortet – mit dem Code der Fehlerklasse."""
         source = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
-        self.assertIn('"chrony_error": None if tracking else {"code": chrony.error_code(chrony.last_tracking_error())',
-                      source)
+        # Fehlerklasse der eigenen Abfrage: je Thread gemerkt (siehe test_fehlerklasse_je_thread).
+        self.assertIn("tracking_kind = chrony.last_tracking_error()", source)
+        self.assertIn('"chrony_error": None if tracking else {"code": chrony.error_code(tracking_kind)', source)
+
+    def test_fehlerklasse_je_thread(self):
+        """Ein Hintergrund-Thread, der zwischendurch tracking() abfragt, überschreibt die Klasse dieses Threads nicht."""
+        with mock.patch.object(chrony, "run", side_effect=chrony.ChronyError("Timeout", kind="timeout")):
+            chrony.tracking()
+
+        def other():
+            with mock.patch.object(chrony, "run", side_effect=chrony.ChronyError("506", kind="unreachable")):
+                chrony.tracking()
+            seen.append(chrony.last_tracking_error())
+        seen = []
+        worker = threading.Thread(target=other)
+        worker.start()
+        worker.join()
+        self.assertEqual(seen, ["unreachable"])
+        self.assertEqual(chrony.last_tracking_error(), "timeout")
         status_entry = next(e for e in apiv1.ENDPOINTS if e["path"] == "/status")
         self.assertIn("chrony_error", status_entry["response_keys"])
 
@@ -126,10 +143,13 @@ class StaticTest(unittest.TestCase):
                     and node.func.attr == "_send_json" and len(node.args) >= 2):
                 continue
             status = node.args[1]
-            if not (isinstance(status, ast.Attribute) and isinstance(status.value, ast.Name)
-                    and status.value.id == "HTTPStatus"):
+            # Auch bedingte Status (HTTPStatus.OK if … else HTTPStatus.SERVICE_UNAVAILABLE): zählt ein Zweig ab 400.
+            branches = [status.body, status.orelse] if isinstance(status, ast.IfExp) else [status]
+            values = [int(getattr(http.HTTPStatus, b.attr)) for b in branches
+                      if isinstance(b, ast.Attribute) and isinstance(b.value, ast.Name) and b.value.id == "HTTPStatus"]
+            if not values:
                 continue
-            if int(getattr(http.HTTPStatus, status.attr)) < 400 or not isinstance(node.args[0], ast.Dict):
+            if max(values) < 400 or not isinstance(node.args[0], ast.Dict):
                 continue
             keys = {k.value for k in node.args[0].keys if isinstance(k, ast.Constant)}
             with self.subTest(line=node.lineno):
@@ -251,6 +271,55 @@ class RoutesTest(unittest.TestCase):
                     status, payload = self.request("POST", path, b"{}", {"Authorization": BASIC, "X-NTP-GUI": "1"})
                     self.assert_code(status, payload, f"POST {path}", "READONLY")
 
+    def test_health_bei_chronyd_ausfall(self):
+        """/healthz und /readyz (auch unter /api/v1) antworten bei chronyd-Ausfall mit 503 – mit error und code."""
+        paths = [apiv1.PREFIX + e["path"] for e in apiv1.ENDPOINTS if e["path"] in ("/healthz", "/readyz")]
+        paths += ["/healthz", "/readyz"]
+        self.assertEqual(len(paths), 4)
+        with mock.patch.object(chrony, "tracking", return_value={}):
+            for path in paths:
+                server._HEALTHZ_CACHE.update(t=None, tracking=None)
+                with self.subTest(path=path):
+                    status, payload = self.request("GET", path, None, {"Authorization": BASIC})
+                    self.assertEqual(status, 503)
+                    self.assert_code(status, payload, path, "CHRONY_UNREACHABLE")
+                    self.assertFalse(payload["chrony"])
+        server._HEALTHZ_CACHE.update(t=None, tracking=None)
+
+    def test_aktion_an_chronyd_gescheitert_traegt_chrony_code(self):
+        headers = {"Authorization": BASIC, "X-NTP-GUI": "1"}
+        body = json.dumps({"action": "start", "hours": 1}).encode()
+        for kind, code in (("unreachable", "CHRONY_UNREACHABLE"), ("timeout", "CHRONY_TIMEOUT")):
+            error = server.holdover.HoldoverError("chronyd antwortet nicht.", conflict=True, kind=kind)
+            with self.subTest(kind=kind), mock.patch.object(server.holdover, "action", side_effect=error):
+                status, payload = self.request("POST", "/api/holdover", body, headers)
+                self.assert_code(status, payload, "holdover", code)
+        error = server.gnssguard.GuardError("chronyc selectopts ging nicht", conflict=True, kind="timeout")
+        with mock.patch.object(server.gnssguard.GUARD, "action", side_effect=error):
+            status, payload = self.request("POST", "/api/gnss", json.dumps({"action": "lock"}).encode(), headers)
+        self.assert_code(status, payload, "gnss", "CHRONY_TIMEOUT")
+        error = server.holdover.HoldoverError("Es läuft schon ein Holdover-Test.", conflict=True)
+        with mock.patch.object(server.holdover, "action", side_effect=error):
+            status, payload = self.request("POST", "/api/holdover", body, headers)
+        self.assert_code(status, payload, "holdover belegt", "CONFLICT")
+
+    def test_log_nur_fuer_erkannte_anfragen(self):
+        """Abweisungen vor der Erkennung (falscher Schlüssel, fremder Host-Name) schreiben keine Logzeile;
+        Fehler angemeldeter Anfragen schon (4xx neutral als „Antwort“)."""
+        server._API_ERROR_LOG.clear()
+        lines = []
+        with mock.patch.object(server, "note_api_error", side_effect=lambda *a, **k: lines.append((a, k))):
+            for _ in range(3):
+                self.request("GET", "/api/v1/status", None, {"Authorization": "Bearer ntpg_" + "x" * 32})
+            self.assertEqual(lines, [])
+            status, _payload = self.request("POST", "/api/settings", b"{}", {"Authorization": BASIC})
+            self.assertEqual(status, 403)
+            status, _payload = self.request("GET", "/api/v1/clients", None,
+                                            {"Authorization": f"Bearer {self.summary_key}"})
+            self.assertEqual(status, 403)
+        self.assertEqual([(a[3], k.get("budget", a[4] if len(a) > 4 else None)) for a, k in lines],
+                         [("CSRF", "dashboard"), ("FORBIDDEN_SCOPE", "key")])
+
     def test_unbekannte_pfade(self):
         for method, path in (("GET", "/api/v1/gibt-es-nicht"), ("GET", "/api/gibt-es-nicht"),
                              ("POST", "/api/gibt-es-nicht"), ("POST", "/api/v1")):
@@ -281,7 +350,7 @@ class RoutesTest(unittest.TestCase):
 
 class LogTest(unittest.TestCase):
     def setUp(self):
-        server._API_ERROR_LOG.update(minute=0, count=0)
+        server._API_ERROR_LOG.clear()
 
     def test_pfad_ohne_abfrage_und_adressen(self):
         self.assertEqual(server.log_path_text("/api/clients/192.168.1.5/meta?x=1"), "/api/clients/…/meta")
@@ -296,11 +365,50 @@ class LogTest(unittest.TestCase):
                 server.note_api_error("POST", "/api/clients/10.0.0.7?q=nas.example", 403, "CSRF")
         lines = out.getvalue().splitlines()
         self.assertEqual(len(lines), server.API_ERROR_LOG_RATE)
-        self.assertEqual(lines[0], "[web] Fehler CSRF (HTTP 403) bei POST /api/clients/…")
+        self.assertEqual(lines[0], "[web] Antwort CSRF (HTTP 403) bei POST /api/clients/…")
         self.assertIn("nicht mehr im Log", lines[-1])
         self.assertNotIn("10.0.0.7", out.getvalue())
         self.assertNotIn("nas", out.getvalue())
-        self.assertEqual(diagnostics.line_level(lines[0]), "crit")   # „Fehler“ → rot im Log
+        for line in lines:   # 4xx: Bedienung/Eingabe – neutral, nicht rot und nicht unter „nur Warnungen/Fehler“
+            self.assertEqual(diagnostics.line_level(line), "info", line)
+
+    def test_nur_5xx_als_fehler(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            server.note_api_error("GET", "/api/status", 500, "INTERNAL")
+            server.note_api_error("POST", "/api/settings", 422, "VALIDATION")
+            server.note_api_error("GET", "/api/clients/10.0.0.7", 404, "NOT_FOUND")
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "[web] Fehler INTERNAL (HTTP 500) bei GET /api/status")
+        self.assertEqual([diagnostics.line_level(line) for line in lines], ["crit", "info", "info"])
+
+    def test_getrennte_budgets(self):
+        """Abrufe mit API-Schlüssel verdrängen die Zeilen des Dashboards nicht."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for _ in range(server.API_ERROR_LOG_RATE + 10):
+                server.note_api_error("GET", "/api/v1/clients", 403, "FORBIDDEN_SCOPE", "key")
+            server.note_api_error("POST", "/api/settings", 403, "CSRF", "dashboard")
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), server.API_ERROR_LOG_RATE + 1)
+        self.assertEqual(lines[-1], "[web] Antwort CSRF (HTTP 403) bei POST /api/settings")
+
+    def test_stempel_jeder_laenge(self):
+        """Uhr nahe 1970 (ohne Echtzeituhr vor der ersten Synchronisation): Stempel trotzdem abnehmen."""
+        import logtee
+        for now in (0, 12, 99999999, 1796204497):
+            with self.subTest(now=now):
+                line = logtee.stamp(b"[chronyd] x\n", now).decode()
+                self.assertEqual(diagnostics.split_stamp(line), (now, "[chronyd] x\n"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ntp-gui.log"
+            path.write_text("@12 [chrony] frueh\n", encoding="utf-8")
+            with mock.patch.object(diagnostics, "log_path", return_value=str(path)):
+                every = diagnostics.logs(10)
+                minute = diagnostics.logs(10, minute=diagnostics.parse_minute("1796204460"))
+        self.assertEqual(every["lines"][0]["text"], "[chrony] frueh")
+        self.assertEqual(every["lines"][0]["source"], "chrony")
+        self.assertEqual(minute["lines"], [])
 
     def test_log_minute(self):
         with tempfile.TemporaryDirectory() as tmp:

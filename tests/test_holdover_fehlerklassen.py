@@ -194,6 +194,38 @@ class ApiStatusTest(unittest.TestCase):
                 self.test.start({"action": "start", "hours": 1, "include_network": True, "limit_ms": 10})
         self.assertNotIn("antwortet nicht", str(caught.exception))
         self.assertIn("nicht rechtzeitig", str(caught.exception))
+        self.assertEqual(caught.exception.kind, "timeout")                       # → Code CHRONY_TIMEOUT
+        self.assertEqual(chrony.error_code(caught.exception.kind), "CHRONY_TIMEOUT")
+
+    def test_start_bei_chronyd_ausfall_traegt_die_klasse(self):
+        restore = selectctl.set_port(FailingSelect("unreachable", down=True))
+        self.addCleanup(restore)
+        self.test.busy = lambda: ""
+        self.test.settle = lambda: None
+        with mock.patch.object(holdover, "chronyd_running", lambda: False):
+            with self.assertRaises(holdover.HoldoverError) as caught:
+                self.test.start({"action": "start", "hours": 1, "include_network": True, "limit_ms": 10})
+        self.assertEqual(str(caught.exception), UNREACHABLE)
+        self.assertEqual(chrony.error_code(caught.exception.kind), "CHRONY_UNREACHABLE")
+
+    def test_fehler_ohne_chronyd_bezug_ohne_klasse(self):
+        restore = selectctl.set_port(FailingSelect(None))
+        self.addCleanup(restore)
+        self.test.busy = lambda: ""
+        self.test.settle = lambda: None
+        with self.assertRaises(holdover.HoldoverError) as caught:
+            self.test.start({"action": "start", "hours": 1, "include_network": True, "limit_ms": 10})
+        self.assertIsNone(caught.exception.kind)                                  # leere Auswahl → CONFLICT
+        with self.assertRaises(holdover.HoldoverError) as caught:
+            self.test.start({"action": "start", "hours": "x"})
+        self.assertIsNone(caught.exception.kind)
+
+    def test_selectopts_traegt_die_klasse(self):
+        port = selectctl.ChronyPort()
+        with mock.patch.object(chrony, "run", side_effect=chrony.ChronyError("Timeout", kind="timeout")):
+            with self.assertRaises(selectctl.SelectError) as caught:
+                port.selectopts("192.0.2.1", "+")
+        self.assertEqual(caught.exception.kind, "timeout")
 
     def test_leere_auswahl_ohne_klasse_bei_quellen(self):
         restore = selectctl.set_port(FailingSelect(None))

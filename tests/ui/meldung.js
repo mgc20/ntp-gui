@@ -7,7 +7,10 @@
 //  * 403: Einstellungen speichern, die Anfrage verliert unterwegs den Kopf X-NTP-GUI (wie bei einem fehlerhaften
 //    Proxy) → Meldung mit Code CSRF; Instanzen: Adresse 169.254.169.254 → Meldung NETGUARD_BLOCKED,
 //  * „Details kopieren“: Code, Zeit und Endpunkt in der Zwischenablage, ohne IPv4-/IPv6-Muster und ohne Rechnernamen,
-//  * „Log dieser Minute“: Diagnose → Log mit Filter-Chip und der Zeile „[web] Fehler CSRF (HTTP 403) …“,
+//  * „Log dieser Minute“: Diagnose → Log mit Filter-Chip „Um … (± 1 Minute)“ und der Zeile
+//    „[web] Antwort CSRF (HTTP 403) …“ (4xx neutral, nicht rot) – auch mit einer Browser-Uhr 10 min vor (1440) bzw.
+//    nach (390): Zeit und Link folgen der Serveruhr,
+//  * Netzfehler beim Speichern (Verbindung abgewiesen): Ursache aus i18n statt des Browsertexts „Failed to fetch“,
 //  * kein Konsolen-/Seitenfehler (außer den provozierten Antworten), keine CSP-Verletzung, keine Überbreite.
 // Aufruf: node tests/ui/meldung.js <Basis> <Zustandsdatei>
 const fs = require("fs");
@@ -48,12 +51,23 @@ async function retry(fn, tries = 6) {
 }
 
 // Erwartete Fehler (die provozierten Antworten) zählen nicht als Konsolenfehler.
-const EXPECTED = /status of (403|422)|Failed to load resource/;
+const EXPECTED = /status of (403|422)|Failed to load resource|ERR_CONNECTION_REFUSED/;
 
-async function openPage(browser, route, width, found, label) {
+async function openPage(browser, route, width, found, label, { clockOffsetMs = 0 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 } });
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
   const page = await ctx.newPage();
+  if (clockOffsetMs) {
+    // Uhr des Betrachter-PCs verstellt: Date.now() und new Date() laufen um clockOffsetMs daneben.
+    await page.addInitScript((offset) => {
+      const RealDate = Date;
+      class ShiftedDate extends RealDate {
+        constructor(...args) { if (args.length) super(...args); else super(RealDate.now() + offset); }
+        static now() { return RealDate.now() + offset; }
+      }
+      window.Date = ShiftedDate;
+    }, clockOffsetMs);
+  }
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" && !EXPECTED.test(m.text())) errors.push(m.text()); });
@@ -148,7 +162,9 @@ async function main() {
 
     for (const width of [1440, 390]) {
       // 403: Einstellungen speichern ohne den Kopf X-NTP-GUI (ein Proxy, der ihn verliert).
-      const st = await openPage(browser, "#/system/einstellungen?s=zugang", width, found, `Einstellungen ${width}`);
+      // Browser-Uhr absichtlich 10 min daneben: „Log dieser Minute“ muss trotzdem die Zeile finden.
+      const st = await openPage(browser, "#/system/einstellungen?s=zugang", width, found, `Einstellungen ${width}`,
+        { clockOffsetMs: width === 1440 ? 600000 : -600000 });
       const { page } = st;
       await page.route("**/api/settings", async (route) => {
         if (route.request().method() !== "POST") return route.continue();
@@ -170,15 +186,41 @@ async function main() {
         page.once("dialog", (dialog) => dialog.accept());
         await page.click(".settings-save-notice .notice-log");
         await page.waitForSelector(".diag-minute", { timeout: 20000 }).catch(() => found.push(`Log ${width}: kein Filter-Chip`));
-        const hit = await page.waitForFunction(() => [...document.querySelectorAll(".diag-log-text")]
-          .some((n) => /\[web\] Fehler CSRF \(HTTP 403\) bei POST \/api\/settings/.test(n.textContent)), null, { timeout: 20000 })
+        const chip = await page.evaluate(() => document.querySelector(".diag-minute")?.textContent || "");
+        if (!/^Um .*\d\d:\d\d \(± 1 Minute\)/.test(chip) || /\d\d:\d\d:\d\d/.test(chip)) found.push(`Log ${width}: Chip „${chip}“`);
+        const hit = await page.waitForFunction(() => [...document.querySelectorAll(".diag-log-line")]
+          .some((n) => /\[web\] Antwort CSRF \(HTTP 403\) bei POST \/api\/settings/.test(n.textContent)
+            && n.dataset.level === "info"), null, { timeout: 20000 })
           .catch(() => null);
-        if (!hit) found.push(`Log ${width}: Zeile „[web] Fehler CSRF …“ fehlt`);
+        if (!hit) found.push(`Log ${width}: Zeile „[web] Antwort CSRF …“ (neutral) fehlt`);
         const logText = await page.evaluate(() => [...document.querySelectorAll(".diag-log-text")].map((n) => n.textContent).join("\n"));
         if (/^@\d+ /m.test(logText)) found.push(`Log ${width}: Stempel sichtbar`);
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/meldung_log_${width}.png`, fullPage: false });
       }
       await st.done();
+
+      // Netzfehler: Die Verbindung wird abgewiesen – Ursache aus i18n, nicht der Browsertext.
+      const net = await openPage(browser, "#/system/einstellungen?s=zugang", width, found, `Netzfehler ${width}`);
+      await net.page.route("**/api/settings", (route) => (route.request().method() === "POST"
+        ? route.abort("connectionrefused") : route.continue()));
+      const netInput = net.page.locator("#row-web_title input").first();
+      await netInput.waitFor({ timeout: 20000 });
+      await net.page.waitForTimeout(1000);
+      await netInput.fill(`Netz ${width}`);
+      await net.page.click(".save-bar .button.primary");
+      const netNotice = net.page.locator('.settings-save-notice .notice[data-code="NETWORK"]').first();
+      if (!(await netNotice.waitFor({ timeout: 20000 }).then(() => true).catch(() => false))) {
+        found.push(`Netzfehler ${width}: keine Meldung NETWORK`);
+      } else {
+        const cause = await retry(() => netNotice.evaluate((n) => n.querySelector(".notice-cause")?.textContent || ""));
+        if (/failed to fetch/i.test(cause) || !cause.includes("keine Verbindung zum Server")) {
+          found.push(`Netzfehler ${width}: Ursache „${cause}“`);
+        }
+        lines.push(`Netzfehler ${width}: ${cause.replace(/\s*ⓘ\s*$/, "")}`);
+        if (SHOTS) await retry(() => netNotice.screenshot({ path: `${SHOTS}/meldung_netz_${width}.png` }));
+      }
+      net.page.once("dialog", (dialog) => dialog.accept());
+      await net.done();
 
       // Instanzen: gesperrtes Ziel
       const inst = await openPage(browser, "#/system/instanzen", width, found, `Instanzen ${width}`);

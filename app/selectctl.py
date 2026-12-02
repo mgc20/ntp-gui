@@ -66,7 +66,14 @@ _SCHEMA = [
 
 
 class SelectError(RuntimeError):
-    """selectopts ging nicht (chronyd nicht erreichbar, Quelle unbekannt, chrony zu alt)."""
+    """selectopts ging nicht (chronyd nicht erreichbar, Quelle unbekannt, chrony zu alt).
+
+    kind: Fehlerklasse von chronyc (chrony.classify_error: unreachable, timeout, unsupported, failed) oder None,
+    wenn es nicht an chronyd lag (z. B. ungültiger Quellname)."""
+
+    def __init__(self, message: str, kind: str | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 class ChronyPort:
@@ -90,7 +97,8 @@ class ChronyPort:
         try:
             chrony.run("selectopts", name, f"{sign}noselect", timeout=5.0)
         except chrony.ChronyError as exc:
-            raise SelectError(str(exc) or "chronyc selectopts fehlgeschlagen") from exc
+            raise SelectError(str(exc) or "chronyc selectopts fehlgeschlagen",
+                              getattr(exc, "kind", None) or "failed") from exc
 
 
 _PORT: dict[str, Any] = {"port": ChronyPort()}

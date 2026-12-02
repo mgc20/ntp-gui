@@ -265,9 +265,10 @@ _SCHEMA = [
 class GuardError(ValueError):
     """Ungültige Eingabe (→ 400) oder unpassender Zustand (→ 409, conflict=True)."""
 
-    def __init__(self, message: str, conflict: bool = False) -> None:
+    def __init__(self, message: str, conflict: bool = False, kind: str | None = None) -> None:
         super().__init__(message)
         self.conflict = conflict
+        self.kind = kind   # Fehlerklasse von chronyc, wenn es an chronyd lag (→ CHRONY_*-Code)
 
 
 # =========================================================================================
@@ -1190,7 +1191,8 @@ class Guard:
             try:
                 selectctl.hold(LOCK_OWNER, targets, select)
             except selectctl.SelectError as exc:
-                raise GuardError(f"chronyc selectopts ging nicht: {exc}", conflict=True) from exc
+                raise GuardError(f"chronyc selectopts ging nicht: {exc}", conflict=True,
+                                 kind=getattr(exc, "kind", None)) from exc
             now = self.wall()
             state.update(locked=True, since=now, manual=manual, auto_release=auto_release, reason=reason,
                          targets=targets, suppress=False, freerun_noted=False)

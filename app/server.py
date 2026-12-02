@@ -1085,6 +1085,7 @@ def auth_public(info: dict, ident: dict | None) -> dict:
 def build_status() -> dict:
     cfg = settings.values()
     tracking = chrony.tracking()
+    tracking_kind = chrony.last_tracking_error()   # je Thread gemerkt: gehört zu genau dieser Abfrage
     clients = chrony.clients()
     status = {
         "system": system_info(cfg),
@@ -1101,8 +1102,7 @@ def build_status() -> dict:
         "dns": dnsfwd.api_status(cfg),
         "chrony_running": bool(tracking),
         # 1.14: Warum chronyd nicht antwortet, als Code (CHRONY_TIMEOUT, CHRONY_UNREACHABLE …) – für die Meldung.
-        "chrony_error": None if tracking else {"code": chrony.error_code(chrony.last_tracking_error())
-                                                       or "CHRONY_UNREACHABLE"},
+        "chrony_error": None if tracking else {"code": chrony.error_code(tracking_kind) or "CHRONY_UNREACHABLE"},
         "update": _update_status(),
         "config": {key: cfg[key] for key in (
             "gps_enable", "gps_device", "gps_offset", "gps_delay", "gps_select", "gps_refid", "gps_bound_mode",
@@ -2068,12 +2068,16 @@ _REJECTED_LOCK = threading.Lock()
 
 
 # --- Fehlercodes im Log (1.14) ------------------------------------------------------------------------------
-# Jede JSON-Fehlerantwort bekommt eine Logzeile mit Code, Status, Methode und Pfad – damit führt der Link
-# „Log dieser Minute“ aus einer Meldung im Dashboard zu etwas. Ohne Adresse des Absenders und ohne Abfrageteil;
-# Pfadteile außer einfachen Wörtern (z. B. eine Client-Adresse in /api/clients/<ip>) werden zu „…“. Höchstens
-# API_ERROR_LOG_RATE Zeilen je Minute, damit ein Scanner das Log nicht füllt.
+# JSON-Fehlerantworten auf erkannte Anfragen (Anmeldung bzw. offener Zugang und Host-Name geprüft) bekommen eine
+# Logzeile mit Code, Status, Methode und Pfad – damit führt der Link „Log dieser Minute“ aus einer Meldung im
+# Dashboard zu etwas. Abweisungen vor der Erkennung (falscher Schlüssel, fremder Host-Name, Einrichtung nötig)
+# stehen nicht darin: Ein falsch eingerichteter Abrufer soll das Log nicht dauerhaft füllen. Ohne Adresse des
+# Absenders und ohne Abfrageteil; Pfadteile außer einfachen Wörtern (z. B. eine Client-Adresse in
+# /api/clients/<ip>) werden zu „…“. 4xx heißt „Antwort“ (Bedienung, Eingabe – im Log neutral), nur 5xx „Fehler“
+# (rot). Höchstens API_ERROR_LOG_RATE Zeilen je Minute und Budget: Abrufe mit API-Schlüssel („key“) und das
+# Dashboard („dashboard“) zählen getrennt, damit Skripte die Zeilen des Dashboards nicht verdrängen.
 API_ERROR_LOG_RATE = 20
-_API_ERROR_LOG = {"minute": 0, "count": 0}
+_API_ERROR_LOG: dict[str, dict[str, int]] = {}
 _API_ERROR_LOCK = threading.Lock()
 _PATH_WORD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 
@@ -2085,21 +2089,25 @@ def log_path_text(raw: str) -> str:
     return "/" + "/".join(p if _PATH_WORD_RE.match(p) else "…" for p in parts)
 
 
-def note_api_error(method: str | None, raw_path: str | None, status: int, code: str) -> None:
-    """Fehlerantwort ins Log (gedrosselt). Wirft nie."""
+def note_api_error(method: str | None, raw_path: str | None, status: int, code: str,
+                   budget: str = "dashboard") -> None:
+    """Fehlerantwort ins Log (gedrosselt je Budget). Wirft nie."""
     try:
         minute = int(time.time() // 60)
+        bucket = "key" if budget == "key" else "dashboard"
         with _API_ERROR_LOCK:
-            if _API_ERROR_LOG["minute"] != minute:
-                _API_ERROR_LOG.update(minute=minute, count=0)
-            _API_ERROR_LOG["count"] += 1
-            count = _API_ERROR_LOG["count"]
+            entry = _API_ERROR_LOG.setdefault(bucket, {"minute": 0, "count": 0})
+            if entry["minute"] != minute:
+                entry.update(minute=minute, count=0)
+            entry["count"] += 1
+            count = entry["count"]
         if count > API_ERROR_LOG_RATE:
             return
         method_text = method if method in {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"} else "?"
-        line = f"[web] Fehler {code} (HTTP {status}) bei {method_text} {log_path_text(raw_path or '')}"
+        word = "Fehler" if int(status) >= 500 else "Antwort"
+        line = f"[web] {word} {code} (HTTP {status}) bei {method_text} {log_path_text(raw_path or '')}"
         if count == API_ERROR_LOG_RATE:
-            line += " – weitere Fehler in dieser Minute nicht mehr im Log"
+            line += " – weitere Antworten dieser Art in dieser Minute nicht mehr im Log"
         print(line, flush=True)
     except Exception:  # noqa: BLE001 – das Log darf keine Antwort kosten
         pass
@@ -2623,7 +2631,9 @@ class Handler(BaseHTTPRequestHandler):
             # 1.14: Jede JSON-Fehlerantwort trägt einen Code (apiv1.ERROR_CODES) – auch, wo die Stelle keinen nennt.
             if payload.get("code") not in apiv1.ERROR_CODES:
                 payload = {**payload, "code": apiv1.error_code(status, payload.get("code"))}
-            note_api_error(self.command, self.path, int(status), payload["code"])
+            logged = getattr(self, "_log_ident", None)
+            if logged:   # nur erkannte Anfragen (Anmeldung/offener Zugang und Host-Name geprüft)
+                note_api_error(self.command, self.path, int(status), payload["code"], logged)
         body = json.dumps(payload, default=str).encode()
         headers = {"Cache-Control": "no-store"}
         headers.update(extra or {})
@@ -2959,6 +2969,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         received = time.time()   # t1 für /api/v1/time – so früh wie möglich
+        self._log_ident = None   # Handler lebt bei Keep-Alive über mehrere Anfragen
         path, index = self._api_path(self.path)
         if path in CLOCK_PUBLIC_PATHS and self._clock_public() and not auth_info().get("locked"):
             # Wer gültig angemeldet ist, bekommt die volle Antwort (mit Quellennamen); sonst die
@@ -2976,14 +2987,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/healthz":
             healthy = bool(_healthz_tracking())
-            self._send_json({"status": "ok" if healthy else "degraded", "chrony": healthy},
-                            HTTPStatus.OK if healthy else HTTPStatus.SERVICE_UNAVAILABLE)
+            if healthy:
+                self._send_json({"status": "ok", "chrony": True})
+            else:
+                # Inhaltsarm wie bisher, aber wie jede JSON-Fehlerantwort mit error und code (nicht im Log:
+                # der Docker-Healthcheck fragt alle 30 s).
+                self._send_json({"status": "degraded", "chrony": False, "error": "chronyd antwortet nicht",
+                                 "code": "CHRONY_UNREACHABLE"}, HTTPStatus.SERVICE_UNAVAILABLE)
             return
         if path == "/readyz":
             # Strenge Variante für keepalived, Load-Balancer und Uptime-Monitore: wie /healthz ohne Anmeldung
             # und für jeden Host-Namen, die Antwort enthält nur Wahrheitswerte.
             state = readiness(_healthz_tracking(), ready_limit_ms(), ready_holdover())
-            self._send_json(state, HTTPStatus.OK if state["status"] == "ready" else HTTPStatus.SERVICE_UNAVAILABLE)
+            if state["status"] == "ready":
+                self._send_json(state)
+            else:
+                code = "CHRONY_UNREACHABLE" if not state.get("chrony") else "UNAVAILABLE"
+                self._send_json({**state, "error": "nicht bereit", "code": code}, HTTPStatus.SERVICE_UNAVAILABLE)
             return
         if path == LOGOUT_PATH:
             self._logout_probe()
@@ -2997,6 +3017,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._host_ok(ident):
             return
+        self._log_ident = "key" if ident.get("kind") == "key" else "dashboard"
         if not self._scope_ok(ident, "GET", path):
             self._deny_scope(ident, "GET", path)
             return
@@ -3426,6 +3447,7 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def do_POST(self) -> None:
+        self._log_ident = None
         path, index = self._api_path(self.path)
         ident = self._identity()
         if ident is None:
@@ -3437,6 +3459,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._host_ok(ident):
             return
+        self._log_ident = "key" if ident.get("kind") == "key" else "dashboard"
         self._note_transport(ident)
         if index:
             self._error(HTTPStatus.METHOD_NOT_ALLOWED, "GET /api/v1 beschreibt die API; hier gibt es nichts zu senden")
@@ -3651,12 +3674,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self._send_json(gnssguard.GUARD.action(settings.values(), data))
             except gnssguard.GuardError as exc:
-                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc))
+                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc),
+                            code=chrony.error_code(getattr(exc, "kind", None)))
         elif path == "/api/holdover":
             try:
                 self._send_json(holdover.action(data))
             except holdover.HoldoverError as exc:
-                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc))
+                # An chronyd gescheitert: Code der Fehlerklasse (CHRONY_UNREACHABLE, CHRONY_TIMEOUT …).
+                self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc),
+                            code=chrony.error_code(exc.kind))
         elif path == "/api/recording":
             action = "stop" if data.get("stop") else str(data.get("action", "start"))
             if action == "stop":

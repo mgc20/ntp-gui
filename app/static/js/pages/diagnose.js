@@ -85,13 +85,32 @@ function switchControl(label, checked, onChange, help, disabled = false) {
 
 // --- Log -------------------------------------------------------------------------
 // 1.14: #/system/diagnose?minute=<Unix-Sekunden> (Link „Log dieser Minute“ aus einer Meldung) filtert das Log auf
-// diese Minute (der Server nimmt eine Minute davor und danach dazu). Ungültige Werte werden ignoriert.
+// diese Minute (der Server nimmt eine Minute davor und danach dazu). Ungültige Werte werden ignoriert – derselbe
+// Bereich wie diagnostics.parse_minute (2000 bis 3000), sonst zeigte der Chip einen Filter, den der Server nicht
+// anwendet.
+export const MINUTE_MIN = 946684800;
+export const MINUTE_MAX = 32503680000;
 export function minuteFromQuery(query) {
   let value = null;
   try { value = new URLSearchParams(String(query || "")).get("minute"); } catch (error) { value = null; }
   if (!value || !/^\d{9,11}$/.test(value)) return null;
   const number = Number(value);
+  if (number < MINUTE_MIN || number > MINUTE_MAX) return null;
   return number - (number % 60);
+}
+
+// Der Filter folgt allein dem Link: mit ?minute gefiltert, ohne ?minute nicht. scroll: neu gesetzt (zum Log rollen).
+export function minuteState(state, query) {
+  const minute = minuteFromQuery(query);
+  const scroll = Boolean(minute) && minute !== state.logMinute;
+  state.logMinute = minute;
+  return scroll;
+}
+
+// Chip-Zeit ohne Sekunden: Das Fenster umfasst eine Minute davor und danach.
+function fmtMinute(unix, sys = null) {
+  if (!isNum(unix)) return "–";
+  return fmtZoned(unix, serverZone(sys) ? sys : null, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 function hashQuery() {
@@ -151,7 +170,7 @@ function logCard(state, system) {
   // Filter auf eine Minute (aus einer Meldung): als Chip mit „✕“ zum Aufheben.
   const minuteChip = state.logMinute ? el("button", { type: "button", class: "chip diag-minute", "aria-pressed": "true",
     "aria-label": tr("pages.diagnose.minute_clear"),
-    text: `${tr("pages.diagnose.minute_filter", { time: fmtDateTime(state.logMinute, system ? system() : null) })} ✕`,
+    text: `${tr("pages.diagnose.minute_filter", { time: fmtMinute(state.logMinute, system ? system() : null) })} ✕`,
     onclick: () => {
       state.logMinute = null;
       minuteChip.remove();
@@ -523,11 +542,8 @@ export function render(ctx) {
   clearTimers();
   const state = uiState(ctx);
   const system = () => ctx.status?.system || null;
-  const minute = minuteFromQuery(hashQuery());
-  if (minute && minute !== state.minuteSeen) {
-    state.minuteSeen = minute;
-    state.logMinute = minute;
-    if (ctx.afterRender) ctx.afterRender(() => document.getElementById("diag-log")?.scrollIntoView({ block: "start" }));
+  if (minuteState(state, hashQuery()) && ctx.afterRender) {
+    ctx.afterRender(() => document.getElementById("diag-log")?.scrollIntoView({ block: "start" }));
   }
   return [
     // Eine Zeile: wofür die Seite ist und dass nichts hochgeladen wird; der Rest im ⓘ.

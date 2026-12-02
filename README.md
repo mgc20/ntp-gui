@@ -1588,9 +1588,13 @@ dem Server und wird darum nicht gefiltert. Abschalten lässt sich die Kopie mit
 `NTPGUI_LOGTEE=0`. Seit 1.14 trägt jede Zeile in der Datei vorn einen Zeitstempel `@<Unix-Sekunden>`
 (`docker logs` bleibt unverändert; Seite und Diagnosepaket nehmen ihn wieder ab) – damit zeigt der Link
 **Log dieser Minute** aus einer Fehlermeldung nur die Zeilen von einer Minute davor bis einer danach
-(`#/system/diagnose?minute=…`, für Skripte `GET /api/v1/logs?minute=<Unix-Sekunden>`). Jede Fehlerantwort der
-API steht dort als Zeile `[web] Fehler <CODE> (HTTP <Status>) bei <Methode> <Pfad>` – ohne Absender, ohne
-Abfrageteil, Adressen im Pfad als „…“, höchstens 20 je Minute.
+(`#/system/diagnose?minute=…`, für Skripte `GET /api/v1/logs?minute=<Unix-Sekunden>`). JSON-Fehlerantworten der
+API auf angemeldete bzw. erlaubte Anfragen stehen dort als Zeile `[web] Antwort <CODE> (HTTP <Status>) bei <Methode>
+<Pfad>` (4xx, Eingabe und Bedienung – im Log neutral) bzw. `[web] Fehler <CODE> …` (5xx, rot) – ohne Absender, ohne
+Abfrageteil, Adressen im Pfad als „…“, höchstens 20 je Minute für das Dashboard und getrennt davon 20 für Abrufe mit
+API-Schlüssel. Abweisungen vor der Anmeldung (falscher Schlüssel, fremder Host-Name, Zugang noch nicht eingerichtet)
+und die Antworten von `/healthz` und `/readyz` stehen nicht darin, damit ein falsch eingerichteter Abrufer das Log
+nicht füllt.
 
 **Fehlermeldungen (ab 1.14).** Geht etwas schief, zeigt das Dashboard statt einer flüchtigen Einblendung eine
 **Meldung**: Titel, die Ursache in einem Satz (der Rest im ⓘ), **Was tun?** (Eintrag im Hilfe-Thema
@@ -2366,7 +2370,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | Antwort | Wann |
 |---|---|
 | `200 {"status": "ready", "chrony": true, "synchronised": true, "source_selected": true, "within_limit": true}` | chrony ist synchronisiert (kein Inselbetrieb), hat gerade eine Quelle ausgewählt (kein Holdover, kein Holdover-Test) und die Fehlerschranke (\|Offset\| + Root-Dispersion + halber Root-Delay) liegt unter der Grenze |
-| `503 {"status": "not_ready", …}` | chronyd antwortet nicht, ist nicht synchronisiert, läuft im Inselbetrieb oder im Holdover, oder liegt über der Grenze |
+| `503 {"status": "not_ready", …, "error": "nicht bereit", "code": …}` | chronyd antwortet nicht (`code` `CHRONY_UNREACHABLE`), ist nicht synchronisiert, läuft im Inselbetrieb oder im Holdover, oder liegt über der Grenze (`UNAVAILABLE`) |
 
 Die Grenze steht in **Einstellungen → Dashboard & Zugang → Bereitschaft (/readyz): Fehlergrenze**
 bzw. in `READY_MAX_ERROR_MS` (Standard 100 ms; mit GPS und PPS z. B. `1`). `/readyz` ist wie
@@ -2385,8 +2389,10 @@ nötigem Recht. Die bisherigen `/api/…`-Pfade funktionieren weiter.
 
 ### Fehlercodes
 
-Jede JSON-Fehlerantwort (Status ab 400) hat neben `error` (Klartext, deutsch, kann sich ändern) ein Feld **`code`**
-– stabil, für Skripte. Je nach Fall kommen `fields` (ungültige Einstellungen), `scope_required` oder `retry_after`
+Jede JSON-Fehlerantwort (Status ab 400, auch `503` von `/healthz` und `/readyz`) hat neben `error` (Klartext,
+deutsch, kann sich ändern) ein Feld **`code`** – stabil, für Skripte. Nicht JSON sind die Anmeldeaufforderung
+(`401` mit `text/plain` an Browser ohne API-Schlüssel) und Methoden, die der Server gar nicht kennt (`PUT`,
+`DELETE`, `PATCH`, `OPTIONS`: `501` als HTML). Je nach Fall kommen `fields` (ungültige Einstellungen), `scope_required` oder `retry_after`
 dazu. `GET /api/v1` listet alle Codes unter `errors.codes`; innerhalb von v1 kommen höchstens neue hinzu.
 
 ```json

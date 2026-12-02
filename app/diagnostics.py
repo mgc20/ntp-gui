@@ -169,8 +169,10 @@ def log_path() -> str:
     return os.path.join(RUN_DIR, "ntp-gui.log")
 
 
-# Stempel, den logtee.py jeder Zeile in der Datei voranstellt (ab 1.14): „@<Unix-Sekunden> “.
-_STAMP_RE = re.compile(r"^@(\d{9,11}) ")
+# Stempel, den logtee.py jeder Zeile in der Datei voranstellt (ab 1.14): „@<Unix-Sekunden> “. Jede Länge wird
+# abgenommen – auch eine Uhr nahe 1970 (Gerät ohne Echtzeituhr vor der ersten Synchronisation) gibt „@12 “;
+# unplausible Zeiten verwirft erst der Minutenfilter (parse_minute).
+_STAMP_RE = re.compile(r"^@(\d{1,12}) ")
 
 
 def split_stamp(line: str) -> tuple[int | None, str]:

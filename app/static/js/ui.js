@@ -5,7 +5,7 @@
 // und chartCard (Diagramm, das sich bei flachem oder leerem Verlauf auf eine Zeile zusammenklappt).
 // Alle Bausteine zeigt die Musterseite #/muster?dev=1 (pages/muster.js).
 import { t as tr } from "./i18n.js";
-import { el, rich, copyText, selectContents, apiPost, isNum, fmtTime, fmtDate, errorCode } from "./util.js";
+import { el, rich, copyText, selectContents, apiPost, isNum, fmtTime, fmtDate, errorCode, failureTime } from "./util.js";
 import { HELP } from "./help.js";
 import { actionHref } from "./routes.js";
 import { helpHref } from "./helpnav.js";
@@ -545,6 +545,7 @@ export const NOTICE_HELP = {
   NOT_IMPLEMENTED: "err_internal", UNAVAILABLE: "err_internal", SETTINGS_UNREADABLE: "err_internal",
   TIMEOUT: "err_network", NETWORK: "err_network", UNEXPECTED_RESPONSE: "err_network",
 };
+const CLIENT_CODES = new Set(["NETWORK", "TIMEOUT", "UNEXPECTED_RESPONSE"]);
 const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND"]);
 
 /** Hilfe-Schlüssel zu einem Code (unbekannt: die Übersicht aller Codes). */
@@ -560,7 +561,10 @@ export function safePath(path) {
   return `/${parts.map((p) => (PATH_WORD.test(p) ? p : "…")).join("/")}`;
 }
 
-// Zweite Sperre wie beim Datenschutzfilter (egress): IPv4, IPv6, Rechnernamen und E-Mail-Adressen ersetzen.
+// Zweite Sperre für „Details kopieren“. Die Details bestehen absichtlich nur aus festen Feldern (Code, Status,
+// Zeit, Methode, Endpunkt und Seite über safePath) – nie aus freiem Text wie error.message oder der Antwort des
+// Servers; Tests prüfen das. Darum reicht hier ein kleiner Filter für Adressen, Namen und E-Mail-Adressen. Wer
+// die Details um freien Text erweitert, muss ihn vorher serverseitig durch egress.py schicken.
 const SCRUB = [
   [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "<entfernt>"],
   [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<IP>"],
@@ -575,7 +579,7 @@ function pad(n) { return String(n).padStart(2, "0"); }
 
 /** Beginn der Minute (Unix-Sekunden) eines Zeitpunkts in ms. */
 export function noticeMinute(timeMs) {
-  const seconds = Math.floor((Number(timeMs) || Date.now()) / 1000);
+  const seconds = Math.floor((Number(timeMs) || failureTime()) / 1000);
   return seconds - (seconds % 60);
 }
 
@@ -614,7 +618,10 @@ export function notice(error, opts = {}) {
   const known = (key) => { const text = tr(key); return text === key ? null : text; };
   const slug = code.toLowerCase();
   const title = opts.title || known(`notice.codes.${slug}.title`) || tr("notice.title");
-  const cause = opts.cause || error?.message || known(`notice.codes.${slug}.cause`) || tr("notice.cause");
+  // Text des Servers nur, wenn er aus einer JSON-Fehlerantwort stammt – nie der Browsertext eines Netzfehlers
+  // („Failed to fetch“) oder ein Platzhalter wie „HTTP 503“; dann die Ursache zum Code (i18n).
+  const own = error?.serverMessage === false || CLIENT_CODES.has(code) ? null : error?.message;
+  const cause = opts.cause || own || known(`notice.codes.${slug}.cause`) || tr("notice.cause");
   const help = opts.help || noticeHelp(code);
   const tone = NOTICE_WARN.has(code) ? "warn" : "crit";
   const copy = el("button", { type: "button", class: "button notice-copy", text: tr("notice.copy") });
@@ -645,8 +652,8 @@ export function chronyFailure(status, uiState = {}) {
     return null;
   }
   const code = typeof status.chrony_error?.code === "string" ? status.chrony_error.code : "CHRONY_UNREACHABLE";
-  if (uiState && !uiState.chronyDownAt) uiState.chronyDownAt = Date.now();
-  return { code, status: 0, method: "GET", endpoint: "/api/status", time: uiState?.chronyDownAt || Date.now() };
+  if (uiState && !uiState.chronyDownAt) uiState.chronyDownAt = failureTime();
+  return { code, status: 0, method: "GET", endpoint: "/api/status", time: uiState?.chronyDownAt || failureTime() };
 }
 
 /** Wie loadingOr, nach einem Fehler aber als Meldung (notice) mit Code, „Was tun?“ und Details. */

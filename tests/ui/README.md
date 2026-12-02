@@ -235,5 +235,7 @@ Ausgabe läuft wie im Container durch `logtee.py` (gestempelte Zeilen in `ntp-gu
 speichern, wobei die Anfrage unterwegs den Kopf `X-NTP-GUI` verliert → `403` mit Meldung `CSRF`; Instanzen mit
 `169.254.169.254` → `NETGUARD_BLOCKED`. Je Meldung: Titel und Ursache, „Was tun?“ führt auf einen existierenden
 Eintrag der Hilfe, „Details kopieren“ legt Code, Zeit und Endpunkt ohne IPv4-/IPv6-Muster und Namen in die
-Zwischenablage, „Log dieser Minute“ zeigt den Filter-Chip und die Zeile `[web] Fehler CSRF (HTTP 403) …`. Dazu keine
+Zwischenablage, „Log dieser Minute“ zeigt den Filter-Chip „Um … (± 1 Minute)“ und die neutrale Zeile
+`[web] Antwort CSRF (HTTP 403) …` – auch mit einer Browser-Uhr, die 10 Minuten vor- bzw. nachgeht. Ein abgewiesener
+Speichern-Aufruf zeigt die Meldung `NETWORK` mit der Ursache aus i18n statt des Browsertexts. Dazu keine
 Konsolenfehler, CSP-Verletzungen oder Überbreite. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.

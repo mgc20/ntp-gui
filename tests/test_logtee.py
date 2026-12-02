@@ -119,7 +119,9 @@ class LogteeTest(unittest.TestCase):
         self.assertEqual(logtee.stamp(b"[web] x\n", 1796170000.9), b"@1796170000 [web] x\n")
         self.assertEqual(diagnostics.split_stamp("@1796170000 [web] x"), (1796170000, "[web] x"))
         self.assertEqual(diagnostics.split_stamp("[web] x"), (None, "[web] x"))
-        self.assertEqual(diagnostics.split_stamp("@12 kein Stempel"), (None, "@12 kein Stempel"))
+        self.assertEqual(diagnostics.split_stamp("@abc kein Stempel"), (None, "@abc kein Stempel"))
+        # Uhr nahe 1970 (ohne Echtzeituhr): auch kurze Stempel werden abgenommen.
+        self.assertEqual(diagnostics.split_stamp("@12 [chronyd] x"), (12, "[chronyd] x"))
 
 
 def _functions(*names):
