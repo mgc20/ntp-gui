@@ -1605,7 +1605,7 @@ Ursache und Absender nennt, und der neue Image-Name `ghcr.io/mgc20/ntp-gui`.
 ### Achtung beim Update
 - **Neues Repository und neuer Image-Name:** ntp-gui liegt jetzt unter
   [github.com/mgc20/ntp-gui](https://github.com/mgc20/ntp-gui), das Image unter
-  `ghcr.io/mgc20/ntp-gui`. In deiner Compose-Datei `image: ghcr.io/mgc20/ntp-gui:latest` durch
+  `ghcr.io/mgc20/ntp-gui`. In deiner Compose-Datei den bisherigen Image-Namen durch
   `image: ghcr.io/mgc20/ntp-gui:latest` ersetzen – unter dem alten Namen kommen keine neuen
   Versionen mehr. Der Update-Hinweis von 1.5.0 und älter fragt noch das alte Repository und
   meldet deshalb nichts mehr; ab 1.5.1 fragt er das neue.
@@ -1739,8 +1739,8 @@ Ursache und Absender nennt, und der neue Image-Name `ghcr.io/mgc20/ntp-gui`.
   Dashboard, Hilfe und README verweisen auf die Anleitung. Wer Caddy aus der alten Vorlage
   betreibt, muss nichts ändern.
 - **Versionshinweis in jeder Compose-Vorlage:** Über `image: ghcr.io/mgc20/ntp-gui:latest` steht,
-  wie man die Version festhält (`:1.5` bleibt auf 1.5.x, `:1.5.1` fest) und dass das Image von
-  `ghcr.io/mgc20/ntp-gui` umgezogen ist (dort keine neuen Versionen mehr). In den Vorlagen mit
+  wie man die Version festhält (`:1.5` bleibt auf 1.5.x, `:1.5.1` fest) und dass das Image zum aktuellen Paketnamen
+  umgezogen ist (dort keine neuen Versionen mehr). In den Vorlagen mit
   `build: .` steht dazu, dass der Tag nur fürs geladene Image gilt – `up --build` baut den lokalen
   Stand.
 
