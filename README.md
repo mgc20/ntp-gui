@@ -184,8 +184,8 @@ docker run -d --name ntp-gui \
 ```
 
 Version festhalten statt `:latest`: `:1.5` bleibt auf 1.5.x, `:1.5.1` bleibt fest auf genau
-dieser Version (der Hinweis steht auch in jeder Compose-Vorlage). Das Image ist von
-`ghcr.io/congp20/ntp-gui` nach `ghcr.io/mgc20/ntp-gui` umgezogen; am alten Ort erscheinen
+dieser Version (der Hinweis steht auch in jeder Compose-Vorlage). Das Image ist nach
+`ghcr.io/mgc20/ntp-gui` umgezogen; am alten Ort erscheinen
 keine neuen Versionen mehr.
 
 Beim ersten Öffnen des Dashboards (leeres Datenverzeichnis) erscheint der **Willkommens-Assistent**
