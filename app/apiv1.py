@@ -106,12 +106,30 @@ endpoint("GET", "/status", "/api/status", "read",
          "dieselben Daten wie die Übersicht im Dashboard.",
          ["system", "tracking", "sources", "activity", "serverstats", "clients", "client_count",
           "ptp", "gps", "gps_summary", "nts_server", "services", "chrony_running", "chrony_error", "update",
-          "heartbeat", "config", "ui", "insights"])
+          "heartbeat", "mqtt", "config", "ui", "insights"])
 endpoint("GET", "/history", "/api/history", "read",
          "Verlauf der Messwerte für Diagramme, auf höchstens „points“ Punkte verdichtet.",
          ["samples", "interval"],
-         {"range": "Zeitraum in Sekunden (Standard 3600, 0 = alles)",
-          "points": "Höchstzahl der Punkte, 10–3000 (Standard 600)"})
+         {"range": "Zeitraum in Sekunden (Standard 3600, 0 = alles; bei CSV Standard 7 Tage, höchstens 92 Tage)",
+          "points": "Höchstzahl der Punkte, 10–3000 (Standard 600)",
+          "format": "json (Standard) oder csv: Spalten t (ISO-UTC), offset_s, freq_ppm, error_bound_s, source_kind "
+                    "(Kategorie der gewählten Quelle), gps_fix_pct, ptp_offset_ns – keine Position, keine Satelliten, "
+                    "keine Quellennamen oder Adressen",
+          "step": "nur CSV: Verdichtung in Sekunden, 300, 900, 3600 (Standard), 21600 oder 86400; höchstens 10 000 Zeilen",
+          "von": "nur CSV: erster Tag JJJJ-MM-TT (statt range)", "bis": "nur CSV: letzter Tag JJJJ-MM-TT",
+          "sep": "nur CSV: comma (Standard: Komma, Dezimalpunkt) oder semicolon (Semikolon, Dezimalkomma)"})
+endpoint("GET", "/report", "/api/report", "read",
+         "Wochen- und Monatsbericht (1.15) aus der 5-Minuten-Verdichtung: Anteil synchron, Anteil innerhalb 1 ms und "
+         "10 ms, größter |Offset| und P99 (Obergrenze der 1-2-5-Betragsklasse), Holdover-Zeit und -Abschnitte, "
+         "Neustarts, GPS-Verfügbarkeit, Zahl der Clients (nur Anzahl), je Quelle Verfügbarkeit und Ausfälle (benannt "
+         "nach Kategorie, öffentliche Zeitdienste mit Namen), Zustandsband und Werte je Tag, |Offset| je Stunde und "
+         "Ereignisse (Titel durch den Datenschutzfilter). 5 min zwischengespeichert. Ein Schlüssel mit Recht "
+         "„summary“ bekommt 403.",
+         ["schema_version", "from", "to", "start", "end", "days", "coverage_pct", "synced_pct", "within_1ms_pct",
+          "within_10ms_pct", "max_offset_s", "p99_offset_s", "holdover_s", "holdover_periods", "restarts", "gps_pct",
+          "clients", "sources", "days_detail", "band", "hourly", "events", "estimated"],
+         {"von": "erster Tag JJJJ-MM-TT (Ortszeit des Servers)", "bis": "letzter Tag JJJJ-MM-TT, höchstens 31 Tage "
+          "(ohne beide: die letzten 7 ganzen Tage)"})
 endpoint("GET", "/config", "/api/config", "read",
          "Die erzeugten Konfigurationsdateien (chrony.conf, ptp4l.conf) im Klartext.",
          ["path", "content", "files"])

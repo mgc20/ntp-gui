@@ -182,4 +182,6 @@ bekommst Verlaufskurven in Home Assistant und kannst Zustände kombinieren.
 - **Einheiten:** Alle Zeiten in der API sind Sekunden (`system_time_offset`, `root_delay` …),
   Frequenzen in ppm.
 - **Kein MQTT nötig:** ntp-gui baut keine Verbindung zu Home Assistant auf. Fällt Home
-  Assistant aus, merkt der Zeitserver davon nichts.
+  Assistant aus, merkt der Zeitserver davon nichts. Wer ohnehin einen MQTT-Broker betreibt, kann
+  ntp-gui stattdessen dorthin berichten lassen – mit Home-Assistant-Discovery, ohne API-Schlüssel:
+  [MQTT an den eigenen Broker](mqtt.md).

@@ -62,7 +62,15 @@ from typing import Any
 # selbst eingetragene eigene Instanz, leere Feldliste (FEDERATION_FIELDS), nur der Schlüssel der
 # Gegenstelle im Authorization-Kopf (federation_request). Dazu im selben Takt die Gegenmessung: genau ein
 # NTP-Paket an Port 123 derselben Gegenstelle, nur im eigenen Netz, ohne Nutzdaten (federation_ntp_target).
-PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation")
+# "report" (Wochen-/Monatsbericht und CSV-Export des Verlaufs, 1.15): Der Bericht zum Drucken filtert seine Texte
+# (Ereignistitel) wie das Diagnosepaket; der CSV-Export hat eine feste Spaltenliste (REPORT_CSV_COLUMNS) – nur Zahlen,
+# die Zeit und die Kategorie der gewählten Quelle aus einer festen Wortliste (report_csv).
+# "mqtt" (MQTT an den eigenen Broker, 1.15): feste Feldlisten je Thema – der Zustand genau mit den Feldern des
+# Kurzzustands (MQTT_STATE_FIELDS = summary.FIELDS), Ereignisse nur Art, Stufe, gefilterter Text und Zeit
+# (MQTT_EVENT_FIELDS), Home-Assistant-Discovery nur feste Schlüssel ohne Adressen (MQTT_DISCOVERY_KEYS). Jede
+# Nachricht läuft durch check_no_leaks und backstop (mqtt_payload).
+PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation", "report",
+            "mqtt")
 
 PUBLIC_IP = "<öffentliche-IP>"
 REMOVED = "<entfernt>"
@@ -2698,7 +2706,9 @@ def notify_device_message(message: dict, known_names=(), known: dict | None = No
 # Die einzige Anfrage des Update-Hinweises: fest verdrahtet, ohne Daten der Instanz. Der
 # User-Agent nennt bewusst weder Version noch Kennung – GitHub sieht so nur „irgendein
 # ntp-gui“ und die öffentliche IP-Adresse (die lässt sich technisch nicht verbergen).
-UPDATE_CHECK_URL = "https://api.github.com/repos/mgc20/ntp-gui/releases/latest"
+# 1.15: die Liste der letzten 20 Releases statt nur des neuesten – weiterhin eine Anfrage, derselbe
+# Host; der einzige Abfrageparameter ist fest (per_page=20) und trägt nichts über die Instanz.
+UPDATE_CHECK_URL = "https://api.github.com/repos/mgc20/ntp-gui/releases?per_page=20"
 UPDATE_CHECK_HEADERS: dict[str, str] = {
     "User-Agent": "ntp-gui",
     "Accept": "application/vnd.github+json",
@@ -2725,7 +2735,7 @@ def update_check_request(url: str = UPDATE_CHECK_URL, headers: dict | None = Non
     Wer später eine Version, eine Instanz-ID, einen Hostnamen, einen Ortsnamen oder einen
     anderen Host ergänzt, bekommt hier UpdateCheckRejected statt einer Anfrage: Kopfzeilen
     müssen exakt UPDATE_CHECK_HEADERS sein (Namen und Werte), nur die eine URL, keine
-    Abfrageparameter. Zweite Schicht: check_no_leaks und backstop über die fertige Anfrage."""
+    weiteren Abfrageparameter als das feste per_page=20. Zweite Schicht: check_no_leaks und backstop über die fertige Anfrage."""
     headers = dict(UPDATE_CHECK_HEADERS if headers is None else headers)
     if url != UPDATE_CHECK_URL:
         raise UpdateCheckRejected("Update-Hinweis: nur die feste GitHub-Adresse ist erlaubt")
@@ -2874,3 +2884,244 @@ def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str
     if netguard.blocked_always(netguard.unwrap(ip)) or not netguard.local_address(ip):
         raise FederationRejected("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich oder gesperrt")
     return str(ip), port
+
+
+# --- MQTT an den eigenen Broker (Zweck "mqtt", 1.15) --------------------------------------------------------------
+# ntp-gui schickt an den Broker, den der Admin selbst einträgt – nur senden, nichts abonnieren. Drei Arten von
+# Nachrichten, jede mit fester Feldliste; was nicht darauf steht, wird abgelehnt statt still entfernt.
+MQTT_STATE_FIELDS: tuple = ("schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s",
+                            "reference", "gps_fix", "holdover", "version", "generated", "title")
+MQTT_EVENT_FIELDS: tuple = ("kind", "level", "text", "time")
+MQTT_AVAILABILITY = ("online", "offline")
+MQTT_DISCOVERY_KEYS = frozenset({
+    "name", "unique_id", "object_id", "state_topic", "value_template", "unit_of_measurement", "device_class",
+    "state_class", "icon", "availability_topic", "payload_available", "payload_not_available", "payload_on",
+    "payload_off", "entity_category", "suggested_display_precision", "device"})
+MQTT_DISCOVERY_DEVICE_KEYS = frozenset({"identifiers", "name", "manufacturer", "model", "sw_version"})
+MQTT_MAX_PAYLOAD = 4096
+_MQTT_COARSE = ("offset_s", "error_bound_s")
+_MQTT_ID_RE = re.compile(r"^ntp_gui(?:_[A-Za-z0-9_]{1,48})?_[a-z_]{4,16}$")
+
+
+class MqttRejected(ValueError):
+    """MQTT: die Nachricht entspricht nicht der festen Form (privacy False) oder die Schlussprüfung hat etwas
+    gefunden (privacy True) – dann geht sie nicht hinaus."""
+
+    def __init__(self, message: str, findings: list | None = None, privacy: bool = False) -> None:
+        super().__init__(message)
+        self.findings = findings or []
+        self.privacy = privacy
+
+
+def _mqtt_scalar(value: Any) -> bool:
+    if value is None or isinstance(value, (bool, str)):
+        return True
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def mqtt_payload(obj: Any, fixed: tuple = ()) -> bytes:
+    """Nachricht → kompaktes JSON (UTF-8). Beide Schlussprüfungen laufen auf dem Objekt und auf den fertigen
+    Bytes; ein Fund oder mehr als MQTT_MAX_PAYLOAD Byte → MqttRejected. fixed: Schlüssel, deren Wert der
+    Aufrufer schon in einer festen Form geprüft hat (Kennungen der Discovery) – sie fehlen nur in check_no_leaks,
+    die unabhängige Prüfung der Bytes (backstop) sieht alles."""
+    try:
+        text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError):
+        raise MqttRejected("MQTT: Nachricht lässt sich nicht als JSON schreiben") from None
+    data = text.encode("utf-8")
+    if len(data) > MQTT_MAX_PAYLOAD:
+        raise MqttRejected("MQTT: Nachricht zu groß")
+    probe = {k: v for k, v in obj.items() if k not in fixed} if fixed and isinstance(obj, dict) else obj
+    findings = check_no_leaks(probe) or check_no_leaks(json.dumps(probe, ensure_ascii=False, separators=(",", ":")))
+    if not findings:
+        findings = backstop({"mqtt": data}) or backstop_compact_json({"mqtt": data})
+    if findings:
+        raise MqttRejected("MQTT: Filter hat die Nachricht zurückgehalten", findings, privacy=True)
+    return data
+
+
+def mqtt_state(state: dict) -> bytes:
+    """Zustand für <präfix>/state: nur Felder aus MQTT_STATE_FIELDS, nur einfache Werte. Große Abweichungen
+    (ab 1 s) mit zwei Nachkommastellen – so liest kein Filter zwei Zahlen als Koordinatenpaar."""
+    if not isinstance(state, dict) or not set(state) <= set(MQTT_STATE_FIELDS):
+        raise MqttRejected("MQTT: Zustand mit Feldern außerhalb der festen Liste")
+    out = {}
+    for key in MQTT_STATE_FIELDS:
+        if key not in state:
+            continue
+        value = state[key]
+        if not _mqtt_scalar(value):
+            raise MqttRejected(f"MQTT: Feld {key} ist kein einfacher Wert")
+        if key in _MQTT_COARSE and isinstance(value, float) and abs(value) >= 1:
+            value = round(value, 2)
+        out[key] = value
+    return mqtt_payload(out)
+
+
+def mqtt_event(event: dict, known_names=(), known: dict | None = None) -> bytes:
+    """Ereignis für <präfix>/event: Art, Stufe, Text (Titel nach dem Filter für Benachrichtigungen) und Zeit
+    (ganze Sekunden). Keine Ereignisdaten, keine Geräteadressen oder -namen."""
+    if not isinstance(event, dict):
+        raise MqttRejected("MQTT: Ereignis ungültig")
+    draft = {"title": str(event.get("title") or ""), "level": event.get("level"), "kind": event.get("kind")}
+    try:
+        clean = notify_message(draft, known_names, known)
+    except NotifyLeak as exc:
+        raise MqttRejected("MQTT: Filter hat das Ereignis zurückgehalten", exc.findings, privacy=True) from None
+    when = event.get("t", event.get("time"))
+    when = int(when) if isinstance(when, (int, float)) and not isinstance(when, bool) and math.isfinite(when) \
+        else None
+    out = {"kind": clean.get("kind", "other"), "level": clean.get("level", "info"), "text": clean.get("title", ""),
+           "time": when}
+    return mqtt_payload({key: out[key] for key in MQTT_EVENT_FIELDS})
+
+
+def mqtt_discovery(config: dict) -> bytes:
+    """Home-Assistant-Discovery: nur Schlüssel aus MQTT_DISCOVERY_KEYS (Gerät: MQTT_DISCOVERY_DEVICE_KEYS), nur
+    Text, Zahlen und Wahrheitswerte – keine Adressen, keine Namen außer den festen."""
+    if not isinstance(config, dict) or not set(config) <= MQTT_DISCOVERY_KEYS:
+        raise MqttRejected("MQTT: Discovery mit Feldern außerhalb der festen Liste")
+    device = config.get("device")
+    if device is not None:
+        if not isinstance(device, dict) or not set(device) <= MQTT_DISCOVERY_DEVICE_KEYS:
+            raise MqttRejected("MQTT: Discovery-Gerät mit Feldern außerhalb der festen Liste")
+        for key, value in device.items():
+            values = value if key == "identifiers" and isinstance(value, list) else [value]
+            if not all(isinstance(v, str) for v in values):
+                raise MqttRejected(f"MQTT: Discovery-Gerät, Feld {key} ungültig")
+    for key, value in config.items():
+        if key != "device" and not _mqtt_scalar(value):
+            raise MqttRejected(f"MQTT: Discovery, Feld {key} ungültig")
+    # Kennungen der Sensoren: feste Form „ntp_gui[_<präfix>]_<feld>“ – gebaut aus dem Themenpräfix (A–Z, a–z, 0–9,
+    # _) und dem Namen eines Felds des Kurzzustands, nie aus einer Hardware-Kennung.
+    fixed = tuple(key for key in ("unique_id", "object_id") if key in config)
+    for key in fixed:
+        value = config[key]
+        if not isinstance(value, str) or not _MQTT_ID_RE.match(value) \
+                or not any(value.endswith("_" + field) for field in MQTT_STATE_FIELDS):
+            raise MqttRejected(f"MQTT: Discovery, Feld {key} hat nicht die feste Form")
+    return mqtt_payload(config, fixed)
+
+
+# --- Bericht und CSV-Export (Zweck "report", 1.15) -----------------------------------------------------------
+# Der Verlauf als CSV für Tabellenkalkulationen: feste Spalten, keine Position, keine Satellitenzahl, kein HDOP,
+# keine Quellennamen oder Adressen, keine Client-Angaben. Die Quelle steht nur als Kategorie aus einer festen
+# Wortliste da. Zahlen mit vielen Nachkommastellen (Offset, Fehlerschranke) in Exponentenschreibweise – derselbe
+# Wert für jede Tabellenkalkulation, aber nie in der Form, die die Koordinatenerkennung als Grad liest; die
+# Frequenz mit drei Nachkommastellen (1 ppb), PTP-Offset und GPS-Anteil als ganze Zahlen.
+REPORT_CSV_COLUMNS: tuple = ("t", "offset_s", "freq_ppm", "error_bound_s", "source_kind", "gps_fix_pct",
+                             "ptp_offset_ns")
+REPORT_SOURCE_KINDS = ("GPS", "PPS", "PTP", "DCF77", "REFCLOCK", "NTP", "LOCAL", "HOLDOVER", "")
+REPORT_SEPARATORS = {"comma": (",", "."), "semicolon": (";", ",")}
+_REPORT_EXP = ("offset_s", "error_bound_s")
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+class ReportRejected(ValueError):
+    """CSV-Export: eine Zeile entspricht nicht der festen Form (privacy False), oder die Schlussprüfung hat etwas
+    gefunden (privacy True)."""
+
+    def __init__(self, message: str, findings: list | None = None, privacy: bool = False) -> None:
+        super().__init__(message)
+        self.findings = findings or []
+        self.privacy = privacy
+
+
+# Größter Betrag, den eine Zahlenspalte zeigt; was darüber liegt (etwa der PTP-Offset beim Einrasten auf eine noch
+# nicht gestellte PHC), bleibt eine leere Zelle statt den Export zu verwerfen. gps_fix_pct gilt nur von 0 bis 100.
+# Der PTP-Offset bleibt unter 12 Ziffern: zwölf Ziffern am Stück liest der Datenschutzfilter als Kennung.
+REPORT_LIMITS = {"ptp_offset_ns": 99_999_999_999.0, "freq_ppm": 999_999.0}
+
+
+def csv_text_cell(value: Any) -> str:
+    """Textzelle gegen Formel-Injektion: beginnt sie mit = + - @, Tab oder Wagenrücklauf, kommt ein ' davor – so
+    liest eine Tabellenkalkulation sie als Text, nie als Formel."""
+    text = "" if value is None else str(value)
+    return "'" + text if text.startswith(_FORMULA_START) else text
+
+
+def _report_number(value: Any, column: str, decimal: str) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ReportRejected(f"CSV-Export: Spalte {column} ist keine Zahl")
+    if column in REPORT_LIMITS and abs(value) > REPORT_LIMITS[column]:
+        return ""
+    if column == "gps_fix_pct" and not 0 <= value <= 100:
+        return ""
+    if column in _REPORT_EXP:
+        text = f"{float(value):.6e}"
+    elif column == "freq_ppm":
+        text = f"{float(value):.3f}"
+    else:   # gps_fix_pct, ptp_offset_ns: ganze Zahlen
+        text = str(int(round(value)))
+    return text.replace(".", decimal) if decimal != "." else text
+
+
+def _report_time(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ReportRejected("CSV-Export: Zeit fehlt")
+    import time as _time
+    return _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(int(value)))
+
+
+def report_csv(rows: list, sep: str = "comma") -> str:
+    """Zeilen des Verlaufs → CSV-Text mit Kopfzeile REPORT_CSV_COLUMNS. sep „comma“: Komma und Dezimalpunkt,
+    „semicolon“: Semikolon und Dezimalkomma (deutsche Tabellenkalkulationen). Jede Zeile ist ein dict mit höchstens
+    den Spalten aus REPORT_CSV_COLUMNS; ein anderes Feld, eine fremde Kategorie oder ein Fund der beiden
+    Schlussprüfungen (check_no_leaks, backstop) bricht den Export ab (ReportRejected)."""
+    import csv
+    import io
+    if sep not in REPORT_SEPARATORS:
+        raise ReportRejected("CSV-Export: Trennzeichen comma oder semicolon")
+    delimiter, decimal = REPORT_SEPARATORS[sep]
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
+    writer.writerow(REPORT_CSV_COLUMNS)
+    for row in rows:
+        if not isinstance(row, dict) or not set(row) <= set(REPORT_CSV_COLUMNS):
+            raise ReportRejected("CSV-Export: Zeile mit Feldern außerhalb der festen Spaltenliste")
+        kind = row.get("source_kind") or ""
+        if kind not in REPORT_SOURCE_KINDS:
+            raise ReportRejected("CSV-Export: unbekannte Kategorie der Quelle")
+        cells = []
+        for column in REPORT_CSV_COLUMNS:
+            if column == "t":
+                cells.append(_report_time(row.get("t")))
+            elif column == "source_kind":
+                cells.append(csv_text_cell(kind))
+            else:
+                cells.append(_report_number(row.get(column), column, decimal))
+        writer.writerow(cells)
+    text = buffer.getvalue()
+    lines = text.split("\r\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    # Jede Datenzeile hat genau die feste Form (Zeit, Zahlen in ihrer Schreibweise, Kategorie aus der Wortliste) –
+    # so kann nichts anderes in der Datei stehen. Die beiden Schlussprüfungen laufen über die Kopfzeile und eine
+    # gleichmäßige Auswahl von Zeilen (sie kosten je Zeile rund eine Millisekunde, 10 000 Zeilen wären auf einem Pi
+    # eine halbe Minute); was sie in einer Zeile dieser Form finden könnten, hängt nur von der Form ab.
+    pattern = _report_line_re(delimiter, decimal)
+    for number, line in enumerate(lines[1:], 2):
+        if not pattern.fullmatch(line):
+            raise ReportRejected(f"CSV-Export: Zeile {number} entspricht nicht der festen Form",
+                                 [{"kind": "form", "path": f"Zeile {number}", "text": line[:80]}])
+    step = max(1, (len(lines) - 1) // REPORT_CHECK_LINES)
+    probe = "\n".join([lines[0]] + lines[1::step] + lines[-1:])
+    findings = check_no_leaks(probe)
+    if not findings:
+        findings = backstop({"verlauf.csv": probe.encode("utf-8")})
+    if findings:
+        raise ReportRejected("CSV-Export: die Schlussprüfung hat etwas gefunden", findings, privacy=True)
+    return text
+
+
+REPORT_CHECK_LINES = 400
+
+
+def _report_line_re(delimiter: str, decimal: str) -> "re.Pattern":
+    d, c = re.escape(delimiter), re.escape(decimal)
+    exp = rf"(?:-?\d{c}\d{{6}}e[-+]\d{{2,3}})?"
+    kinds = "|".join(re.escape(k) for k in REPORT_SOURCE_KINDS if k)
+    return re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}Z{d}{exp}{d}(?:-?\d{{1,6}}{c}\d{{3}})?{d}{exp}{d}"
+                      rf"(?:{kinds})?{d}(?:\d{{1,3}})?{d}(?:-?\d{{1,11}})?")

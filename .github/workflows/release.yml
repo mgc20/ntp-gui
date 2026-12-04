@@ -332,7 +332,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # „### Achtung beim Update“ aus dem CHANGELOG zuerst, je Punkt eine Zeile mit „Achtung:“ – genau diese
+          # Zeilen liest der Update-Hinweis (app/updatecheck.py) im Release-Text, auch für übersprungene Versionen.
+          python3 .github/scripts/release_achtung.py "$VERSION" > release-achtung.md
           {
+            cat release-achtung.md
             echo "## Container-Image"
             echo
             echo "Für linux/amd64 und linux/arm64 (Raspberry Pi):"

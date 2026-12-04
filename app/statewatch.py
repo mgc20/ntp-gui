@@ -20,7 +20,11 @@ alles andere durch den Datenschutzfilter (egress).
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import ipaddress
+import re
+import secrets
 import threading
 import time
 from collections import deque
@@ -80,6 +84,60 @@ GPS_MATTERS_LOST = 600.0   # wird das GPS gebraucht: Warnung nach 10 min ohne Fi
 GPS_GAP_MAX = 300.0     # größere Lücken zwischen Messpunkten zählen nicht als Zeit ohne Fix
 
 
+# PTP (1.15): Zustände von ptp4l – nur, wenn PTP eingeschaltet ist.
+#   * Port synchron ↔ nicht synchron: bestätigt (CONFIRM Messpunkte) und PTP_HOLD Sekunden unverändert.
+#   * Wechsel des Grandmasters (info); soll dieser Server Grandmaster sein und ein fremder gewinnt: warn
+#     mit clockClass und priority1 des fremden. Die Clock-ID wird aus der MAC gebildet – in Titel und Daten
+#     steht nur eine kurze, mit einem lokalen Schlüssel gebildete Kennung (gm_label), nie die ID selbst.
+#   * |Offset zum Master| über ptp_alarm_ns (Standard aus) für mindestens PTP_OFFSET_HOLD Sekunden.
+# Während ptp4l anläuft (restartctl.starting) wird nichts bewertet. Flattert der Port (PTP_FLAP_ENTER schnelle
+# Wechsel in PTP_FLAP_WINDOW), gibt es EIN Ereignis „flattert“ statt vieler Paare; nach PTP_FLAP_CALM ohne
+# Wechsel endet die Episode mit einem Abschlussereignis.
+PTP_HOLD = 30.0
+PTP_OFFSET_HOLD = 60.0
+PTP_FLAP_WINDOW = 600.0
+PTP_FLAP_ENTER = 4
+PTP_FLAP_CALM = 600.0
+PTP_SYNC_STATES = ("SLAVE", "MASTER", "GRAND_MASTER")
+_PORT_STATE_RE = re.compile(r"[A-Z_]{1,20}")
+_CLOCK_ID_RE = re.compile(r"[0-9A-Fa-f]{6}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{6}|(?:[0-9A-Fa-f]{2}[:-]){7}[0-9A-Fa-f]{2}")
+_LOCAL_KEY = secrets.token_bytes(32)
+
+
+def gm_label(ident: str, key: bytes | None = None) -> str:
+    """Kurze Kennung einer PTP-Uhr (6 Hex-Zeichen, HMAC mit lokalem Schlüssel): gleiche Uhr → gleiche
+    Kennung, aber weder die Clock-ID noch die MAC lassen sich daraus ablesen oder nachrechnen."""
+    norm = re.sub(r"[^0-9a-f]", "", str(ident).lower())
+    return hmac.new(key or _LOCAL_KEY, norm.encode("ascii"), hashlib.sha256).hexdigest()[:6]
+
+
+def _clock_id(value: Any) -> str | None:
+    """Clock-ID aus ptp4l (aabbcc.fffe.ddeeff, ohne Port) – sonst None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().split("-")[0] if "." in value else value.strip()
+    return text.lower() if _CLOCK_ID_RE.fullmatch(text) else None
+
+
+def _int_or_none(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return None
+    return int(value)
+
+
+def fmt_ns(value: float) -> str:
+    """Nanosekunden lesbar: 850 ns, 12,5 µs, 3,2 ms (deutsches Komma)."""
+    size = abs(value)
+    if size < 10_000:
+        return f"{int(round(value))} ns"
+    if size < 10_000_000:
+        return f"{value / 1000:.1f} µs".replace(".", ",")
+    return f"{value / 1e6:.1f} ms".replace(".", ",")
+
+
+gm_label_default = gm_label
+
+
 def _fmt_span(seconds: float) -> str:
     seconds = max(0, int(round(seconds)))
     if seconds < 3600:
@@ -111,6 +169,15 @@ class _Tracker:
         else:
             self._candidate, self._count, self._since = value, 1, self._clock()
         return self._count >= self.confirm and self._clock() - self._since >= self.hold
+
+    def forget_candidate(self) -> None:
+        """Begonnene Zählung verwerfen (z. B. Anlauf eines Dienstes) – der bestätigte Zustand bleibt."""
+        self._candidate, self._count = None, 0
+
+    def set_state(self, value: Any) -> None:
+        """Zustand als bestätigt übernehmen, ohne Wechsel zu melden."""
+        self.state, self.known = value, True
+        self.forget_candidate()
 
     def update(self, value: Any) -> tuple[bool, Any]:
         """Gibt (Wechsel bestätigt, alter Zustand) zurück."""
@@ -189,7 +256,8 @@ class StateWatcher:
                  flap_calm: float | None = None, wall: Callable[[], float] = time.time,
                  unstet_lost: float | None = None, weak_reception: Callable[[], bool] | None = None,
                  summary_interval: float | None = None, long_lost: float | None = None,
-                 weak_memory: float | None = None) -> None:
+                 weak_memory: float | None = None, ptp_hold: float | None = None,
+                 gm_label: Callable[[str], str] | None = None) -> None:
         self._emit = emit
         self._confirm = confirm
         self._lock = threading.Lock()
@@ -214,6 +282,11 @@ class StateWatcher:
         self._clients: dict[str, dict] = {}
         self._clients_threshold: float | None = None
         self._client_notified: deque = deque()  # Zeitpunkte gemeldeter Client-Alarme (letzte Stunde)
+        self._ptp_hold = PTP_HOLD if ptp_hold is None else ptp_hold
+        self._gm_label = gm_label or gm_label_default
+        self._gm_changes = 0       # bestätigte Grandmaster-Wechsel seit dem Start (ntpgui_ptp_gm_changes_total)
+        self._ptp_active = False
+        self._ptp_reset()
 
     def _fix_tracker(self) -> _Tracker:
         return _Tracker(self._confirm, self._fix_hold, self._clock)
@@ -495,6 +568,223 @@ class StateWatcher:
                     "unstet_since": self._unstet_since_wall, "unstet_changes": self._unstet_changes,
                     "fix": self._fix_fast.state if self._fix_fast.known else None,
                     "weak": self._weak(now), "last_fix_s": None if last_fix is None else round(last_fix)}
+
+    # --- PTP (1.15) ------------------------------------------------------------
+    def _ptp_reset(self) -> None:
+        self._ptp_port = _Tracker(self._confirm, self._ptp_hold, self._clock)
+        self._ptp_fast = _Tracker(self._confirm, 0.0, self._clock)
+        self._ptp_gm = _Tracker(self._confirm, self._ptp_hold, self._clock)
+        self._ptp_flaps: deque = deque()
+        self._ptp_unstet = False
+        self._ptp_unstet_changes = 0
+        self._ptp_port_alarm = False      # „nicht synchron“ bzw. „flattert“ ist offen
+        self._ptp_gm_alarm = False        # fremder Grandmaster, obwohl dieser Server Grandmaster sein soll
+        self._ptp_over_since: float | None = None
+        self._ptp_under = 0
+        self._ptp_offset_alarm = False
+
+    def ptp(self, status: Any, alarm_ns: Any = 0, expect_gm: bool = False, starting: bool = False) -> None:
+        """Ein PTP-Messpunkt (ptp.status()). status None oder PTP aus: keine Spur, keine Ereignisse – offene
+        Alarme werden still geschlossen. starting: ptp4l läuft gerade an (restartctl.starting) – nichts bewerten."""
+        with self._lock:
+            if not isinstance(status, dict) or not status.get("enabled"):
+                if self._ptp_active:
+                    self._ptp_close_all("PTP ausgeschaltet")
+                    self._ptp_reset()
+                    self._ptp_active = False
+                return
+            self._ptp_active = True
+            try:
+                threshold = float(alarm_ns or 0)
+            except (TypeError, ValueError):
+                threshold = 0.0
+            if threshold <= 0 and self._ptp_offset_alarm:
+                self._ptp_offset_alarm = False
+                self._send("ptp", "info", "Alarm für den PTP-Offset beendet – Schwelle ausgeschaltet",
+                           {"subject": "offset", "resolves": True, "notify": False})
+            if threshold <= 0:
+                self._ptp_over_since, self._ptp_under = None, 0
+            if not expect_gm and self._ptp_gm_alarm:
+                # Rolle nicht mehr „master“: Die Warnung „fremder Grandmaster“ gilt nicht mehr.
+                self._ptp_gm_close_quietly("Rolle ist nicht mehr Grandmaster")
+            if starting or not status.get("running"):
+                # Anlauf (oder ptp4l antwortet nicht – das melden die Dienste): Zählungen verwerfen, Zustand behalten.
+                for tracker in (self._ptp_port, self._ptp_fast, self._ptp_gm):
+                    tracker.forget_candidate()
+                self._ptp_over_since, self._ptp_under = None, 0
+                return
+            now = self._clock()
+            self._ptp_port_update(status, now)
+            self._ptp_gm_update(status, bool(expect_gm))
+            if threshold > 0:
+                self._ptp_offset_update(status, threshold, now)
+
+    def _ptp_close_all(self, why: str) -> None:
+        for flag, subject in (("_ptp_port_alarm", "port"), ("_ptp_gm_alarm", "gm"), ("_ptp_offset_alarm", "offset")):
+            if getattr(self, flag):
+                self._send("ptp", "info", f"PTP-Alarm beendet – {why}",
+                           {"subject": subject, "resolves": True, "notify": False, "reason": why})
+
+    def _ptp_port_update(self, status: dict, now: float) -> None:
+        raw = status.get("portState")
+        port = raw if isinstance(raw, str) and _PORT_STATE_RE.fullmatch(raw) else "unbekannt"
+        sync = port in PTP_SYNC_STATES
+        data = {"subject": "port", "port_state": port}
+        changed, _old = self._ptp_fast.update(sync)
+        if changed:
+            self._ptp_flaps.append(now)
+            if self._ptp_unstet:
+                self._ptp_unstet_changes += 1
+        while self._ptp_flaps and now - self._ptp_flaps[0] > PTP_FLAP_WINDOW:
+            self._ptp_flaps.popleft()
+        if not self._ptp_unstet and len(self._ptp_flaps) >= PTP_FLAP_ENTER:
+            self._ptp_unstet = True
+            self._ptp_unstet_changes = len(self._ptp_flaps)
+            minutes = max(1, round(PTP_FLAP_WINDOW / 60))
+            self._ptp_port_alarm = True
+            self._send("ptp", "warn", f"PTP-Port flattert: {len(self._ptp_flaps)} Wechsel zwischen synchron und "
+                                      f"nicht synchron in {minutes} min (jetzt {port})",
+                       dict(data, state="unstet", changes=len(self._ptp_flaps), window_s=PTP_FLAP_WINDOW))
+        if self._ptp_unstet:
+            last = self._ptp_flaps[-1] if self._ptp_flaps else None
+            if last is not None and now - last < PTP_FLAP_CALM:
+                return
+            # Ruhig: Episode beenden, der aktuelle Zustand gilt als bestätigt.
+            count = self._ptp_unstet_changes
+            self._ptp_unstet, self._ptp_unstet_changes = False, 0
+            self._ptp_flaps.clear()
+            self._ptp_port.set_state(sync)
+            if sync:
+                self._ptp_port_alarm = False
+                self._send("ptp", "info", f"PTP-Port wieder stetig und synchron ({port}, vorher {count} Wechsel)",
+                           dict(data, state="stetig", changes=count))
+            else:
+                self._send("ptp", "warn", f"PTP nicht synchron (Port {port}) – nach {count} Wechseln",
+                           dict(data, state="stetig", changes=count))
+            return
+        first = not self._ptp_port.known
+        changed, _old = self._ptp_port.update(sync)
+        if first and self._ptp_port.known and not self._ptp_port.state:
+            self._ptp_port_alarm = True
+            self._send("ptp", "warn", f"PTP nicht synchron (Port {port})", data)
+            return
+        if not changed:
+            return
+        if sync:
+            if self._ptp_port_alarm:
+                self._ptp_port_alarm = False
+                self._send("ptp", "info", f"PTP wieder synchron (Port {port})", data)
+        else:
+            self._ptp_port_alarm = True
+            self._send("ptp", "warn", f"PTP nicht mehr synchron (Port {port})", data)
+
+    def _ptp_gm_update(self, status: dict, expect_gm: bool) -> None:
+        """Grandmaster-Spur. Wechsel sind Infos; die Warnung „fremder Grandmaster“ folgt dem Zustand (dieser
+        Server soll Grandmaster sein, der bestätigte Grandmaster ist ein anderer) – nicht nur einem Wechsel:
+        Wird die Rolle bei schon gewinnendem fremdem Grandmaster auf „master“ gestellt, warnt sie ebenso."""
+        gm = _clock_id(status.get("grandmasterIdentity")) or _clock_id(status.get("gmIdentity"))
+        if gm is None:
+            return
+        own = _clock_id(status.get("clockIdentity"))
+        first = not self._ptp_gm.known
+        changed, old = self._ptp_gm.update(gm)
+        if not self._ptp_gm.known:
+            return
+        current = self._ptp_gm.state
+        foreign = expect_gm and own is not None and current != own
+        if changed and not first:
+            self._gm_changes += 1
+            label = self._label(current)
+            before = self._label(old) if isinstance(old, str) else "?"
+            if foreign:
+                self._ptp_gm_warn(status, current, before)
+            elif expect_gm and current == own:
+                if self._ptp_gm_alarm:
+                    self._ptp_gm_alarm = False
+                    self._send("ptp", "info", "Dieser Server ist wieder PTP-Grandmaster",
+                               {"subject": "gm", "gm": label, "from": before})
+                else:
+                    self._send("ptp", "info", f"PTP-Grandmaster gewechselt: {before} → dieser Server",
+                               {"subject": "gm", "gm": label, "from": before, "resolves": False})
+            else:
+                self._send("ptp", "info", f"PTP-Grandmaster gewechselt: {before} → {label}",
+                           {"subject": "gm", "gm": label, "from": before, "resolves": False,
+                            **self._gm_quality(status)})
+            return
+        if foreign and not self._ptp_gm_alarm:
+            self._ptp_gm_warn(status, current)
+        elif self._ptp_gm_alarm and expect_gm and own is not None and current == own:
+            # Ohne gemeldeten Wechsel wieder beim eigenen Grandmaster (z. B. eigene Kennung geändert).
+            self._ptp_gm_alarm = False
+            self._send("ptp", "info", "Dieser Server ist wieder PTP-Grandmaster",
+                       {"subject": "gm", "gm": self._label(current)})
+
+    def _ptp_gm_close_quietly(self, why: str) -> None:
+        self._ptp_gm_alarm = False
+        self._send("ptp", "info", f"PTP-Alarm beendet – {why}",
+                   {"subject": "gm", "resolves": True, "notify": False, "reason": why})
+
+    def _ptp_gm_warn(self, status: dict, gm: str, before: str | None = None) -> None:
+        quality = self._gm_quality(status)
+        parts = [f"{key} {quality[key]}" for key in ("clockClass", "priority1") if key in quality]
+        detail = f" ({', '.join(parts)})" if parts else ""
+        self._ptp_gm_alarm = True
+        data = {"subject": "gm", "gm": self._label(gm), **quality}
+        if before:
+            data["from"] = before
+        self._send("ptp", "warn", f"Fremder PTP-Grandmaster {self._label(gm)} hat übernommen{detail} – "
+                                  "dieser Server soll Grandmaster sein", data)
+
+    @staticmethod
+    def _gm_quality(status: dict) -> dict:
+        out = {}
+        clock_class = _int_or_none(status.get("gm.ClockClass"))
+        priority1 = _int_or_none(status.get("grandmasterPriority1"))
+        if clock_class is not None and 0 <= clock_class <= 255:
+            out["clockClass"] = clock_class
+        if priority1 is not None and 0 <= priority1 <= 255:
+            out["priority1"] = priority1
+        return out
+
+    def _label(self, ident: str) -> str:
+        try:
+            text = str(self._gm_label(ident))
+        except Exception:  # Kennung ist nie kritisch – dann eben ohne Wiedererkennung
+            text = ""
+        text = re.sub(r"[^0-9a-f]", "", text.lower())[:6]
+        return f"GM-{text}" if text else "GM"
+
+    def _ptp_offset_update(self, status: dict, threshold: float, now: float) -> None:
+        value = status.get("offset_ns")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            self._ptp_over_since, self._ptp_under = None, 0
+            if self._ptp_offset_alarm and status.get("is_grandmaster"):
+                self._ptp_offset_alarm = False
+                self._send("ptp", "info", "Alarm für den PTP-Offset beendet – dieser Server ist jetzt Grandmaster",
+                           {"subject": "offset", "resolves": True, "notify": False})
+            return
+        data = {"subject": "offset", "offset_ns": int(value), "threshold_ns": int(threshold)}
+        if abs(value) > threshold:
+            self._ptp_under = 0
+            if self._ptp_over_since is None:
+                self._ptp_over_since = now
+            if not self._ptp_offset_alarm and now - self._ptp_over_since >= PTP_OFFSET_HOLD:
+                self._ptp_offset_alarm = True
+                held = _fmt_span(now - self._ptp_over_since)
+                self._send("ptp", "warn", f"PTP-Offset {fmt_ns(value)} über der Schwelle {fmt_ns(threshold)} "
+                                          f"(seit {held})", data)
+            return
+        self._ptp_over_since = None
+        if self._ptp_offset_alarm:
+            self._ptp_under += 1
+            if self._ptp_under >= self._confirm:
+                self._ptp_offset_alarm, self._ptp_under = False, 0
+                self._send("ptp", "info", f"PTP-Offset wieder im Rahmen ({fmt_ns(value)})", data)
+
+    def ptp_metrics(self) -> dict:
+        """Für /metrics: Zahl der Grandmaster-Wechsel seit dem Start (nur Zahlen)."""
+        with self._lock:
+            return {"active": self._ptp_active, "gm_changes": self._gm_changes}
 
     # --- Hardware-Bericht ----------------------------------------------------
     def hardware(self, report: Any) -> None:

@@ -77,6 +77,7 @@ import events
 import gps
 import hardware
 import heartbeat
+import mqtt
 import history as historymod
 import insights
 import instance
@@ -88,6 +89,7 @@ import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
 import providers
 import ptp
+import report
 import settings
 import sourcereport
 import confgen
@@ -107,7 +109,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.14.0")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.15.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
@@ -290,9 +292,10 @@ apiv1.endpoint("GET", "/clients/pass", "/api/clients/pass", "read",
 apiv1.endpoint("GET", "/notify", "/api/notify", "admin",
                "Benachrichtigungen: Kanäle mit Filtern und Zustellstand. Tokens nur als „gesetzt“ "
                "(secret_set), nie im Klartext; Adressen mit Pfad/Abfrage nur gekürzt (url_hidden). heartbeat: "
-               "Zustand des Zeitwächter-Pings (Adresse nur gekürzt).", ["channels", "types", "levels", "kinds",
+               "Zustand des Zeitwächter-Pings (Adresse nur gekürzt). mqtt: Zustand der MQTT-Anbindung (Broker ohne "
+               "Zugangsdaten, Passwort nur password_set).", ["channels", "types", "levels", "kinds",
                                                                        "defaults", "limits", "dashboard_url",
-                                                                       "running", "heartbeat"])
+                                                                       "running", "heartbeat", "mqtt"])
 apiv1.endpoint("GET", "/notify/status", "/api/notify/status", "read",
                "Zustellstand je Benachrichtigungskanal (Kennung, Art, zuletzt gesendet, letzter Fehler) – "
                "ohne Namen, Adressen und Tokens.", ["channels", "running"])
@@ -311,6 +314,11 @@ apiv1.endpoint("POST", "/notify/heartbeat/test", "/api/notify/heartbeat/test", "
                "2 min Haltezeit), höchstens alle 10 s. ok nur, wenn etwas angekommen ist; note, wenn bei "
                "„nur Lebenszeichen“ nichts gesendet wurde; 409, solange gerade ein Ping läuft. Body: {}.",
                ["ok", "error", "note", "heartbeat"])
+apiv1.endpoint("POST", "/mqtt/test", "/api/mqtt/test", "admin",
+               "MQTT: Verbindung zum eingetragenen Broker testen (CONNECT, CONNACK, DISCONNECT – sendet nichts, "
+               "ohne Last Will), höchstens alle 10 s. error ist ein fester Code (config, dns, blocked, connect, "
+               "timeout, tls, tls_cert, ca, auth, refused, protocol, too_large, closed). Body: {}.",
+               ["ok", "error", "message", "mqtt"])
 apiv1.endpoint("GET", "/peers", "/api/peers", "read",
                "Eigene Instanzen im Verbund (opt-in): eingetragene andere eigene ntp-gui-Instanzen mit Name, "
                "Dashboard-Adresse und zuletzt abgefragtem Kurzzustand (GET /api/v1/summary der Gegenstelle, "
@@ -440,9 +448,10 @@ apiv1.endpoint("POST", "/version/notice", "/api/version/notice", "admin",
 
 apiv1.endpoint("GET", "/update", "/api/update", "read",
                "Update-Hinweis (opt-in, Einstellung update_check): installierte und neueste Version auf GitHub, "
-               "ob ein Update da ist, Markierung „Achtung beim Update“, Zeitpunkt der letzten und nächsten "
+               "ob ein Update da ist, Markierung „Achtung beim Update“, übersprungene Versionen samt ihren "
+               "Achtung-Zeilen und README-Abschnitten (skipped), Zeitpunkt der letzten und nächsten "
                "Prüfung. Ausgeschaltet ohne jede Anfrage nach außen.",
-               ["enabled", "current", "current_valid", "latest", "available", "attention", "last_attempt",
+               ["enabled", "current", "current_valid", "latest", "available", "attention", "skipped", "last_attempt",
                 "last_success", "error", "next_check", "releases_url", "changelog_url", "automation"])
 
 # Ohne Anmeldung erreichbar, wenn „Vollbild-Uhr ohne Anmeldung“ an ist: nur die Uhrseite, ihre
@@ -535,7 +544,29 @@ def collect_sample() -> dict:
 
 # Erkennt Quellenwechsel, GPS-Fix verloren/wieder da und PPS-Ausfälle → Ereignisprotokoll.
 # 1.5.4: Schwacher Empfang laut 24-h-Bewertung gilt gleich nach dem Start – keine Einzelmeldungen.
-STATE_WATCH = statewatch.StateWatcher(events.emit, weak_reception=lambda: gpsquality.reception_weak(HISTORY))
+def _ptp_gm_label(ident: str) -> str:
+    """Kurze Kennung eines PTP-Grandmasters für Ereignisse: HMAC mit dem lokalen Schlüssel der Benachrichtigungen
+    (bleibt über Neustarts gleich), sonst mit einem Schlüssel nur für diesen Lauf. Nie die Clock-ID selbst."""
+    try:
+        keyed = notify.target_id("ptp-gm", ident)
+    except Exception:
+        keyed = None
+    return keyed[:6] if keyed else statewatch.gm_label(ident)
+
+
+STATE_WATCH = statewatch.StateWatcher(events.emit, weak_reception=lambda: gpsquality.reception_weak(HISTORY),
+                                      gm_label=_ptp_gm_label)
+
+
+def ptp_track() -> None:
+    """PTP-Spur (1.15): Portzustand, Grandmaster und Offset-Alarm. Ohne PTP keine Spur. Wirft nie."""
+    try:
+        cfg = settings.values()
+        status = ptp.status() if cfg.get("ptp_enable") else None
+        starting = bool(status) and restartctl.starting("ptp4l")
+        STATE_WATCH.ptp(status, cfg.get("ptp_alarm_ns"), cfg.get("ptp_mode") == "master", starting)
+    except Exception as exc:  # die Spur darf die Messung nie aufhalten
+        print(f"[web] PTP-Spur nicht ausgewertet: {exc}", flush=True)
 
 
 def collector() -> None:
@@ -550,6 +581,7 @@ def collector() -> None:
             timeline.warm_report(HISTORY)  # Tagesbericht für gestern im Hintergrund, einmal am Tag; wirft nie
             sourcereport.warm(HISTORY)     # Quellen-Zeugnis (7 Tage) im Hintergrund, stündlich; wirft nie
             STATE_WATCH.sample(sample)
+            ptp_track()
             client_alarms()
             clients3.tick(settings.values(), events.emit)  # Regeln je Gerät, Inventar, Stundenwerte; wirft nie
             gpsquality.note_offset(settings.values())  # Offset-Änderung merken (Schranke, Kalibrierung)
@@ -967,8 +999,14 @@ def trigger_reload() -> bool:
     Früher per SIGHUP. Traf das Signal die bash genau beim Auswerten eines „$( … )“ (z. B. während
     ein Dienst gerade startete), verlor ihr Parser den Faden („trap: unexpected EOF while looking
     for matching `)'“) – und der Supervisor samt Container beendete sich. Eine Datei kann das nicht.
+
+    Ein angeforderter Neustart startet auch ptp4l neu: restartctl.note_restart merkt sich das, damit die
+    PTP-Spur (statewatch) in der Anlaufzeit keine Alarme meldet.
     """
-    return _request_reload(RELOAD_REQUEST)
+    requested = _request_reload(RELOAD_REQUEST)
+    if requested:
+        restartctl.note_restart("all")
+    return requested
 
 
 def trigger_reload_chronyd() -> bool:
@@ -1137,6 +1175,7 @@ def build_status() -> dict:
     status["notify"] = _notify_summary()
     status["restarts"] = restartctl.status()   # 1.12: automatische Neustarts (Zahl, Grenze, wartend)
     status["heartbeat"] = _heartbeat_status()
+    status["mqtt"] = _mqtt_status()
     status["insights"] = combine_insights(insights.build(status, cfg),
                                           insights.exposure_insights(cfg, clients, clientmon.default_gateway(),
                                                                      devices.network_mode()),
@@ -1202,6 +1241,14 @@ def _heartbeat_status(full: bool = False) -> dict:
         return {"enabled": False}
 
 
+def _mqtt_status(full: bool = False) -> dict:
+    """MQTT-Anbindung (wirft nie). Ohne full weder Broker noch Hinweis auf Zugangsdaten."""
+    try:
+        return mqtt.status(full)
+    except Exception:
+        return {"enabled": False, "connected": False}
+
+
 def heartbeat_state() -> str:
     """„down“, sobald die Übersicht einen kritischen Hinweis zeigt (wie die rote Ampel), sonst „up“."""
     items = current_insights()
@@ -1252,6 +1299,19 @@ KNOWN_REFIDS = {"GPS": "GPS", "PPS": "GPS + PPS", "NMEA": "GPS", "GNSS": "GNSS",
 # chrony vergibt ohne „refid“ den Treibernamen plus Nummer (PHC0, PHC1 …) – so schreibt confgen den PHC-Refclock.
 _DRIVER_REFID = re.compile(r"^(PHC|SHM|PPS|SOCK)(\d+)$")
 _DRIVER_KIND = {"PHC": "PTP", "SHM": "GPS", "PPS": "GPS + PPS", "SOCK": "GPS"}
+
+
+def report_titles(titles: list) -> list:
+    """Ereignistitel für den Wochen-/Monatsbericht (1.15) durch den Datenschutzfilter (Zweck „report“, eigene Namen
+    wie beim Diagnosepaket): Adressen als Pseudonym, eigene Host- und Gerätenamen ersetzt. Bleibt nach dem Filter
+    noch ein Fund, fällt der Titel weg (None) – Zeit, Art und Stufe bleiben."""
+    cfg = settings.values()
+    sanitizer = egress.Sanitizer("report", diagnostics._known_names(cfg), diagnostics._known_values(cfg))
+    out = []
+    for title in titles:
+        clean = sanitizer.text(str(title or ""))
+        out.append(None if egress.check_no_leaks(clean) else clean)
+    return out
 
 
 def source_kind(ref: str, cfg: dict | None = None) -> str:
@@ -2639,6 +2699,31 @@ class Handler(BaseHTTPRequestHandler):
         headers.update(extra or {})
         self._send(status, body, "application/json; charset=utf-8", headers)
 
+    def _send_history_csv(self, query: dict) -> None:
+        """1.15: Verlauf als CSV (report.csv_rows → egress.report_csv, Zweck „report“, feste Spaltenliste)."""
+        sep = query.get("sep") or "comma"
+        if sep not in egress.REPORT_SEPARATORS:
+            self._error(HTTPStatus.BAD_REQUEST, "sep muss comma oder semicolon sein")
+            return
+        try:
+            step = report.parse_step(query.get("step"))
+            span = report.csv_span(query)
+            cfg = settings.values()
+            rows = report.csv_rows(HISTORY, span["start"], span["end"], step, kind_of=lambda name: source_kind(name, cfg))
+            text = egress.report_csv(rows, sep)
+        except report.ReportError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        except egress.ReportRejected as exc:
+            print(f"[web] CSV-Export zurückgehalten: {exc} ({', '.join(sorted({f.get('kind', '?') for f in exc.findings}))})",
+                  flush=True)
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Der Datenschutzfilter hat den CSV-Export zurückgehalten"
+                        if exc.privacy else "Der CSV-Export enthielt einen unerwarteten Wert und wurde nicht erstellt")
+            return
+        name = report.csv_filename(span["start"], span["end"], step)
+        self._send(HTTPStatus.OK, text.encode("utf-8"), "text/csv; charset=utf-8",
+                   {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
     def _error(self, status: HTTPStatus, message: str, code: str | None = None, **extra) -> None:
         """JSON-Fehlerantwort mit Klartext und Code (ohne code: Standard zum Status, apiv1.error_code)."""
         self._send_json({"error": message, "code": apiv1.error_code(status, code), **extra}, status)
@@ -3073,6 +3158,18 @@ class Handler(BaseHTTPRequestHandler):
                 status["insights"] = [{k: v for k, v in item.items() if k != "fixes"}
                                       if isinstance(item, dict) else item for item in status["insights"]]
             self._send_json(status)
+        elif path == "/api/history" and query.get("format") == "csv":
+            self._send_history_csv(query)
+        elif path == "/api/history" and query.get("format") not in (None, "", "json"):
+            self._error(HTTPStatus.BAD_REQUEST, "format muss json oder csv sein")
+        elif path == "/api/report":
+            # 1.15: Wochen-/Monatsbericht aus der 5-Minuten-Verdichtung (report.py), 5 min zwischengespeichert.
+            try:
+                cfg = settings.values()
+                self._send_json(report.cached(HISTORY, query.get("von"), query.get("bis"),
+                                              kind_of=lambda name: source_kind(name, cfg), scrub=report_titles))
+            except report.ReportError as exc:
+                self._error(HTTPStatus.BAD_REQUEST, str(exc))
         elif path == "/api/history":
             seconds = env_like(query.get("range"), 3600.0)
             points = int(env_like(query.get("points"), 600))
@@ -3300,6 +3397,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/notify":
             payload = notify.api_config()
             payload["heartbeat"] = _heartbeat_status(full=True)
+            payload["mqtt"] = _mqtt_status(full=True)
             self._send_json(payload)
         elif path == "/api/notify/status":
             self._send_json(notify.api_status())
@@ -3511,6 +3609,10 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(changed, (list, dict, set, tuple)) and "trusted_proxies" in changed:
             # Neue Proxy-Liste gilt sofort – alte HTTPS-Hinweise beruhten auf der alten.
             webtransport.WATCH.reset()
+        try:
+            mqtt.start(summary_payload, VERSION)   # MQTT folgt seinen Einstellungen ohne Neustart (Thread nur, wenn an)
+        except Exception:
+            pass
         reloaded = trigger_reload() if result.get("restart") else False
         result["reload_triggered"] = reloaded
         if result.get("restart") and not reloaded:
@@ -3648,6 +3750,7 @@ class Handler(BaseHTTPRequestHandler):
             self._settings_event("Einstellungen wiederhergestellt", result, ident)
             onboarding.restored()  # Sicherung auf frischer Installation: „Einrichtung prüfen“ statt Assistent
             sourcereport.reset()   # Quellen-Zeugnis aus dem eingespielten Verlauf neu rechnen
+            report.reset()         # Wochen-/Monatsbericht ebenso
             self._send_json(self._after_change(result))
         elif path == "/api/restore/cancel":
             token = data.get("token")
@@ -3771,6 +3874,13 @@ class Handler(BaseHTTPRequestHandler):
             note = "Zustand kritisch – nichts gesendet (Art: nur Lebenszeichen)" \
                 if result.get("error") is None and result.get("last_sent") is None else None
             self._send_json({"ok": delivered, "error": result.get("error"), "note": note, "heartbeat": result})
+        elif path == "/api/mqtt/test":
+            try:
+                result = mqtt.test()
+            except mqtt.TestRateLimited as exc:
+                self._error(HTTPStatus.TOO_MANY_REQUESTS, str(exc))
+                return
+            self._send_json(dict(result, mqtt=_mqtt_status(full=True)))
         elif path == "/api/v1/clock/signal":
             self._clock_signal(data, ident)
         elif path == "/api/apikeys":
@@ -4085,6 +4195,7 @@ def main() -> None:
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
     peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
+    mqtt.start(summary_payload, VERSION)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
     # Folgt clientmon_enable/ntp_port ohne Neustart.
     threading.Thread(target=clientmon.watch, args=(settings.values,), daemon=True, name="clientmon-watch").start()
@@ -4104,6 +4215,7 @@ def main() -> None:
         if _CLIENT_ALARMS["loaded"]:
             _client_alarms_persist(restamp=True)
         heartbeat.flush()
+        mqtt.stop(2.0)  # „offline“ an den Broker, sauber trennen
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, save_and_exit)

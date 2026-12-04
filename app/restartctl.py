@@ -506,3 +506,98 @@ def status() -> dict[str, Any]:
         return COORD.status()
     except Exception:
         return {"auto_24h": None, "limit": MAX_PER_DAY, "state": "unknown", "pending": [], "pending_ids": []}
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Anlaufzeit der Zeitdienste (1.15)
+# ---------------------------------------------------------------------------------------------------------
+# Ein Neustart aller Zeitdienste (Einstellung gespeichert, Sicherung zurückgespielt, Koordinator mit Umfang
+# „all“, Knopf „Neu laden“) startet auch ptp4l neu. Danach horcht der Port erst (LISTENING), rastet ein
+# (UNCALIBRATED) und der Regler braucht eine Weile – das ist kein Ausfall. Wer Zustände von ptp4l bewertet
+# (statewatch, PTP-Spur), fragt hier, ob der Dienst gerade anläuft, und meldet in der Zeit nichts.
+# Zwei Quellen: der hier vermerkte Neustart-Wunsch (gilt sofort, auch bevor der Supervisor ihn ausführt) und
+# die Startzeit des Dienstes in services.json (deckt auch Neustarts durch den Supervisor selbst ab).
+# Die Anlaufzeit läuft auf der monotonen Uhr: Ein Gerät ohne Echtzeituhr startet mit falscher Wanduhr, und
+# stellt chrony sie kurz danach, darf das die Anlaufzeit weder beenden noch verlängern. „since“ aus
+# services.json ist Wanduhrzeit; es dient nur als Kennung eines Starts. Das Alter eines Starts kommt, wenn
+# möglich, aus /proc (Startzeit des Prozesses seit dem Hochfahren, unabhängig von der Wanduhr), sonst beim
+# ersten Blick aus der Wanduhr, bei einem später gesehenen neuen Start gilt „gerade eben“.
+STARTUP_GRACE = {"ptp4l": 150.0}   # s ab Neustart-Wunsch bzw. Start des Dienstes
+_STARTUP_SERVICES = {"all": ("ptp4l",)}
+_REQUESTED: dict[str, float] = {}             # Dienst -> monotone Zeit des Neustart-Wunsches
+_SEEN: dict[str, tuple[Any, float | None]] = {}  # Dienst -> (Kennung des Starts, monotone Startzeit)
+_REQUESTED_LOCK = threading.Lock()
+
+
+def note_restart(scope: str = "all", mono: float | None = None) -> None:
+    """Ein Neustart der Zeitdienste wurde angefordert (server.trigger_reload). Wirft nie."""
+    mono = time.monotonic() if mono is None else float(mono)
+    with _REQUESTED_LOCK:
+        for service in _STARTUP_SERVICES.get(scope, ()):
+            _REQUESTED[service] = mono
+
+
+def _service_entry(service: str) -> dict:
+    run_dir = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
+    try:
+        with open(os.path.join(run_dir, "services.json"), encoding="utf-8") as handle:
+            entry = (json.load(handle).get("services") or {}).get(service)
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def _process_age(pid: Any) -> float | None:
+    """Alter eines Prozesses in s, gemessen an der Zeit seit dem Hochfahren (nicht an der Wanduhr)."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
+        return None
+    try:
+        with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()
+        with open("/proc/uptime", encoding="ascii") as handle:
+            uptime = float(handle.read().split()[0])
+        age = uptime - int(fields[19]) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return None
+    return age if age >= 0 else None
+
+
+def starting(service: str = "ptp4l", now: float | None = None, mono: float | None = None) -> bool:
+    """Läuft der Dienst gerade an (Neustart angefordert oder vor Kurzem gestartet)? Wirft nie.
+    now: Wanduhr (nur für das Alter eines Starts beim ersten Blick), mono: monotone Uhr."""
+    grace = STARTUP_GRACE.get(service)
+    if grace is None:
+        return False
+    now = time.time() if now is None else float(now)
+    mono = time.monotonic() if mono is None else float(mono)
+    with _REQUESTED_LOCK:
+        requested = _REQUESTED.get(service)
+    if requested is not None and requested <= mono < requested + grace:
+        return True
+    entry = _service_entry(service)
+    if entry.get("state") == "restarting":
+        return True
+    if entry.get("state") != "running":
+        return False
+    pid = entry.get("pid")
+    since = _num(entry.get("since"))
+    key = (pid if isinstance(pid, int) and not isinstance(pid, bool) else None, since)
+    with _REQUESTED_LOCK:
+        seen = _SEEN.get(service)
+        if seen is None or seen[0] != key:
+            age = _process_age(pid)
+            if age is None and seen is None:
+                # Erster Blick: Alter aus der Wanduhr; „since“ in der Zukunft (Uhr zurückgestellt) = gerade eben.
+                age = None if since is None else max(0.0, now - since)
+            elif age is None:
+                age = 0.0       # neuer Start, eben erst gesehen
+            seen = (key, None if age is None else mono - age)
+            _SEEN[service] = seen
+    started = seen[1]
+    return started is not None and started <= mono < started + grace
+
+
+def _reset_startup_for_tests() -> None:
+    with _REQUESTED_LOCK:
+        _REQUESTED.clear()
+        _SEEN.clear()

@@ -6,6 +6,8 @@
   vorbereitet wird.
 * Der Release-Workflow bricht ab, wenn VERSION nicht gleich inputs.version ist oder der CHANGELOG
   keinen Abschnitt „## [<version>]“ hat (.github/scripts/release_pruefen.py).
+* Der Release-Text bekommt den Abschnitt „### Achtung beim Update“ der Version als Zeilen mit „Achtung:“
+  (.github/scripts/release_achtung.py) – genau die liest der Update-Hinweis (app/updatecheck.py).
 """
 
 import importlib.util
@@ -18,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github" / "scripts" / "release_pruefen.py"
+ACHTUNG = ROOT / ".github" / "scripts" / "release_achtung.py"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 ENTRYPOINT = ROOT / "docker" / "entrypoint.sh"
 
@@ -129,6 +132,104 @@ class ReleaseWorkflowUsesCheckTest(unittest.TestCase):
         self.assertIsNotNone(step, "Schritt „Version prüfen“ fehlt")
         self.assertIn('python3 .github/scripts/release_pruefen.py "$VERSION"', step.group(1))
         self.assertLess(build.index("Version prüfen"), build.index("build-push-action"))
+
+
+def load_achtung():
+    spec = importlib.util.spec_from_file_location("release_achtung", ACHTUNG)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ACHTUNG_LOG = """# Changelog
+
+## [Unveröffentlicht]
+
+## [2.1.0] – 2026-12-10
+
+### Achtung beim Update
+- **Umgebungsvariable umbenannt:** `FOO_BAR` heißt jetzt
+  `FOO_BAZ`, siehe [README](https://example.invalid/readme).
+- Port 9000 statt 8000.
+
+### Hinzugefügt
+- Etwas Neues.
+
+## [2.0.0] – 2026-12-01
+
+### Hinzugefügt
+- Nichts zu beachten.
+
+## [1.9.0] – 2026-11-01
+
+### Achtung beim Update (Breaking Change)
+- Pfade eingeschränkt.
+"""
+
+
+class ReleaseAttentionTest(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_achtung()
+        sys.path.insert(0, str(ROOT / "app"))
+        sys.path.insert(0, str(ROOT / "tests"))
+        import _isolation  # noqa: F401 – vor dem App-Import
+        import updatecheck
+        self.updatecheck = updatecheck
+
+    def test_punkte_werden_je_eine_zeile(self):
+        items = self.mod.attention_items(ACHTUNG_LOG, "2.1.0")
+        self.assertEqual(items, ["**Umgebungsvariable umbenannt:** `FOO_BAR` heißt jetzt `FOO_BAZ`, siehe "
+                                 "[README](https://example.invalid/readme).", "Port 9000 statt 8000."])
+        self.assertEqual(self.mod.attention_items(ACHTUNG_LOG, "1.9.0"), ["Pfade eingeschränkt."])
+
+    def test_ohne_abschnitt_nichts(self):
+        self.assertEqual(self.mod.attention_items(ACHTUNG_LOG, "2.0.0"), [])
+        self.assertEqual(self.mod.attention_items(ACHTUNG_LOG, "3.0.0"), [])
+        self.assertEqual(self.mod.render([]), "")
+
+    def test_update_hinweis_liest_die_zeilen(self):
+        text = self.mod.render(self.mod.attention_items(ACHTUNG_LOG, "2.1.0")) + "## Container-Image\n"
+        notes = self.updatecheck.attention_notes(text)
+        self.assertEqual(notes, ["Achtung: Umgebungsvariable umbenannt: FOO_BAR heißt jetzt FOO_BAZ, siehe README.",
+                                 "Achtung: Port 9000 statt 8000."], "Überschrift zählt nicht als eigene Zeile")
+
+    def test_ueberschrift_passt_zum_update_hinweis(self):
+        """Der Update-Hinweis erkennt die Überschrift des Abschnitts und liest dann nur ihn."""
+        text = (self.mod.render(self.mod.attention_items(ACHTUNG_LOG, "2.1.0")) + "## Container-Image\n\n"
+                "## What's Changed\n* Achtung-Zeilen neu sortiert by x in #3\n")
+        self.assertRegex(self.mod.HEADING, self.updatecheck._ATTENTION_HEADING_RE)
+        self.assertEqual(len(self.updatecheck.attention_notes(text)), 2)
+
+    def test_echter_changelog(self):
+        """Jede Version mit „### Achtung beim Update“ im CHANGELOG ergibt mindestens eine Achtung-Zeile."""
+        text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        versions = [v for v in re.findall(r"^## \[(\d+\.\d+\.\d+)\]", text, re.M)
+                    if "### Achtung beim Update" in (self.mod.version_body(text, v) or "")]
+        self.assertTrue(versions)
+        for version in versions:
+            notes = self.updatecheck.attention_notes(self.mod.render(self.mod.attention_items(text, version)))
+            self.assertTrue(notes, version)
+            self.assertTrue(all(n.startswith("Achtung: ") for n in notes), version)
+
+    def test_kommandozeile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "CHANGELOG.md").write_text(ACHTUNG_LOG, encoding="utf-8")
+            out = subprocess.run([sys.executable, str(ACHTUNG), "2.1.0", "--root", tmp], capture_output=True,
+                                 text=True, check=True).stdout
+            empty = subprocess.run([sys.executable, str(ACHTUNG), "2.0.0", "--root", tmp], capture_output=True,
+                                   text=True, check=True).stdout
+        self.assertTrue(out.startswith("## Vor dem Update lesen\n"))
+        self.assertIn("\n- Achtung: Port 9000 statt 8000.\n", out)
+        self.assertEqual(empty, "")
+
+    def test_workflow_setzt_abschnitt_in_den_release_text(self):
+        text = RELEASE.read_text(encoding="utf-8")
+        publish = text.split("\n  publish:\n", 1)[1]
+        step = publish[publish.index("- name: GitHub-Release anlegen"):]
+        self.assertIn('python3 .github/scripts/release_achtung.py "$VERSION" > release-achtung.md', step)
+        self.assertLess(step.index("cat release-achtung.md"), step.index('echo "## Container-Image"'))
+        self.assertLess(step.index("cat release-achtung.md"), step.index("} > release-notes.md"))
+        self.assertIn("uses: actions/checkout@", publish[:publish.index("- name: GitHub-Release anlegen")])
 
 
 if __name__ == "__main__":

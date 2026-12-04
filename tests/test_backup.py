@@ -1892,6 +1892,22 @@ class UploadSchutzTest(BackupTestBase):
         self.assertFalse(set(changes) & set(security), "jede Änderung steht nur einmal")
         self.assertFalse(set(changes) & backup.SECRET_SETTINGS)
 
+    def test_vorschau_nennt_mqtt_ziel_bei_den_sicherheitsrelevanten(self):
+        parts = self.good_parts()
+        stored = json.loads(parts[backup.SETTINGS_PART])
+        stored["values"].update(mqtt_enable=True, mqtt_url="mqtts://broker.example.org:8883", mqtt_events=True,
+                                mqtt_discovery=True, mqtt_ca_file="mqtt-ca.pem", mqtt_interval=30)
+        parts[backup.SETTINGS_PART] = json.dumps(stored).encode()
+        data = self.rebuild(parts)
+        plan = backup.stage_upload(io.BytesIO(data), len(data))["preview"]["settings"]
+        security = {item["key"]: item for item in plan["security"]}
+        for key in ("mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file"):
+            self.assertIn(key, security)
+        self.assertEqual(security["mqtt_url"]["after"], "mqtts://broker.example.org:8883")
+        changes = {item["key"] for item in plan["changes"]}
+        self.assertIn("mqtt_interval", changes)
+        self.assertFalse(changes & set(security))
+
 
 
 if __name__ == "__main__":

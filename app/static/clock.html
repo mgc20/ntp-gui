@@ -38,7 +38,11 @@
     <button type="button" class="clock-tool clock-tool-icon" id="mode-custom" aria-expanded="false" aria-controls="custom-panel" title="Anpassen" aria-label="Anpassen" data-i18n-title="clock.custom" data-i18n-aria-label="clock.custom"><span aria-hidden="true">⚙</span></button>
     <button type="button" class="clock-tool" id="mode-full" title="Vollbild ein oder aus (Taste F)" data-i18n-title="clock.full_title" data-i18n="clock.full">Vollbild</button>
   </div>
+  <!-- 1.15: In sehr flachen Fenstern fehlen Timer, Spiel und Nacht in der Leiste – „⋯“ bietet sie als Menü an. Er steht
+       außerhalb der Knopfgruppe, damit er beim seitlichen Rollen der Gruppe nie aus dem Bild rutscht. -->
+  <button type="button" class="clock-tool clock-tool-icon" id="mode-more" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" hidden title="Weitere Bedienung" aria-label="Weitere Bedienung" data-i18n-title="clock.more" data-i18n-aria-label="clock.more"><span aria-hidden="true">⋯</span></button>
 </header>
+<div class="clock-more-menu" id="more-menu" role="menu" aria-label="Weitere Bedienung" data-i18n-aria-label="clock.more" hidden></div>
 
 <p class="clock-egg" id="leap-egg" role="status" hidden></p>
 <!-- Konfetti (Ostereier, C3): Schnipsel fallen nur per CSS (clock.css, .clock-confetti); bei „weniger Bewegung“ nie. -->

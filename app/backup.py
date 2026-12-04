@@ -169,14 +169,15 @@ _STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?(?
 # Einstellungen, die Geheimnisse enthalten können – nie sichern: DoH-Pfad, DoT-Name und feste Adressen
 # tragen bei NextDNS die persönliche Konto-Kennung (<id>.dns.nextdns.io). Beim Wiederherstellen bleibt
 # der jetzige Wert stehen; fehlt er, nennt die Vorschau ihn unter „neu eingeben“.
-SECRET_SETTINGS = frozenset(settings.MASKED_FOR_READ) | {"dns_dot", "dns_pin"}
+SECRET_SETTINGS = ((frozenset(settings.MASKED_FOR_READ) - frozenset(settings.MASKED_NOT_SECRET))
+                   | {"dns_dot", "dns_pin"} | frozenset(settings.SECRET_FIELDS))
 
 # Einstellungen, deren Änderung Zugang, Erreichbarkeit, ausgehende Verbindungen oder die ausgelieferte
 # Zeit betrifft – die Vorschau nennt sie zuerst und einzeln mit altem und neuem Wert (ein präpariertes
 # Archiv soll nichts still ändern). Alle übrigen Änderungen stehen darunter („changes“).
 SECURITY_SETTINGS = ("bind_address", "allow_networks", "deny_networks", "trusted_proxies", "web_allowed_hosts",
                      "clock_public", "federation_title", "notify_lan_addresses", "notify_dashboard_url", "update_check",
-                     "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
+                     "mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file", "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
                      "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "serve_unsynced",
                      "local_stratum", "local_orphan", "ntp_ratelimit", "makestep", "ntp_minsources",
                      "ntp_source_options", "gps_refclock_options", "gps_pps_options")
@@ -206,13 +207,15 @@ class BackupError(RuntimeError):
 # sonst verliert die Sicherung es still (test_backup.HistoryFieldsTest prüft das). 1.6: „pi_state“ (Zahl)
 # und „z“ (Zähler je Zustand in samples_5m, Schlüssel wie timeline.CODES).
 _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "root_dispersion", "stratum",
-                         "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z"})
+                         "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z", "r"})
 _SAMPLE_GPS = frozenset({"used", "seen", "hdop", "snr", "mode", "cn4"})
 _SAMPLE_PTP = frozenset({"offset_ns", "delay_ns", "freq_ppb", "rms_ns"})
 # 1.13: „n“ = ohne Messung. 1.14: Zähler je Quelle in samples_5m für das Quellen-Zeugnis (history.SOURCE_COUNTS).
 _SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n", "c", "m", "a", "p", "f", "u"})
 _SAMPLE_Z = frozenset({"g", "w", "c", "h"})
-_SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z}
+# 1.15: Kennzahlen für den Wochen-/Monatsbericht in samples_5m (history.REPORT_KEYS) – nur Zahlen.
+_SAMPLE_R = frozenset({"n", "x", "g", "f", "c"} | {f"b{i}" for i in range(20)})
+_SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z, "r": _SAMPLE_R}
 
 
 def _scalar(value: Any) -> bool:
@@ -625,7 +628,7 @@ def _source_cols(expr: str) -> set[str]:
 
 
 def settings_part() -> dict:
-    exported = settings.export_values()
+    exported = settings.export_values(secrets=True)
     values = dict(exported.get("values") or {})
     omitted = sorted(k for k in values if k in SECRET_SETTINGS)
     for key in omitted:
@@ -1682,7 +1685,7 @@ def _settings_plan(data: Any) -> dict:
         except settings.ValidationError as exc:
             skipped.append({"key": key, "label": _label(key), "why": str(exc)[:200]})
     omitted = [k for k in (data.get("omitted") or []) if isinstance(k, str) and k in settings.FIELDS]
-    current = settings.export_values().get("values") or {}
+    current = settings.export_values(secrets=True).get("values") or {}
     reenter = [{"key": k, "label": _label(k)} for k in sorted(set(omitted) | (SECRET_SETTINGS & set(values)))
                if k not in current]
     kept = [{"key": k, "label": _label(k)} for k in sorted(set(omitted)) if k in current]

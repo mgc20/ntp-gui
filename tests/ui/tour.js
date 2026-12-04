@@ -1609,7 +1609,8 @@ async function clockCountdownChecks(browser) {
 // Studiouhr C1 (clockTimerChecks, TOUR_TIMER_ONLY=1): Eieruhr, Pomodoro, eigene Countdowns, Nachtmodus und die Regel
 // für Bedienelemente. Auf allen neun Flächen und fest als Streifen (1920×100) bzw. Kachel (480×270): Eieruhr (?timer=3s,
 // Leertaste) läuft ab – „Zeit ist um!“ als Text mit Rahmen, Überzeit, im Bild, ohne Umbruch und Scrollbalken. Gesperrter
-// Speicher: Merken meldet „nur bis zum Neuladen“. Handy quer (Touch 740×300, 667×320): Timer und Nacht in der Leiste. Bei 390 und 1440 px das Panel „Timer“: sechs Schnellwahlen, 3 min ohne gelbe
+// Speicher: Merken meldet „nur bis zum Neuladen“. Handy quer (Touch 740×300, 667×320): Timer und Nacht in der Leiste.
+// Überlaufmenü „⋯“ (640×100, 240×135, 600×320; bei 1440×900 nicht nötig): bietet die fehlenden Modi an. Bei 390 und 1440 px das Panel „Timer“: sechs Schnellwahlen, 3 min ohne gelbe
 // Stufe, „+1 min“, eigene Dauer, Pomodoro-Start, eigener Countdown merken und wieder entfernen (nur localStorage), Tippflächen
 // ≥ 24 px, keine Überbreite. Pomodoro (?pomo=1m&pause=1m) wechselt nach einer Minute in die Pause und zählt. Nachtmodus
 // nach Uhrzeit (grau bzw. rot, Deckkraft aus dimlevel), Taste N schaltet von Hand. Keine Knöpfe in den Voreinstellungen
@@ -1786,6 +1787,102 @@ async function clockTimerChecks(browser) {
       got.barH <= 48 ? "" : `Leiste ${Math.round(got.barH)} px hoch (umbrochen)`,
       got.timeFont >= minFont ? "" : `Ziffern nur ${got.timeFont.toFixed(1)} px statt ≥ ${minFont} px`,
       ...errors(got, msgs)].filter(Boolean));
+  }
+  // 2d) Überlaufmenü „⋯“ (1.15): In sehr flachen Fenstern fehlen Timer, Spiel und Nacht in der Leiste; „⋯“ bietet genau
+  // die fehlenden als Menü an. Die Leiste bricht nicht um (höchstens 48 px), das Menü liegt im Bild, ist per Tastatur
+  // bedienbar (Enter öffnet, Pfeil ab, Esc schließt, Fokus zurück auf „⋯“, aria-expanded) und öffnet den Timer.
+  // 640×100 und 240×135 wären in der Automatik ein Streifen ohne Leiste (nur die Zeit) – darum mit festem Layout.
+  for (const [width, height, wantMore, query] of [[640, 100, true, "?layout=normal"], [240, 135, true, "?layout=normal"],
+    [600, 320, true, ""], [1440, 900, false, ""]]) {
+    const { ctx, page, msgs, clock } = await openPausedClock(browser, { width, height, query });
+    await clock.run(250);
+    const bar = await page.evaluate(() => {
+      const shown = (id) => { const el = document.getElementById(id); const r = el.getBoundingClientRect();
+        return !el.hidden && getComputedStyle(el).display !== "none" && r.width > 0 && r.height > 0; };
+      const more = document.getElementById("mode-more").getBoundingClientRect();
+      return { barShown: getComputedStyle(document.querySelector(".clock-bar")).display !== "none",
+        // Umbruch: ein sichtbares Kind der Leiste (oder der Knopfgruppe) beginnt unterhalb eines anderen.
+        rows: (() => {
+          const boxes = [...document.querySelectorAll(".clock-bar > *, .clock-tools > *")].filter((el) => !el.hidden
+            && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0).map((el) => el.getBoundingClientRect());
+          return boxes.some((a) => boxes.some((b) => a.top >= b.bottom - 1)) ? 2 : 1;
+        })(),
+        more: shown("mode-more"), moreIn: more.left >= 0 && more.right <= innerWidth && more.top >= 0 && more.bottom <= innerHeight,
+        missing: ["mode-timer", "mode-game", "mode-night"].filter((id) => !shown(id)),
+        hscroll: document.documentElement.scrollWidth - document.documentElement.clientWidth, csp: window.__csp || [] };
+    });
+    const found = [bar.hscroll > 0 ? `Überbreite ${bar.hscroll} px` : "", ...errors(bar, msgs)];
+    if (!bar.barShown) found.push("Leiste ausgeblendet – „⋯“ nicht erreichbar");
+    if (bar.rows > 1) found.push("Leiste umbrochen");
+    if (bar.more !== wantMore) found.push(`„⋯“ ${bar.more ? "sichtbar" : "fehlt"}, erwartet ${wantMore}`);
+    if (!wantMore && bar.missing.length) found.push(`fehlt in der Leiste: ${bar.missing}`);
+    let menu = null;
+    if (bar.more) {
+      if (!bar.moreIn) found.push("„⋯“ nicht ganz im Bild");
+      await page.focus("#mode-more");
+      await page.keyboard.press("Enter");
+      await clock.run(50);
+      menu = await page.evaluate(() => {
+        const box = document.getElementById("more-menu");
+        const r = box.getBoundingClientRect();
+        return { open: !box.hidden, expanded: document.getElementById("mode-more").getAttribute("aria-expanded"),
+          items: [...box.querySelectorAll("[role^=menuitem]")].map((b) => b.dataset.target),
+          inView: r.left >= 0 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5,
+          focus: document.activeElement?.dataset?.target || document.activeElement?.id || "" };
+      });
+      await shot(page, `mehr-${width}x${height}`);
+      if (!menu.open || menu.expanded !== "true") found.push(`Menü nicht offen (aria-expanded ${menu.expanded})`);
+      if (menu.items.join() !== bar.missing.join()) found.push(`Menü bietet ${menu.items}, fehlend sind ${bar.missing}`);
+      if (!menu.inView) found.push("Menü ragt aus dem Bild");
+      if (menu.focus !== menu.items[0]) found.push(`Fokus auf ${menu.focus} statt auf dem ersten Eintrag`);
+      if (menu.items.length > 1) {
+        await page.keyboard.press("ArrowDown");
+        const second = await page.evaluate(() => document.activeElement?.dataset?.target || "");
+        if (second !== menu.items[1]) found.push(`Pfeil ab: Fokus auf ${second}`);
+      }
+      await page.keyboard.press("Escape");
+      const after = await page.evaluate(() => ({ open: !document.getElementById("more-menu").hidden,
+        expanded: document.getElementById("mode-more").getAttribute("aria-expanded"), focus: document.activeElement?.id || "" }));
+      if (after.open || after.expanded !== "false") found.push("Esc schließt das Menü nicht");
+      if (after.focus !== "mode-more") found.push(`Fokus nach Esc auf ${after.focus || "body"}`);
+      // Tab im offenen Menü: Menü zu, Tab geht von „⋯“ aus weiter – nicht vom Seitenanfang („← Dashboard“). Vergleich:
+      // dasselbe Tab bei geschlossenem Menü direkt von „⋯“ aus.
+      const where = () => page.evaluate(() => {
+        const el = document.activeElement;
+        return el && el !== document.body ? el.id || el.dataset?.target || el.tagName : "";
+      });
+      await page.focus("#mode-more");
+      await page.keyboard.press("Tab");
+      const plain = await where();
+      for (const keys of [["Tab"], ["Shift+Tab"]]) {
+        await page.focus("#mode-more");
+        await page.keyboard.press("Enter");
+        await clock.run(50);
+        await page.keyboard.press(keys[0]);
+        const open = await page.evaluate(() => !document.getElementById("more-menu").hidden);
+        const at = await where();
+        if (open) found.push(`${keys[0]} schließt das Menü nicht`);
+        if (keys[0] === "Tab" && at !== plain) found.push(`Tab im Menü springt auf ${at || "body"} statt auf ${plain || "body"}`);
+        if (at === "clock-back" && plain !== "clock-back") found.push(`${keys[0]} im Menü springt an den Seitenanfang`);
+      }
+      await page.focus("#mode-more");
+      if (menu.items.includes("mode-timer")) {
+        await page.keyboard.press("Enter");
+        await clock.run(50);
+        await page.keyboard.press("Enter");   // erster Eintrag: Timer
+        await clock.run(50);
+        const timer = await page.evaluate(() => ({ panel: !document.getElementById("timer-panel").hidden,
+          menu: !document.getElementById("more-menu").hidden, focus: document.activeElement?.id || "" }));
+        await shot(page, `mehr-timer-${width}x${height}`);
+        if (!timer.panel) found.push("Timer über das Menü nicht geöffnet");
+        if (timer.menu) found.push("Menü bleibt nach der Auswahl offen");
+        if (timer.focus !== "mode-more") found.push(`Fokus nach der Auswahl auf ${timer.focus || "body"}`);
+      }
+    } else {
+      await shot(page, `mehr-${width}x${height}`);
+    }
+    await ctx.close();
+    note(`/clock Überlaufmenü ${width}×${height}`, found.filter(Boolean));
   }
   // 3) Pomodoro wechselt nach der Arbeitsphase in die Pause und zählt.
   {
@@ -2237,6 +2334,30 @@ async function clockFunChecks(browser) {
         // eggs=0 schaltet nur die Ostereier ab – Spiel und Zeitzeichen bleiben dort.
         got.game && name !== "eggs0" ? "Knopf Spiel" : "", got.pips && name !== "eggs0" ? "Zeitzeichen-Knöpfe" : "",
         name === "eggs0" && !(got.game && got.pips) ? "eggs=0 nimmt Spiel oder Zeitzeichen weg" : "", ...errors(got, msgs)].filter(Boolean));
+    }
+  }
+  // 4f) Angekündigte Schaltsekunde (1.15): eine Zeitinformation, kein Osterei – auch mit fun=0, eggs=0, im Kiosk und in
+  // der Voreinstellung studio sichtbar; nur nicht in Kachel und Banner (dort steht nur die Zeit) – auch nicht mit
+  // Spielereien (Banner per ?layout=banner oder aus der Automatik bei 32:9) – und nicht in einer OBS-Browserquelle.
+  // Auf E-Ink steht er da.
+  {
+    const leapReply = (ms) => ({ t1: ms / 1000, t2: ms / 1000, synchronised: true, running: true, level: "good",
+      accuracy: 0.0004, stratum: 1, leap: "Insert second", leap_next: "2026-07-01", source_kind: "GPS", source: null, public: true });
+    const obs = () => { window.obsstudio = { pluginVersion: "30.0.0" }; };
+    for (const [name, query, want, width = 1920, init = null] of [["fun0", "?fun=0", true], ["eggs0", "?eggs=0", true],
+      ["studio", "?p=studio", true], ["kiosk", "?kiosk=1", true], ["lock", "?lock=1", true], ["eink", "?eink=1", true],
+      ["normal-fun", "", true], ["tile", "?p=tile", false], ["banner", "?p=banner", false],
+      ["layout-banner", "?layout=banner", false], ["auto-banner", "", false, 3840], ["obs", "", false, 1920, obs],
+      ["obs-fun0", "?fun=0", false, 1920, obs]]) {
+      const { ctx, page, msgs } = await openPausedClock(browser, { width, height: 1080, query, reply: leapReply, init });
+      await page.waitForTimeout(400);
+      const got = await page.evaluate(funState);
+      if (["fun0", "studio", "banner", "layout-banner", "auto-banner", "obs"].includes(name)) await shot(page, `schaltsekunde-${name}`);
+      await ctx.close();
+      note(`/clock Schaltsekunde angekündigt ${name}`, [
+        want && !(got.egg && got.eggKind === "leap" && /Schaltsekunde/.test(got.eggText)) ? `Hinweis fehlt („${got.eggText}“)` : "",
+        !want && got.egg ? `Hinweis „${got.eggText}“ ohne Platz` : "", got.egg && !got.eggInside ? "Hinweis außerhalb" : "",
+        got.confetti ? "Konfetti" : "", ...errors(got, msgs)].filter(Boolean));
     }
   }
   // 4g) Profil-Abruf fällt aus (503): ?p=studio zeigt vorsichtshalber weder Ei noch Konfetti noch Timer, Spiel und Nacht.

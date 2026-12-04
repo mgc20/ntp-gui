@@ -5,6 +5,10 @@ import { language } from "./i18n.js";
 // nie als HTML – Hostnamen, Logzeilen oder Gerätenamen können so nichts
 // einschleusen.
 
+// Neuer Zustand aus /api/status (app.js nach jedem Abruf, detail = Zustand): Seiten, die nicht bei jedem Refresh
+// neu aufgebaut werden (live = false), ziehen damit einzelne Blöcke nach.
+export const STATUS_EVENT = "ntp-gui:status";
+
 export function el(tag, attrs = {}, ...children) {
   const node = tag === "svg" || attrs.svg ? document.createElementNS("http://www.w3.org/2000/svg", tag)
     : document.createElement(tag);

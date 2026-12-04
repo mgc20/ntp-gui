@@ -1485,18 +1485,20 @@ function dstToday(ms, zone = null) {
 
 /**
  * Osterei zur angezeigten Zeit time = { h, m, s, mo, d } (zone: deren Zeitzone, null: dieses Gerät) – nur mit EGGS_ON
- * (sonst nie, auch nicht die Schaltsekunde) und nie in Kachel und Streifen: Dort steht nur die Zeit (wie beim Konfetti).
+ * und nie in Kachel und Streifen: Dort steht nur die Zeit (wie beim Konfetti). Ausnahme (1.15): Eine angekündigte
+ * Schaltsekunde ist eine echte Zeitinformation und steht auch ohne Ostereier da (fun=0, Studio, Kiosk) – nur nicht in
+ * Kachel, Streifen und Banner (fx.leapNotice, als Osterei fx.eggInLayout) und nicht in OBS.
  */
 function renderEgg(nowMs, time, zone = null) {
   const node = $("leap-egg");
   let egg = null;
+  const status = state.status || {};
+  const leap = state.status ? kit.leapEgg(nowMs, status.leap, status.leap_next) : null;
   if (fx.eggShown({ allowed: EGGS_ON, layout: state.layout, test: Boolean(state.test) })) {
     if (state.konamiUntil > performance.now()) egg = { kind: "konami", text: "konami", confetti: true };
-    else {
-      const status = state.status || {};
-      const leap = state.status ? kit.leapEgg(nowMs, status.leap, status.leap_next) : null;
-      egg = fx.eggFor(time, { leap, dst: dstToday(nowMs, zone) });
-    }
+    else egg = fx.eggInLayout(fx.eggFor(time, { leap, dst: dstToday(nowMs, zone) }), state.layout);
+  } else {
+    egg = fx.leapNotice(leap, { layout: state.layout, test: Boolean(state.test), obs: OBS });
   }
   if (!egg) {
     setHidden(node, true);
@@ -1693,6 +1695,101 @@ document.addEventListener("keydown", (event) => {
   if (state.test && $("keys").hidden) { event.preventDefault(); stopTest(); }
 });
 window.addEventListener("resize", () => closeInfo());
+
+// --- Überlaufmenü „⋯“ (1.15) -------------------------------------------------------------------------------------
+// In sehr flachen Fenstern blendet clock.css Timer, Spiel und Nacht in der Leiste aus (sonst bräche sie um). „⋯“ bietet
+// genau die ausgeblendeten Knöpfe als Menü an: Pfeiltasten, Pos1/Ende, Esc schließt, der Fokus kehrt zu „⋯“ zurück.
+const MORE_ITEMS = ["mode-timer", "mode-game", "mode-night"];
+
+/** Knöpfe, die die Bedienung erlaubt (nicht hidden), die clock.css aber gerade ausblendet. */
+function moreItems() {
+  return MORE_ITEMS.filter((id) => !$(id).hidden && window.getComputedStyle($(id)).display === "none");
+}
+
+function moreMenuOpen() {
+  return !$("more-menu").hidden;
+}
+
+function closeMoreMenu(refocus = false) {
+  const menu = $("more-menu");
+  if (menu.hidden) return;
+  menu.hidden = true;
+  menu.replaceChildren();
+  $("mode-more").setAttribute("aria-expanded", "false");
+  if (refocus) $("mode-more").focus();
+}
+
+function openMoreMenu(focusLast = false) {
+  const button = $("mode-more");
+  const menu = $("more-menu");
+  const ids = moreItems();
+  const entries = ids.map((id) => {
+    const source = $(id);
+    const night = id === "mode-night";
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "clock-tool";
+    item.setAttribute("role", night ? "menuitemcheckbox" : "menuitem");
+    if (night) item.setAttribute("aria-checked", source.getAttribute("aria-pressed") === "true" ? "true" : "false");
+    item.tabIndex = -1;
+    item.dataset.target = id;
+    item.textContent = source.textContent;
+    item.addEventListener("click", () => {
+      closeMoreMenu(true);
+      source.click();
+    });
+    return item;
+  });
+  if (!entries.length) return;
+  menu.replaceChildren(...entries);
+  menu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  // Unter „⋯“, rechtsbündig; passt es nicht darunter, so weit hoch wie nötig (fixed: die Leiste rollt nicht mit).
+  const rect = button.getBoundingClientRect();
+  const left = Math.max(4, Math.min(rect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 4));
+  const top = Math.max(4, Math.min(rect.bottom + 4, window.innerHeight - menu.offsetHeight - 4));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  entries[focusLast ? entries.length - 1 : 0].focus();
+}
+
+function toggleMoreMenu() {
+  if (moreMenuOpen()) closeMoreMenu(true);
+  else openMoreMenu();
+}
+
+$("mode-more").addEventListener("click", toggleMoreMenu);
+$("mode-more").addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  openMoreMenu(event.key === "ArrowUp");
+});
+$("more-menu").addEventListener("keydown", (event) => {
+  const items = [...$("more-menu").querySelectorAll("button")];
+  const at = items.indexOf(document.activeElement);
+  let next = null;
+  if (event.key === "ArrowDown") next = (at + 1) % items.length;
+  else if (event.key === "ArrowUp") next = (at - 1 + items.length) % items.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = items.length - 1;
+  else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();   // Esc schließt nur das Menü, nicht zugleich Prüfbild oder Kürzel-Übersicht
+    closeMoreMenu(true);
+    return;
+  } else if (event.key === "Tab") {
+    // Erst den Fokus auf „⋯“ zurück, dann schließen: Der Browser führt Tab danach von dort aus weiter, statt (nach dem
+    // Entfernen des fokussierten Eintrags) am Seitenanfang. Kein preventDefault – Tab bzw. Umschalt+Tab wirkt normal.
+    closeMoreMenu(true);
+    return;
+  } else return;
+  event.preventDefault();
+  items[next].focus();
+});
+document.addEventListener("click", (event) => {
+  if (moreMenuOpen() && !$("more-menu").contains(event.target) && !$("mode-more").contains(event.target)) closeMoreMenu();
+});
+window.addEventListener("resize", () => closeMoreMenu());
 
 // --- Panels: Ton und „Mein Gerät“ ----------------------------------------------------------
 function togglePanel(buttonId, panelId, open) {
@@ -3055,7 +3152,10 @@ function stageLayout(layout) {
   state.layout = layout;
   setAttr(stage, "data-layout", layout);
   // Kachel und Streifen (auch per Taste L oder im flachen Fenster): Osterei und Konfetti sofort weg, nicht erst im Takt.
-  if (!fx.eggShown({ allowed: true, layout }) && !$("leap-egg").hidden) {
+  // Die Schaltsekunden-Zeile ebenso im Banner (fx.eggInLayout).
+  const egg = $("leap-egg");
+  const kind = egg.getAttribute("data-egg");
+  if (!egg.hidden && (!fx.eggShown({ allowed: true, layout }) || !fx.eggInLayout({ kind }, layout))) {
     setHidden($("leap-egg"), true);
     state.eggKey = "";
     stopConfetti();
@@ -3443,6 +3543,7 @@ async function start() {
   $("mode-night").hidden = !CONTROLS.fun;
   // C3: Spiel und Zeitzeichen wie Timer und Nacht; Ostereier zusätzlich nicht mit eggs=0.
   $("mode-game").hidden = !CONTROLS.fun;
+  $("mode-more").hidden = !CONTROLS.fun;   // „⋯“ bietet nur Timer, Spiel und Nacht an – ohne sie gibt es nichts zu zeigen
   for (const id of ["tone-pips-hour", "tone-pips-minute", "tone-pips-line"]) $(id).hidden = !CONTROLS.fun;
   EGGS_ON = fx.eggsAllowed({ eggs: params.eggs, fun: FUN_ON, kiosk: params.kiosk, lock: params.lock, layout: params.layout,
     obs: OBS, eink: params.eink });

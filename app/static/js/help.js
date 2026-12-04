@@ -81,7 +81,7 @@ export const HELP = {
       + "Farbe, in Graustufen und im Kontrastmodus des Systems erkennbar; wünscht das System **mehr Kontrast**, werden "
       + "Schrift, Ränder und Diagrammlinien kräftiger. Ein Abschnitt bekommt die schlimmste Farbe, die mindestens ein Viertel seiner "
       + "Messpunkte ausmacht – ein einzelner Ausreißer färbt nicht 5 Minuten rot. Darüber stehen **Marker** für "
-      + "Quellenwechsel (⇄), GPS-Ausfall (◎), Neustart (↻), Pi-Spannung (π) und übrige Warnungen (!); liegen "
+      + "Quellenwechsel (⇄), GPS-Ausfall (◎), Neustart (↻), Pi-Spannung (π), PTP (P) und übrige Warnungen (!); liegen "
       + "mehrere dicht beieinander, steht ihre Anzahl im Kreis. **Tippen** (oder Tab, Pfeiltasten und Enter) "
       + "öffnet „So sah es um … aus“: Quelle, Abweichung, Fehlerschranke und Anzahl der Satelliten aus dem "
       + "nächstgelegenen Messpunkt – nie Satellitenwinkel oder Position. Die Knöpfe unter dem Band blenden "
@@ -101,7 +101,8 @@ export const HELP = {
   chart_markers: {
     title: "Ereignisse in den Diagrammen",
     text: "Senkrechte dünne Linien mit Symbol markieren Ereignisse aus dem Protokoll: Quellenwechsel (⇄), "
-      + "GPS-Ausfall (◎), Neustart (↻), Pi-Spannung (π) und übrige Warnungen (!). Maus darüber, Tippen oder "
+      + "GPS-Ausfall (◎), Neustart (↻), Pi-Spannung (π), PTP (P: Port synchron oder nicht, Wechsel des "
+      + "Grandmasters, Offset-Alarm) und übrige Warnungen (!). Maus darüber, Tippen oder "
       + "Tab zeigt den Text; dicht beieinander liegende Ereignisse sind zu einem Marker mit ihrer Anzahl "
       + "zusammengefasst. Welche Arten erscheinen, stellst du auf der Übersicht unter der Zeitleiste ein.",
   },
@@ -121,7 +122,13 @@ export const HELP = {
       + "daneben. Die x-Achse zeigt immer den ganzen gewählten Zeitraum bis jetzt; reicht der "
       + "Verlauf noch nicht so weit zurück, ist der Anfang grau mit „Verlauf ab …“ markiert. Fährt man mit der "
       + "Maus über das Diagramm (oder tippt darauf, oder fokussiert es mit Tab und blättert mit den "
-      + "Pfeiltasten), zeigt ein Fadenkreuz Zeitpunkt und genauen Wert. "
+      + "Pfeiltasten), zeigt ein Fadenkreuz Zeitpunkt und genauen Wert. Das Fadenkreuz ist **gekoppelt**: Es "
+      + "steht zur selben Zeit in allen Diagrammen der Seite und auf der Zeitleiste „Heute“ – so siehst du, was "
+      + "Abweichung, Fehlerschranke und Anfragen im selben Moment taten. Pfeiltasten im Diagramm oder auf dem Band "
+      + "verschieben es überall; ein Screenreader liest danach die Werte aller Diagramme zu diesem Zeitpunkt vor. "
+      + "Auf dem Handy verschwindet es nach kurzem Tippen von selbst, Wischen scrollt die Seite wie gewohnt. "
+      + "**Ruhige Kurven** klappen zu einer Zeile zusammen: kleiner Verlauf, aktueller Wert und „stabil um …“ – "
+      + "„Diagramm zeigen“ öffnet das volle Diagramm. "
       + "**Ausgeblendete Spitzen**: Ein einzelner Ausreißer – typisch die Einschwingphase nach dem Start von "
       + "chrony – würde den Alltag zu einer flachen Linie drücken. Dann wird die Skala auf den üblichen "
       + "Bereich begrenzt, ein ▲ bzw. ▼ am Rand markiert die Spitze, die Kopfzeile nennt ihren Wert, und min, "
@@ -863,6 +870,21 @@ export const HELP = {
     text: "Wie weit die PTP-Uhr dieses Geräts von der des Grandmasters entfernt ist. Mit "
       + "Hardware-Zeitstempeln sind wenige Dutzend Nanosekunden normal.",
   },
+  ptp_events: {
+    title: "PTP-Ereignisse und Alarme",
+    text: "Bei eingeschaltetem PTP schreibt ntp-gui Ereignisse der Art **PTP** ins Protokoll (und damit an "
+      + "Benachrichtigungskanäle, die diese Art wählen): **nicht mehr synchron** bzw. **wieder synchron**, wenn der "
+      + "Port mindestens 30 s lang (zwei Messpunkte) einen anderen Zustand hat; ein **Wechsel des Grandmasters** als "
+      + "Info – soll dieser Server Grandmaster sein und ein fremder gewinnt, als Warnung mit dessen clockClass und "
+      + "priority1 (auch, wenn die Rolle erst umgestellt wird, während der fremde schon gewinnt; stellst du die Rolle "
+      + "wieder auf Slave oder Automatisch, schließt sie still). Der Grandmaster steht dort nur als kurze Kennung (z. B. GM-3fa9c1), nie mit seiner Clock-ID: Die "
+      + "wird aus der MAC-Adresse gebildet. Mit **Alarm, wenn der PTP-Offset abweicht** (System → Einstellungen → PTP, "
+      + "Standard aus) kommt eine Warnung, wenn der Offset zum Master mindestens 60 s über der Schwelle liegt. "
+      + "Flattert der Port (vier Wechsel in 10 min), gibt es **eine** Meldung „flattert“ statt vieler Paare, und erst "
+      + "nach 10 ruhigen Minuten den Abschluss. In der Anlaufzeit nach einem Neustart von ptp4l (z. B. nach dem "
+      + "Speichern einer PTP-Einstellung) bleibt alles still. In den PTP-Diagrammen erscheinen diese Ereignisse als "
+      + "Marker (P). Ohne PTP gibt es nichts davon.",
+  },
   mean_path_delay: {
     title: "Mittlere Laufzeit",
     text: "Die gemessene Laufzeit der Pakete zum Master (eine Richtung). Im LAN wenige "
@@ -1130,7 +1152,7 @@ export const HELP_GROUPS = [
   HELP_GROUP_GNSS,
   HELP_GROUP_AUTOCAL,
   { id: "ptp", title: "PTP", keys: ["ptp", "ptp_vs_ntp", "ptp_requirements", "grandmaster", "port_state",
-    "offset_from_master", "mean_path_delay", "steps_removed", "clock_class", "clock_accuracy", "ptp_domain",
+    "offset_from_master", "ptp_events", "mean_path_delay", "steps_removed", "clock_class", "clock_accuracy", "ptp_domain",
     "ptp_transport", "ptp_profile", "ptp_st2059", "utc_offset", "phc", "phc2sys", "ptp_servo", "ptp_rms", "ptp_freq"] },
   { id: "clients", title: "Clients", keys: ["client_address", "client_packets", "client_dropped", "client_interval", "client_last", "served_rate"] },
   HELP_GROUP_CLIENTS,

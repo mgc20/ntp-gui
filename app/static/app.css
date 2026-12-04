@@ -1,6 +1,7 @@
 /* ntp-gui – Dashboard. Hell und dunkel mit eigenen, abgestimmten Stufen. */
 :root[data-theme="dark"] {
   --bg: #0d1117;
+  color-scheme: dark;
   --surface: #151b23;
   --surface-2: #1c2430;
   --surface-3: #232d3a;
@@ -28,6 +29,7 @@
 }
 :root[data-theme="light"] {
   --bg: #f4f6f9;
+  color-scheme: light;
   --surface: #ffffff;
   --surface-2: #f6f8fa;
   --surface-3: #eef2f6;
@@ -117,6 +119,9 @@ code { font-size: 0.88em; background: var(--surface-3); padding: 1px 5px; border
 .update-banner a { font-weight: 600; }
 .update-banner .update-attention { display: inline-flex; align-items: center; gap: 4px; }
 .update-banner .update-close { width: 26px; height: 26px; font-size: 13px; }
+.update-banner .update-skipped a { font-weight: 600; }
+.update-status .update-skipped-notes { margin: 4px 0 0; padding-left: 18px; }
+.update-status .update-skipped-notes li { margin: 2px 0; }
 /* Handy: Titel weg (steht in den Einstellungen), ✕ fest oben rechts statt in eigener Zeile. */
 @media (max-width: 600px) {
   .update-banner { position: relative; justify-content: flex-start; padding: 6px 44px 6px 16px; }
@@ -144,9 +149,18 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-natural { align-items: start; }
 .charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-@media (max-width: 960px) { .grid-2, .charts-grid { grid-template-columns: 1fr; } }
-/* Große Monitore: alle vier Verläufe in einer Reihe – passt mit dem Statusband auf einen Bildschirm. */
-@media (min-width: 1800px) { .charts-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+/* 1.15: Verläufe erst ab etwa 1100 px nebeneinander; bleibt eines allein, wird es breit (arrangeCharts). */
+@media (max-width: 1099.98px) { .charts-grid { grid-template-columns: 1fr; } }
+.charts-grid > .chart-card.chart-odd-last { grid-column: 1 / -1; }
+/* Große Monitore: alle vier Verläufe in einer Reihe – passt mit dem Statusband auf einen Bildschirm. Sind weniger
+   offen, teilen sie sich die Breite (data-open aus arrangeCharts). */
+@media (min-width: 1800px) {
+  .charts-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .charts-grid[data-open="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .charts-grid[data-open="3"] > .chart-card.chart-odd-last { grid-column: auto; }
+  .charts-grid[data-open="2"] > .chart-card:not(.is-collapsed) { grid-column: span 2; }
+}
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .toolbar-label { color: var(--ink-muted); font-size: 13px; }
 
@@ -543,6 +557,12 @@ td .badge { margin-left: 6px; }
 .chart-line-toggle { font: inherit; font-size: 13.5px; color: var(--accent); background: none; border: 0; padding: 6px 2px;
   min-height: 32px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .chart-line-toggle:hover { color: var(--info-ink); }
+/* 1.15: Eingeklappte Kurve als breite Zeile – kleiner Verlauf und aktueller Wert. */
+.chart-line-spark { flex: 1 1 160px; min-width: 120px; max-width: 640px; height: 28px; display: block; }
+.chart-line-spark .spark { display: block; width: 100%; height: 100%; }
+.chart-line-value { display: inline-flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.chart-line-value b { font-size: 15px; }
+@media (max-width: 640px) { .chart-line-spark { flex-basis: 100%; max-width: none; order: 1; } }
 .sky-layout { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 20px; align-items: start; }
 @media (max-width: 760px) { .sky-layout { grid-template-columns: 1fr; } }
 .sky { width: 100%; max-width: 320px; height: auto; display: block; }
@@ -662,7 +682,7 @@ td.wrap-cell { min-width: 180px; }
 .inline-field span { display: flex; align-items: center; gap: 5px; }
 
 /* ---------- Formulare ---------- */
-input[type="text"], input[type="number"], input[type="password"], input[type="search"], select, textarea {
+input[type="text"], input[type="number"], input[type="password"], input[type="search"], input[type="date"], select, textarea {
   font: inherit; font-size: 14px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 9px; padding: 7px 10px; width: 100%; max-width: 460px; }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; resize: vertical; }
@@ -1082,6 +1102,8 @@ details.adev-table tr.is-muted td { color: var(--ink-muted); }
   main { padding: 0 !important; max-width: none !important; }
   .card { box-shadow: none !important; break-inside: avoid; border-color: #bbb; }
   .client-pass .snippet pre { white-space: pre-wrap; }
+  /* Fadenkreuz, Tooltip und Wertpunkte gehören nicht aufs Papier. */
+  .chart-cursor, .chart-marker, .chart-wrap > .tooltip, .timeline-linked, .timeline-tip { display: none !important; }
 }
 
 /* 1.6 (T5): Sichern und wiederherstellen */
@@ -1359,6 +1381,9 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
   border: 1px solid var(--border); }
 .timeline-cursor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); opacity: 0; }
 .timeline-track:focus-visible .timeline-cursor, .timeline-track:hover .timeline-cursor { opacity: .8; }
+/* 1.15: Fadenkreuz der Diagramme auf dem Band (gekoppelter Cursor). */
+.timeline-cursor.timeline-linked { opacity: .8; pointer-events: none; }
+.timeline-track:hover .timeline-cursor:not(.timeline-linked), .timeline-track:focus-visible .timeline-cursor:not(.timeline-linked) { opacity: 0; }
 .timeline-tip { top: auto; bottom: calc(100% + 4px); white-space: nowrap; min-width: 0; }
 .timeline-axis { position: relative; height: 18px; margin-top: 4px; font-size: 11.5px; color: var(--ink-muted);
   font-variant-numeric: tabular-nums; }
@@ -1480,7 +1505,71 @@ input.link-output { max-width: none; }
   .chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; font-weight: 600; }
   .tooltip, .popover { background: var(--surface); backdrop-filter: none; border-color: var(--ink-muted); }
   .chart-axis, .chart-tick { stroke: var(--ink-muted); }
+  .chart-cursor { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: none; }
+  .timeline-cursor.timeline-linked { opacity: 1; }
   .timeline-track { box-shadow: inset 0 0 0 1px var(--border); }
   .timeline-swatch[data-state="good"], .timeline-swatch[data-state="none"] { border: 1px solid var(--ink-muted); }
   :focus-visible { outline-width: 3px; }
+}
+
+/* --- Wochen-/Monatsbericht (1.15, System → Bericht) -------------------------------------------------------- */
+.bericht-controls { display: grid; gap: 10px; }
+.bericht-dates { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.bericht-dates label { display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-muted); }
+.bericht-dates input, .bericht-dates select { min-height: 36px; max-width: 100%; }
+.bericht-csv { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.bericht-csv h3 { font-size: 14px; margin-bottom: 6px; display: flex; align-items: center; gap: 4px; }
+.bericht { display: grid; gap: 16px; margin-top: 16px; }
+.bericht-head { padding: 2px 2px 0; }
+.bericht-kind { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-muted); }
+.bericht-title { font-size: 20px; margin: 2px 0 4px; }
+.bericht-meta { margin: 0; font-size: 13px; color: var(--ink-2); }
+.bericht-stats { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+@media (max-width: 640px) { .bericht-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bericht-chart-wrap { width: 100%; }
+.bericht-chart { display: block; width: 100%; height: auto; max-height: 260px; }
+.bericht-grid { stroke: var(--grid); stroke-width: 1; }
+.bericht-limit { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 4 3; }
+.bericht-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+.bericht-axis-text { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.bericht-bar { fill: var(--good); }
+.bericht-bar[data-tone="warn"] { fill: var(--warn); }
+.bericht-bar[data-tone="crit"] { fill: var(--crit); }
+.bericht-band { display: grid; gap: 3px; }
+.bericht-band-row, .bericht-band-hours { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
+.bericht-band-day { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bericht-band-track { position: relative; height: 12px; border-radius: 3px; overflow: hidden;
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 3px, var(--surface-3) 3px 6px); }
+.bericht-band-track .timeline-seg[data-state="crit"] { background-size: 6px 6px; }
+.bericht-band-track .timeline-seg[data-state="holdover"] { background-size: 5px 5px; }
+.bericht-band-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-muted); }
+.bericht-table td, .bericht-table th { padding: 5px 8px; }
+.bericht-nowrap { white-space: nowrap; width: 1%; }
+.bericht-event-kind { display: block; font-size: 12px; color: var(--ink-muted); }
+.bericht-events tr[data-level="warn"] td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.bericht-events tr[data-level="crit"] td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
+.bericht-list { margin: 0; padding-left: 20px; font-size: 13.5px; }
+
+/* Druck: immer hell (auch im dunklen Thema), A4, Diagramme mit der Seitenbreite, Farben und Muster mitdrucken. */
+@page { size: A4; margin: 12mm; }
+@media print {
+  :root[data-theme="dark"], :root[data-theme="light"] {
+    --bg: #ffffff; --surface: #ffffff; --surface-2: #f6f8fa; --surface-3: #eef2f6; --border: #c9d1db; --border-soft: #dde3ea;
+    --ink: #111820; --ink-2: #43515f; --ink-muted: #5f6c7b; --accent: #0969da; --accent-soft: #0969da17;
+    --good: #1a7f37; --good-soft: #1a7f3717; --warn: #9a6700; --warn-soft: #9a670017; --crit: #cf222e; --crit-soft: #cf222e14;
+    --info: #0969da; --info-soft: #0969da12; --grid: #0f172a1f; --chart-gap: #0f172a0b; --shadow: none; --code-bg: #f6f8fa;
+    --good-ink: #116329; --warn-ink: #7d5400; --crit-ink: #b31d28; --info-ink: #0757b8; --on-status: #ffffff; --pattern-ink: #ffffffc4;
+    color-scheme: light;
+  }
+  .page-help { display: none !important; }
+  .bericht { margin-top: 0; gap: 10px; font-size: 12px; }
+  .bericht, .bericht * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bericht .card { padding: 10px 12px; }
+  .bericht-section { break-inside: avoid; }
+  .bericht-break { break-inside: auto; }
+  .bericht-table tr { break-inside: avoid; }
+  .bericht .table-scroll { overflow: visible; }
+  .bericht-chart { max-height: none; }
+  .bericht-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .bericht-stats .stat { padding: 6px 8px; }
 }

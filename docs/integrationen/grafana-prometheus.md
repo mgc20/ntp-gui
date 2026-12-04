@@ -91,6 +91,7 @@ bleiben leer – die Metriken gibt es nur, wenn die Funktion an ist.
 | `ntpgui_auto_restart_pending` | 1 = eine automatische Änderung wartet auf ihren Neustart (wird gesammelt, Tagesgrenze oder Holdover-Test) |
 | `ntpgui_auto_restart_limited` | 1 = sie wartet, weil die Tagesgrenze erreicht ist |
 | `ntpgui_pps_live{device=…}` | 1 = PPS-Pulse kommen an |
+| `ntpgui_ptp_gm_changes_total` | Bestätigte Wechsel des PTP-Grandmasters seit dem Start (nur mit PTP, ohne Labels) – z. B. `increase(ntpgui_ptp_gm_changes_total[1h]) > 2` für einen unruhigen Grandmaster |
 | `ntpgui_temperature_celsius` | Temperatur des gewählten Sensors |
 | `ntpgui_pi_undervoltage` | 1 = Raspberry Pi meldet gerade Unterspannung (nur auf dem Pi) |
 | `ntpgui_pi_throttled` | 1 = Raspberry Pi drosselt gerade den Takt (nur auf dem Pi, mit Firmware-Bitfeld) |
@@ -113,13 +114,15 @@ bleiben leer – die Metriken gibt es nur, wenn die Funktion an ist.
 | `ntpgui_holdover_last_result{outcome=…}` | Ergebnis des letzten Holdover-Tests (`done`, `limit`, `invalid`, `restart`, `aborted`); dazu `_last_deviation_seconds`, `_last_duration_seconds`, `_last_drift_ppm`, `_last_end_timestamp_seconds`, `_last_free_running` |
 | `ntpgui_gps_autocal_mode{mode=…}`, `ntpgui_gps_autocal_phase{phase=…}` | GPS-Automatik: Modus (`off`, `suggest`, `auto`) und Phase der letzten stündlichen Prüfung; dazu `_active_changes`, `_last_change_timestamp_seconds` und `ntpgui_gps_offset_seconds` (nur mit GPS) |
 | `ntpgui_heartbeat_enabled`, `_consecutive_failures`, `_last_success_timestamp_seconds`, `_reported_down` | Zeitwächter-Ping: eingerichtet, Fehlschläge in Folge, letzter Erfolg, 1 = zuletzt „kritisch“ gemeldet |
+| `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected`, `ntpgui_mqtt_last_publish_timestamp_seconds` | MQTT an den eigenen Broker: eingeschaltet, 1 = verbunden, Zeitpunkt der letzten Sendung (ohne Labels – nie Broker, Thema oder Benutzer) |
 | `ntpgui_federation_peer_up{peer=…}`, `ntpgui_federation_peer_offset_seconds{peer=…}` | eigene Instanzen im Verbund (System → Instanzen): 1 = letzte Abfrage beantwortet (0 bei jedem Fehler: nicht erreichbar, Schlüssel abgelehnt, unerwartete Antwort), Abweichung zu dieser Instanz aus der NTP-Gegenmessung (fehlt ohne gültige Messung, etwa bei einer nicht synchronen Gegenstelle – dafür die Regel `NtpGuiOwnInstanceNoCrossCheck`); `peer` ist nur das Pseudonym (`p1` … `p16`), nie Name, Adresse oder IP |
 
 ## Datenschutz in den Metriken
 
 Zu Clients, Benachrichtigungen, Sicherung, Ereignissen und Automatiken enthält `/metrics` nur
 Summen und feste Werte: keine Client-Adressen, keine Gerätenamen, keine Namen oder Adressen von
-Benachrichtigungskanälen, keine Adresse des Zeitwächters, keine Namen oder Adressen eigener Instanzen
+Benachrichtigungskanälen, keine Adresse des Zeitwächters, keine Adresse, kein Thema und keinen
+Benutzer des MQTT-Brokers, keine Namen oder Adressen eigener Instanzen
 (nur das Pseudonym `p1` …) und keine Dateinamen. Frei vergebene Texte
 stehen nur an zwei Stellen:
 

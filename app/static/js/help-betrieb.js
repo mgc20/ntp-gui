@@ -10,8 +10,9 @@ export const HELP_BETRIEB = {
       + "schlägt Alarm, wenn der Ping ausbleibt – auch bei Stromausfall oder gestopptem Container. `/healthz` "
       + "sagt nur, ob chronyd antwortet (für den Docker-Healthcheck), `/readyz`, ob dieser Server gerade Zeit "
       + "verteilen sollte (keepalived, Load-Balancer). `/metrics` liefert Zahlen für Prometheus und Grafana. "
+      + "**MQTT** schickt den Kurzzustand an deinen eigenen Broker – für Home Assistant oder Node-RED. "
       + "Bekommt ein einzelnes Gerät keine Zeit, hilft die **Fehlersuche** auf der Seite Clients. Was etwas "
-      + "hinausschickt (Benachrichtigungen, Zeitwächter-Ping, Abfrage eigener Instanzen), ist aus, bis du es "
+      + "hinausschickt (Benachrichtigungen, Zeitwächter-Ping, MQTT, Abfrage eigener Instanzen), ist aus, bis du es "
       + "einrichtest, und geht nur an Ziele, die du selbst einträgst. Mehrere eigene Server siehst du unter "
       + "**System → Instanzen** nebeneinander.",
   },
@@ -38,7 +39,9 @@ export const HELP_BETRIEB = {
       + "`ntpgui_backup_nightly_…` (an, Alter, fehlgeschlagen, gespeichert). **Ereignisse**: "
       + "`ntpgui_events_total` je Art und Stufe. **Holdover-Test**: `ntpgui_holdover_last_…` (Ergebnis, Dauer, "
       + "Abweichung, Drift). **GPS-Automatik**: `ntpgui_gps_autocal_…`. **Zeitwächter-Ping**: "
-      + "`ntpgui_heartbeat_…` (an, Fehlversuche in Folge, letzter Erfolg, kritisch gemeldet). **Eigene Instanzen**: "
+      + "`ntpgui_heartbeat_…` (an, Fehlversuche in Folge, letzter Erfolg, kritisch gemeldet). **MQTT**: "
+      + "`ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds` – ohne "
+      + "Labels, nie Broker oder Thema. **Eigene Instanzen**: "
       + "`ntpgui_federation_peer_up` und `ntpgui_federation_peer_offset_seconds` je Gegenstelle – Label nur das "
       + "Pseudonym (`peer=\"p1\"`), nie Name, Adresse oder IP. Fällt ein Teil aus, "
       + "fehlt nur dieser – `/metrics` bleibt erreichbar. Fertige Alarmregeln liegen im Repository unter "
@@ -119,12 +122,105 @@ export const HELP_BETRIEB = {
       + "Weiterleitungen werden nicht befolgt, jede Abfrage hat 5 s Frist; nach dem Speichern fragt die Instanz "
       + "höchstens alle 10 s sofort ab, sonst im normalen Takt.",
   },
+  report: {
+    title: "Wochen- und Monatsbericht",
+    text: "Unter **System → Bericht** fasst ntp-gui einen Zeitraum von 1 bis 31 ganzen Tagen zusammen – zum Ablegen, "
+      + "für einen Nachweis oder einfach zum Nachsehen. Die Knöpfe **Woche** (letzte 7 Tage), **30 Tage** und "
+      + "**Vormonat** setzen den Zeitraum, mit **von** und **bis** wählst du ihn selbst; die Adresse "
+      + "(`#/system/bericht?von=…&bis=…`) kannst du als Lesezeichen speichern. Tage gelten in der Zeitzone des Servers, "
+      + "der laufende Tag zählt bis jetzt. **Drucken** öffnet den Druckdialog des Browsers: Der Bericht kommt immer hell, "
+      + "auf A4, ohne Navigation und Knöpfe – „Als PDF speichern“ ergibt eine Datei. Gerechnet wird aus der "
+      + "5-Minuten-Verdichtung des Verlaufs, also nur für Tage, die der Verlauf noch hat (Standard 30 Tage, "
+      + "`HISTORY_DAYS`). Der Bericht wird nur angezeigt, nichts wird verschickt; mit der API: `GET /api/v1/report`.",
+  },
+  report_figures: {
+    title: "Kennzahlen im Bericht",
+    text: "**Synchron**: Anteil der Messpunkte, in denen chrony einer Quelle folgte und die Abweichung unter 50 ms lag – "
+      + "dieselbe Regel wie der Tagesbericht der Zeitleiste. **Innerhalb 1 ms / 10 ms**: Anteil der Messpunkte mit "
+      + "|Offset| darunter. **Größte Abweichung** ist der größte gemessene |Offset|; **P99** ist die Obergrenze der "
+      + "1-2-5-Stufe (… 100 µs, 200 µs, 500 µs, 1 ms …), in der das 99. Perzentil liegt – also „99 % lagen darunter“. "
+      + "**Holdover**: Zeit ohne ausgewählte Quelle, dazu die längsten Abschnitte. **Neustarts** zählt Starts und "
+      + "Updates aus dem Ereignisprotokoll. **GPS verfügbar**: Anteil der Messpunkte mit Fix. **Clients**: nur die "
+      + "Anzahl (höchste und mittlere), nie Adressen. **Quellen** stehen nur mit ihrer Art da (GPS, PPS, NTP 1 …); "
+      + "bekannte öffentliche Zeitdienste mit Namen – eigene Adressen und Hostnamen nie. Ein **Ausfall** ist eine "
+      + "zusammenhängende Zeit ohne Messung der Quelle. Das **Zustandsband** zeigt je Tag 5-Minuten-Fenster wie die "
+      + "Zeitleiste „Heute“. Ereignistitel laufen durch den Datenschutzfilter (Adressen als Pseudonym). Stammt ein Teil "
+      + "des Verlaufs aus einer älteren Version ohne Berichtszählung, sind Anteile und P99 dort aus 5-Minuten-Mitteln geschätzt; der "
+      + "Bericht sagt das dann.",
+  },
+  report_csv: {
+    title: "Verlauf als CSV",
+    text: "Der Knopf **CSV herunterladen** im Bericht liefert den Verlauf des gewählten Zeitraums als Tabelle, "
+      + "verdichtet auf 5 min, 15 min, 1 h, 6 h oder 1 Tag. Spalten: `t` (Zeit in UTC, ISO 8601), `offset_s`, "
+      + "`freq_ppm`, `error_bound_s` (halber Root-Delay plus Root-Dispersion), `source_kind` (Art der gewählten "
+      + "Quelle: GPS, PPS, PTP, NTP, DCF77, REFCLOCK oder HOLDOVER), `gps_fix_pct` und `ptp_offset_ns`. Keine "
+      + "Position, keine Satellitenzahl, kein HDOP, keine Quellennamen, keine Client-Adressen. **Trennzeichen**: "
+      + "Standard ist Komma mit Dezimalpunkt (international, für Skripte); **Semikolon** liefert Semikolon mit "
+      + "Dezimalkomma – so öffnen ein deutsches Excel oder LibreOffice die Datei direkt richtig. Kleine Werte stehen in "
+      + "Exponentenschreibweise (`1.234560e-06`), das lesen alle Tabellenkalkulationen als Zahl. Höchstens 92 Tage "
+      + "und 10 000 Zeilen – für längere Zeiträume eine gröbere Stufe wählen. Die Zeilen beginnen ab Mitternacht in der "
+      + "Ortszeit des Servers, Tageszeilen decken sich also mit den Tagen des Berichts. Unplausible Werte (etwa ein "
+      + "riesiger PTP-Offset beim Einrasten auf eine noch nicht gestellte PHC) zählen nicht mit, die Zelle bleibt dann "
+      + "leer. Klappt der Export nicht (zu viele Zeilen, Anmeldung abgelaufen), steht die Meldung unter dem Knopf. "
+      + "Per API: "
+      + "`GET /api/v1/history?format=csv&step=3600&von=…&bis=…&sep=semicolon` (Recht „read“).",
+  },
+  mqtt: {
+    title: "MQTT an den eigenen Broker",
+    text: "Wer Home Assistant, Node-RED oder ein eigenes Monitoring mit einem MQTT-Broker (z. B. Mosquitto) betreibt, "
+      + "kann ntp-gui dorthin berichten lassen. Einschalten unter **System → Einstellungen → Dashboard & Zugang** "
+      + "unter „Erweitert“ („MQTT an eigenen Broker“; ist MQTT an, stehen Schalter und Broker auch ohne „Erweitert“ da). ntp-gui **sendet nur**: Es abonniert "
+      + "nichts, hat kein Befehlsthema und liest vom Broker nur dessen Bestätigungen (CONNACK, PUBACK, PINGRESP) – "
+      + "streng geprüft, alles andere beendet die Verbindung. Hinaus gehen genau die Felder des Kurzzustands wie "
+      + "beim Verbund eigener Instanzen (Zweck „mqtt“ im Datenschutzfilter, feste Feldliste): keine Position, keine "
+      + "Satelliten, keine Adressen, keine Namen von Quellen oder Geräten. Den Titel des Dashboards nur, wenn "
+      + "„Titel im Verbund zeigen“ an ist – dann liegt er retained in `<präfix>/state` auf deinem Broker. "
+      + "Aus (Standard): kein Thread, keine "
+      + "Verbindung, keine DNS-Abfrage.",
+  },
+  mqtt_topics: {
+    title: "MQTT: Themen und Nachrichten",
+    text: "`<präfix>/state` (retained, alle 60 s oder nach deinem Intervall): JSON mit `verdict`, `state`, `hints`, "
+      + "`stratum`, `offset_s`, `error_bound_s`, `reference`, `gps_fix`, `holdover`, `version`, `generated` – "
+      + "dieselben Felder wie `GET /api/v1/summary`. `<präfix>/availability` (retained): `online` nach dem "
+      + "Verbinden, `offline` als Last Will (der Broker setzt es, wenn die Verbindung abreißt) und beim Ausschalten. "
+      + "`<präfix>/event` (nicht retained, nur mit „Ereignisse senden“): `kind`, `level`, `text`, `time` – der Text "
+      + "läuft durch denselben Filter wie Benachrichtigungen. **Home-Assistant-Discovery** (Schalter, Standard aus) "
+      + "legt unter `homeassistant/…/config` Sensoren an: Gesamturteil, Zustand, Abweichung, Fehlerschranke, "
+      + "Stratum, Referenz, Hinweise, GPS-Fix und Holdover; änderst du Präfix oder Broker, löscht ntp-gui die "
+      + "bisherigen Einträge. Das Präfix (Standard `ntp-gui`) darf keine Platzhalter "
+      + "`+` oder `#` enthalten.",
+  },
+  mqtt_security: {
+    title: "MQTT: Broker, Zugang und Verschlüsselung",
+    text: "`mqtts://host:8883` verschlüsselt mit TLS; das Zertifikat wird **immer** geprüft (Kette und Name) – "
+      + "für eine eigene Zertifizierungsstelle legst du die CA als PEM-Datei ins Datenverzeichnis und trägst ihren "
+      + "Namen ein. `mqtt://host:1883` (unverschlüsselt) geht nur an Adressen im eigenen Netz. Geprüft wird nach der "
+      + "Namensauflösung wie bei Benachrichtigungen: keine Link-local- oder Metadaten-Adressen, der Rechner selbst "
+      + "nur mit `OUTBOUND_TARGETS=loopback`. Benutzer und Passwort sind optional; das Passwort steht nie im "
+      + "Klartext im Dashboard, in der API, in Sicherungen oder im Diagnosepaket. Es gilt nur für den Broker, mit dem "
+      + "es gespeichert wurde: Änderst du den Broker oder setzt die Adresse zurück, musst du es neu eingeben. Eine "
+      + "Sicherung auf demselben Gerät einzuspielen behält es, solange der Broker gleich bleibt. Am besten bekommt ntp-gui einen eigenen Benutzer, der nur unter dem Präfix **schreiben** darf "
+      + "(Mosquitto-ACL: `user ntp-gui` und `topic write ntp-gui/#`, für Discovery zusätzlich "
+      + "`topic write homeassistant/+/ntp_gui/#`).",
+  },
+  mqtt_status: {
+    title: "MQTT: Zustand",
+    text: "**Verbindung** zeigt, ob ntp-gui gerade mit dem Broker verbunden ist. **Zuletzt gesendet**: letzte "
+      + "Nachricht, die der Broker bestätigt hat. Fällt der Broker weg, versucht ntp-gui es nach 5 s erneut, dann "
+      + "mit wachsendem Abstand bis höchstens 5 Minuten. Der letzte Fehler steht als fester Code da (z. B. "
+      + "`auth`: Benutzer oder Passwort abgelehnt, `tls_cert`: Zertifikat nicht vertrauenswürdig, `blocked`: Ziel "
+      + "nicht erlaubt, `protocol`: Broker antwortet nicht nach MQTT 3.1.1). „Zurückgehalten“ zählt Nachrichten, "
+      + "die der Datenschutzfilter nicht hinausgelassen hat. **Verbindung testen** meldet sich einmal beim Broker an "
+      + "und gleich wieder ab, ohne etwas zu senden (höchstens alle 10 s, nur mit Verwaltungsrecht).",
+  },
 };
 
 export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
   keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_tile", "instances_offset",
-    "instances_key", "instances_net", "readyz", "metrics_ops"],
+    "instances_key", "instances_net", "report", "report_figures", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
+    "mqtt_status", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

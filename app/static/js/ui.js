@@ -498,9 +498,16 @@ export function chartCard(ctx, opts) {
         "data-focus-key": `chart-open:${key}`, "aria-label": `${opts.title}: Diagramm zeigen`,
         onclick: () => { open.add(key); rerender(); } });
     }
+    // 1.15: Eine flache Kurve steht als breite Zeile mit kleinem Verlauf (opts.spark() liefert die Sparkline) und
+    // dem aktuellen Wert (opts.current) – so bleibt der Trend sichtbar, ohne ein halbleeres Diagramm.
+    const spark = shape.kind === "flat" && typeof opts.spark === "function" ? opts.spark() : null;
+    const value = shape.kind === "flat" && isNum(opts.current)
+      ? el("span", { class: "chart-line-value" }, el("span", { class: "chart-stat-label", text: tr("pages.charts.now") }),
+        el("b", { text: format(opts.current) })) : null;
     return el("section", { class: `card ${classes} is-collapsed`, id: opts.id || null, "data-shape": shape.kind },
       el("div", { class: "chart-line" },
         el("div", { class: "card-title" }, el("h2", { text: opts.title }), opts.help ? infoButton(opts.help, opts.title) : null),
+        spark ? el("span", { class: "chart-line-spark", "aria-hidden": "true" }, spark) : null, value,
         el("span", { class: "chart-line-text", text }), toggle,
         opts.actions ? el("div", { class: "card-actions" }, opts.actions) : null));
   }

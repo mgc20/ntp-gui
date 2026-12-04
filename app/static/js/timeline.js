@@ -3,11 +3,11 @@
 // /api/timeline/at (nächstgelegener Messpunkt). Alles bleibt lokal; Satelliten nur als Anzahl.
 //
 // Bedienung des Bands: Klick/Tipp auf eine Stelle öffnet den Dialog. Mit der Tastatur ist das Band ein
-// Schieberegler (role="slider"): Pfeiltasten 5 Minuten, Bild auf/ab eine Stunde, Pos1/Ende, Enter öffnet den
-// Dialog. Die Marker darüber sind eigene Knöpfe (Tab), Enter öffnet den Dialog zu ihrer Zeit.
+// Schieberegler (role="slider"): Pfeiltasten 5 Minuten, Bild auf eine Stunde später (ab: früher, wie in den
+// Diagrammen), Pos1/Ende, Esc blendet das gekoppelte Fadenkreuz aus, Enter öffnet den Dialog. Die Marker darüber sind eigene Knöpfe (Tab), Enter öffnet den Dialog zu ihrer Zeit.
 import { el, apiGet, fmtSeconds, fmtNumber, fmtZoned, serverZone, isNum } from "./util.js";
 import { card, kv, badge, emptyState, errorState, loadingOr } from "./ui.js";
-import { clusterMarkers, markerButtons, markerFilterControl, visibleMarkers, markerGlyph } from "./charts.js";
+import { clusterMarkers, markerButtons, markerFilterControl, visibleMarkers, markerGlyph, cursorBus, linkCursor } from "./charts.js";
 import { t as tr } from "./i18n.js";
 
 const STATE_NAMES = { g: "good", w: "warn", c: "crit", h: "holdover", n: "none" };
@@ -120,7 +120,7 @@ export async function openMoment(at, zone, focusKey) {
 }
 
 // --- Zustandsband -------------------------------------------------------------------------------------
-function bandRuns(states) {
+export function bandRuns(states) {
   const out = [];
   for (let i = 0; i < states.length; i += 1) {
     const last = out[out.length - 1];
@@ -151,8 +151,12 @@ function band(ctx, data) {
     track.append(seg);
   }
   const cursor = el("span", { class: "timeline-cursor", "aria-hidden": "true" });
+  // 1.15: Fadenkreuz der Diagramme (gekoppelter Cursor) – genau beim Zeitpunkt, nicht in der Mitte des Abschnitts.
+  const linked = el("span", { class: "timeline-cursor timeline-linked", "aria-hidden": "true", hidden: true });
   const hover = el("div", { class: "tooltip timeline-tip", hidden: true, "aria-hidden": "true" });
-  track.append(cursor);
+  track.append(cursor, linked);
+  const end = start + count * bucket;
+  Object.assign(track.dataset, { start: String(start), end: String(end) });
   const setIndex = (i) => {
     const index = Math.max(0, Math.min(count - 1, i));
     ui.timelineIndex = index;
@@ -162,6 +166,19 @@ function band(ctx, data) {
     return index;
   };
   setIndex(ui.timelineIndex);
+  const cursorId = "timeline";
+  linkCursor({ node: track, id: cursorId, stamp: (t) => clock(t, zone), update: (t, own) => {
+    if (t === null || t < start || t > end) { linked.hidden = true; linked.removeAttribute("data-t"); return null; }
+    linked.hidden = false;
+    linked.setAttribute("data-t", String(t));
+    linked.style.left = `${((t - start) / (end - start)) * 100}%`;
+    // Der eigene Abschnitt (Tastatur im Band) nennt den Zustand; als Mitläufer schweigt das Band.
+    if (!own) return null;
+    const i = Math.max(0, Math.min(count - 1, Math.floor((t - start) / bucket)));
+    return [stateLabel(states[i] || "n")];
+  } });
+  const publish = (i, announce = false, pointer = false) => cursorBus.set(timeAt(i) + bucket / 2, cursorId, announce, pointer);
+  track.setAttribute("data-cursor-link", "");
   const open = (i) => openMoment(timeAt(i) + bucket / 2, zone, "timeline-band");
   const indexFrom = (event) => {
     const rect = track.getBoundingClientRect();
@@ -169,6 +186,7 @@ function band(ctx, data) {
   };
   track.addEventListener("pointermove", (event) => {
     const i = indexFrom(event);
+    publish(i, false, event.pointerType === "mouse");
     hover.replaceChildren(...tipContent(clock(timeAt(i), zone), clock(timeAt(i + 1), zone), states[i] || "n"));
     // Erst mit Inhalt messen, dann anlegen: Breite hängt von Sprache, Schrift und Zustandswort ab.
     hover.style.left = "0px";
@@ -177,15 +195,30 @@ function band(ctx, data) {
     const x = ((i + 0.5) / count) * track.getBoundingClientRect().width;
     hover.style.left = `${Math.round(tipLeft(x, hover.getBoundingClientRect().width, wrapWidth))}px`;
   });
-  track.addEventListener("pointerleave", () => { hover.hidden = true; });
+  track.addEventListener("pointerleave", () => { hover.hidden = true; cursorBus.clear(cursorId); });
+  track.addEventListener("pointercancel", () => { hover.hidden = true; cursorBus.clear(cursorId); });
+  const born = Date.now();
+  track.addEventListener("focus", (event) => {
+    const restoring = Date.now() - born < 1000;
+    const current = cursorBus.time();
+    if (current === null) {
+      if (cursorBus.wantsFocusCursor(event, restoring)) publish(ui.timelineIndex);
+    } else if (cursorBus.takeFocus(cursorId, event, restoring) && current >= start && current <= end) {
+      // Den Zeitpunkt aus dem Diagramm übernehmen: Die nächste Pfeiltaste geht von dort aus weiter.
+      setIndex(Math.floor((current - start) / bucket));
+    }
+  });
+  track.addEventListener("blur", () => setTimeout(() => {
+    if (track.isConnected && document.activeElement !== track) cursorBus.clear(cursorId);
+  }, 0));
   track.addEventListener("click", (event) => { const i = setIndex(indexFrom(event)); open(i); });
   track.addEventListener("keydown", (event) => {
     const i = ui.timelineIndex;
     const moves = { ArrowLeft: i - 1, ArrowDown: i - 1, ArrowRight: i + 1, ArrowUp: i + 1, PageUp: i + 12, PageDown: i - 12,
       Home: 0, End: count - 1 };
-    if (event.key in moves) { event.preventDefault(); setIndex(moves[event.key]); } else if (event.key === "Enter" || event.key === " ") {
+    if (event.key in moves) { event.preventDefault(); publish(setIndex(moves[event.key]), true); } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault(); open(i);
-    }
+    } else if (event.key === "Escape") cursorBus.clear();
   });
 
   // Marker über dem Band: eigene Knöpfe; Enter/Klick öffnet den Dialog zu ihrer Zeit.
@@ -217,7 +250,7 @@ function band(ctx, data) {
     el("span", { class: "sr-only", id: "timeline-hint", text: tr("pages.timeline.band_hint") }));
 }
 
-function legend() {
+export function legend() {
   return el("ul", { class: "timeline-legend", "aria-label": tr("pages.timeline.legend_label") },
     LEGEND.map((state) => el("li", {}, el("span", { class: "timeline-swatch", "data-state": state, "aria-hidden": "true" }),
       tr(`pages.timeline.state.${state}`))));

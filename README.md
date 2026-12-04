@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.14.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.15.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -54,7 +54,7 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 - **Diagnose ohne Datenleck** – Log-Seite, Ereignisprotokoll und ein Diagnosepaket mit Vorschau; ein zentraler Datenschutzfilter sorgt dafür, dass sich aus dem Paket kein Standort ablesen lässt. Hochgeladen wird nichts
 - **Fällt nicht um** – stirbt gpsd oder ptp4l (Kabel gezogen, Karte weg), startet der Supervisor nur diesen Dienst neu; NTP läuft weiter
 - **Dashboard ohne Ballast** – reines Python aus der Distribution, kein npm, kein pip; Diagramme in eigenem SVG
-- **Monitoring eingebaut** – versionierte JSON-API `/api/v1` mit API-Schlüsseln (nur lesen / verwalten / Kurzzustand für eigene Instanzen), Prometheus-`/metrics` und `/healthz`; Verlauf über 30 Tage (SQLite), übersteht Neustarts; fertiges Grafana-Dashboard, Alarmregeln und Anleitungen für Home Assistant, Homepage, Glance und Uptime Kuma; optional ein Zeitwächter-Ping an deinen eigenen Wächter
+- **Monitoring eingebaut** – versionierte JSON-API `/api/v1` mit API-Schlüsseln (nur lesen / verwalten / Kurzzustand für eigene Instanzen), Prometheus-`/metrics` und `/healthz`; Verlauf über 30 Tage (SQLite), übersteht Neustarts; fertiges Grafana-Dashboard, Alarmregeln und Anleitungen für Home Assistant, Homepage, Glance und Uptime Kuma; optional ein Zeitwächter-Ping an deinen eigenen Wächter und MQTT an deinen eigenen Broker (nur senden, mit Home-Assistant-Discovery)
 - **Sichern und wiederherstellen** – eine Datei mit Einstellungen, Verlauf, Ereignissen, Geräten und Kalibrierung, ohne Position und Geheimnisse; auf Wunsch jede Nacht, Wiederherstellen mit Vorschau ([mehr](#sichern-und-wiederherstellen))
 - **Nachprüfbare Lieferkette** – SBOM, Schwachstellen-Bericht und Herkunftsnachweis zu jedem Release
 - **Getestet** – knapp 2000 Unittests und ein 173-Punkte-Integrationstest gegen das gebaute Image in der CI
@@ -67,7 +67,10 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 </picture>
 
 Sieben Bereiche: **Übersicht** (Hinweise, Kennzahlen, Verlauf, Zustand der Dienste, „Heute“-Zeitleiste
-der letzten 24 h mit Tagesbericht für gestern), **Zeitquellen**
+der letzten 24 h mit Tagesbericht für gestern; die Verläufe stehen ab etwa 1100 px Breite zu zweit nebeneinander,
+ruhige Kurven als schmale Zeile mit kleinem Verlauf und aktuellem Wert, und ein Fadenkreuz aus Maus, Finger oder
+Pfeiltasten zeigt denselben Zeitpunkt in allen Diagrammen und auf der Zeitleiste; Bild auf springt weiter nach
+später, Bild ab nach früher, Esc blendet es aus), **Zeitquellen**
 (jede Quelle mit Zustand *und Grund* – ausgewählt, kombiniert, nicht kombiniert, Falseticker … – und einem
 Zeugnis über 7/30 Tage),
 **GPS** (Himmelskarte, Signalstärken, Kalibrierassistent, Empfangsbewertung, Antennen-Test,
@@ -76,7 +79,8 @@ wie genau seine Uhr geht – mit Uhrgüte, Gruppen, Regeln und Gerätepass –, 
 Betriebssysteme, Zeitserver erzwingen), **Uhr & Hardware** mit den Reitern Uhrqualität (Temperatur und
 Frequenz, Schaltsekunden, Holdover-Test), Hardware (was diese Hardware kann und was dafür fehlt) und PTP
 (Voraussetzungs-Check, Netzwerkkarten, Port-Zustand), **System** mit den Reitern Diagnose (Log,
-Ereignisse, Diagnosepaket), Benachrichtigungen (Kanäle und Zustellstand), Einstellungen (Quellen ·
+Ereignisse, Diagnosepaket), Benachrichtigungen (Kanäle und Zustellstand), Instanzen, Bericht (Wochen- und
+Monatsbericht zum Drucken, CSV-Export), Einstellungen (Quellen ·
 LAN-Server · GPS · PTP · Dashboard & Zugang · Sichern) und Einrichtung (Willkommens-Assistent) sowie
 **Hilfe** (Glossar und Entscheidungshilfe). Dazu die **Vollbild-Uhr** unter `/clock` mit
 Uhr-Werkstatt (`?design=`, `?kiosk=1`, `?eink=1`, `?tz=`, siehe
@@ -549,6 +553,38 @@ ihren Namen – mit nur einem eigenen DNS-Server rät ntp-gui zu einem zweiten, 
 Link-local-Adressen (`169.254.0.0/16`, `fe80::/10`) und bekannte Metadaten-Adressen nimmt ntp-gui
 nie als DNS-Server, DoT-/DoH-Server oder feste Adresse an. Ein Resolver auf Loopback (anderer Port
 als 53) bleibt im LAN möglich; mit `OUTBOUND_TARGETS=public` sind nur öffentliche Adressen erlaubt.
+
+### Wochen- und Monatsbericht, CSV-Export
+
+Unter **System → Bericht** (`#/system/bericht?von=JJJJ-MM-TT&bis=JJJJ-MM-TT`) fasst ntp-gui 1 bis 31 ganze Tage
+zusammen – Vorgaben **Woche** (letzte 7 Tage), **30 Tage** und **Vormonat**, Tage in der Zeitzone des Servers.
+Gerechnet wird aus der 5-Minuten-Verdichtung des Verlaufs (nur, was der Verlauf noch hat, Standard 30 Tage):
+
+- **Anteil synchron** (Quelle ausgewählt und |Offset| unter 50 ms – dieselbe Regel wie der Tagesbericht der
+  Zeitleiste), **Anteil innerhalb 1 ms und 10 ms**, **größte Abweichung** und **P99** (Obergrenze der
+  1-2-5-Stufe, in der das 99. Perzentil liegt),
+- **Holdover**-Zeit mit den längsten Abschnitten, **Neustarts**, **GPS-Verfügbarkeit** (Anteil mit Fix),
+  **Clients** nur als Anzahl (höchste und mittlere),
+- je Quelle Verfügbarkeit und **Ausfälle** – benannt nur nach Art (GPS, PPS, NTP 1 …), bekannte öffentliche
+  Zeitdienste mit Namen, eigene Adressen und Hostnamen nie,
+- zwei Diagramme (größte Abweichung je Stunde, Anteil synchron je Tag), **Zustandsband** je Tag, Werte je Tag und
+  die **Ereignisliste** (Titel durch den Datenschutzfilter, Adressen als Pseudonym).
+
+**Drucken / PDF** öffnet den Druckdialog des Browsers: immer hell, A4, ohne Navigation und Knöpfe. Für Skripte:
+`GET /api/v1/report?von=…&bis=…` (Leserecht, ein `summary`-Schlüssel bekommt `403`).
+
+**CSV**: `GET /api/v1/history?format=csv&step=3600&von=…&bis=…` (oder `range=` in Sekunden, Standard 7 Tage) liefert
+die feste Spaltenliste `t` (UTC, ISO 8601), `offset_s`, `freq_ppm`, `error_bound_s`, `source_kind` (Art der gewählten
+Quelle: GPS, PPS, PTP, NTP, DCF77, REFCLOCK oder HOLDOVER), `gps_fix_pct`, `ptp_offset_ns` – keine Position, keine
+Satellitenzahl, kein HDOP, keine Quellennamen, keine Client-Adressen. Stufen `step`: 300, 900, 3600, 21600, 86400 s;
+höchstens 92 Tage und 10 000 Zeilen. Die Zeilen beginnen ab Mitternacht in der Ortszeit des Servers (`t` nennt den
+Beginn in UTC); mit `von`/`bis` decken sich die Tageszeilen also mit den Tagen des Berichts. Unplausible Rohwerte
+(PTP-Offset ab 10¹¹ ns, also 100 s, etwa beim Einrasten auf eine noch nicht gestellte PHC, Frequenz ab 10⁶ ppm) gehen nicht in
+die Mittel ein; liegt ein Mittel trotzdem außerhalb, bleibt die Zelle leer. **Trennzeichen:** Standard ist Komma mit Dezimalpunkt (RFC 4180, für Skripte und
+englische Tabellenkalkulationen); `sep=semicolon` liefert Semikolon mit Dezimalkomma, so öffnen ein deutsches Excel
+oder LibreOffice die Datei direkt richtig. Offset und Fehlerschranke stehen in Exponentenschreibweise
+(`1.234560e-06`). Textzellen sind gegen Formel-Injektion geschützt (ein `'` vor `=`, `+`, `-`, `@`, Tab, CR). Den
+Download gibt es auch im Bericht (Knopf **CSV herunterladen**).
 
 ### Quellen-Zeugnis
 
@@ -1371,11 +1407,15 @@ Die Seite **Uhrqualität** zeigt, was die Uhr deines Servers langfristig beeinfl
   **Konami-Code** (↑ ↑ ↓ ↓ ← → ← → B A) bringt Konfetti und schaltet bis zum Neuladen auf die Binäruhr. Konfetti fällt
   nur per CSS (zwei Durchläufe, dann ist es weg); wünscht dein System weniger Bewegung, bleibt es beim Text.
   Die Ostereier richten sich nach der großen Zeit (Taste U: UTC, dann ohne Zeitumstellung; Design `tc` mit Zone des
-  Servers: deren Zeit und Tag). `?eggs=0` schaltet alle Ostereier ab (auch die Schaltsekunden-Zeile; die Ankündigung
-  im Band bleibt). Spiel und Zeitzeichen gibt es nur, wo auch Timer und Nacht erscheinen: nie mit `?fun=0`
-  (Voreinstellungen `studio`, `tile`, `banner`), im Kiosk, mit `?lock=1`, in der Kachel und in OBS – dort gibt es auch
-  keine Ostereier (also auch keine Schaltsekunden-Zeile) und kein Konfetti. Im Layout Streifen (auch per Taste L) steht
-  nur die Zeit: kein Osterei, kein Konfetti. Während des Prüfbilds (`?test=sync`) ebenso.
+  Servers: deren Zeit und Tag). `?eggs=0` schaltet alle Ostereier ab. Spiel und Zeitzeichen gibt es nur, wo auch
+  Timer und Nacht erscheinen: nie mit `?fun=0` (Voreinstellungen `studio`, `tile`, `banner`), im Kiosk, mit `?lock=1`,
+  in der Kachel und in OBS – dort gibt es auch keine Ostereier und kein Konfetti. Im Layout Streifen (auch per Taste L)
+  steht nur die Zeit: kein Osterei, kein Konfetti. Während des Prüfbilds (`?test=sync`) ebenso.
+  **Ab 1.15 ist eine angekündigte Schaltsekunde kein Osterei mehr**, sondern eine Zeitinformation: Die Zeile „Heute
+  Nacht gibt es eine Schaltsekunde“ bzw. „Heute fällt eine Sekunde aus“ steht auch mit `?fun=0`, `?eggs=0`, im Kiosk
+  und in der Voreinstellung `studio` da, auch auf E-Ink – nur nicht in Kachel, Streifen und Banner (dort steht nur die
+  Zeit, auch mit eingeschalteten Spielereien), in einer OBS-Browserquelle (ihr Bild geht auf Sendung; die Ankündigung
+  steht dort weiter im Statusband, sofern es eingeblendet ist), in sehr flachen Fenstern und über dem Prüfbild. Der Hinweis „23:59:60 wäre heute möglich“ ohne Ankündigung bleibt ein Osterei.
 - **Timecode-Anzeige (Studiouhr, Design `tc`):** `/clock?design=tc` zeigt die Tageszeit des Servers als Timecode
   `HH:MM:SS` mit einer Feinstelle, gerechnet in der Zeitzone des Servers; weicht sie von der deines Geräts ab, gehören
   auch Datum und Woche darunter zur Zone des Servers, und nach Taste U steht dessen Zeit mit Zonenname in der
@@ -1456,7 +1496,7 @@ Neue API-Endpunkte (lesend): `/api/v1/temperature`, `/api/v1/leap`, `/api/v1/tim
 
 Auf der Seite **Benachrichtigungen** legst du Kanäle an. Jeder Kanal hat eigene Regeln: ab
 welcher Stufe (Warnung, Kritisch …) und für welche Arten (GPS, PPS, Dienste, Zeitquellen,
-Clients, DNS …) er Nachrichten bekommt. **Ohne angelegten Kanal verlässt nichts den Server.**
+Clients, DNS, PTP …) er Nachrichten bekommt. **Ohne angelegten Kanal verlässt nichts den Server.**
 Die Kachel **Dienste** der Übersicht zeigt, ob die Zustellung klappt.
 
 | Kanal | Adresse | Thema/Schlüssel | Token |
@@ -1575,6 +1615,23 @@ der Seite **Benachrichtigungen**. Ein Wächter im Internet sieht deine öffentli
 besten läuft er im eigenen Netz. Die Adresse enthält den Schlüssel des Wächters und wird wie ein
 Geheimnis behandelt (nicht in Sicherungen und im Diagnosepaket, für Lese-Schlüssel gekürzt).
 Anleitung: [docs/integrationen/zeitwaechter.md](docs/integrationen/zeitwaechter.md).
+
+### MQTT an den eigenen Broker (opt-in)
+
+Läuft bei dir ein MQTT-Broker (Mosquitto, Home Assistant, Node-RED), schickt ntp-gui auf Wunsch den
+Kurzzustand dorthin: **System → Einstellungen → Dashboard & Zugang → MQTT an eigenen Broker**
+(Standard: aus – kein Thread, keine Verbindung). `<präfix>/state` (retained, alle 60 s) enthält genau
+die Felder von `GET /api/v1/summary`, `<präfix>/availability` steht auf `online` bzw. `offline` (Last
+Will). Optional: neue Ereignisse auf `<präfix>/event` (nicht retained, Text gefiltert wie bei
+Benachrichtigungen) und **Home-Assistant-Discovery** (Sensoren ohne Adressen). ntp-gui **sendet nur**:
+kein Abonnement, kein Befehlsthema, vom Broker werden nur dessen Bestätigungen gelesen.
+`mqtts://` prüft das Zertifikat immer (eigene CA als Datei im Datenverzeichnis möglich), `mqtt://`
+geht nur an Adressen im eigenen Netz; das Ziel wird nach der Namensauflösung geprüft wie bei den
+Benachrichtigungen. Das Passwort steht nie im Klartext im Dashboard, in der API, in Sicherungen oder
+im Diagnosepaket. Zustand und **Verbindung testen** stehen auf der Seite **Benachrichtigungen**,
+`ntpgui_mqtt_connected` in `/metrics`. Das Passwort gilt nur für den Broker, mit dem es gespeichert
+wurde. Anleitung mit Mosquitto-ACL (Schreibrecht nur auf das Präfix):
+[docs/integrationen/mqtt.md](docs/integrationen/mqtt.md).
 
 ## Diagnose & Fehlersuche
 
@@ -1919,6 +1976,7 @@ docker compose -f docker-compose.ptp.yml up -d
 | `PTP_ANNOUNCE_RECEIPT_TIMEOUT` | `3` | So viele Announce-Intervalle ohne Nachricht, bis der Grandmaster als weg gilt |
 | `PTP_LOG_MIN_DELAY_REQ_INTERVAL` | `-3` | Delay-Request-Intervall als 2^n s |
 | `PTP_SUMMARY_INTERVAL` | `4` | Wie oft ptp4l Kennzahlen ins Log schreibt (2^n s) |
+| `PTP_ALARM_NS` | `0` | Alarm, wenn der Offset zum Master mindestens 60 s über diesem Wert (ns) liegt; `0` = aus (siehe [PTP-Ereignisse](#ptp-ereignisse-und-benachrichtigungen)). Wirkt ohne Neustart |
 | `PHC2SYS_ENABLE` | `false` | Systemuhr und PTP-Hardwareuhr koppeln |
 | `PHC2SYS_OPTIONS` | automatisch | Leer = passend zur Rolle: Grandmaster `-a -rr -m`, sonst `-a -r -m`. Der alte Standard `-a -r -m` (bis 1.1.0) gilt als Grandmaster ebenfalls als „automatisch“ und wird zu `-a -rr -m` (HINWEIS im Log). Andere eigene Optionen, mit denen phc2sys als Grandmaster die Systemuhr stellen würde, laufen wie angegeben, erzeugen aber eine WARNUNG im Log und im Dashboard |
 | `PHC_REFCLOCK` | – | PTP-Uhr als chrony-Referenz, z. B. `/dev/ptp0` (PTP→NTP-Brücke). **Nur als PTP-Slave** (`PTP_MODE` `slave` oder `auto`), nicht mit `master`: Dort stellt phc2sys die PTP-Uhr nach der Systemuhr, chrony bekäme seine eigene Zeit zurück. ntp-gui lässt die Refclock-Zeile dann weg und schreibt eine WARNUNG ins Log |
@@ -1959,6 +2017,33 @@ GPS + PPS weg, während chrony synchron bleibt, meldet er noch `PTP_HOLDOVER_SEC
 danach wieder 248. Hat chrony nur Internet-NTP als Quelle, kündigt er `timeSource NTP`
 (`0x50`) mit `clockClass 248` an; ohne Synchronisation 248 und „interner Oszillator“. Ohne
 eingeschaltetes phc2sys läuft die PHC frei – das Dashboard warnt dann.
+
+#### PTP-Ereignisse und Benachrichtigungen
+
+Mit eingeschaltetem PTP beobachtet ntp-gui ptp4l bei jedem Messpunkt und schreibt Ereignisse der Art
+**PTP** (`ptp`) ins Protokoll – Benachrichtigungskanäle bekommen sie wie jede andere Art, „behoben“
+inklusive. Ohne PTP gibt es weder diese Beobachtung noch Ereignisse.
+
+- **Port synchron ↔ nicht synchron:** Wechselt der Port aus `SLAVE`/`MASTER` heraus (z. B. `LISTENING`,
+  `FAULTY`) und bleibt mindestens 30 s (zwei Messpunkte) so, kommt eine Warnung „PTP nicht mehr synchron“;
+  zurück eine Info „PTP wieder synchron“, die die Warnung schließt.
+- **Grandmaster-Wechsel:** eine Info mit kurzer Kennung (`GM-3fa9c1`) – nie die Clock-ID, denn die wird aus
+  der MAC-Adresse gebildet. Die Kennung ist ein HMAC mit einem lokalen Zufallsschlüssel: gleiche Uhr, gleiche
+  Kennung, aber nicht zurückzurechnen. Steht die Rolle auf **Grandmaster** und gewinnt ein fremder Takt, ist
+  es eine Warnung mit dessen `clockClass` und `priority1` – auch, wenn die Rolle erst umgestellt wird, während
+  der fremde Takt schon gewinnt. Übernimmt dieser Server wieder, ist sie behoben; wird die Rolle auf Slave
+  oder Automatisch gestellt, schließt sie still (ohne Benachrichtigung).
+- **Offset-Alarm:** `PTP_ALARM_NS` (System → Einstellungen → PTP, erweitert; Standard aus) – Warnung, wenn
+  |Offset zum Master| mindestens 60 s darüber liegt; „wieder im Rahmen“ nach zwei Messpunkten darunter.
+- **Anlaufzeit:** Ein Neustart von ptp4l – Speichern einer Einstellung, zurückgespielte Sicherung, Neustart
+  durch den Supervisor – ist kein Ausfall. Der Neustart-Koordinator merkt ihn sich; 150 s lang wird nichts
+  bewertet. Die Frist läuft auf der monotonen Uhr, ein Stellen der Systemuhr (Gerät ohne Echtzeituhr) verkürzt
+  sie nicht.
+- **Flattern:** Wechselt der Port viermal in 10 Minuten, gibt es **eine** Warnung „PTP-Port flattert“ statt
+  vieler Paare und erst nach 10 ruhigen Minuten den Abschluss.
+
+Die Ereignisse erscheinen als Marker (P) in den Diagrammen der PTP-Seite (und der Zeitleiste). `/metrics`
+zählt bestätigte Grandmaster-Wechsel seit dem Start in `ntpgui_ptp_gm_changes_total` – ohne Labels.
 
 **Profile:**
 
@@ -2026,11 +2111,11 @@ PHC-Refclock dient ihm als Referenz für Stratum und Statistik.
 | `NOTIFY_LAN_ADDRESSES` | `false` | Private LAN-Adresse eines Geräts zusätzlich zu seinem Namen in Benachrichtigungen |
 | `TRUSTED_PROXIES` | – (niemandem trauen) | Adressen deiner Reverse Proxys, siehe [HTTPS fürs Dashboard](#https-fürs-dashboard) |
 | `TEMP_SENSOR` | `auto` | Temperatursensor für die Seite [Uhrqualität](#uhrqualität-temperatur-schaltsekunden-vollbild-uhr) (`auto`, `off` oder Kennung aus dem Hardware-Check) |
-| `FEDERATION_TITLE` | `false` | `true` = `GET /api/v1/summary` (Kurzzustand für eigene andere Instanzen) nennt auch den Titel des Dashboards |
+| `FEDERATION_TITLE` | `false` | `true` = `GET /api/v1/summary` (Kurzzustand für eigene andere Instanzen) nennt auch den Titel des Dashboards; bei eingeschaltetem MQTT steht er dann auch retained in `<präfix>/state` |
 | `CLOCK_PUBLIC` | `false` | `true` = `/clock` und `/api/v1/time` ohne Anmeldung und über jeden Host-Namen (nur Zeit und Status; alle anderen Seiten bleiben gegen DNS-Rebinding geprüft). Nicht einschalten, wenn das Dashboard aus dem Internet erreichbar ist |
 | `BACKUP_BEFORE_UPDATE` | `true` | Beim ersten Start einer anderen Version `settings.json` und `ntp-gui.db` vorher nach `sicherungen/vor-update-…` kopieren (die letzten 3 bleiben), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
 | `UPDATE_CHECK` | `false` | Einmal am Tag bei GitHub nach einer neuen Version fragen, siehe [Update-Hinweis](#update-hinweis-opt-in) |
-| `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen, Zeitwächter-Ping, eigene Instanzen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
+| `OUTBOUND_TARGETS` | `lan` | Erlaubte Ziele für Benachrichtigungen, Zeitwächter-Ping, MQTT, eigene Instanzen und den DNS-Weiterleiter: `lan` (öffentliche und private Adressen, kein Loopback), `loopback` (zusätzlich der Rechner selbst), `public` (nur öffentliche Adressen, für einen VPS). Link-local und Metadaten-Dienste sind immer gesperrt, siehe [Benachrichtigungen](#benachrichtigungen) |
 
 Nur per Umgebung (sie betreffen den Start selbst oder sind Expertenwerte): `WEB_PORT`,
 `WEB_BIND`, `WEB_READONLY`, `WEB_USER`/`WEB_PASSWORD`/`WEB_PASSWORD_FILE`, `WEB_REQUIRE_AUTH`, `WEB_ALLOWED_HOSTS`, `WEB_ACCESS_LOG`, `WEB_MAX_CONNECTIONS`, `OUTBOUND_TARGETS`, `HISTORY_SIZE`, `BACKUP_BEFORE_UPDATE`,
@@ -2160,7 +2245,7 @@ Die **Hilfe** beginnt mit einem Inhaltsverzeichnis; jedes Thema hat eine eigene 
 (`#/hilfe/gps/pps`). Dorthin führen „Mehr in der Hilfe →“ in jedem ⓘ und der Verweis unter den Seiten (außer den
 Einstellungen – dort über das ⓘ jedes Felds). Die Suche durchsucht alle Themen, „Zurück“ im Browser geht den Weg
 zurück, und alte Links wie `#/hilfe?t=pps` zeigen weiter den Eintrag – auch wenn er inzwischen unter einem anderen
-Thema steht. Das Thema **Betrieb und Überwachung** fasst Zeitwächter-Ping, Bereitschaft (`/readyz`) und die
+Thema steht. Das Thema **Betrieb und Überwachung** fasst Zeitwächter-Ping, MQTT, Bereitschaft (`/readyz`) und die
 Betriebsmetriken in `/metrics` zusammen und verweist auf die Fehlersuche unter Clients.
 
 Mit der Tastatur: `g o` Übersicht, `g s` Zeitquellen, `g g` GPS, `g c` Clients, `g u` Uhr & Hardware,
@@ -2315,6 +2400,8 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/` | Dashboard |
 | `/api/status` | Kompletter Zustand als JSON, inkl. Hinweisen (`insights`) |
 | `/api/history?range=3600&points=600` | Verlauf (System, Quellen, GPS, PTP), ausgedünnt |
+| `/api/history?format=csv&step=3600&von=…&bis=…` | Verlauf als CSV mit fester Spaltenliste, `sep=semicolon` für Semikolon und Dezimalkomma, siehe [Wochen- und Monatsbericht](#wochen--und-monatsbericht-csv-export) |
+| `/api/report?von=…&bis=…` | Wochen-/Monatsbericht (1–31 Tage) aus der 5-Minuten-Verdichtung, siehe [Wochen- und Monatsbericht](#wochen--und-monatsbericht-csv-export) |
 | `/api/config` | Aktive `chrony.conf` / `ptp4l.conf` |
 | `/api/settings` | Einstellungen mit Schema, Wert und Herkunft; `POST` speichert |
 | `/api/settings/reset`, `/import`, `/export` | Dashboard-Werte zurücksetzen, importieren (auch Exporte älterer Versionen), exportieren |
@@ -2338,7 +2425,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/clients/offsets` | Passiv gemessene Abweichung der Client-Uhren (mit eigenen Namen) |
 | `/api/clients/troubleshoot?ip=` | Fehlersuche „Mein Gerät bekommt keine Zeit“: Prüfliste und genau ein Befund für eine IP-Adresse (rein lesend, keine Namensauflösung); Leserecht |
 | `/api/clients/overview`, `/api/clients/detail?ip=&range=` | Netzüberblick bzw. Verlauf und Gerätedaten eines Clients; `POST /api/clients/meta` (Name, Notiz) und `/api/clients/probe` (Aktiv nachmessen) mit Verwaltungsrecht |
-| `/api/notify/status` | Zustellstand je Benachrichtigungskanal (ohne Namen, Adressen, Tokens); `/api/notify` (mit Zustand des Zeitwächter-Pings, Adresse gekürzt), `POST /api/notify/channels`, `/channels/delete`, `/test` und `POST /api/notify/heartbeat/test` (Zeitwächter-Ping sofort senden, höchstens alle 10 s) mit Verwaltungsrecht; `/api/status` enthält `heartbeat` ohne Adresse |
+| `/api/notify/status` | Zustellstand je Benachrichtigungskanal (ohne Namen, Adressen, Tokens); `/api/notify` (mit Zustand des Zeitwächter-Pings, Adresse gekürzt), `POST /api/notify/channels`, `/channels/delete`, `/test` und `POST /api/notify/heartbeat/test` (Zeitwächter-Ping sofort senden, höchstens alle 10 s) und `POST /api/mqtt/test` (Verbindung zum MQTT-Broker testen, sendet nichts, höchstens alle 10 s) mit Verwaltungsrecht; `/api/notify` enthält `mqtt` (Broker ohne Zugangsdaten); `/api/status` enthält `heartbeat` ohne Adresse und `mqtt` ohne Broker |
 | `/api/dns` | DNS für ntp-gui: Modus, Zustand des Weiterleiters, Server, resolv.conf, letzte erfolgreiche Auflösung |
 | `/api/loops` | Erkannte Schleifen (Zeitquelle zeigt auf ntp-gui selbst) mit Ursache und Abhilfe |
 | `/api/gps/quality`, `/api/gps/antenna` | Empfangsbewertung (24 h), Rolle und Fehlerschranke des GPS bzw. Antennen-Test; `POST /api/gps/antenna` und `POST /api/gps/bound` mit Verwaltungsrecht |
@@ -2357,7 +2444,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds` (ohne Labels), `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_ptp_gm_changes_total`, `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |
@@ -2475,7 +2562,7 @@ Er liest ausschließlich `GET /api/v1/summary`; jeder andere Pfad antwortet mit 
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.14.0", "generated": 1790000000}
+#  "holdover": false, "version": "1.15.0", "generated": 1790000000}
 ```
 
 | Feld | Inhalt |
@@ -2592,6 +2679,7 @@ Fertig zum Importieren bzw. Abschreiben:
 - **Uptime Kuma:** [`docs/integrationen/uptime-kuma.md`](docs/integrationen/uptime-kuma.md).
 - **keepalived, Docker-Healthcheck, Load-Balancer (`/readyz`):** [`docs/integrationen/bereitschaft.md`](docs/integrationen/bereitschaft.md).
 - **Zeitwächter-Ping an Uptime Kuma oder Healthchecks:** [`docs/integrationen/zeitwaechter.md`](docs/integrationen/zeitwaechter.md).
+- **MQTT an den eigenen Broker (Mosquitto, Home-Assistant-Discovery):** [`docs/integrationen/mqtt.md`](docs/integrationen/mqtt.md).
 - **Studiouhr als Browserquelle (OBS, vMix, CasparCG) und Pi-Kiosk:** [`docs/integrationen/studiouhr.md`](docs/integrationen/studiouhr.md).
 
 Der API-Schlüssel reist über HTTP im Klartext. Nutze `https://` über einen Reverse Proxy oder
@@ -2629,6 +2717,31 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 - **Verlauf:** Ein vorhandenes `history.json.gz` (bis 1.2) wird beim ersten Start in
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
+
+### Von 1.14 auf 1.15
+
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Neu sind `PTP_ALARM_NS` und die
+MQTT-Einstellungen, beide standardmäßig aus. Am Verhalten ändert sich Folgendes:
+
+- **PTP meldet Ereignisse:** Mit eingeschaltetem PTP schreibt ntp-gui Ereignisse der neuen Art **PTP**
+  (Synchronverlust, Grandmaster-Wechsel, fremder Grandmaster). Benachrichtigungskanäle ohne Auswahl der
+  Ereignisarten bekommen deren Warnungen ab sofort mit; wer das nicht möchte, schränkt die Arten des Kanals ein.
+  Ohne PTP ändert sich nichts. Siehe [PTP-Ereignisse und Benachrichtigungen](#ptp-ereignisse-und-benachrichtigungen).
+- **MQTT ist aus, bis du einen Broker einträgst:** Ohne Einstellung läuft kein Thread und geht keine Verbindung
+  hinaus, siehe [MQTT an den eigenen Broker](#mqtt-an-den-eigenen-broker-opt-in). Das MQTT-Passwort steht nie in
+  einer Sicherung: Nach dem Einspielen trägst du es neu ein.
+- **Bericht und CSV-Export:** Die 5-Minuten-Verdichtung zählt ab 1.15 zusätzlich Offset-Klassen,
+  GPS-Verfügbarkeit und Clients. Für Tage davor schätzt der Bericht diese Werte und sagt das dazu, siehe
+  [Wochen- und Monatsbericht, CSV-Export](#wochen--und-monatsbericht-csv-export).
+- **Update-Hinweis (nur wenn eingeschaltet):** ntp-gui fragt statt `releases/latest` einmal am Tag die
+  Liste der letzten 20 Releases ab (`releases?per_page=20`, derselbe Host, weiterhin eine Anfrage). So
+  sieht es, wie viele Versionen du überspringst, und sammelt die Achtung-Zeilen aller Versionen bis zur
+  neuesten, siehe [Update-Hinweis (opt-in)](#update-hinweis-opt-in). Ab 1.15 übernimmt der Release-Workflow den
+  Abschnitt „Achtung beim Update“ aus dem CHANGELOG in den Release-Text; die Release-Texte älterer Versionen
+  enthalten solche Zeilen nicht, für Sprünge über sie bleiben die Links auf die Abschnitte „Von … auf …“.
+- **Zurück auf 1.14:** Beim ersten Start von 1.15 legt ntp-gui eine Sicherung
+  `sicherungen/vor-update-1.14.0-<Zeit>/` an. Zurückspielen geht wie unter [Von 1.12 auf 1.13](#von-112-auf-113)
+  beschrieben, nur mit diesem Ordner und dem Image `:1.14.0`.
 
 ### Von 1.13 auf 1.14
 
@@ -2791,10 +2904,19 @@ Diese Änderungen greifen ohne Hinweiskarte, weil sich das Einstellungsschema ni
 
 Ausgeschaltet (Standard) fragt ntp-gui nirgends nach. Unter **Einstellungen → Dashboard & Zugang →
 Update-Hinweis** oder mit `UPDATE_CHECK=true` fragt es einmal am Tag zu einer zufälligen
-Uhrzeit `https://api.github.com/repos/mgc20/ntp-gui/releases/latest` und vergleicht die
-Version lokal. Ist eine neuere da, erscheint oben ein Banner (pro Version ausblendbar) und in
-der Übersicht ein Hinweis mit Release-Titel und Link zu den Release-Notizen – markiert mit
-**„Achtung beim Update“**, wenn der Release-Text `BREAKING` oder „Achtung“ enthält. ntp-gui lädt
+Uhrzeit `https://api.github.com/repos/mgc20/ntp-gui/releases?per_page=20` (eine Anfrage, die
+letzten 20 Releases) und vergleicht die Versionen lokal. Ist eine neuere da, erscheint oben ein
+Banner (pro Version ausblendbar) und in der Übersicht ein Hinweis mit Release-Titel und Link zu den
+Release-Notizen – markiert mit **„Achtung beim Update“**, wenn der Release-Text einer Version
+zwischen deiner und der neuesten `BREAKING` oder „Achtung“ enthält; diese Zeilen stehen samt
+Versionsnummer im Hinweis. Gezählt wird nur, was im GitHub-Release-Text steht: Ab 1.15 schreibt der
+Release-Workflow jeden Punkt des CHANGELOG-Abschnitts „Achtung beim Update“ als eigene Zeile „Achtung: …“
+an den Anfang des Release-Texts. Die Release-Texte bis 1.14 enthalten keine solchen Zeilen – für diese
+Versionen lies die Abschnitte unter [Update-Hinweise](#update-hinweise). Überspringst du Versionen (etwa 1.10 → 1.12.1), heißt es „Du
+überspringst 2 Versionen“, mit Links auf die passenden Abschnitte unter
+[Update-Hinweise](#update-hinweise). Vorabversionen, Entwürfe und fehlerhafte Einträge der Liste
+werden übergangen; gelesen werden nur Versionsnummer, Titel, Datum, die beiden Markierungen
+„Entwurf“/„Vorabversion“ und die markierten Zeilen des Release-Texts. ntp-gui lädt
 nichts herunter und aktualisiert sich nicht selbst; dafür eignen sich Diun oder What's up
 Docker (Watchtower ist archiviert).
 
@@ -2914,7 +3036,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.14.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.15.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository

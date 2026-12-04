@@ -475,9 +475,44 @@ class SeitenregelnTest(unittest.TestCase):
     def test_ende_in_streifen_und_kachel_und_knoepfe_im_querformat(self):
         self.assertIn(':root[data-cd-end] .clock-stage:is([data-layout="strip"], [data-layout="tile"]) .clock-cd-state { display: inline;',
                       self.css)
+        # Ausgeblendet bleiben sie in der Leiste, erreichbar über „⋯“ (test_ueberlaufmenue_in_flachen_fenstern).
         self.assertIn("@media (max-height: 320px) and (max-width: 600px) { #mode-timer, #mode-night { display: none; } }", self.css)
         self.assertNotIn("@media (max-height: 320px) { #mode-timer", self.css, "Handys im Querformat behalten Timer und Nacht")
         self.assertIn(".clock-timer-field #own-until { width: 19em; }", self.css)
+
+    def test_ueberlaufmenue_in_flachen_fenstern(self):
+        """1.15: Was clock.css in flachen Fenstern ausblendet (Timer, Nacht, Spiel), bietet „⋯“ als Menü an."""
+        self.assertRegex(self.html, r'<button type="button" class="clock-tool clock-tool-icon" id="mode-more" aria-haspopup="menu" '
+                                    r'aria-expanded="false" aria-controls="more-menu" hidden ')
+        self.assertIn('<div class="clock-more-menu" id="more-menu" role="menu"', self.html)
+        # außerhalb der rollenden Knopfgruppe, damit „⋯“ nie aus dem Bild rollt
+        tools = self.html[self.html.index('<div class="clock-tools"'):self.html.index("</header>")]
+        self.assertLess(tools.index("</div>"), tools.index('id="mode-more"'))
+        self.assertIn("#mode-more { display: none; }", self.css)
+        self.assertIn("@media (max-height: 320px) { #mode-more:not([hidden]) { display: inline-block; flex: none; } }", self.css)
+        start = self.body("async function start()")
+        self.assertIn('$("mode-more").hidden = !CONTROLS.fun;', start, "ohne Spielereien kein „⋯“")
+        self.assertIn('const MORE_ITEMS = ["mode-timer", "mode-game", "mode-night"];', self.js)
+        items = self.body("function moreItems()")
+        self.assertIn('!$(id).hidden && window.getComputedStyle($(id)).display === "none"', items,
+                      "nur, was die Bedienung erlaubt und clock.css gerade ausblendet")
+        menu = self.body("function openMoreMenu(")
+        self.assertIn('button.setAttribute("aria-expanded", "true");', menu)
+        self.assertIn('item.setAttribute("role", night ? "menuitemcheckbox" : "menuitem");', menu)
+        self.assertIn("item.textContent = source.textContent;", menu)
+        self.assertNotIn("innerHTML", menu)
+        self.assertIn("closeMoreMenu(true);\n      source.click();", menu)
+        close = self.body("function closeMoreMenu(")
+        self.assertIn('$("mode-more").setAttribute("aria-expanded", "false");', close)
+        self.assertIn('if (refocus) $("mode-more").focus();', close)
+        keys = self.js[self.js.index('$("more-menu").addEventListener("keydown"'):]
+        keys = keys[:keys.index("\n});")]
+        for key in ("ArrowDown", "ArrowUp", "Home", "End", "Escape", "Tab"):
+            self.assertIn(f'event.key === "{key}"', keys)
+        self.assertIn("event.stopPropagation();", keys, "Esc schließt nur das Menü")
+        for lang in ("de", "en"):
+            data = json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))["clock"]
+            self.assertTrue(data["more"], lang)
 
     def test_leiste_bei_wenig_hoehe_einzeilig(self):
         # Befund 1.10: Timer, Spiel und Nacht dürfen die Leiste bei wenig Höhe nicht umbrechen (Streifen 640 × 100,

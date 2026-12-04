@@ -293,12 +293,78 @@ export function heartbeatCard(ctx, hb, disabled) {
     el("a", { href: "#/system/einstellungen?s=web", text: t("pages.heartbeat.settings_link") })));
 }
 
+// --- MQTT an den eigenen Broker (1.15) ----------------------------------------------------------------
+// Eingestellt unter System → Einstellungen → Dashboard & Zugang; hier stehen Verbindung, letzte Sendung, der letzte
+// Fehler als fester Code und „Verbindung testen“. Zugangsdaten kommen vom Server nie zurück (nur „gesetzt“).
+function mqttErrorText(code, fallback) {
+  const key = `pages.mqtt.codes.${code}`;
+  const text = t(key);
+  return text && text !== key ? text : (fallback || code || "?");
+}
+
+/** Zeilen für Zustand und letzte Sendung – auch für den Einstellungs-Reiter (ohne Broker-Zeile). */
+export function mqttRows(m, withTarget = false) {
+  if (!m || !m.enabled) return [];
+  const conn = m.connected ? badge(t("pages.mqtt.state.connected"), "good")
+    : m.error ? badge(t("pages.mqtt.state.error"), "crit") : badge(t("pages.mqtt.state.connecting"), "warn");
+  const access = m.password_set ? "pages.mqtt.access.password" : m.user_set ? "pages.mqtt.access.user" : "pages.mqtt.access.none";
+  const onOff = (v) => (v ? t("pages.mqtt.on") : t("pages.mqtt.off_short"));
+  return [
+    [t("pages.mqtt.row.connection"), conn, "mqtt_status"],
+    withTarget && m.broker ? [t("pages.mqtt.row.broker"), el("span", { class: "mono", text: m.broker }), "mqtt_security"] : null,
+    withTarget && m.broker ? [t("pages.mqtt.row.access"), t(access), "mqtt_security"] : null,
+    [t("pages.mqtt.row.topics"), el("span", {}, el("span", { class: "mono", text: `${m.prefix || "ntp-gui"}/state` }),
+      ` · ${t("pages.mqtt.interval", { seconds: m.interval ?? "–" })}`), "mqtt_topics"],
+    [t("pages.mqtt.row.extras"), `${onOff(m.events)} · ${onOff(m.discovery)}`, "mqtt_topics"],
+    [t("pages.mqtt.row.last"), m.last_publish != null ? fmtWhen(m.last_publish) : t("pages.mqtt.never"), "mqtt_status"],
+    !m.connected && m.next_retry != null ? [t("pages.mqtt.row.retry"), fmtWhen(m.next_retry), "mqtt_status"] : null,
+  ];
+}
+
+/** Fehlerzeile (fester Code, übersetzt) und Zähler „zurückgehalten“. */
+export function mqttError(m) {
+  if (!m || !m.enabled) return null;
+  const out = [];
+  if (m.error) {
+    out.push(el("p", { class: "field-error", role: "alert",
+      text: t("pages.mqtt.error", { error: mqttErrorText(m.error, m.error_text), code: m.error, count: m.failures || 1 }) }));
+  }
+  if (m.withheld) out.push(el("p", { class: "field-help", text: t("pages.mqtt.withheld", { count: m.withheld }) }));
+  return out.length ? out : null;
+}
+
+export function mqttCard(ctx, m, disabled) {
+  const ui = ctx.uiState;
+  const configured = Boolean(m && m.broker);
+  const test = async () => {
+    ui.mqttBusy = true;
+    ctx.rerender();
+    try {
+      const result = await apiPost("/api/mqtt/test", {});
+      if (result.ok) toast(t("pages.mqtt.test_ok"));
+      else toast(t("pages.mqtt.test_failed", { error: mqttErrorText(result.error, result.message) }), "crit");
+    } catch (error) { toast(error.message, "crit"); }
+    ui.mqttBusy = false;
+    ctx.invalidate("notify");
+    ctx.rerender();
+  };
+  const on = Boolean(m && m.enabled);
+  return card(t("pages.mqtt.title"), { help: "mqtt", id: "mqtt", sub: t("pages.mqtt.sub"),
+    actions: configured ? el("button", { type: "button", class: "button", text: t("pages.mqtt.test"),
+      disabled: disabled || ui.mqttBusy ? true : null, onclick: test }) : null },
+  on ? kv(mqttRows(m, true)) : emptyState(t("pages.mqtt.off")),
+  mqttError(m),
+  el("p", { class: "field-help" }, el("span", { text: `${t("pages.mqtt.privacy")} ` })),
+  el("p", { class: "field-help" }, el("span", { text: `${t("pages.mqtt.where")} ` }),
+    el("a", { href: "#/system/einstellungen?s=web", text: t("pages.mqtt.settings_link") })));
+}
+
 // Zustand alle 15 s nachladen – aber nicht, solange jemand im Editor tippt oder eine Erklärung offen ist.
 function watch(ctx, box) {
   clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
     if (!box.isConnected) { clearInterval(refreshTimer); refreshTimer = null; return; }
-    if (document.hidden || isPopoverOpen() || ctx.uiState.notifyDraft || ctx.uiState.notifyBusy || ctx.uiState.heartbeatBusy) return;
+    if (document.hidden || isPopoverOpen() || ctx.uiState.notifyDraft || ctx.uiState.notifyBusy || ctx.uiState.heartbeatBusy || ctx.uiState.mqttBusy) return;
     ctx.invalidate("notify");
     ctx.data("notify", "/api/notify", 0);
   }, REFRESH_SECONDS * 1000);
@@ -342,6 +408,7 @@ export function render(ctx) {
   ctx.afterRender(() => watch(ctx, list));
   if (ui.notifyDraft) out.push(editorCard(ctx, cfg, disabled));
   out.push(heartbeatCard(ctx, cfg.heartbeat, disabled));
+  out.push(mqttCard(ctx, cfg.mqtt, disabled));
   out.push(card("Link zum Dashboard", { help: "notify_link" },
     kv([["Adresse", cfg.dashboard_url ? el("span", { class: "mono", text: cfg.dashboard_url }) : "nicht gesetzt – Nachrichten ohne Link", "notify_link"]]),
     el("p", { class: "field-help" }, rich("Einstellen unter **System → Einstellungen → Dashboard & Zugang → Erweitert** (`NOTIFY_DASHBOARD_URL`). "),

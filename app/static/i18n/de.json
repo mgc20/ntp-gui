@@ -51,7 +51,8 @@
       "sources": "Quellen"
     },
     "displays": "Anzeigen",
-    "instances": "Instanzen"
+    "instances": "Instanzen",
+    "report": "Bericht"
   },
   "overview": {
     "band_label": "Gesamtzustand",
@@ -249,7 +250,14 @@
       "scope_summary": "nur Kurzzustand (eigene Instanzen)",
       "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts."
     },
-    "save_failed": "Einstellungen nicht gespeichert"
+    "save_failed": "Einstellungen nicht gespeichert",
+    "secret": {
+      "set": "gesetzt",
+      "remove": "entfernen",
+      "keep": "gesetzt – leer lassen behält es",
+      "empty": "nicht gesetzt",
+      "removing": "wird beim Speichern entfernt"
+    }
   },
   "help": {
     "german_only": "Die Erklärungen auf dieser Seite gibt es vorerst nur auf Deutsch. Übersetzungen sind willkommen – siehe CONTRIBUTING.md.",
@@ -399,7 +407,7 @@
       "sub": "Eine Farbe und ein Muster je 5 Minuten. Tippe auf eine Stelle oder wähle sie mit den Pfeiltasten und Enter – dann siehst du, wie es dort aussah.",
       "what": "die Zeitleiste",
       "band_label": "Zustand der letzten 24 Stunden",
-      "band_hint": "Pfeiltasten: 5 Minuten weiter, Bild auf/ab: eine Stunde, Pos1/Ende: Anfang/Ende, Enter: so sah es dort aus.",
+      "band_hint": "Pfeiltasten: 5 Minuten weiter, Bild auf: eine Stunde später, Bild ab: eine Stunde früher, Pos1/Ende: Anfang/Ende, Enter: so sah es dort aus, Esc: Fadenkreuz schließen.",
       "legend_label": "Farben und Muster im Band",
       "now": "jetzt",
       "state": {
@@ -414,6 +422,7 @@
         "gps": "GPS-Ausfall",
         "restart": "Neustart",
         "pi": "Pi-Spannung",
+        "ptp": "PTP-Ereignis",
         "warn": "Warnung"
       },
       "filter_label": "Ereignisse in Band und Diagrammen",
@@ -578,6 +587,59 @@
       "settings_link": "Zu den Einstellungen →",
       "notify_link": "Zustand und „Jetzt senden“ unter Benachrichtigungen →"
     },
+    "mqtt": {
+      "title": "MQTT an eigenen Broker",
+      "sub": "Schickt den Kurzzustand an deinen eigenen MQTT-Broker (Mosquitto, Home Assistant, Node-RED) – nur senden, ntp-gui nimmt keine Befehle an.",
+      "off": "Aus – ohne Einschalten gibt es weder Verbindung noch DNS-Abfrage.",
+      "never": "noch nichts",
+      "on": "an",
+      "off_short": "aus",
+      "interval": "alle {seconds} s",
+      "row": {
+        "connection": "Verbindung",
+        "broker": "Broker",
+        "topics": "Themen",
+        "last": "Zuletzt gesendet",
+        "extras": "Ereignisse · Discovery",
+        "access": "Anmeldung",
+        "retry": "Nächster Versuch"
+      },
+      "state": {
+        "connected": "verbunden",
+        "connecting": "noch nicht verbunden",
+        "error": "getrennt"
+      },
+      "access": {
+        "none": "ohne Anmeldung",
+        "user": "Benutzer gesetzt",
+        "password": "Benutzer und Passwort gesetzt"
+      },
+      "error": "Letzter Fehler ({count}× in Folge): {error} ({code})",
+      "withheld": "Vom Datenschutzfilter zurückgehalten: {count}",
+      "codes": {
+        "config": "Einstellung unvollständig oder ungültig",
+        "dns": "Name des Brokers lässt sich nicht auflösen",
+        "blocked": "Ziel nicht erlaubt (OUTBOUND_TARGETS, mqtt:// nur im eigenen Netz)",
+        "connect": "Broker nicht erreichbar",
+        "timeout": "Zeitüberschreitung",
+        "tls": "TLS-Verbindung gescheitert",
+        "tls_cert": "Zertifikat des Brokers nicht vertrauenswürdig",
+        "ca": "CA-Datei fehlt oder ist ungültig",
+        "auth": "Broker lehnt Benutzer oder Passwort ab",
+        "refused": "Broker lehnt die Verbindung ab",
+        "protocol": "Broker antwortet nicht nach MQTT 3.1.1",
+        "too_large": "Broker schickt ein zu großes Paket",
+        "closed": "Broker hat die Verbindung beendet",
+        "leak": "Filter hat eine Nachricht zurückgehalten"
+      },
+      "test": "Verbindung testen",
+      "test_ok": "Verbindung und Anmeldung erfolgreich",
+      "test_failed": "Test gescheitert: {error}",
+      "privacy": "Datenschutz: Hinaus gehen nur die Felder des Kurzzustands (Urteil, Stratum, Abweichung, Art der Referenz …) – keine Position, keine Adressen, keine Namen von Quellen oder Geräten.",
+      "where": "Einstellen unter System → Einstellungen → Dashboard & Zugang („MQTT an eigenen Broker“).",
+      "settings_link": "Zu den Einstellungen →",
+      "notify_link": "Zustand und „Verbindung testen“ unter Benachrichtigungen →"
+    },
     "clockquality": {
       "holdover_cause": {
         "unreachable": "chronyd antwortet nicht – ohne den Zeitdienst gibt es keinen Holdover-Test.",
@@ -662,6 +724,104 @@
       "spark_foot": "Verlauf seit dem Start, höchstens 24 h · Band = Toleranz {tol}",
       "spark_empty": "Verlauf erscheint ab der zweiten Messung · Toleranz {tol}",
       "load_failed_title": "Eigene Instanzen nicht geladen"
+    },
+    "report": {
+      "title": "Bericht",
+      "kind": "Betriebsbericht",
+      "sub": "Woche oder Monat auf einen Blick – zum Drucken, als PDF oder als CSV für die Tabellenkalkulation. Gerechnet aus der 5-Minuten-Verdichtung des Verlaufs; nichts verlässt den Server.",
+      "presets": "Zeitraum",
+      "preset": {
+        "week": "Woche",
+        "month": "30 Tage",
+        "last_month": "Vormonat"
+      },
+      "from": "von",
+      "to": "bis",
+      "show": "Anzeigen",
+      "print": "Drucken / PDF",
+      "loading": "Bericht wird berechnet …",
+      "load_failed": "Bericht nicht geladen",
+      "empty": "Für diesen Zeitraum gibt es keinen Verlauf.",
+      "period": "{from} bis {to}",
+      "meta": "{days} Tage · Verlauf für {coverage} des Zeitraums · erstellt {time}",
+      "estimated": "Ein Teil des Verlaufs stammt aus einer älteren Version ohne Berichtszählung – Anteile und P99 sind dort aus 5-Minuten-Mitteln geschätzt.",
+      "figures_title": "Kennzahlen",
+      "fig": {
+        "synced": "Synchron",
+        "synced_note": "Quelle ausgewählt, Abweichung unter 50 ms",
+        "within": "Innerhalb 1 ms",
+        "within_note": "innerhalb 10 ms: {pct}",
+        "max": "Größte Abweichung",
+        "p99_note": "P99 ≤ {value}",
+        "holdover": "Holdover",
+        "restarts": "Neustarts",
+        "gps": "GPS verfügbar",
+        "gps_note": "Anteil mit Fix",
+        "gps_off": "GPS nicht genutzt",
+        "clients": "Clients (höchstens)",
+        "clients_note": "im Mittel {mean}",
+        "holdover_note_one": "{count} Abschnitt",
+        "holdover_note_other": "{count} Abschnitte"
+      },
+      "chart_offset": "Abweichung je Stunde",
+      "chart_offset_sub": "Größter |Offset| je Stunde, logarithmisch; Linien bei 1 ms und 10 ms.",
+      "chart_offset_label": "Diagramm: größte Abweichung je Stunde, logarithmische Achse",
+      "chart_daily": "Synchron je Tag",
+      "chart_daily_sub": "Anteil der Messpunkte mit ausgewählter Quelle und Abweichung unter 50 ms.",
+      "chart_daily_label": "Diagramm: Anteil synchron je Tag",
+      "no_data": "keine Daten",
+      "band_title": "Zustand je Tag",
+      "band_sub": "Ein Streifen je Tag, 0 bis 24 Uhr in 5-Minuten-Fenstern – Farben und Muster wie in der Zeitleiste „Heute“.",
+      "band_day_label": "Zustand am {day}",
+      "daily_title": "Werte je Tag",
+      "col": {
+        "day": "Tag",
+        "synced": "synchron",
+        "within_1ms": "≤ 1 ms",
+        "max": "max. |Offset|",
+        "holdover": "Holdover",
+        "gps": "GPS",
+        "coverage": "Verlauf",
+        "source": "Quelle",
+        "available": "verfügbar",
+        "outages": "Ausfälle",
+        "longest": "längster",
+        "down": "gesamt",
+        "time": "Zeit",
+        "event": "Ereignis"
+      },
+      "sources_title": "Quellen",
+      "sources_sub": "Nur die Art der Quelle (öffentliche Zeitdienste mit Namen) – Verfügbarkeit ab dem ersten Auftreten, Ausfall = Zeit ohne Messung.",
+      "sources_empty": "Keine Quellen im Verlauf.",
+      "holdover_title": "Holdover-Abschnitte",
+      "holdover_none": "Kein Holdover im Zeitraum.",
+      "holdover_more": "Die {shown} längsten von {total} Abschnitten.",
+      "events_title": "Ereignisse",
+      "events_none": "Keine Ereignisse im Zeitraum.",
+      "events_more": "Die neuesten {shown} von {total} Ereignissen.",
+      "title_filtered": "(Titel vom Datenschutzfilter zurückgehalten)",
+      "csv_title": "Verlauf als CSV",
+      "csv_step": "Verdichtung",
+      "csv_sep": "Trennzeichen",
+      "csv_download": "CSV herunterladen",
+      "csv_note": "Spalten: Zeit (UTC), Offset, Frequenz, Fehlerschranke, Art der gewählten Quelle, GPS-Fix, PTP-Offset – keine Position, keine Satelliten, keine Namen oder Adressen. Die Zeilen beginnen ab Mitternacht Ortszeit des Servers, Tageszeilen decken sich mit den Tagen des Berichts.",
+      "csv_failed": "CSV-Export fehlgeschlagen",
+      "step": {
+        "300": "5 Minuten",
+        "900": "15 Minuten",
+        "3600": "1 Stunde",
+        "21600": "6 Stunden",
+        "86400": "1 Tag"
+      },
+      "sep": {
+        "comma": "Komma, Dezimalpunkt",
+        "semicolon": "Semikolon, Dezimalkomma (Excel/LibreOffice deutsch)"
+      }
+    },
+    "charts": {
+      "now": "jetzt",
+      "cursor_hint": "Pfeiltasten: Messpunkte durchgehen – das Fadenkreuz steht in allen Zeitdiagrammen dieser Seite beim selben Zeitpunkt (auf der Übersicht auch auf der Zeitleiste „Heute“). Bild auf: größerer Sprung nach später, Bild ab: nach früher, Pos1/Ende: Anfang/Ende, Esc: schließen.",
+      "cursor_none": "kein Wert"
     }
   },
   "setup": {
@@ -793,6 +953,7 @@
   },
   "clock": {
     "back": "← Dashboard",
+    "more": "Weitere Bedienung",
     "tools_label": "Darstellung",
     "design_label": "Design",
     "design_title": "Design der Uhr",
@@ -1282,7 +1443,15 @@
     "open": "Wo steht, was neu ist →",
     "open_down": "Zurückspielen – so geht’s →",
     "backups": "Sicherungen",
-    "close": "Hinweis zum Versionswechsel schließen"
+    "close": "Hinweis zum Versionswechsel schließen",
+    "skipped_one": "Du überspringst {count} Version",
+    "skipped_other": "Du überspringst {count} Versionen",
+    "skipped_more_one": "Du überspringst mindestens {count} Version",
+    "skipped_more_other": "Du überspringst mindestens {count} Versionen",
+    "skipped_label": "Übersprungen",
+    "skipped_none": "keine",
+    "attention_label": "Achtung beim Update",
+    "readme_link": "Update-Hinweise lesen →"
   },
   "notice": {
     "title": "Fehler",

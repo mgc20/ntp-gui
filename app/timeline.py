@@ -16,8 +16,8 @@ Ereignisprotokoll (events.py) liegen schon vor – dieses Modul legt sie überei
   nie der Rohverlauf; so bleibt die Antwort auch mit 30 Tagen Verlauf auf einem Pi weit unter 500 ms.
   Ein Fenster bekommt den schlimmsten Zustand, der mindestens ein Viertel seiner Messpunkte
   ausmacht (Fehler vor Holdover vor Warnung) – ein einzelner Ausreißer färbt nicht 5 Minuten rot.
-* **Ereignismarker** (markers): Quellenwechsel, GPS-Ausfall, Neustart (auch Versionswechsel), Pi-Spannung
-  und übrige Warnungen aus dem Ereignisprotokoll – nur Zeit, Art, Stufe und Titel, nie die Daten dahinter.
+* **Ereignismarker** (markers): Quellenwechsel, GPS-Ausfall, Neustart (auch Versionswechsel), Pi-Spannung,
+  PTP (1.15: Portzustand, Grandmaster, Offset-Alarm) und übrige Warnungen aus dem Ereignisprotokoll – nur Zeit, Art, Stufe und Titel, nie die Daten dahinter.
 * **Tagesbericht** (daily_report): gestern (00–24 Uhr Ortszeit des Servers) aus dem Rohverlauf, **im
   Hintergrund** gerechnet (die Messschleife wärmt ihn vor, warm_report; höchstens eine Rechnung gleichzeitig)
   und für den Rest des Tages zwischengespeichert. /api/timeline wartet nie länger als REPORT_WAIT darauf –
@@ -57,7 +57,7 @@ REPORT_WAIT = 0.25           # s – so lange wartet /api/timeline höchstens au
 STATES = {"good": "g", "warn": "w", "crit": "c", "holdover": "h"}
 CODES = {code: name for name, code in STATES.items()}
 NO_DATA = "n"
-MARKER_GROUPS = ("source", "gps", "restart", "pi", "warn")
+MARKER_GROUPS = ("source", "gps", "restart", "pi", "ptp", "warn")
 # Felder eines Messpunkts, die /api/timeline/at herausgibt – sonst nichts.
 MOMENT_KEYS = ("t", "state", "source", "offset", "bound", "stratum", "satellites")
 
@@ -144,6 +144,8 @@ def marker_group(kind: str, level: str, title: str = "", data: dict | None = Non
         return "restart"
     if kind == "pi" and level != "info":
         return "pi"
+    if kind == "ptp":
+        return "ptp"   # 1.15: Portzustand, Grandmaster-Wechsel, Offset-Alarm – auch die Infos (Wechsel, behoben)
     if level in ("warn", "crit"):
         return "warn"
     return None
@@ -154,7 +156,7 @@ def marker_group(kind: str, level: str, title: str = "", data: dict | None = Non
 # Datenfeld zählt wie ein leeres (CASE statt AND: SQLite wertet json_extract sonst auch bei json_valid = 0 aus).
 _GPS_LOST = "GPS-Fix verloren"
 _MARKER_SQL = (
-    "(kind = 'source' OR kind = 'startup' OR level IN ('warn', 'crit')"
+    "(kind = 'source' OR kind = 'startup' OR kind = 'ptp' OR level IN ('warn', 'crit')"
     " OR (kind = 'update' AND CASE WHEN json_valid(data) THEN json_extract(data, '$.subject') END = 'version_change')"
     " OR (kind IN ('gps', 'pps') AND (level <> 'info' OR substr(title, 1, length(:lost)) = :lost))"
     " OR (kind IN ('service', 'pi') AND level <> 'info')"
