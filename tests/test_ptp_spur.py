@@ -260,6 +260,51 @@ class GrandmasterTest(unittest.TestCase):
         h.feed(status("SLAVE", gm=FOREIGN), n=3, expect_gm=True)
         self.assertEqual(h.kinds(), [("ptp", "warn")])
 
+    def test_role_change_closes_alarm_quietly(self):
+        h = Harness()
+        h.feed(status("MASTER", gm=OWN), n=3, expect_gm=True)
+        h.feed(status("SLAVE", gm=FOREIGN), n=5, expect_gm=True)
+        h.feed(status("SLAVE", gm=FOREIGN), n=3, expect_gm=False)
+        self.assertEqual(h.kinds(), [("ptp", "warn"), ("ptp", "info")])
+        data = h.events[1][3]
+        self.assertEqual((data["subject"], data["resolves"], data["notify"]), ("gm", True, False))
+        self.assertIn("Rolle", h.events[1][2])
+        self.assertFalse(h.watch._ptp_gm_alarm)
+        # Später wieder Grandmaster-Rolle: der fremde Grandmaster gewinnt weiter – neue Meldung, die auch
+        # zugestellt wird; gewinnt danach ein anderer fremder, bleibt es dieselbe offene Warnung.
+        h.feed(status("SLAVE", gm=FOREIGN), n=2, expect_gm=True, starting=True)
+        h.feed(status("SLAVE", gm=FOREIGN), n=3, expect_gm=True)
+        self.assertEqual([e[1] for e in h.events], ["warn", "info", "warn"])
+        h.feed(status("SLAVE", gm=OTHER), n=10, expect_gm=True)
+        self.assertEqual([e[1] for e in h.events], ["warn", "info", "warn", "warn"])
+        now = [0.0]
+        r = notify.ChannelRouter({"min_level": "warn", "kinds": [], "debounce_min": 15, "resolved": True},
+                                 clock=lambda: now[0], wall=lambda: 1000.0)
+        msgs = []
+        for i, (kind, level, title, data) in enumerate(h.events):
+            now[0] += 3600.0
+            msgs += r.offer({"id": i, "kind": kind, "level": level, "title": title, "data": data, "t": 1000.0 + i})
+        self.assertEqual([m["level"] for m in msgs], ["warn", "warn"])
+
+    def test_role_change_during_startup_closes_alarm(self):
+        h = Harness()
+        h.feed(status("SLAVE", gm=FOREIGN), n=3, expect_gm=True)
+        h.feed(status("LISTENING", gm=FOREIGN), n=3, expect_gm=False, starting=True)
+        self.assertEqual([e[1] for e in h.events], ["warn", "info"])
+        self.assertIs(h.events[1][3]["notify"], False)
+
+    def test_switch_to_master_while_foreign_gm_wins(self):
+        h = Harness()
+        h.feed(status("SLAVE", gm=FOREIGN, clock_class=6, priority1=100), n=5, expect_gm=False)
+        self.assertEqual(h.events, [])
+        h.feed(status("LISTENING", gm=OWN), n=3, expect_gm=True, starting=True)
+        h.feed(status("SLAVE", gm=FOREIGN, clock_class=6, priority1=100), n=5, expect_gm=True)
+        self.assertEqual(h.kinds(), [("ptp", "warn")])
+        self.assertIn("clockClass 6", h.events[0][2])
+        self.assertIn("priority1 100", h.events[0][2])
+        h.feed(status("SLAVE", gm=FOREIGN), n=10, expect_gm=True)
+        self.assertEqual(len(h.events), 1)
+
     def test_slave_mode_change_does_not_resolve(self):
         event = {"kind": "ptp", "level": "info", "data": {"subject": "gm", "resolves": False}}
         self.assertFalse(notify.resolves(event))
@@ -361,25 +406,57 @@ class StartupTest(unittest.TestCase):
         self.assertEqual(h.events, [])
 
     def test_grace_window(self):
-        restartctl.note_restart("all", now=5000.0)
-        self.assertTrue(restartctl.starting("ptp4l", now=5001.0))
-        self.assertFalse(restartctl.starting("ptp4l", now=5000.0 + restartctl.STARTUP_GRACE["ptp4l"] + 1))
-        self.assertFalse(restartctl.starting("chronyd", now=5001.0))
-        restartctl.note_restart("chronyd", now=9000.0)
-        self.assertFalse(restartctl.starting("ptp4l", now=9001.0))
+        restartctl.note_restart("all", mono=5000.0)
+        self.assertTrue(restartctl.starting("ptp4l", mono=5001.0))
+        self.assertFalse(restartctl.starting("ptp4l", mono=5000.0 + restartctl.STARTUP_GRACE["ptp4l"] + 1))
+        self.assertFalse(restartctl.starting("chronyd", mono=5001.0))
+        restartctl.note_restart("chronyd", mono=9000.0)
+        self.assertFalse(restartctl.starting("ptp4l", mono=9001.0))
 
-    def test_services_json_since(self):
+    def _services(self, entry):
         run = Path(os.environ["NTPGUI_RUN_DIR"])
         run.mkdir(parents=True, exist_ok=True)
         path = run / "services.json"
         self.addCleanup(lambda: path.unlink(missing_ok=True))
-        path.write_text(json.dumps({"services": {"ptp4l": {"state": "running", "since": 7000}}}), encoding="utf-8")
-        self.assertTrue(restartctl.starting("ptp4l", now=7060.0))
-        self.assertFalse(restartctl.starting("ptp4l", now=7400.0))
-        path.write_text(json.dumps({"services": {"ptp4l": {"state": "restarting", "since": 1}}}), encoding="utf-8")
-        self.assertTrue(restartctl.starting("ptp4l", now=7400.0))
-        path.write_text("kaputt", encoding="utf-8")
-        self.assertFalse(restartctl.starting("ptp4l", now=7400.0))
+        path.write_text(json.dumps({"services": {"ptp4l": entry}}) if isinstance(entry, dict) else entry,
+                        encoding="utf-8")
+
+    def test_services_json_since(self):
+        self._services({"state": "running", "since": 7000, "pid": None})
+        self.assertTrue(restartctl.starting("ptp4l", now=7060.0, mono=100.0))
+        self.assertTrue(restartctl.starting("ptp4l", now=7060.0, mono=180.0))
+        self.assertFalse(restartctl.starting("ptp4l", now=7400.0, mono=200.0))
+        self._services({"state": "restarting", "since": 1})
+        self.assertTrue(restartctl.starting("ptp4l", now=7400.0, mono=200.0))
+        self._services("kaputt")
+        self.assertFalse(restartctl.starting("ptp4l", now=7400.0, mono=200.0))
+
+    def test_old_start_at_first_look_is_no_startup(self):
+        self._services({"state": "running", "since": 1000, "pid": None})
+        self.assertFalse(restartctl.starting("ptp4l", now=90000.0, mono=50.0))
+
+    def test_clock_jump_does_not_end_startup(self):
+        # Gerät ohne Echtzeituhr: Start mit falscher Wanduhr, chrony stellt sie kurz danach weit vor.
+        self._services({"state": "running", "since": 1000, "pid": None})
+        self.assertTrue(restartctl.starting("ptp4l", now=1005.0, mono=10.0))
+        self.assertTrue(restartctl.starting("ptp4l", now=1_800_000_000.0, mono=40.0))
+        self.assertTrue(restartctl.starting("ptp4l", now=1_800_000_100.0, mono=150.0))
+        self.assertFalse(restartctl.starting("ptp4l", now=1_800_000_200.0, mono=160.0))
+        # Neustart durch den Supervisor nach dem Sprung: neues „since“ gilt ab dem ersten Blick.
+        self._services({"state": "running", "since": 1_800_000_300, "pid": None})
+        self.assertTrue(restartctl.starting("ptp4l", now=1.0, mono=300.0))
+        self.assertFalse(restartctl.starting("ptp4l", now=1.0, mono=451.0))
+
+    def test_restart_request_ignores_wall_clock(self):
+        restartctl.note_restart("all", mono=10.0)
+        self.assertTrue(restartctl.starting("ptp4l", now=1_800_000_000.0, mono=20.0))
+
+    def test_process_age_from_proc(self):
+        age = restartctl._process_age(os.getpid())
+        self.assertIsNotNone(age)
+        self.assertGreaterEqual(age, 0.0)
+        for pid in (None, True, 1, -5, 99_999_999, "12"):
+            self.assertIsNone(restartctl._process_age(pid))
 
     def test_saving_ptp_setting_with_restart_makes_no_event(self):
         import server

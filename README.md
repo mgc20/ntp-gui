@@ -1973,12 +1973,15 @@ inklusive. Ohne PTP gibt es weder diese Beobachtung noch Ereignisse.
 - **Grandmaster-Wechsel:** eine Info mit kurzer Kennung (`GM-3fa9c1`) – nie die Clock-ID, denn die wird aus
   der MAC-Adresse gebildet. Die Kennung ist ein HMAC mit einem lokalen Zufallsschlüssel: gleiche Uhr, gleiche
   Kennung, aber nicht zurückzurechnen. Steht die Rolle auf **Grandmaster** und gewinnt ein fremder Takt, ist
-  es eine Warnung mit dessen `clockClass` und `priority1`; übernimmt dieser Server wieder, ist sie behoben.
+  es eine Warnung mit dessen `clockClass` und `priority1` – auch, wenn die Rolle erst umgestellt wird, während
+  der fremde Takt schon gewinnt. Übernimmt dieser Server wieder, ist sie behoben; wird die Rolle auf Slave
+  oder Automatisch gestellt, schließt sie still (ohne Benachrichtigung).
 - **Offset-Alarm:** `PTP_ALARM_NS` (System → Einstellungen → PTP, erweitert; Standard aus) – Warnung, wenn
   |Offset zum Master| mindestens 60 s darüber liegt; „wieder im Rahmen“ nach zwei Messpunkten darunter.
 - **Anlaufzeit:** Ein Neustart von ptp4l – Speichern einer Einstellung, zurückgespielte Sicherung, Neustart
   durch den Supervisor – ist kein Ausfall. Der Neustart-Koordinator merkt ihn sich; 150 s lang wird nichts
-  bewertet.
+  bewertet. Die Frist läuft auf der monotonen Uhr, ein Stellen der Systemuhr (Gerät ohne Echtzeituhr) verkürzt
+  sie nicht.
 - **Flattern:** Wechselt der Port viermal in 10 Minuten, gibt es **eine** Warnung „PTP-Port flattert“ statt
   vieler Paare und erst nach 10 ruhigen Minuten den Abschluss.
 

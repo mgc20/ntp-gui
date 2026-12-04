@@ -604,6 +604,9 @@ class StateWatcher:
                            {"subject": "offset", "resolves": True, "notify": False})
             if threshold <= 0:
                 self._ptp_over_since, self._ptp_under = None, 0
+            if not expect_gm and self._ptp_gm_alarm:
+                # Rolle nicht mehr „master“: Die Warnung „fremder Grandmaster“ gilt nicht mehr.
+                self._ptp_gm_close_quietly("Rolle ist nicht mehr Grandmaster")
             if starting or not status.get("running"):
                 # Anlauf (oder ptp4l antwortet nicht – das melden die Dienste): Zählungen verwerfen, Zustand behalten.
                 for tracker in (self._ptp_port, self._ptp_fast, self._ptp_gm):
@@ -676,36 +679,50 @@ class StateWatcher:
             self._send("ptp", "warn", f"PTP nicht mehr synchron (Port {port})", data)
 
     def _ptp_gm_update(self, status: dict, expect_gm: bool) -> None:
+        """Grandmaster-Spur. Wechsel sind Infos; die Warnung „fremder Grandmaster“ folgt dem Zustand (dieser
+        Server soll Grandmaster sein, der bestätigte Grandmaster ist ein anderer) – nicht nur einem Wechsel:
+        Wird die Rolle bei schon gewinnendem fremdem Grandmaster auf „master“ gestellt, warnt sie ebenso."""
         gm = _clock_id(status.get("grandmasterIdentity")) or _clock_id(status.get("gmIdentity"))
         if gm is None:
             return
         own = _clock_id(status.get("clockIdentity"))
-        foreign = expect_gm and own is not None and gm != own
         first = not self._ptp_gm.known
         changed, old = self._ptp_gm.update(gm)
-        if first and self._ptp_gm.known:
+        if not self._ptp_gm.known:
+            return
+        current = self._ptp_gm.state
+        foreign = expect_gm and own is not None and current != own
+        if changed and not first:
+            self._gm_changes += 1
+            label = self._label(current)
+            before = self._label(old) if isinstance(old, str) else "?"
             if foreign:
-                self._ptp_gm_warn(status, gm)
-            return
-        if not changed:
-            return
-        self._gm_changes += 1
-        label = self._label(gm)
-        before = self._label(old) if isinstance(old, str) else "?"
-        if foreign:
-            self._ptp_gm_warn(status, gm, before)
-        elif expect_gm and gm == own:
-            if self._ptp_gm_alarm:
-                self._ptp_gm_alarm = False
-                self._send("ptp", "info", "Dieser Server ist wieder PTP-Grandmaster",
-                           {"subject": "gm", "gm": label, "from": before})
+                self._ptp_gm_warn(status, current, before)
+            elif expect_gm and current == own:
+                if self._ptp_gm_alarm:
+                    self._ptp_gm_alarm = False
+                    self._send("ptp", "info", "Dieser Server ist wieder PTP-Grandmaster",
+                               {"subject": "gm", "gm": label, "from": before})
+                else:
+                    self._send("ptp", "info", f"PTP-Grandmaster gewechselt: {before} → dieser Server",
+                               {"subject": "gm", "gm": label, "from": before, "resolves": False})
             else:
-                self._send("ptp", "info", f"PTP-Grandmaster gewechselt: {before} → dieser Server",
-                           {"subject": "gm", "gm": label, "from": before, "resolves": False})
-        else:
-            self._send("ptp", "info", f"PTP-Grandmaster gewechselt: {before} → {label}",
-                       {"subject": "gm", "gm": label, "from": before, "resolves": False,
-                        **self._gm_quality(status)})
+                self._send("ptp", "info", f"PTP-Grandmaster gewechselt: {before} → {label}",
+                           {"subject": "gm", "gm": label, "from": before, "resolves": False,
+                            **self._gm_quality(status)})
+            return
+        if foreign and not self._ptp_gm_alarm:
+            self._ptp_gm_warn(status, current)
+        elif self._ptp_gm_alarm and expect_gm and own is not None and current == own:
+            # Ohne gemeldeten Wechsel wieder beim eigenen Grandmaster (z. B. eigene Kennung geändert).
+            self._ptp_gm_alarm = False
+            self._send("ptp", "info", "Dieser Server ist wieder PTP-Grandmaster",
+                       {"subject": "gm", "gm": self._label(current)})
+
+    def _ptp_gm_close_quietly(self, why: str) -> None:
+        self._ptp_gm_alarm = False
+        self._send("ptp", "info", f"PTP-Alarm beendet – {why}",
+                   {"subject": "gm", "resolves": True, "notify": False, "reason": why})
 
     def _ptp_gm_warn(self, status: dict, gm: str, before: str | None = None) -> None:
         quality = self._gm_quality(status)
