@@ -749,8 +749,11 @@ export function render(ctx) {
   for (const [title, help, sub, opts] of chartCards) {
     const id = opts.series[0].id;
     charts.append(chartCard(ctx, { title, help, sub, key: `overview-${id}`, series: opts.series, format: opts.format, zone,
-      ...flat[id], draw: (host) => lineChart(host, { height: 200, key: `overview-${id}`, ...span, ...opts }) }));
+      current: opts.current,
+      spark: () => sparkline(opts.series[0].points, { ...span, zero: opts.zeroLine !== false, min: opts.min }),
+      ...flat[id], draw: (host) => lineChart(host, { height: 200, key: `overview-${id}`, cursorLabel: title, ...span, ...opts }) }));
   }
+  arrangeCharts(charts);
 
   return [
     hero,
@@ -769,6 +772,18 @@ export function render(ctx) {
       sub: "Alles, was chrony über die eigene Uhr meldet (`chronyc tracking`). Das ⓘ erklärt jeden Wert." },
     trackingDetails(status, ref)) : null,
   ].filter(Boolean);
+}
+
+/**
+ * Raster der Verläufe (1.15): Eingeklappte Kurven stehen als volle Zeile. Bleibt von den offenen Diagrammen eines
+ * übrig (ungerade Anzahl im 2-Spalten-Raster), wird das letzte breit – kein Diagramm mit leerer Hälfte daneben.
+ * data-open sagt dem 4-Spalten-Raster großer Monitore, wie es die offenen Diagramme verteilt (app.css).
+ */
+export function arrangeCharts(grid) {
+  const open = [...grid.childNodes].filter((node) => node.classList && !node.classList.contains("is-collapsed"));
+  grid.setAttribute("data-open", String(open.length));
+  open.forEach((node, i) => node.classList.toggle("chart-odd-last", open.length % 2 === 1 && i === open.length - 1));
+  return open.length;
 }
 
 // Achsenbeschriftung: Einheit aus dem ganzen Achsenbereich (`extent`), damit eine

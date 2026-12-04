@@ -237,6 +237,19 @@ Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehle
 und den Druck aus dem dunklen Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
 A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht.pdf` (A4) ab.
 
+## Verlauf im Raster (verlauf.sh)
+
+`tests/ui/verlauf.sh [Port]` (Standard 20030) legt mit `seed_bericht.py` drei Tage erfundenen Verlauf an und öffnet die
+Übersicht mit dem Zeitraum 24 h. `verlauf.js` prüft bei 1440 px, hell und dunkel: kein Diagramm mit mehr als 40 %
+Leerraum daneben (so wie die Seite kommt, nach dem Aufklappen aller Kurven und mit flacher Frequenz – eine Kurve als
+breite Sparkline-Zeile mit Wert, das letzte der drei offenen Diagramme breit); Maus über Diagramm A setzt das
+Fadenkreuz in allen Diagrammen und auf der Zeitleiste „Heute“ auf denselben Zeitstempel (x-Position je Fläche ± 2 px),
+genau ein Tooltip, nach dem Verlassen überall weg; Pfeiltasten in einem Diagramm und auf dem Band verschieben den
+Cursor überall, die Ansage (aria-live, polite) nennt die Werte aller Diagramme; im Druck kein Fadenkreuz, bei „mehr
+Kontrast“ ein durchgezogenes, kräftigeres. Bei 390 px: alle Karten in voller Breite, keine Überbreite, Tippen zeigt
+das Fadenkreuz und es verschwindet von selbst, Wischen über einem Diagramm scrollt die Seite und lässt nichts hängen.
+`TOUR_SHOTS=<Ordner>` legt Bildschirmfotos ab.
+
 ## Meldung (meldung.sh)
 
 `tests/ui/meldung.sh [Port]` (Standard 19940) startet einen Testserver mit erfundenem chronyc und Zustandsdatei; seine

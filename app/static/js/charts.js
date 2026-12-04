@@ -202,12 +202,129 @@ let uid = 0;
 // Diagramme, die ihren Auftritt schon hatten: Die Seite baut alle paar Sekunden
 // neu auf – die Einblendung soll nur beim ersten Mal laufen, nicht bei jeder Aktualisierung.
 const REVEALED = new Set();
-// Fadenkreuz über das Neuzeichnen hinweg halten (Schlüssel → Zeitpunkt).
-const HOVER = new Map();
+
+// --- Gekoppelter Cursor (1.15) ------------------------------------------------------------------------
+// Ein kleiner Ereignis-Bus für alle Zeitdiagramme der Seite und die Zeitleiste „Heute“: Zeigt die Maus, ein Finger
+// oder die Tastatur (Pfeiltasten) in einem Diagramm auf einen Zeitpunkt, steht dasselbe Fadenkreuz in allen
+// anderen. Jeder Teilnehmer meldet sich mit linkCursor an: node (zum Aufräumen nach dem Neuaufbau), id (gleich
+// über das Neuzeichnen hinweg), update(t, own) → gesprochene Werte (Liste) und optional stamp(t) für die Ansage.
+// Gezeichnet wird gebündelt im nächsten Bild (requestAnimationFrame); die Ansage für Screenreader (aria-live
+// polite) wartet, bis die Tastatur kurz ruht, und nennt die Werte aller Serien zum Zeitpunkt. Der gemerkte
+// Zeitpunkt überlebt den Neuaufbau der Seite, nicht den Seitenwechsel (resetChartState).
+export const CURSOR_ANNOUNCE_MS = 450;
+
+/**
+ * Bus anlegen. env (für Tests): schedule(fn) – nächstes Bild, now() – ms, wait(fn, ms) → Kennung, cancel(id),
+ * speak(text) – Ansage. Ohne env: requestAnimationFrame, performance.now, setTimeout und die Live-Region.
+ */
+export function createCursorBus(env = {}) {
+  const schedule = env.schedule || ((fn) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : setTimeout(fn, 16)));
+  const now = env.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+  const wait = env.wait || ((fn, ms) => setTimeout(fn, ms));
+  const cancel = env.cancel || ((id) => clearTimeout(id));
+  const speak = env.speak || speakCursor;
+  const subs = new Set();
+  // dismissed: Der Cursor wurde ausgeblendet (Maus weg, Esc, Touch vorbei) – ein Fokus, den app.js nach dem
+  // Neuaufbau nur wiederherstellt, holt ihn dann nicht zurück (wantsFocusCursor).
+  const state = { t: null, origin: null, announce: false, pending: false, timer: null, pointer: false, dismissed: false };
+  const flush = () => {
+    state.pending = false;
+    const spoken = [];
+    let stamp = null;
+    for (const sub of [...subs]) {
+      if (!sub.node || !sub.node.isConnected) {
+        // Noch nicht eingehängt (gerade gebaut) oder schon ersetzt: nach einer Frist abmelden.
+        if (now() - sub.born > 2000) subs.delete(sub);
+        continue;
+      }
+      const own = state.origin !== null && sub.id === state.origin;
+      const parts = sub.update(state.t, own);
+      if (state.t !== null && Array.isArray(parts)) spoken.push(...parts);
+      if (own && sub.stamp) stamp = sub.stamp;
+    }
+    if (!state.announce || state.t === null) return;
+    state.announce = false;
+    if (state.timer !== null) cancel(state.timer);
+    const t = state.t;
+    const text = `${stamp ? stamp(t) : fmtStamp(t, 86400)}: ${spoken.length ? spoken.join("; ") : "kein Wert"}`;
+    state.timer = wait(() => { state.timer = null; if (state.t === t) speak(text); }, CURSOR_ANNOUNCE_MS);
+  };
+  const request = () => { if (!state.pending) { state.pending = true; schedule(flush); } };
+  return {
+    /** Teilnehmer anmelden; gibt die Abmeldung zurück. Steht schon ein Zeitpunkt, zeichnet er ihn gleich mit. */
+    link(sub) {
+      const entry = { ...sub, born: now() };
+      subs.add(entry);
+      if (state.t !== null) request();
+      return () => subs.delete(entry);
+    },
+    /**
+     * Zeitpunkt setzen (origin: id des auslösenden Teilnehmers); announce: Werte ansagen (Tastatur); pointer: kommt
+     * von der Maus (dann räumt pointerAway auf, sobald sie keine Fläche mehr berührt).
+     */
+    set(t, origin = null, announce = false, pointer = false) {
+      if (!isNum(t)) return;
+      state.t = t; state.origin = origin; state.announce = state.announce || announce; state.pointer = pointer;
+      state.dismissed = false;
+      request();
+    },
+    /** Maus woanders: ein von der Maus gesetzter Cursor verschwindet (auch wenn die Fläche inzwischen neu gebaut ist). */
+    pointerAway() {
+      if (state.pointer && state.t !== null) this.clear();
+    },
+    /** Cursor ausblenden – nur, wenn origin (falls angegeben) der aktuelle Auslöser ist. */
+    clear(origin = null) {
+      if (origin !== null && state.origin !== null && origin !== state.origin) return;
+      state.t = null; state.origin = null; state.announce = false; state.pointer = false; state.dismissed = true;
+      if (state.timer !== null) { cancel(state.timer); state.timer = null; }
+      request();
+    },
+    time: () => state.t,
+    /**
+     * Soll ein Fokus den Cursor zeigen? Ja, wenn er von woanders kommt (Tab: relatedTarget gesetzt), wenn er kein
+     * wiederhergestellter ist (restoring: Fläche eben erst gebaut) oder der Cursor nicht eben ausgeblendet wurde.
+     * Ein nach dem Neuaufbau nur wiederhergestellter Fokus holt einen ausgeblendeten Cursor also nicht zurück.
+     */
+    wantsFocusCursor: (event, restoring = false) => state.t === null
+      && (Boolean(event && event.relatedTarget) || !restoring || !state.dismissed),
+    origin: () => state.origin,
+    size: () => subs.size,
+    flush,
+    reset() { subs.clear(); state.t = null; state.origin = null; state.announce = false; state.pointer = false; state.dismissed = false; },
+  };
+}
+
+// Eine Live-Region für die ganze Seite (polite): wird bei Bedarf angelegt und überlebt den Neuaufbau des Inhalts.
+function speakCursor(text) {
+  if (typeof document === "undefined" || !document.body) return;
+  let live = document.getElementById("chart-cursor-live");
+  if (!live) {
+    live = el("div", { id: "chart-cursor-live", class: "sr-only", "aria-live": "polite", "aria-atomic": "true" });
+    document.body.append(live);
+  }
+  live.textContent = text;
+}
+
+export const cursorBus = createCursorBus();
+
+// Baut die Seite neu, während die Maus über einem Diagramm steht, bekommt das neue Diagramm kein pointerleave mehr.
+// Darum prüft ein Lauscher am Dokument, ob die Maus noch über einer gekoppelten Fläche ist.
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse") return;
+    const target = event.target;
+    if (!(target && typeof target.closest === "function" && target.closest("[data-cursor-link]"))) cursorBus.pointerAway();
+  }, { passive: true });
+}
+
+/** Teilnehmer am gekoppelten Cursor anmelden (siehe createCursorBus). */
+export function linkCursor(sub) {
+  return cursorBus.link(sub);
+}
 
 /** Beim Seitenwechsel aufrufen: gemerktes Fadenkreuz gehört zur alten Seite. */
 export function resetChartState() {
-  HOVER.clear();
+  cursorBus.reset();
 }
 
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -961,10 +1078,11 @@ export function lineChart(container, opts) {
   svg.setAttribute("aria-label", `${title}: zuletzt ${summary}${statText}; ${all.length} Messwerte von ${fmtStamp(d0, span)} bis ${fmtStamp(d1, span)}${eventText}`);
   const hintId = `${id}-hint`;
   svg.setAttribute("aria-describedby", hintId);
-  const live = el("div", { class: "sr-only", "aria-live": "polite" });
-  figure.append(el("span", { class: "sr-only", id: hintId, text: "Pfeiltasten: Messpunkte durchgehen, Bild auf/ab: größere Sprünge, Pos1/Ende: Anfang/Ende, Esc: schließen." }), live);
+  figure.append(el("span", { class: "sr-only", id: hintId, text: tr("pages.charts.cursor_hint") }));
+  // Abbildung Zeit → x für Prüfungen (Rundgang: Fadenkreuz in allen Diagrammen auf demselben Zeitpunkt).
+  Object.assign(svg.dataset, { t0: String(t0), t1: String(t1), plotLeft: String(pad.left), plotWidth: String(pw), viewWidth: String(width) });
 
-  // --- Fadenkreuz + Tooltip (Maus, Touch, Tastatur) --------------------------
+  // --- Fadenkreuz + Tooltip (Maus, Touch, Tastatur), gekoppelt über cursorBus --------------------------
   const tooltip = el("div", { class: "tooltip", hidden: true, "aria-hidden": "true" });
   figure.append(tooltip);
   const cursor = svgEl("line", { y1: pad.top, y2: pad.top + ph, class: "chart-cursor", visibility: "hidden" });
@@ -977,49 +1095,10 @@ export function lineChart(container, opts) {
     const first = series.points.find((p) => usable(p[1]));
     return first ? first[0] : Infinity;
   });
+  // Ein Zeitpunkt aus einem anderen Diagramm zählt hier nur, wenn ein eigener Messpunkt nah genug liegt.
+  const near = hoverTimes.length > 2 ? gapLimit(hoverTimes) : 30;
+  const speakName = opts.cursorLabel || null;
   let index = -1;
-  const show = (i, announce = false) => {
-    index = Math.max(0, Math.min(hoverTimes.length - 1, i));
-    const best = hoverTimes[index];
-    HOVER.set(key, best);
-    cursor.setAttribute("x1", X(best)); cursor.setAttribute("x2", X(best));
-    cursor.setAttribute("visibility", "visible");
-    markers.replaceChildren();
-    const rows = [];
-    const spoken = [];
-    drawn.forEach(({ series, color }, n) => {
-      const v = lookup[n].get(best);
-      if (!usable(v)) {
-        // Punkt ohne Messung (null) nach dem ersten Messwert der Serie: „–“ statt die Serie wegzulassen. Fehlt
-        // der Zeitpunkt in der Serie ganz (andere Taktung) oder gab es die Quelle noch nicht, bleibt sie draußen.
-        if (drawn.length > 1 && lookup[n].has(best) && v === null && best > firstSeen[n]) {
-          rows.push(el("div", { class: "tt-row tt-none" }, el("span", { class: "swatch", style: `--c:${color}` }),
-            el("span", { class: "tt-label", text: series.label }), el("b", { text: "–" })));
-          spoken.push(`${series.label} –`);
-        }
-        return;
-      }
-      markers.append(svgEl("circle", { cx: X(best), cy: Y(v), r: 4.5, fill: color, class: "chart-marker" }));
-      rows.push(drawn.length > 1
-        ? el("div", { class: "tt-row" }, el("span", { class: "swatch", style: `--c:${color}` }),
-          el("span", { class: "tt-label", text: series.label }), el("b", { text: format(v) }))
-        : el("div", { class: "tt-row tt-single" }, el("b", { text: format(v) })));
-      spoken.push(`${drawn.length > 1 ? `${series.label} ` : ""}${format(v)}`);
-    });
-    tooltip.replaceChildren(el("div", { class: "tt-time", text: fmtStamp(best, span) }), ...rows);
-    tooltip.hidden = rows.length === 0;
-    const left = (X(best) / width) * 100;
-    tooltip.style.left = `${left}%`;
-    tooltip.style.transform = left > 60 ? "translate(calc(-100% - 12px), 0)" : "translate(12px, 0)";
-    if (announce) live.textContent = `${fmtStamp(best, span)}: ${spoken.join(", ") || "kein Wert"}`;
-  };
-  const hide = () => {
-    index = -1;
-    HOVER.delete(key);
-    cursor.setAttribute("visibility", "hidden");
-    markers.replaceChildren();
-    tooltip.hidden = true;
-  };
   const nearest = (target) => {
     let lo2 = 0; let hi2 = hoverTimes.length - 1;
     while (hi2 - lo2 > 1) {
@@ -1028,30 +1107,109 @@ export function lineChart(container, opts) {
     }
     return Math.abs(hoverTimes[lo2] - target) <= Math.abs(hoverTimes[hi2] - target) ? lo2 : hi2;
   };
+  const hide = () => {
+    index = -1;
+    cursor.setAttribute("visibility", "hidden");
+    cursor.removeAttribute("data-t");
+    markers.replaceChildren();
+    tooltip.hidden = true;
+  };
+  // Zeichnen zum Zeitpunkt t (vom Bus): Fadenkreuz genau bei t, Punkte und Werte am nächsten eigenen Messpunkt.
+  // Nur das auslösende Diagramm (own) zeigt den Tooltip. Rückgabe: die gesprochenen Werte für die Ansage.
+  const draw = (t, own) => {
+    if (t === null || !hoverTimes.length || t < t0 - near || t > t1 + near) { hide(); return null; }
+    const i = nearest(t);
+    const best = hoverTimes[i];
+    const match = Math.abs(best - t) <= near;
+    index = i;
+    const x = X(Math.max(t0, Math.min(t1, t)));
+    cursor.setAttribute("x1", x); cursor.setAttribute("x2", x);
+    cursor.setAttribute("data-t", String(t));
+    cursor.setAttribute("visibility", "visible");
+    markers.replaceChildren();
+    const rows = [];
+    const spoken = [];
+    drawn.forEach(({ series, color }, n) => {
+      const v = match ? lookup[n].get(best) : undefined;
+      const name = drawn.length > 1 ? series.label : (speakName || series.label);
+      if (!usable(v)) {
+        // Punkt ohne Messung (null) nach dem ersten Messwert der Serie: „–“ statt die Serie wegzulassen. Fehlt
+        // der Zeitpunkt in der Serie ganz (andere Taktung) oder gab es die Quelle noch nicht, bleibt sie draußen.
+        if (drawn.length > 1 && lookup[n].has(best) && v === null && best > firstSeen[n]) {
+          rows.push(el("div", { class: "tt-row tt-none" }, el("span", { class: "swatch", style: `--c:${color}` }),
+            el("span", { class: "tt-label", text: series.label }), el("b", { text: "–" })));
+          spoken.push(`${name} –`);
+        }
+        return;
+      }
+      markers.append(svgEl("circle", { cx: X(best), cy: Y(v), r: 4.5, fill: color, class: "chart-marker" }));
+      rows.push(drawn.length > 1
+        ? el("div", { class: "tt-row" }, el("span", { class: "swatch", style: `--c:${color}` }),
+          el("span", { class: "tt-label", text: series.label }), el("b", { text: format(v) }))
+        : el("div", { class: "tt-row tt-single" }, el("b", { text: format(v) })));
+      spoken.push(`${name} ${format(v)}`);
+    });
+    if (own && rows.length) {
+      tooltip.replaceChildren(el("div", { class: "tt-time", text: fmtStamp(best, span) }), ...rows);
+      tooltip.hidden = false;
+      const left = (x / width) * 100;
+      tooltip.style.left = `${left}%`;
+      tooltip.style.transform = left > 60 ? "translate(calc(-100% - 12px), 0)" : "translate(12px, 0)";
+    } else tooltip.hidden = true;
+    return spoken;
+  };
+  const cursorId = `chart:${key}`;
+  const born = Date.now();
+  linkCursor({ node: svg, id: cursorId, update: draw, stamp: (t) => fmtStamp(t, span) });
+  const show = (i, announce = false) => {
+    if (!hoverTimes.length) return;
+    index = Math.max(0, Math.min(hoverTimes.length - 1, i));
+    cursorBus.set(hoverTimes[index], cursorId, announce);
+  };
   const fromEvent = (event) => {
     const rect = svg.getBoundingClientRect();
     const px = ((event.clientX - rect.left) / rect.width) * width;
     return nearest(t0 + Math.min(1, Math.max(0, (px - pad.left) / pw)) * span);
   };
-  svg.addEventListener("pointermove", (event) => show(fromEvent(event)));
-  svg.addEventListener("pointerdown", (event) => show(fromEvent(event)));
-  svg.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") hide(); });
+  // Touch: Tippen zeigt den Wert und blendet ihn nach kurzer Zeit wieder aus; beginnt der Finger zu scrollen
+  // (pointercancel), verschwindet das Fadenkreuz sofort – nichts bleibt hängen, die Seite scrollt normal.
+  let touchTimer = null;
+  const clearTouch = () => { if (touchTimer !== null) { clearTimeout(touchTimer); touchTimer = null; } };
+  const fromPointer = (event) => {
+    clearTouch();
+    if (!hoverTimes.length) return;
+    index = fromEvent(event);
+    cursorBus.set(hoverTimes[index], cursorId, false, event.pointerType === "mouse");
+  };
+  svg.setAttribute("data-cursor-link", "");
+  svg.addEventListener("pointermove", fromPointer);
+  svg.addEventListener("pointerdown", fromPointer);
+  svg.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") cursorBus.clear(cursorId); });
+  svg.addEventListener("pointercancel", () => { clearTouch(); cursorBus.clear(cursorId); });
+  svg.addEventListener("pointerup", (event) => {
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    clearTouch();
+    touchTimer = setTimeout(() => { touchTimer = null; cursorBus.clear(cursorId); }, 2500);
+  });
   svg.setAttribute("tabindex", "0");
   // app.js stellt den Fokus nach jedem Neuaufbau über diesen Schlüssel wieder her.
   svg.dataset.focusKey = `chart:${key}`;
-  svg.addEventListener("focus", () => { if (index < 0) show(hoverTimes.length - 1); });
+  svg.addEventListener("focus", (event) => {
+    const current = cursorBus.time();
+    if (current === null) { if (cursorBus.wantsFocusCursor(event, Date.now() - born < 1000)) show(hoverTimes.length - 1); } else if (cursorBus.origin() !== cursorId) cursorBus.set(current, cursorId);
+  });
   // Beim Neuaufbau feuert blur, während das alte Diagramm noch im DOM hängt –
   // dann das Fadenkreuz behalten; nur echtes Weiterwandern blendet es aus.
   svg.addEventListener("blur", () => setTimeout(() => {
-    if (svg.isConnected && document.activeElement !== svg) hide();
+    if (svg.isConnected && document.activeElement !== svg) cursorBus.clear(cursorId);
   }, 0));
   svg.addEventListener("keydown", (event) => {
     const jump = Math.max(1, Math.round(hoverTimes.length / 20));
-    const moves = { ArrowLeft: index - 1, ArrowRight: index + 1, PageUp: index - jump, PageDown: index + jump,
+    const at = index < 0 ? hoverTimes.length - 1 : index;
+    const moves = { ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - jump, PageDown: at + jump,
       Home: 0, End: hoverTimes.length - 1 };
-    if (event.key in moves) { event.preventDefault(); show(moves[event.key], true); } else if (event.key === "Escape") hide();
+    if (event.key in moves) { event.preventDefault(); show(moves[event.key], true); } else if (event.key === "Escape") cursorBus.clear();
   });
-  if (HOVER.has(key)) show(nearest(HOVER.get(key)));
 }
 
 /**

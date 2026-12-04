@@ -817,6 +817,10 @@
         "comma": "Comma, decimal point",
         "semicolon": "Semicolon, decimal comma (German Excel/LibreOffice)"
       }
+    },
+    "charts": {
+      "now": "now",
+      "cursor_hint": "Arrow keys: step through the data points – the crosshair marks the same moment in every chart and on the timeline. Page up/down: larger steps, Home/End: start/end, Esc: close."
     }
   },
   "setup": {

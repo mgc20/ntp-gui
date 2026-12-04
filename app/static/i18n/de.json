@@ -817,6 +817,10 @@
         "comma": "Komma, Dezimalpunkt",
         "semicolon": "Semikolon, Dezimalkomma (Excel/LibreOffice deutsch)"
       }
+    },
+    "charts": {
+      "now": "jetzt",
+      "cursor_hint": "Pfeiltasten: Messpunkte durchgehen – das Fadenkreuz steht in allen Diagrammen und auf der Zeitleiste beim selben Zeitpunkt. Bild auf/ab: größere Sprünge, Pos1/Ende: Anfang/Ende, Esc: schließen."
     }
   },
   "setup": {

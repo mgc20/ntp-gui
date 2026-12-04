@@ -67,7 +67,9 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 </picture>
 
 Sieben Bereiche: **Übersicht** (Hinweise, Kennzahlen, Verlauf, Zustand der Dienste, „Heute“-Zeitleiste
-der letzten 24 h mit Tagesbericht für gestern), **Zeitquellen**
+der letzten 24 h mit Tagesbericht für gestern; die Verläufe stehen ab etwa 1100 px Breite zu zweit nebeneinander,
+ruhige Kurven als schmale Zeile mit kleinem Verlauf und aktuellem Wert, und ein Fadenkreuz aus Maus, Finger oder
+Pfeiltasten zeigt denselben Zeitpunkt in allen Diagrammen und auf der Zeitleiste), **Zeitquellen**
 (jede Quelle mit Zustand *und Grund* – ausgewählt, kombiniert, nicht kombiniert, Falseticker … – und einem
 Zeugnis über 7/30 Tage),
 **GPS** (Himmelskarte, Signalstärken, Kalibrierassistent, Empfangsbewertung, Antennen-Test,
