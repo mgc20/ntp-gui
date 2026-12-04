@@ -249,6 +249,14 @@ function renderHeader() {
 // --- Update-Hinweis (opt-in) ---------------------------------------------------
 // Nur ein Link nach github.com/mgc20/ntp-gui – der Server baut ihn aus der geprüften Versionsnummer.
 const RELEASE_LINK = /^https:\/\/github\.com\/mgc20\/ntp-gui\/releases(\/tag\/v[0-9A-Za-z.-]+)?$/;
+// 1.15: Abschnitte „Von … auf …“ der README – der Server baut sie aus geprüften Versionsnummern.
+const README_LINK = /^https:\/\/github\.com\/mgc20\/ntp-gui#[a-z0-9-]+$/;
+
+function skippedText(skipped) {
+  const count = Number(skipped?.count) || 0;
+  if (!count) return "";
+  return t(skipped.more ? "update_note.skipped_more" : "update_note.skipped", { count });
+}
 
 function renderUpdateBanner(update) {
   const banner = document.getElementById("update-banner");
@@ -260,14 +268,21 @@ function renderUpdateBanner(update) {
     banner.replaceChildren();
     return;
   }
-  if (banner.dataset.version === `${latest.version}:${update.attention}` && !banner.hidden) return; // offenes ⓘ nicht wegreißen
-  banner.dataset.version = `${latest.version}:${update.attention}`;
+  const skipped = update.skipped && typeof update.skipped === "object" ? update.skipped : null;
+  const key = `${latest.version}:${update.attention}:${skipped?.count || 0}:${skipped?.more ? 1 : 0}`;
+  if (banner.dataset.version === key && !banner.hidden) return; // offenes ⓘ nicht wegreißen
+  banner.dataset.version = key;
   banner.dataset.state = update.attention ? "warn" : "info";
   const link = RELEASE_LINK.test(latest.url || "") ? latest.url : null;
+  const readme = (Array.isArray(skipped?.links) ? skipped.links : []).map((l) => l?.url).find((u) => README_LINK.test(u || ""));
+  const jump = skippedText(skipped);
   banner.replaceChildren(
     el("span", { class: "update-text" },
       el("strong", { text: `Neue Version ${latest.version} verfügbar` }),
       latest.title ? el("span", { class: "update-title", text: ` – ${latest.title}` }) : null),
+    jump ? el("span", { class: "update-skipped" }, jump,
+      readme ? el("a", { href: readme, target: "_blank", rel: "noopener noreferrer", text: ` · ${t("update_note.readme_link")}` }) : null)
+      : null,
     update.attention ? el("span", { class: "update-attention" }, badge("Achtung beim Update", "warn"),
       infoButton("update_attention", "Achtung beim Update")) : null,
     link ? el("a", { href: link, target: "_blank", rel: "noopener noreferrer", text: "Release-Notizen →" }) : null,

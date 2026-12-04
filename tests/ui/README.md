@@ -53,7 +53,10 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
 - die Spielereien der Studiouhr C1 (`clockTimerChecks`, einzeln mit `TOUR_TIMER_ONLY=1`): eine Eieruhr läuft auf den
   neun Flächen und fest als Streifen bzw. Kachel ab („Zeit ist um!“ als Text mit Rahmen, Überzeit, im Bild, ohne Umbruch
   und Scrollbalken), Merken bei gesperrtem Speicher (ehrliche Meldung), Timer und Nacht auf Handys im Querformat (Touch; bei 640×360, 740×360 und 844×390 bleibt die Leiste einzeilig
-  wie in 1.9 und die Ziffern mindestens 20 % der Fensterhöhe), das Panel „Timer“ bei
+  wie in 1.9 und die Ziffern mindestens 20 % der Fensterhöhe), das Überlaufmenü „⋯“ (1.15) bei 640×100 und 240×135
+  (festes Layout `normal`, in der Automatik wären es Streifen ohne Leiste), 600×320 und 1440×900: Leiste ohne Umbruch,
+  „⋯“ nur in flachen Fenstern, Menü mit genau den ausgeblendeten Modi im Bild, Enter/Pfeil ab/Esc, `aria-expanded`,
+  Fokus zurück auf „⋯“, Timer über das Menü, das Panel „Timer“ bei
   390 und 1440 px (Schnellwahl, „+1 min“, eigene Dauer, Pomodoro, eigener Countdown merken und entfernen, Tippflächen
   ≥ 24 px), der Phasenwechsel des Pomodoro, der Nachtmodus nach Uhrzeit und per Taste N, keine Knöpfe in den
   Voreinstellungen `studio`, `tile`, `banner`, mit `kiosk=1`, `lock=1`, `fun=0` und in OBS (`window.obsstudio`), dort
@@ -73,7 +76,9 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   „weniger Bewegung“ nur Text), Konami-Code (Konfetti, Binäruhr nicht gemerkt, das abschließende A sagt nichts an); nie
   ein Ei oder Konfetti mit `eggs=0`, `fun=0`, in `studio`, `tile`, `banner`, mit `kiosk=1` (auch `p=nerd&kiosk=1`),
   `lock=1` und in OBS, auch nicht, wenn der Profil-Abruf ausfällt (`studio`, `tile`, `banner` und ein eigenes Profil
-  mit 503: auch keine Knöpfe Timer, Spiel, Nacht), und nicht über dem Prüfbild `?test=sync` (13:37 und Neujahr); Panel „Spiel“ bei 390, 768 und 1920 px (Tipp mit Maus und Enter, Ergebnis, Messgenauigkeit,
+  mit 503: auch keine Knöpfe Timer, Spiel, Nacht), und nicht über dem Prüfbild `?test=sync` (13:37 und Neujahr); eine
+  angekündigte Schaltsekunde (1.15) dagegen steht auch mit `fun=0`, `eggs=0`, `studio`, `kiosk=1` und `lock=1` da, nur
+  nicht in `tile` und `banner`; Panel „Spiel“ bei 390, 768 und 1920 px (Tipp mit Maus und Enter, Ergebnis, Messgenauigkeit,
   Bestwert im localStorage, Tippflächen ≥ 24 px, gesperrter Speicher ehrlich; langer Druck von 700 ms mit Maus und
   Finger ergibt genau eine Wertung, ein Klick ohne Zeiger wie vom Screenreader genau eine), Zeitzeichen-Knöpfe im Panel
   Ton; dazu ein

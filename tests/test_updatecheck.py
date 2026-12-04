@@ -41,6 +41,32 @@ def release(tag="v1.4.0", name="ntp-gui 1.4.0", body="Neu: Benachrichtigungen", 
     return json.dumps(data).encode()
 
 
+def entry(tag, body="", **extra):
+    data = {"tag_name": tag, "name": f"ntp-gui {tag.lstrip('v')}", "body": body, "draft": False,
+            "prerelease": False, "html_url": "https://evil.example/phish", "published_at": "2026-11-01T10:00:00Z"}
+    data.update(extra)
+    return data
+
+
+def release_list(*entries):
+    return json.dumps(list(entries)).encode()
+
+
+# Sprung 1.10.0 → 1.12.1 mit einer Achtung-Zeile in 1.11.0; dazu Vorabversion, Entwurf und Kaputtes.
+JUMP = release_list(
+    entry("v1.13.0-rc.1", "Achtung: nur Vorabversion", prerelease=True),
+    entry("v1.13.0", "Achtung: Entwurf", draft=True),
+    entry("v1.12.1", "Fehlerbehebungen"),
+    entry("v1.12.0", "Neu: Berichte"),
+    {"tag_name": ["v9.9.9"], "body": "Achtung: kaputt"},
+    "kein Objekt",
+    entry("latest", "Achtung: ohne Version"),
+    entry("v1.11.0", "Neu: X\n**Achtung beim Update:** Port 8080 entfällt, Compose anpassen\nmehr"),
+    entry("v1.10.0", "Achtung: alter Kram"),
+    entry("v1.9.0"),
+)
+
+
 class FakeResponse:
     def __init__(self, body=b"{}", status=200):
         self.body, self.status = body, status
@@ -125,13 +151,82 @@ class ParseTest(unittest.TestCase):
                     updatecheck.parse_release(raw)
 
 
+class ReleaseListTest(unittest.TestCase):
+    def test_jump_collects_attention_and_counts_skipped(self):
+        parsed = updatecheck.parse_releases(JUMP)
+        self.assertEqual(parsed["latest"]["version"], "1.12.1")
+        self.assertEqual([r["version"] for r in parsed["releases"]], ["1.12.1", "1.12.0", "1.11.0", "1.10.0", "1.9.0"])
+        jump = updatecheck.skipped(parsed["releases"], "1.10.0", "1.12.1")
+        self.assertEqual(jump["count"], 2)
+        self.assertFalse(jump["more"])
+        self.assertEqual(jump["versions"], ["1.12.0", "1.11.0"])
+        self.assertEqual(jump["notes"], [{"version": "1.11.0",
+                                          "note": "Achtung beim Update: Port 8080 entfällt, Compose anpassen"}])
+        self.assertEqual(updatecheck.skipped_text(jump), "2 Versionen übersprungen")
+        self.assertEqual([link["url"] for link in jump["links"]],
+                         ["https://github.com/mgc20/ntp-gui#von-110-auf-111", "https://github.com/mgc20/ntp-gui#von-111-auf-112"])
+        self.assertEqual(jump["links"][0]["label"], "Von 1.10 auf 1.11")
+        text = json.dumps(parsed)
+        self.assertNotIn("evil", text)
+        self.assertNotIn("Vorabversion", text)
+        self.assertNotIn("Entwurf", text)
+        self.assertNotIn("kaputt", text)
+
+    def test_order_of_response_does_not_matter(self):
+        shuffled = release_list(entry("v1.11.0"), entry("v1.12.1"), entry("v1.12.0"))
+        self.assertEqual(updatecheck.parse_releases(shuffled)["latest"]["version"], "1.12.1")
+
+    def test_list_without_installed_version_says_at_least(self):
+        parsed = updatecheck.parse_releases(release_list(entry("v1.12.1"), entry("v1.12.0"), entry("v1.11.0")))
+        jump = updatecheck.skipped(parsed["releases"], "1.4.0", "1.12.1")
+        self.assertTrue(jump["more"])
+        self.assertEqual(updatecheck.skipped_text(jump), "mindestens 2 Versionen übersprungen")
+        # Mehr als MAX_LINKS Abschnitte: ein Link auf den Abschnitt „Update-Hinweise“
+        self.assertEqual(jump["links"], [{"label": "Update-Hinweise", "url": updatecheck.README_UPDATE_URL}])
+
+    def test_single_step_and_patch(self):
+        parsed = updatecheck.parse_releases(release_list(entry("v1.12.1"), entry("v1.12.0")))
+        self.assertIsNone(updatecheck.skipped(parsed["releases"], "1.12.0", "1.12.1"), "nichts übersprungen")
+        self.assertIsNone(updatecheck.skipped(parsed["releases"], "1.12.1", "1.12.1"))
+        self.assertEqual(updatecheck.readme_links("1.12.0", "1.12.1"), [])
+        self.assertEqual(len(updatecheck.readme_links("1.9.3", "1.12.0")), 3)
+        self.assertEqual(updatecheck.readme_links("1.7.2", "1.12.0"),
+                         [{"label": "Update-Hinweise", "url": updatecheck.README_UPDATE_URL}])
+        self.assertEqual(updatecheck.readme_links("1.14.0", "2.0.0"),
+                         [{"label": "Update-Hinweise", "url": updatecheck.README_UPDATE_URL}])
+
+    def test_only_prereleases_and_drafts(self):
+        for raw in (release_list(entry("v2.0.0", prerelease=True), entry("v2.1.0", draft=True)),
+                    release_list(entry("v2.0.0-rc.1")), release_list(entry("v2.0.0", prerelease="false")),
+                    release_list(), b"null", b"42", b"\"x\""):
+            with self.subTest(raw=raw[:40]):
+                with self.assertRaises(updatecheck.UpdateError):
+                    updatecheck.parse_releases(raw)
+
+    def test_notes_are_limited_and_cleaned(self):
+        body = "\n".join(f"## Achtung {i}: `x`" + "y" * 500 for i in range(10))
+        parsed = updatecheck.parse_releases(release_list(*[entry(f"v1.{m}.0", body) for m in range(1, 9)]))
+        self.assertEqual(len(parsed["releases"][0]["notes"]), updatecheck.MAX_NOTES_PER_RELEASE)
+        jump = updatecheck.skipped(parsed["releases"], "1.0.0", "1.8.0")
+        self.assertEqual(len(jump["notes"]), updatecheck.MAX_NOTES)
+        for note in jump["notes"]:
+            self.assertLessEqual(len(note["note"]), updatecheck.MAX_NOTE)
+            self.assertNotIn("`", note["note"])
+            self.assertNotIn("#", note["note"])
+
+    def test_too_many_entries_are_cut(self):
+        raw = release_list(*[entry(f"v1.0.{i}") for i in range(300)])
+        parsed = updatecheck.parse_releases(raw)
+        self.assertEqual(len(parsed["releases"]), updatecheck.MAX_ENTRIES)
+
+
 class EgressTest(unittest.TestCase):
     def test_purpose(self):
         self.assertIn("update_check", egress.PURPOSES)
 
     def test_fixed_request(self):
         url, headers = egress.update_check_request()
-        self.assertEqual(url, "https://api.github.com/repos/mgc20/ntp-gui/releases/latest")
+        self.assertEqual(url, "https://api.github.com/repos/mgc20/ntp-gui/releases?per_page=20")
         self.assertEqual(headers["User-Agent"], "ntp-gui")
         self.assertFalse(any(ch.isdigit() for value in headers.values() for ch in value))
 
@@ -141,7 +236,9 @@ class EgressTest(unittest.TestCase):
             dict(headers={"User-Agent": "ntp-gui", "X-Instance": "abc"}),
             dict(headers={"User-Agent": "ntp-gui", "Accept": "application/json; id=12345"}),
             dict(headers={"Accept": "application/json"}),
-            dict(url=egress.UPDATE_CHECK_URL + "?v=1.3.2"),
+            dict(url=egress.UPDATE_CHECK_URL + "&v=1.3.2"),
+            dict(url="https://api.github.com/repos/mgc20/ntp-gui/releases?per_page=100"),
+            dict(url="https://api.github.com/repos/mgc20/ntp-gui/releases/latest?v=1.3.2"),
             dict(url="https://example.org/releases/latest"),
             # Werte ohne Ziffern, die trotzdem etwas über die Instanz verraten: Hostname, Ort, Base32-Kennung
             dict(headers={"User-Agent": "ntp-gui", "Accept": "zeitserver.fritz.box"}),
@@ -192,6 +289,14 @@ class FetchTest(unittest.TestCase):
         opener = FakeOpener(b"x" * (updatecheck.MAX_RESPONSE + 10))
         with self.assertRaisesRegex(updatecheck.UpdateError, "zu groß"):
             updatecheck.fetch(opener)
+
+    def test_oversized_list_is_dropped(self):
+        # Eine gültige, aber zu große Liste wird verworfen – kein Teil davon wird ausgewertet.
+        big = release_list(entry("v9.0.0", "Achtung: x"), *[entry(f"v1.0.{i}", "z" * 4000) for i in range(200)])
+        self.assertGreater(len(big), updatecheck.MAX_RESPONSE)
+        with self.assertRaisesRegex(updatecheck.UpdateError, "zu groß"):
+            updatecheck.fetch(FakeOpener(big))
+        self.assertEqual(updatecheck.MAX_RESPONSE, 512 * 1024)
 
     def test_no_redirect(self):
         hits = []
@@ -354,6 +459,46 @@ class ScheduleTest(TempStore):
         self.assertIn("Diun", found[0]["text"])
         self.assertNotIn("Watchtower ist", found[0]["text"].replace("Watchtower ist seit", ""))
         self.assertTrue(found[0]["link"].startswith("https://github.com/mgc20/ntp-gui/releases/"))
+
+    def test_jump_status_insight_and_event(self):
+        emitted = []
+        check = updatecheck.Checker("1.10.0", lambda: True, fetcher=lambda: JUMP, state=updatecheck.Store(),
+                                    rng=random.Random(1), emit=lambda *a: emitted.append(a))
+        check.check(T0 + 100)
+        status = check.status(T0 + 200)
+        self.assertTrue(status["available"])
+        self.assertTrue(status["attention"], "Achtung aus 1.11 zählt, obwohl 1.12.1 selbst keine hat")
+        self.assertFalse(status["latest"]["attention"])
+        self.assertEqual(status["skipped"]["count"], 2)
+        found = updatecheck.insights(status)[0]
+        self.assertIn("2 Versionen übersprungen", found["title"])
+        self.assertIn("Du überspringst 2 Versionen", found["text"])
+        self.assertIn("1.11.0: Achtung beim Update: Port 8080 entfällt", found["text"])
+        self.assertIn("Von 1.10 auf 1.11", found["text"])
+        self.assertEqual(emitted[0][1], "warn")
+        self.assertIn("2 Versionen übersprungen", emitted[0][2])
+        # Nach dem Update auf 1.12.0 rechnet der Status mit der neuen Version neu (ohne neue Anfrage).
+        check.version = "1.12.0"
+        status = check.status(T0 + 300)
+        self.assertIsNone(status["skipped"])
+        self.assertFalse(status["attention"])
+
+    def test_jump_one_request_per_interval(self):
+        openers = []
+
+        def fetcher():
+            opener = FakeOpener(JUMP)
+            openers.append(opener)
+            return updatecheck.fetch(opener)
+
+        check = updatecheck.Checker("1.10.0", lambda: True, fetcher=fetcher, state=updatecheck.Store(),
+                                    rng=random.Random(4))
+        for minute in range(0, 2 * 24 * 60, 3):
+            check.tick(T0 + minute * 60)
+        self.assertEqual(len(openers), 2, "genau eine Anfrage je Tag")
+        for opener in openers:
+            self.assertEqual(len(opener.requests), 1)
+            self.assertEqual(opener.requests[0][0].full_url, egress.UPDATE_CHECK_URL)
 
     def test_status_not_blocked_by_slow_fetch(self):
         """/api/status und /metrics dürfen nie auf GitHub warten (Sperre nicht während der Anfrage)."""

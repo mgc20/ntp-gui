@@ -953,6 +953,7 @@
   },
   "clock": {
     "back": "← Dashboard",
+    "more": "More controls",
     "tools_label": "Display",
     "design_label": "Design",
     "design_title": "Clock design",
@@ -1442,7 +1443,15 @@
     "open": "Where to find what’s new →",
     "open_down": "How to restore →",
     "backups": "Backups",
-    "close": "Close the version change note"
+    "close": "Close the version change note",
+    "skipped_one": "You are skipping {count} version",
+    "skipped_other": "You are skipping {count} versions",
+    "skipped_more_one": "You are skipping at least {count} version",
+    "skipped_more_other": "You are skipping at least {count} versions",
+    "skipped_label": "Skipped",
+    "skipped_none": "none",
+    "attention_label": "Careful when updating",
+    "readme_link": "Read the update notes →"
   },
   "notice": {
     "title": "Error",

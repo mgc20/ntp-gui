@@ -448,9 +448,10 @@ apiv1.endpoint("POST", "/version/notice", "/api/version/notice", "admin",
 
 apiv1.endpoint("GET", "/update", "/api/update", "read",
                "Update-Hinweis (opt-in, Einstellung update_check): installierte und neueste Version auf GitHub, "
-               "ob ein Update da ist, Markierung „Achtung beim Update“, Zeitpunkt der letzten und nächsten "
+               "ob ein Update da ist, Markierung „Achtung beim Update“, übersprungene Versionen samt ihren "
+               "Achtung-Zeilen und README-Abschnitten (skipped), Zeitpunkt der letzten und nächsten "
                "Prüfung. Ausgeschaltet ohne jede Anfrage nach außen.",
-               ["enabled", "current", "current_valid", "latest", "available", "attention", "last_attempt",
+               ["enabled", "current", "current_valid", "latest", "available", "attention", "skipped", "last_attempt",
                 "last_success", "error", "next_check", "releases_url", "changelog_url", "automation"])
 
 # Ohne Anmeldung erreichbar, wenn „Vollbild-Uhr ohne Anmeldung“ an ist: nur die Uhrseite, ihre

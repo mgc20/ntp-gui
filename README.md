@@ -1407,11 +1407,14 @@ Die Seite **Uhrqualität** zeigt, was die Uhr deines Servers langfristig beeinfl
   **Konami-Code** (↑ ↑ ↓ ↓ ← → ← → B A) bringt Konfetti und schaltet bis zum Neuladen auf die Binäruhr. Konfetti fällt
   nur per CSS (zwei Durchläufe, dann ist es weg); wünscht dein System weniger Bewegung, bleibt es beim Text.
   Die Ostereier richten sich nach der großen Zeit (Taste U: UTC, dann ohne Zeitumstellung; Design `tc` mit Zone des
-  Servers: deren Zeit und Tag). `?eggs=0` schaltet alle Ostereier ab (auch die Schaltsekunden-Zeile; die Ankündigung
-  im Band bleibt). Spiel und Zeitzeichen gibt es nur, wo auch Timer und Nacht erscheinen: nie mit `?fun=0`
-  (Voreinstellungen `studio`, `tile`, `banner`), im Kiosk, mit `?lock=1`, in der Kachel und in OBS – dort gibt es auch
-  keine Ostereier (also auch keine Schaltsekunden-Zeile) und kein Konfetti. Im Layout Streifen (auch per Taste L) steht
-  nur die Zeit: kein Osterei, kein Konfetti. Während des Prüfbilds (`?test=sync`) ebenso.
+  Servers: deren Zeit und Tag). `?eggs=0` schaltet alle Ostereier ab. Spiel und Zeitzeichen gibt es nur, wo auch
+  Timer und Nacht erscheinen: nie mit `?fun=0` (Voreinstellungen `studio`, `tile`, `banner`), im Kiosk, mit `?lock=1`,
+  in der Kachel und in OBS – dort gibt es auch keine Ostereier und kein Konfetti. Im Layout Streifen (auch per Taste L)
+  steht nur die Zeit: kein Osterei, kein Konfetti. Während des Prüfbilds (`?test=sync`) ebenso.
+  **Ab 1.15 ist eine angekündigte Schaltsekunde kein Osterei mehr**, sondern eine Zeitinformation: Die Zeile „Heute
+  Nacht gibt es eine Schaltsekunde“ bzw. „Heute fällt eine Sekunde aus“ steht auch mit `?fun=0`, `?eggs=0`, im Kiosk
+  und in der Voreinstellung `studio` da – nur nicht in Kachel, Streifen und Banner (dort steht nur die Zeit), in sehr
+  flachen Fenstern und über dem Prüfbild. Der Hinweis „23:59:60 wäre heute möglich“ ohne Ankündigung bleibt ein Osterei.
 - **Timecode-Anzeige (Studiouhr, Design `tc`):** `/clock?design=tc` zeigt die Tageszeit des Servers als Timecode
   `HH:MM:SS` mit einer Feinstelle, gerechnet in der Zeitzone des Servers; weicht sie von der deines Geräts ab, gehören
   auch Datum und Woche darunter zur Zone des Servers, und nach Taste U steht dessen Zeit mit Zonenname in der
@@ -2714,6 +2717,15 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
 
+### Von 1.14 auf 1.15
+
+Nichts musst du umbauen. Am Verhalten ändert sich Folgendes:
+
+- **Update-Hinweis (nur wenn eingeschaltet):** ntp-gui fragt statt `releases/latest` einmal am Tag die
+  Liste der letzten 20 Releases ab (`releases?per_page=20`, derselbe Host, weiterhin eine Anfrage). So
+  sieht es, wie viele Versionen du überspringst, und sammelt die Achtung-Zeilen aller Versionen bis zur
+  neuesten, siehe [Update-Hinweis (opt-in)](#update-hinweis-opt-in).
+
 ### Von 1.13 auf 1.14
 
 Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Neu ist nur `FEDERATION_TITLE` (Standard
@@ -2875,10 +2887,16 @@ Diese Änderungen greifen ohne Hinweiskarte, weil sich das Einstellungsschema ni
 
 Ausgeschaltet (Standard) fragt ntp-gui nirgends nach. Unter **Einstellungen → Dashboard & Zugang →
 Update-Hinweis** oder mit `UPDATE_CHECK=true` fragt es einmal am Tag zu einer zufälligen
-Uhrzeit `https://api.github.com/repos/mgc20/ntp-gui/releases/latest` und vergleicht die
-Version lokal. Ist eine neuere da, erscheint oben ein Banner (pro Version ausblendbar) und in
-der Übersicht ein Hinweis mit Release-Titel und Link zu den Release-Notizen – markiert mit
-**„Achtung beim Update“**, wenn der Release-Text `BREAKING` oder „Achtung“ enthält. ntp-gui lädt
+Uhrzeit `https://api.github.com/repos/mgc20/ntp-gui/releases?per_page=20` (eine Anfrage, die
+letzten 20 Releases) und vergleicht die Versionen lokal. Ist eine neuere da, erscheint oben ein
+Banner (pro Version ausblendbar) und in der Übersicht ein Hinweis mit Release-Titel und Link zu den
+Release-Notizen – markiert mit **„Achtung beim Update“**, wenn der Release-Text einer Version
+zwischen deiner und der neuesten `BREAKING` oder „Achtung“ enthält; diese Zeilen stehen samt
+Versionsnummer im Hinweis. Überspringst du Versionen (etwa 1.10 → 1.12.1), heißt es „Du
+überspringst 2 Versionen“, mit Links auf die passenden Abschnitte unter
+[Update-Hinweise](#update-hinweise). Vorabversionen, Entwürfe und fehlerhafte Einträge der Liste
+werden übergangen; gelesen werden nur Versionsnummer, Titel, Datum, die beiden Markierungen
+„Entwurf“/„Vorabversion“ und die markierten Zeilen des Release-Texts. ntp-gui lädt
 nichts herunter und aktualisiert sich nicht selbst; dafür eignen sich Diun oder What's up
 Docker (Watchtower ist archiviert).
 

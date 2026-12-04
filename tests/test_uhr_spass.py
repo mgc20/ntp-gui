@@ -353,6 +353,34 @@ class OstereierTest(unittest.TestCase):
         """)
         self.assertEqual(out, [[True, True, True, True, False, False], [False] * 6, False, False])
 
+    def test_schaltsekunde_auch_ohne_spielereien(self):
+        """Angekündigte Schaltsekunde: mit fun=0, im Studio- und Kiosk-Profil sichtbar, nur nicht in Kachel/Streifen/Banner."""
+        presets = {name: entry["params"] for name, entry in clockprofiles.PRESETS.items()}
+        out = run_fx(f"""
+          const presets = {json.dumps(presets)};
+          const layouts = ["normal", "auto", "column", "world", "banner", "strip", "tile"];
+          const allowed = (q) => x.eggsAllowed({{ eggs: q.eggs !== false, fun: q.fun, kiosk: q.kiosk, lock: q.lock }});
+          const studio = k.parseParams(new URLSearchParams(presets.studio).toString());
+          const fun0 = k.parseParams("fun=0");
+          console.log(JSON.stringify({{
+            layouts: layouts.map((layout) => x.leapNotice("insert", {{ layout }})),
+            kinds: ["insert", "delete", "possible", null].map((leap) => x.leapNotice(leap, {{ layout: "normal" }})),
+            test: x.leapNotice("insert", {{ layout: "normal", test: true }}),
+            eggsOffStudio: allowed(studio), eggsOffFun0: allowed(fun0),
+            studio: x.leapNotice("insert", {{ layout: studio.layout }}),
+            tile: presets.tile.layout, banner: presets.banner.layout,
+          }}));
+        """)
+        notice = {"kind": "leap", "text": "insert", "confetti": False}
+        self.assertEqual(out["layouts"], [notice] * 4 + [None] * 3)
+        self.assertEqual(out["kinds"], [notice, {"kind": "leap", "text": "delete", "confetti": False}, None, None],
+                         "„possible“ bleibt ein Osterei")
+        self.assertIsNone(out["test"], "nie über dem Prüfbild")
+        self.assertFalse(out["eggsOffStudio"])
+        self.assertFalse(out["eggsOffFun0"])
+        self.assertEqual(out["studio"], notice, "Studio-Profil (fun=0, Kiosk) zeigt die Schaltsekunde")
+        self.assertEqual((out["tile"], out["banner"]), ("tile", "banner"))
+
     def test_nie_ueber_dem_pruefbild(self):
         """Befund 1.10: Während ?test=sync läuft, weder Ei-Zeile noch Konfetti über der Blitzfläche."""
         out = run_fx("""
@@ -449,8 +477,10 @@ class SeitenregelnTest(unittest.TestCase):
                         start.index("EGGS_ON = fx.eggsAllowed("), "ohne geladenes Profil vorsichtshalber keine Ostereier")
         self.assertIn("obs: OBS, eink: params.eink", start)
         egg = self.body("function renderEgg(")
-        self.assertLess(egg.index("if (fx.eggShown({ allowed: EGGS_ON,"), egg.index("kit.leapEgg("),
-                        "auch die Schaltsekunde nur mit Erlaubnis")
+        # 1.15: Die angekündigte Schaltsekunde ist eine Zeitinformation – ohne Ostereier steht sie über fx.leapNotice da.
+        self.assertLess(egg.index("kit.leapEgg("), egg.index("if (fx.eggShown({ allowed: EGGS_ON,"))
+        self.assertIn("egg = fx.leapNotice(leap, { layout: state.layout, test: Boolean(state.test) });",
+                      egg[egg.index("} else {"):])
         self.assertIn("setText(node, t(", egg)
         self.assertNotIn("innerHTML", egg)
         self.assertIn("fx.eggShown({ allowed: EGGS_ON, layout: state.layout, test: Boolean(state.test) })", egg,

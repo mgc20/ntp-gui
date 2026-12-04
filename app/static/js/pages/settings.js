@@ -271,6 +271,24 @@ function fmtAgo(unix) {
 
 // Update-Hinweis: nur Zustand anzeigen; ein-/ausschalten über das Feld „update_check“ darunter.
 const RELEASE_LINK = /^https:\/\/github\.com\/mgc20\/ntp-gui\/releases(\/tag\/v[0-9A-Za-z.-]+)?$/;
+const README_LINK = /^https:\/\/github\.com\/mgc20\/ntp-gui#[a-z0-9-]+$/;
+
+// 1.15: übersprungene Versionen – Zahl, Achtung-Zeilen je Version und die README-Abschnitte.
+function skippedNodes(skipped) {
+  const count = Number(skipped?.count) || 0;
+  const notes = (Array.isArray(skipped?.notes) ? skipped.notes : [])
+    .filter((n) => n && typeof n.version === "string" && typeof n.note === "string");
+  const links = (Array.isArray(skipped?.links) ? skipped.links : [])
+    .filter((l) => l && typeof l.label === "string" && README_LINK.test(l.url || ""));
+  return el("div", { class: "update-skipped" },
+    el("span", { text: count ? t(skipped.more ? "update_note.skipped_more" : "update_note.skipped", { count })
+      : t("update_note.skipped_none") }),
+    links.length ? el("span", { class: "update-skipped-links" }, " · ",
+      ...links.flatMap((l, i) => [i ? " · " : null,
+        el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.label })])) : null,
+    notes.length ? el("ul", { class: "update-skipped-notes", "aria-label": t("update_note.attention_label") },
+      notes.map((n) => el("li", {}, el("strong", { text: `${n.version}: ` }), n.note))) : null);
+}
 
 function updateStatus(upd) {
   if (!upd || !upd.enabled) return null;
@@ -285,6 +303,7 @@ function updateStatus(upd) {
   const rows = [
     ["Installiert", upd.current_valid ? upd.current : `${upd.current || "unbekannt"} (keine Versionsnummer)`, "update_current"],
     ["Neueste auf GitHub", latestValue, "update_latest"],
+    upd.skipped ? [t("update_note.skipped_label"), skippedNodes(upd.skipped), "update_skipped"] : null,
     ["Letzte Prüfung", upd.last_attempt ? `${fmtAgo(upd.last_attempt)}${upd.error ? "" : " · ok"}` : "noch keine", "update_last"],
     ["Nächste Prüfung", typeof upd.next_check === "number" ? dateOrNever(upd.next_check) : "–", "update_next"],
   ];

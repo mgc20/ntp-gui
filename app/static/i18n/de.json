@@ -953,6 +953,7 @@
   },
   "clock": {
     "back": "← Dashboard",
+    "more": "Weitere Bedienung",
     "tools_label": "Darstellung",
     "design_label": "Design",
     "design_title": "Design der Uhr",
@@ -1442,7 +1443,15 @@
     "open": "Wo steht, was neu ist →",
     "open_down": "Zurückspielen – so geht’s →",
     "backups": "Sicherungen",
-    "close": "Hinweis zum Versionswechsel schließen"
+    "close": "Hinweis zum Versionswechsel schließen",
+    "skipped_one": "Du überspringst {count} Version",
+    "skipped_other": "Du überspringst {count} Versionen",
+    "skipped_more_one": "Du überspringst mindestens {count} Version",
+    "skipped_more_other": "Du überspringst mindestens {count} Versionen",
+    "skipped_label": "Übersprungen",
+    "skipped_none": "keine",
+    "attention_label": "Achtung beim Update",
+    "readme_link": "Update-Hinweise lesen →"
   },
   "notice": {
     "title": "Fehler",

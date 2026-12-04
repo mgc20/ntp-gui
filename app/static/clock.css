@@ -890,6 +890,16 @@ body.is-obs, body.is-obs * { cursor: none; }
   .clock-tools > :first-child { margin-left: auto; }
 }
 @media (max-height: 320px) and (max-width: 600px) { #mode-timer, #mode-night { display: none; } }
+/* 1.15: Was dort fehlt (Timer, Nacht, Spiel), bietet der Knopf „⋯“ als kleines Menü an (clock.js, moreItems) – so
+   bleiben die Modi erreichbar, ohne dass die Leiste umbricht. Außerhalb dieser Fenster gibt es den Knopf nicht. */
+#mode-more { display: none; }
+@media (max-height: 320px) { #mode-more:not([hidden]) { display: inline-block; flex: none; } }
+.clock-more-menu { position: fixed; z-index: 22; display: flex; flex-direction: column; gap: 2px; min-width: 8em;
+  max-height: calc(100vh - 8px); overflow: auto; box-sizing: border-box; padding: 4px; background: var(--surface);
+  color: var(--ink); border: 1px solid var(--accent); border-radius: 9px; }
+.clock-more-menu[hidden] { display: none; }
+.clock-more-menu .clock-tool { text-align: left; white-space: nowrap; }
+.clock-more-menu .clock-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* --- Studiouhr C2: Design binary, Mondphase, Nerd-Zeile, Fortschrittsbalken ---------------------------------------
    Binäruhr: Lämpchen als SVG-Kreise; aus bleiben sie als Ring mit schwacher Füllung sichtbar, an voll gefüllt (Klasse on,

@@ -3,9 +3,9 @@
 export const HELP_UPDATE = {
   update_check: {
     title: "Update-Hinweis",
-    text: "Eingeschaltet fragt ntp-gui **einmal am Tag** zu einer zufälligen Uhrzeit bei GitHub nach, welche Version "
-      + "die neueste ist (`api.github.com/repos/mgc20/ntp-gui/releases/latest`), und vergleicht sie hier im Container "
-      + "mit der installierten. Ist eine neuere da, erscheint oben ein Banner und in der Übersicht ein Hinweis mit Link "
+    text: "Eingeschaltet fragt ntp-gui **einmal am Tag** zu einer zufälligen Uhrzeit bei GitHub nach den letzten 20 "
+      + "Releases (`api.github.com/repos/mgc20/ntp-gui/releases?per_page=20`, eine Anfrage) und vergleicht sie hier im "
+      + "Container mit der installierten Version. Ist eine neuere da, erscheint oben ein Banner und in der Übersicht ein Hinweis mit Link "
       + "zu den Release-Notizen. Die zufällige Uhrzeit verteilt die Anfragen vieler Installationen über den Tag; ist sie "
       + "beim Einschalten für heute schon vorbei, kommt die erste Prüfung innerhalb einer Minute. "
       + "**Was GitHub sieht – ehrlich:** einmal am Tag deine öffentliche IP-Adresse (per GeoIP grob ortbar, meist "
@@ -30,7 +30,17 @@ export const HELP_UPDATE = {
     title: "Achtung beim Update",
     text: "Der Release-Text enthält „BREAKING“ oder „Achtung“: Bei dieser Version musst du vor oder nach dem Update etwas "
       + "selbst tun oder prüfen – z. B. eine umbenannte Umgebungsvariable, ein geändertes Volume oder ein neuer Port. "
-      + "Die erste markierte Zeile steht im Hinweis; lies vor dem Tausch des Images die vollständigen Release-Notizen.",
+      + "Gezählt werden alle Versionen zwischen der installierten und der neuesten (die neueste eingeschlossen): Springst "
+      + "du von 1.10 auf 1.12.1 und hatte 1.11 eine markierte Zeile, steht diese mit Versionsnummer im Hinweis, auch "
+      + "wenn 1.12.1 selbst keine hat. Lies vor dem Tausch des Images die vollständigen Release-Notizen.",
+  },
+  update_skipped: {
+    title: "Übersprungene Versionen",
+    text: "Zwischen der installierten und der neuesten Version liegen weitere Releases. Lies für jeden Sprung den "
+      + "Abschnitt „Von … auf …“ unter **Update-Hinweise** in der README – die Links führen direkt dorthin. "
+      + "„mindestens“ heißt: Die Liste der letzten 20 Releases reicht nicht bis zu deiner Version zurück. "
+      + "Vorabversionen und Entwürfe zählen nicht; reine Fehlerbehebungen (z. B. 1.12.0 → 1.12.1) haben keinen eigenen "
+      + "Abschnitt.",
   },
   update_current: {
     title: "Installierte Version",
@@ -39,8 +49,8 @@ export const HELP_UPDATE = {
   },
   update_latest: {
     title: "Neueste Version auf GitHub",
-    text: "Was GitHub bei der letzten erfolgreichen Prüfung als neuestes Release nannte, mit Titel. Vorabversionen "
-      + "(Release Candidates) zählen nicht. Der Link führt immer zu `github.com/mgc20/ntp-gui/releases` – er wird "
+    text: "Das höchste Release in der Liste, die GitHub bei der letzten erfolgreichen Prüfung lieferte, mit Titel. "
+      + "Vorabversionen (Release Candidates), Entwürfe und fehlerhafte Einträge zählen nicht. Der Link führt immer zu `github.com/mgc20/ntp-gui/releases` – er wird "
       + "aus der Versionsnummer gebaut, nie aus der Antwort übernommen.",
   },
   update_last: {
@@ -86,7 +96,7 @@ export const HELP_UPDATE = {
 export const HELP_GROUP_UPDATE = {
   id: "update",
   title: "Update-Hinweis",
-  keys: ["update_check", "update_banner", "update_attention", "update_current", "update_latest", "update_last",
+  keys: ["update_check", "update_banner", "update_attention", "update_current", "update_latest", "update_skipped", "update_last",
     "update_next", "update_whatsnew", "update_downgrade"],
 };
 

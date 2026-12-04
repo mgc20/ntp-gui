@@ -2706,7 +2706,9 @@ def notify_device_message(message: dict, known_names=(), known: dict | None = No
 # Die einzige Anfrage des Update-Hinweises: fest verdrahtet, ohne Daten der Instanz. Der
 # User-Agent nennt bewusst weder Version noch Kennung – GitHub sieht so nur „irgendein
 # ntp-gui“ und die öffentliche IP-Adresse (die lässt sich technisch nicht verbergen).
-UPDATE_CHECK_URL = "https://api.github.com/repos/mgc20/ntp-gui/releases/latest"
+# 1.15: die Liste der letzten 20 Releases statt nur des neuesten – weiterhin eine Anfrage, derselbe
+# Host; der einzige Abfrageparameter ist fest (per_page=20) und trägt nichts über die Instanz.
+UPDATE_CHECK_URL = "https://api.github.com/repos/mgc20/ntp-gui/releases?per_page=20"
 UPDATE_CHECK_HEADERS: dict[str, str] = {
     "User-Agent": "ntp-gui",
     "Accept": "application/vnd.github+json",
@@ -2733,7 +2735,7 @@ def update_check_request(url: str = UPDATE_CHECK_URL, headers: dict | None = Non
     Wer später eine Version, eine Instanz-ID, einen Hostnamen, einen Ortsnamen oder einen
     anderen Host ergänzt, bekommt hier UpdateCheckRejected statt einer Anfrage: Kopfzeilen
     müssen exakt UPDATE_CHECK_HEADERS sein (Namen und Werte), nur die eine URL, keine
-    Abfrageparameter. Zweite Schicht: check_no_leaks und backstop über die fertige Anfrage."""
+    weiteren Abfrageparameter als das feste per_page=20. Zweite Schicht: check_no_leaks und backstop über die fertige Anfrage."""
     headers = dict(UPDATE_CHECK_HEADERS if headers is None else headers)
     if url != UPDATE_CHECK_URL:
         raise UpdateCheckRejected("Update-Hinweis: nur die feste GitHub-Adresse ist erlaubt")

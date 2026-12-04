@@ -119,6 +119,9 @@ code { font-size: 0.88em; background: var(--surface-3); padding: 1px 5px; border
 .update-banner a { font-weight: 600; }
 .update-banner .update-attention { display: inline-flex; align-items: center; gap: 4px; }
 .update-banner .update-close { width: 26px; height: 26px; font-size: 13px; }
+.update-banner .update-skipped a { font-weight: 600; }
+.update-status .update-skipped-notes { margin: 4px 0 0; padding-left: 18px; }
+.update-status .update-skipped-notes li { margin: 2px 0; }
 /* Handy: Titel weg (steht in den Einstellungen), ✕ fest oben rechts statt in eigener Zeile. */
 @media (max-width: 600px) {
   .update-banner { position: relative; justify-content: flex-start; padding: 6px 44px 6px 16px; }
