@@ -341,6 +341,10 @@ const STATUS_SLOTS = {
   mqtt_enable: (status) => mqttStatus(status?.mqtt),
 };
 
+// Erweiterte Felder, die sichtbar werden, sobald ihr Schalter an ist (z. B. der Broker zu „MQTT an eigenen
+// Broker“) – auch wenn sie selbst noch auf dem Standard stehen.
+const REVEAL_WITH = { mqtt_url: "mqtt_enable" };
+
 function fillStatusSlot(slot, status) {
   const node = STATUS_SLOTS[slot.dataset.statusSlot]?.(status);
   slot.replaceChildren(...(node ? [node] : []));
@@ -1137,7 +1141,8 @@ export function render(ctx) {
     } else {
       // Eingeklappt bleiben nur erweiterte Felder auf ihrem Standard (Geändertes und Fehler stehen immer da).
       basic = sectionFields.filter((f) => !f.advanced || isChanged(f) || st.fieldErrors[f.key] || f.error
-        || (f.env_extra?.values || []).length > 0 || (f.type === "secret" && f.secret_set));
+        || (f.env_extra?.values || []).length > 0 || (f.type === "secret" && f.secret_set)
+        || (REVEAL_WITH[f.key] && current(REVEAL_WITH[f.key]) === true));
       advanced = sectionFields.filter((f) => !basic.includes(f));
     }
     const showAdv = Boolean(st.showAdvanced[section.key]) && advanced.length > 0;

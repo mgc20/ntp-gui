@@ -59,9 +59,10 @@ und Gerätenamen werden ersetzt. Ereignisse aus der Zeit vor dem Einschalten wer
 
 1. Im Broker einen eigenen Benutzer für ntp-gui anlegen, der nur unter dem Präfix **schreiben** darf
    (Beispiel unten).
-2. In ntp-gui unter **System → Einstellungen → Dashboard & Zugang** „MQTT an eigenen Broker“
-   einschalten und den Broker eintragen, unter **Erweitert** Benutzer, Passwort, Präfix, Intervall
-   und die beiden Schalter.
+2. In ntp-gui unter **System → Einstellungen → Dashboard & Zugang** unter **Erweitert** „MQTT an
+   eigenen Broker“ einschalten und den Broker eintragen, dazu nach Bedarf Benutzer, Passwort, Präfix,
+   Intervall und die beiden Schalter. Ist MQTT an, stehen Schalter und Broker auch ohne „Erweitert“
+   da (die Suche der Einstellungen findet sie mit „mqtt“).
 3. Auf der Seite **Benachrichtigungen** steht die Karte **MQTT an eigenen Broker** mit Verbindung,
    letzter Sendung und dem letzten Fehler. **Verbindung testen** meldet sich einmal beim Broker an und
    gleich wieder ab, ohne etwas zu senden (höchstens alle 10 s, nur mit Verwaltungsrecht).
@@ -87,7 +88,9 @@ Alle Einstellungen wirken ohne Neustart.
 
 Das Passwort steht nie im Klartext im Dashboard, in der API, in Sicherungen, im Einstellungs-Export
 oder im Diagnosepaket – dort nur „gesetzt“; der Benutzer steht im Diagnosepaket ebenfalls nur als
-„gesetzt“. Ein leeres Feld behält das gespeicherte Passwort, „entfernen“ löscht es. Das Passwort gilt
+„gesetzt“. Ein API-Schlüssel mit Recht „read“ sieht in den Einstellungen und im Einstellungs-Export
+vom Broker nur das Schema (`mqtts://…`) und vom Benutzer nur „gesetzt“.
+Ein leeres Feld behält das gespeicherte Passwort, „entfernen“ löscht es. Das Passwort gilt
 nur für den Broker, mit dem es gespeichert wurde: Änderst du den Broker (Schema, Host oder Port) oder
 setzt die Adresse zurück, entfernt ntp-gui das gespeicherte Passwort und du gibst es neu ein. Ein
 Passwort, das ohne Adresse gespeichert wurde, gilt nicht für eine später eingetragene Adresse. So geht

@@ -169,11 +169,13 @@ export const HELP_BETRIEB = {
     title: "MQTT an den eigenen Broker",
     text: "Wer Home Assistant, Node-RED oder ein eigenes Monitoring mit einem MQTT-Broker (z. B. Mosquitto) betreibt, "
       + "kann ntp-gui dorthin berichten lassen. Einschalten unter **System → Einstellungen → Dashboard & Zugang** "
-      + "(„MQTT an eigenen Broker“, die übrigen Felder unter „Erweitert“). ntp-gui **sendet nur**: Es abonniert "
+      + "unter „Erweitert“ („MQTT an eigenen Broker“; ist MQTT an, stehen Schalter und Broker auch ohne „Erweitert“ da). ntp-gui **sendet nur**: Es abonniert "
       + "nichts, hat kein Befehlsthema und liest vom Broker nur dessen Bestätigungen (CONNACK, PUBACK, PINGRESP) – "
       + "streng geprüft, alles andere beendet die Verbindung. Hinaus gehen genau die Felder des Kurzzustands wie "
       + "beim Verbund eigener Instanzen (Zweck „mqtt“ im Datenschutzfilter, feste Feldliste): keine Position, keine "
-      + "Satelliten, keine Adressen, keine Namen von Quellen oder Geräten. Aus (Standard): kein Thread, keine "
+      + "Satelliten, keine Adressen, keine Namen von Quellen oder Geräten. Den Titel des Dashboards nur, wenn "
+      + "„Titel im Verbund zeigen“ an ist – dann liegt er retained in `<präfix>/state` auf deinem Broker. "
+      + "Aus (Standard): kein Thread, keine "
       + "Verbindung, keine DNS-Abfrage.",
   },
   mqtt_topics: {

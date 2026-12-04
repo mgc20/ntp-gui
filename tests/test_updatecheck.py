@@ -144,6 +144,28 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(updatecheck.attention_notes(body),
                          ["Achtung: GPS_AUTOCAL=auto ist neu, siehe README.", "⚠ Hervorhebung entfällt", "BREAKING: Port"])
 
+    def test_attention_only_from_section(self):
+        """Steht „## Vor dem Update lesen“ im Release-Text, zählen nur dessen Zeilen – nicht die automatisch
+        erzeugten Release-Notizen darunter."""
+        body = ("## Vor dem Update lesen\n\nBei dieser Version musst du etwas tun:\n\n"
+                "- Achtung: Port 9000 statt 8000.\n\n## Container-Image\n\nAchtung: kein Hinweis\n\n"
+                "## What's Changed\n* Update-Hinweis: Achtung-Zeilen für übersprungene Versionen by x in #1\n")
+        self.assertEqual(updatecheck.attention_notes(body), ["Achtung: Port 9000 statt 8000."])
+        self.assertEqual(updatecheck.attention_note(body), "Achtung: Port 9000 statt 8000.")
+        info = updatecheck.parse_release(release(body=body))
+        self.assertEqual(info["attention_note"], "Achtung: Port 9000 statt 8000.")
+
+    def test_attention_ignores_generated_notes(self):
+        """Ohne den Abschnitt: Release-Text bis vor die erzeugten Notizen; ältere Texte ganz wie bisher."""
+        generated = ("## Container-Image\n\nghcr.io/x/ntp-gui:1.15.0\n\n## What's Changed\n"
+                     "* Achtung-Zeilen im Update-Hinweis by x in #2\n\n**Full Changelog**: v1.14.0...v1.15.0\n")
+        self.assertEqual(updatecheck.attention_notes(generated), [])
+        self.assertIsNone(updatecheck.attention_note(generated))
+        self.assertFalse(updatecheck.parse_release(release(body=generated))["attention"])
+        older = "Neu: X\n**Achtung beim Update:** Volume prüfen\n## Sonstiges\n⚠ alte Variablen entfallen"
+        self.assertEqual(updatecheck.attention_notes(older), ["Achtung beim Update: Volume prüfen",
+                                                              "⚠ alte Variablen entfallen"])
+
     def test_title_cleaned(self):
         info = updatecheck.parse_release(release(name="ntp-gui‮ 1.4\x00 " + "x" * 300))
         self.assertLessEqual(len(info["title"]), updatecheck.MAX_TITLE)

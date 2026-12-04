@@ -169,7 +169,8 @@ _STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?(?
 # Einstellungen, die Geheimnisse enthalten können – nie sichern: DoH-Pfad, DoT-Name und feste Adressen
 # tragen bei NextDNS die persönliche Konto-Kennung (<id>.dns.nextdns.io). Beim Wiederherstellen bleibt
 # der jetzige Wert stehen; fehlt er, nennt die Vorschau ihn unter „neu eingeben“.
-SECRET_SETTINGS = frozenset(settings.MASKED_FOR_READ) | {"dns_dot", "dns_pin"} | frozenset(settings.SECRET_FIELDS)
+SECRET_SETTINGS = ((frozenset(settings.MASKED_FOR_READ) - frozenset(settings.MASKED_NOT_SECRET))
+                   | {"dns_dot", "dns_pin"} | frozenset(settings.SECRET_FIELDS))
 
 # Einstellungen, deren Änderung Zugang, Erreichbarkeit, ausgehende Verbindungen oder die ausgelieferte
 # Zeit betrifft – die Vorschau nennt sie zuerst und einzeln mit altem und neuem Wert (ein präpariertes

@@ -478,6 +478,28 @@ print(sorted(a) == sorted(b))" "$(curl -s -u 'admin:S3hr geheim' "$B/api/status"
 check "/api/v1/status hat dieselben Schlüssel wie /api/status" True "$SAME"
 contains "GET /api/v1 beschreibt die Endpunkte" "$(curl -s -u 'admin:S3hr geheim' "$B/api/v1")" '"path": "/api/v1/status"'
 contains "Instanz-Kennung abrufbar" "$(curl -s -H "Authorization: Bearer $ADMIN_KEY" "$B/api/v1/instance")" '"instance_id"'
+# 1.15: CSV-Export und Bericht brauchen das Recht „read“; ein Schlüssel „nur Kurzzustand“ bekommt 403.
+SUM_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"Verbund","scope":"summary"}' "$B/api/apikeys" | token_of)
+CSV_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"Tabelle","scope":"read"}' "$B/api/apikeys" | token_of)
+if [[ "$SUM_KEY" == ntpg_* && "$CSV_KEY" == ntpg_* ]]; then ok "Schlüssel summary und read für CSV angelegt"; else bad "Schlüssel für CSV nicht angelegt"; fi
+check "summary-Schlüssel: Kurzzustand erlaubt"  200 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/v1/summary")"
+check "summary-Schlüssel: /api/report abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/report")"
+check "summary-Schlüssel: CSV-Export abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/history?format=csv")"
+CSV_HEAD=$(curl -s --max-time 15 -D - -o "$DIAG_DIR/verlauf.csv" -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/history?format=csv")
+contains "CSV-Export: Status 200"            "$CSV_HEAD" " 200"
+contains "CSV-Export: text/csv"              "$(grep -i '^content-type:' <<<"$CSV_HEAD")" "text/csv"
+contains "CSV-Export: als Datei"             "$(grep -i '^content-disposition:' <<<"$CSV_HEAD")" "attachment"
+check "CSV-Export: feste Kopfzeile" "t,offset_s,freq_ppm,error_bound_s,source_kind,gps_fix_pct,ptp_offset_ns" \
+  "$(head -n 1 "$DIAG_DIR/verlauf.csv" 2>/dev/null | tr -d '\r')"
+check "CSV-Export: ungültiges sep abgewiesen"  400 "$(http -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/history?format=csv&sep=foo")"
+check "CSV-Export: ungültiges step abgewiesen" 400 "$(http -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/history?format=csv&step=abc")"
+check "read-Schlüssel: Bericht erlaubt"        200 "$(http -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/report")"
+# MQTT ist standardmäßig aus: Metriken 0, keine Verbindung zu den MQTT-Ports 1883/8883 (hex 075B/22B3).
+METRICS=$(curl -s --max-time 10 -H "Authorization: Bearer $CSV_KEY" "$B/metrics")
+contains "MQTT aus: ntpgui_mqtt_enabled 0"     "$METRICS" "ntpgui_mqtt_enabled 0"
+contains "MQTT aus: ntpgui_mqtt_connected 0"   "$METRICS" "ntpgui_mqtt_connected 0"
+check "MQTT aus: keine Verbindung zu einem Broker" 0 \
+  "$(docker exec "${PREFIX}-b" sh -c "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '{print \$3}' | grep -ciE ':(075B|22B3)\$'" 2>/dev/null)"
 # 1.9: Bremse gegen Passwort-Raten – nach wiederholten Fehlversuchen 429, ein schon geprüfter Zugang bleibt gültig.
 for i in 1 2 3 4 5; do LAST=$(http -u "admin:falsch-$i" "$B/api/status"); done
 check "Wiederholte Fehlversuche: 429" 429 "$LAST"

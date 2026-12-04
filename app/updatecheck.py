@@ -77,6 +77,12 @@ _MARKDOWN_RE = re.compile(r"[*`#>]+|(?<!\w)_+|_+(?!\w)")
 # Aufzählungszeichen am Zeilenanfang („- “, „* “, „1. “) und Markdown-Links [Text](Adresse) → nur der Text.
 _LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 _LINK_RE = re.compile(r"\[([^\]\n]*)\]\([^)\s]*\)")
+# Release-Text aus dem Release-Workflow: „## Vor dem Update lesen“ (je Punkt eine Zeile „Achtung: …“). Steht der
+# Abschnitt da, zählt nur er (bis zur nächsten „## “-Überschrift). Ohne ihn endet die Suche vor den automatisch
+# erzeugten Release-Notizen (Liste der Änderungen) – deren Titel sind keine Hinweise zum Update.
+_ATTENTION_HEADING_RE = re.compile(r"^##[ \t]+Vor dem Update lesen[ \t]*$", re.M)
+_NEXT_SECTION_RE = re.compile(r"^##[ \t]", re.M)
+_GENERATED_RE = re.compile(r"^(?:##[ \t]+(?:What's Changed|New Contributors)\b|\*\*Full Changelog\*\*)", re.M)
 
 AUTOMATION_NOTE = ("Automatisch aktualisieren kann ntp-gui sich nicht – mit Absicht. Wer das will, nimmt "
                    "Diun (meldet neue Images) oder What's up Docker (WUD); Watchtower ist seit Dezember 2025 "
@@ -136,9 +142,21 @@ def _note_text(line: str) -> str:
     return _clean_text(_MARKDOWN_RE.sub("", line), MAX_NOTE)
 
 
+def _attention_scope(body: str) -> str:
+    """Der Teil des Release-Texts, in dem Achtung-Zeilen zählen (siehe _ATTENTION_HEADING_RE)."""
+    text = str(body or "")
+    match = _ATTENTION_HEADING_RE.search(text)
+    if match:
+        rest = text[match.end():]
+        end = _NEXT_SECTION_RE.search(rest)
+        return rest[:end.start()] if end else rest
+    generated = _GENERATED_RE.search(text)
+    return text[:generated.start()] if generated else text
+
+
 def attention_note(body: str) -> str | None:
     """Erste Zeile des Release-Texts mit Markierung – gekürzt, ohne Markdown-Zeichen."""
-    for line in str(body or "").splitlines():
+    for line in _attention_scope(body).splitlines():
         if MARKER_RE.search(line):
             return _note_text(line) or "Achtung beim Update"
     return None
@@ -147,7 +165,7 @@ def attention_note(body: str) -> str | None:
 def attention_notes(body: str, limit: int = MAX_NOTES_PER_RELEASE) -> list[str]:
     """Alle markierten Zeilen des Release-Texts (höchstens limit) – gekürzt, ohne Markdown-Zeichen."""
     notes: list[str] = []
-    for line in str(body or "").splitlines():
+    for line in _attention_scope(body).splitlines():
         if MARKER_RE.search(line):
             note = _note_text(line) or "Achtung beim Update"
             if note not in notes:

@@ -661,6 +661,41 @@ class SecretTest(unittest.TestCase):
             self.assertNotIn(PASSWORD, json.dumps(settings.export_values(masked=masked)))
         self.assertEqual(settings.values()["mqtt_password"], PASSWORD)    # intern weiter da
 
+    def test_read_access_masks_broker_and_user(self):
+        """Mit Leserecht nur das Schema des Brokers und beim Benutzer nur „gesetzt“ – mit Verwaltungsrecht alles."""
+        settings.save({"mqtt_url": "mqtts://broker.example.org:8883", "mqtt_user": "Max Mustermann"})
+        schema = settings.public_schema(masked=True)
+        fields = {f["key"]: f for f in schema["fields"]}
+        self.assertEqual(fields["mqtt_url"]["value"], "mqtts://…")
+        self.assertEqual(fields["mqtt_user"]["value"], "gesetzt")
+        text = json.dumps(schema)
+        self.assertNotIn("broker.example.org", text)
+        self.assertNotIn("Mustermann", text)
+        exported = settings.export_values(masked=True)
+        self.assertEqual(exported["values"]["mqtt_url"], "mqtts://…")
+        self.assertEqual(exported["values"]["mqtt_user"], "gesetzt")
+        self.assertIn("mqtt_url", exported["masked"])
+        self.assertIn("mqtt_user", exported["masked"])
+        self.assertNotIn("broker.example.org", json.dumps(exported))
+        full = {f["key"]: f for f in settings.public_schema()["fields"]}
+        self.assertEqual(full["mqtt_url"]["value"], "mqtts://broker.example.org:8883")
+        self.assertEqual(full["mqtt_user"]["value"], "Max Mustermann")
+        self.assertEqual(settings.export_values()["values"]["mqtt_user"], "Max Mustermann")
+
+    def test_mask_values(self):
+        self.assertEqual(settings.mask_value("mqtt_url", "mqtt://192.168.1.10"), "mqtt://…")
+        self.assertEqual(settings.mask_value("mqtt_url", ""), "")
+        self.assertEqual(settings.mask_value("mqtt_url", "kaputt"), "…")
+        self.assertEqual(settings.mask_value("mqtt_user", ""), "")
+        self.assertEqual(settings.mask_value("mqtt_user", "zeit"), "gesetzt")
+
+    def test_backup_keeps_broker_and_user(self):
+        """Broker und Benutzer sind kein Geheimnis: Die Sicherung behält sie, nur das Passwort fehlt."""
+        for key in ("mqtt_url", "mqtt_user"):
+            self.assertNotIn(key, backup.SECRET_SETTINGS)
+        part = backup.settings_part()
+        self.assertEqual(part["values"]["mqtt_url"], "mqtts://broker.lan:8883")
+
     def test_backup_leaves_it_out(self):
         self.assertIn("mqtt_password", backup.SECRET_SETTINGS)
         part = backup.settings_part()
@@ -810,6 +845,28 @@ class TlsTest(unittest.TestCase):
         self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
 
 
+class SettingsFieldTest(unittest.TestCase):
+    """Die MQTT-Felder liegen unter „Erweitert“; der Broker erscheint, sobald MQTT an ist. Die Hilfe nennt den
+    Titel, der mit „Titel im Verbund zeigen“ auch an den Broker geht."""
+
+    def test_fields_are_advanced(self):
+        for key in ("mqtt_enable", "mqtt_url", "mqtt_user", "mqtt_password", "mqtt_prefix", "mqtt_interval",
+                    "mqtt_events", "mqtt_discovery", "mqtt_ca_file"):
+            self.assertTrue(settings.FIELDS[key]["advanced"], key)
+
+    def test_broker_revealed_with_switch(self):
+        js = (Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "pages" / "settings.js").read_text(
+            encoding="utf-8")
+        self.assertIn('const REVEAL_WITH = { mqtt_url: "mqtt_enable" };', js)
+        self.assertIn("REVEAL_WITH[f.key] && current(REVEAL_WITH[f.key]) === true", js)
+
+    def test_help_names_title(self):
+        self.assertIn("title", egress.MQTT_STATE_FIELDS)
+        self.assertIn("Titel im Verbund zeigen", settings.FIELDS["mqtt_enable"]["help"])
+        self.assertIn("<Präfix>/state", settings.FIELDS["federation_title"]["help"])
+        self.assertIn("MQTT", settings.FIELDS["federation_title"]["help"])
+
+
 class RouteTest(unittest.TestCase):
     """POST /api/mqtt/test nur mit Verwaltungsrecht, gebremst; Passwort nie in den Antworten."""
 
@@ -894,6 +951,21 @@ class RouteTest(unittest.TestCase):
             self.assertEqual(payload["mqtt"]["enabled"], False)
             status, payload = self.request("GET", "/api/status", None, {"Authorization": f"Bearer {self.read_key}"})
             self.assertNotIn("broker", payload["mqtt"])
+            # Leseschlüssel: Einstellungen und Export ohne Broker-Adresse und ohne Benutzername
+            reader = {"Authorization": f"Bearer {self.read_key}"}
+            for path in ("/api/settings", "/api/settings/export", "/api/v1/settings"):
+                status, payload = self.request("GET", path, None, reader)
+                self.assertEqual(status, 200, path)
+                text = json.dumps(payload, default=str)
+                self.assertNotIn(f"127.0.0.1:{broker.port}", text, path)
+                self.assertNotIn('"zeit"', text, path)
+                self.assertNotIn(PASSWORD, text, path)
+            status, payload = self.request("GET", "/api/settings", None, reader)
+            fields = {f["key"]: f["value"] for f in payload["fields"]}
+            self.assertEqual((fields["mqtt_url"], fields["mqtt_user"]), ("mqtt://…", "gesetzt"))
+            status, payload = self.request("GET", "/api/settings", None, self.basic())
+            fields = {f["key"]: f["value"] for f in payload["fields"]}
+            self.assertEqual((fields["mqtt_url"], fields["mqtt_user"]), (broker.url(), "zeit"))
             # Einschalten startet den Thread ohne Neustart
             status, _ = self.request("POST", "/api/settings", {"changes": {"mqtt_enable": True}}, self.basic())
             self.assertEqual(status, 200)

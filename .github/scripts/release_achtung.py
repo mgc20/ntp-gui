@@ -9,7 +9,9 @@ Gibt Markdown auf stdout aus – oder nichts, wenn die Version keinen solchen Ab
 des Abschnitts wird zu genau einer Zeile, die mit „Achtung:“ beginnt. Der Update-Hinweis (app/updatecheck.py,
 attention_notes) liest im Release-Text nur Zeilen mit „Achtung“, „BREAKING“ oder „⚠“; über mehrere Zeilen
 umbrochene Punkte kämen dort sonst nur als Überschrift an. Die Überschrift selbst enthält das Wort nicht,
-damit sie nicht als eigene, inhaltsleere Achtung-Zeile zählt.
+damit sie nicht als eigene, inhaltsleere Achtung-Zeile zählt. Steht der Abschnitt im Release-Text, liest der
+Update-Hinweis nur ihn (bis zur nächsten „## “-Überschrift) – die automatisch erzeugten Release-Notizen darunter
+zählen nicht.
 
 Nur Standardbibliothek; wird auch von tests/test_release_version.py benutzt.
 """

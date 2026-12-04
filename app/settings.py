@@ -1422,7 +1422,8 @@ SCHEMA: list[dict] = [
            help="Nennt den Titel dieses Dashboards im Kurzzustand für deine eigenen anderen Instanzen "
                 "(GET /api/v1/summary, Schlüssel mit Recht „nur Kurzzustand“). Standard: aus – ein Titel beschreibt "
                 "oft einen Raum oder Ort. Enthält der Titel Adressen, Koordinaten, Hostnamen, URLs oder eine Straße "
-                "mit Hausnummer, geht er trotzdem nicht mit. Wirkt ohne Neustart."),
+                "mit Hausnummer, geht er trotzdem nicht mit. Ist „MQTT an eigenen Broker“ an, steht der Titel "
+                "auch in <Präfix>/state (retained, bleibt also auf deinem Broker liegen). Wirkt ohne Neustart."),
     _field("web_refresh_seconds", "web", "Aktualisierung", "float", 5.0,
            _as_number(float, 1.0, 300.0), env="WEB_REFRESH_SECONDS", unit="s",
            restart=RESTART_NONE, help="Wie oft das Dashboard neue Werte holt."),
@@ -1534,15 +1535,17 @@ SCHEMA: list[dict] = [
                 "„Kritisch“ zählt erst, wenn der Zustand mindestens 2 Minuten anhält – ein kurzes Neuladen "
                 "der Zeitdienste löst keinen Alarm aus."),
     _field("mqtt_enable", "web", "MQTT an eigenen Broker", "bool", False, _as_bool, restart=RESTART_NONE,
+           advanced=True,
            hint="Schickt den Kurzzustand an deinen eigenen MQTT-Broker (z. B. Mosquitto für Home Assistant). Standard aus.",
            help="Schickt den Kurzzustand dieser Instanz an deinen eigenen MQTT-Broker (Mosquitto, der Broker von "
                 "Home Assistant …): retained unter <Präfix>/state, dazu <Präfix>/availability (online/offline, "
                 "Last Will). Nur senden – ntp-gui abonniert nichts und nimmt keine Befehle an. Hinaus gehen genau "
                 "die Felder des Kurzzustands (Urteil, Zustand, Stratum, Abweichung, Fehlerschranke, Art der "
-                "Referenz, GPS-Fix, Holdover, Version) – keine Position, keine Adressen, keine Namen von Quellen "
-                "oder Geräten. Aus (Standard): kein Thread, keine Verbindung. Wirkt ohne Neustart."),
+                "Referenz, GPS-Fix, Holdover, Version; den Titel nur, wenn „Titel im Verbund zeigen“ an ist) – keine "
+                "Position, keine Adressen, keine Namen von Quellen oder Geräten. Aus (Standard): kein Thread, keine "
+                "Verbindung. Wirkt ohne Neustart."),
     _field("mqtt_url", "web", "MQTT: Broker", "text", "", _mqtt_check("validate_url"), restart=RESTART_NONE,
-           placeholder="z. B. mqtts://broker.lan:8883 oder mqtt://192.168.1.10",
+           advanced=True, placeholder="z. B. mqtts://broker.lan:8883 oder mqtt://192.168.1.10",
            hint="mqtts:// (TLS, Zertifikat wird immer geprüft) oder mqtt:// – unverschlüsselt nur im eigenen Netz.",
            help="Adresse deines Brokers: mqtts://host[:port] (TLS, Standard-Port 8883; das Zertifikat wird immer "
                 "geprüft, auch der Name) oder mqtt://host[:port] (unverschlüsselt, Port 1883 – nur zu Adressen im "
@@ -2336,7 +2339,12 @@ def discard_staged(staged: dict[str, Any]) -> None:
 # Werte, die Konto-Kennungen oder Schlüssel enthalten können (NextDNS-ID im DoH-Pfad oder als erster Teil
 # des DoT-Namens, Schlüssel des Zeitwächters im Pfad der Ping-Adresse): API-Schlüssel mit Leserecht sehen
 # sie nur gekürzt.
-MASKED_FOR_READ = ("dns_doh", "dns_dot", "dns_pin", "heartbeat_url")
+MASKED_FOR_READ = ("dns_doh", "dns_dot", "dns_pin", "heartbeat_url", "mqtt_url", "mqtt_user")
+# MQTT: Mit Leserecht nur das Schema des Brokers („mqtts://…“) und beim Benutzer nur „gesetzt“ – der Benutzer kann
+# ein Personenname sein; die volle Broker-Adresse sieht nur, wer verwalten darf.
+MASKED_SET = "gesetzt"
+# Nur für den Lesezugriff gekürzt, aber kein Geheimnis: Sicherungen behalten diese Werte (backup.SECRET_SETTINGS).
+MASKED_NOT_SECRET = ("mqtt_url", "mqtt_user")
 # Geheimnisse (Feldtyp „secret“): verlassen den Server nie – das Dashboard und die API sehen nur „gesetzt“
 # (secret_set), der Export und die Sicherung lassen sie weg, das Diagnosepaket schreibt nur „gesetzt“.
 SECRET_FIELDS = ("mqtt_password",)
@@ -2352,6 +2360,11 @@ def mask_value(key: str, value: Any) -> Any:
     if key == "heartbeat_url" and isinstance(value, str):
         import heartbeat
         return heartbeat.mask_url(value)
+    if key == "mqtt_url" and isinstance(value, str):
+        scheme = value.strip().partition("://")[0].lower() if "://" in value else ""
+        return f"{scheme}://…" if scheme in ("mqtt", "mqtts") else ("…" if value.strip() else "")
+    if key == "mqtt_user" and isinstance(value, str):
+        return MASKED_SET if value.strip() else ""
     if not isinstance(value, list):
         return value
     if key == "dns_doh":

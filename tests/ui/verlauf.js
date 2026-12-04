@@ -261,6 +261,16 @@ async function main() {
           const response = await route.fetch();
           const data = await response.json();
           for (const sample of data.samples || []) if (typeof sample.freq === "number") sample.freq = -3.151;
+          // Der Testverlauf zählt gleichmäßig 60 Anfragen/min – je nach Tageszeit wäre auch diese Kurve flach.
+          // Hier schwankt die Rate über Stunden (20 … 100/min), damit nur die Frequenz eingeklappt wird.
+          let served = 0;
+          let last = null;
+          for (const sample of data.samples || []) {
+            if (typeof sample.served !== "number" || typeof sample.t !== "number") continue;
+            if (last !== null && sample.t > last) served += ((60 + 40 * Math.sin((2 * Math.PI * sample.t) / 21600)) / 60) * (sample.t - last);
+            last = sample.t;
+            sample.served = Math.round(served);
+          }
           await route.fulfill({ response, json: data });
         });
       });

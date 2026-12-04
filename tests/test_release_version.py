@@ -193,6 +193,13 @@ class ReleaseAttentionTest(unittest.TestCase):
         self.assertEqual(notes, ["Achtung: Umgebungsvariable umbenannt: FOO_BAR heißt jetzt FOO_BAZ, siehe README.",
                                  "Achtung: Port 9000 statt 8000."], "Überschrift zählt nicht als eigene Zeile")
 
+    def test_ueberschrift_passt_zum_update_hinweis(self):
+        """Der Update-Hinweis erkennt die Überschrift des Abschnitts und liest dann nur ihn."""
+        text = (self.mod.render(self.mod.attention_items(ACHTUNG_LOG, "2.1.0")) + "## Container-Image\n\n"
+                "## What's Changed\n* Achtung-Zeilen neu sortiert by x in #3\n")
+        self.assertRegex(self.mod.HEADING, self.updatecheck._ATTENTION_HEADING_RE)
+        self.assertEqual(len(self.updatecheck.attention_notes(text)), 2)
+
     def test_echter_changelog(self):
         """Jede Version mit „### Achtung beim Update“ im CHANGELOG ergibt mindestens eine Achtung-Zeile."""
         text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
