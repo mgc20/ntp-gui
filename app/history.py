@@ -588,6 +588,42 @@ class History:
                     values.append(None)
         return [(int(b), value) for (b, _text), value in zip(rows, values) if isinstance(value, dict)]
 
+    # --- Wochen-/Monatsbericht (1.15) ------------------------------------------------------------------
+    def rollup_points(self, lower: float, upper: float) -> list[tuple[int, dict]]:
+        """Die 5-Minuten-Punkte b = t // ROLLUP_SECONDS mit lower ≤ b·300 und t ≤ upper: [(b, Punkt)], nach b sortiert –
+        für den Bericht (report.py) und den CSV-Export. Aus samples_5m, die Fenster des Puffers frisch verdichtet;
+        eigene Leseverbindung wie query(). Ohne SQLite aus dem Speicher verdichtet."""
+        lo_b = int(lower) // ROLLUP_SECONDS
+        if not self._sql:
+            groups: dict[int, list[dict]] = {}
+            for sample in self.snapshot(lo_b * ROLLUP_SECONDS):
+                if sample["t"] <= upper:
+                    groups.setdefault(int(sample["t"]) // ROLLUP_SECONDS, []).append(sample)
+            return [(b, _rollup_point(groups[b])) for b in sorted(groups)]
+        with self._lock:
+            pending = self._pending_rollup_json()
+        sql = _cte("samples_5m") + f"SELECT CAST(d.t / {ROLLUP_SECONDS} AS INTEGER), d.j FROM d ORDER BY d.t"
+        params = {"lo": lo_b * ROLLUP_SECONDS, "hi": upper, "p": pending}
+        try:
+            conn = sqlite3.connect(f"file:{quote(os.path.abspath(self.db_path))}?mode=ro", uri=True,
+                                   timeout=10.0, check_same_thread=False)
+        except sqlite3.Error:
+            conn = None
+        try:
+            rows = conn.execute(sql, params).fetchall() if conn else self._db(sql, params)
+        finally:
+            if conn:
+                conn.close()
+        out: list[tuple[int, dict]] = []
+        for b, text in rows:
+            try:
+                point = json.loads(text) if isinstance(text, str) else None
+            except ValueError:
+                point = None
+            if isinstance(point, dict) and (not out or out[-1][0] != int(b)):
+                out.append((int(b), point))
+        return out
+
     def nearest(self, at: float, window: float) -> dict | None:
         """Der Messpunkt, der `at` am nächsten liegt (höchstens `window` Sekunden entfernt), sonst None."""
         best = None
@@ -796,6 +832,48 @@ def _store_bucket(conn, b: int, rows: list[tuple]) -> None:
                  (b, int(merged["t"]), _dumps(merged)))
 
 
+# 1.15: Kennzahlen für den Wochen-/Monatsbericht (report.py) im 5-Minuten-Punkt, Feld „r“ – so rechnet der Bericht
+# auch über 31 Tage aus ≈ 8900 Zeilen statt aus ≈ 270 000 Rohpunkten, und Maximum, Anteile und P99 stimmen trotzdem
+# mit den Rohpunkten überein (ein Mittelwert je Fenster verwischt Ausreißer):
+#   n  Punkte mit Offset, x größter |Offset| (s), b<i> Zähler je Betragsklasse (REPORT_EDGES, nur belegte Klassen),
+#   g  Punkte mit GPS-Feld, f davon mit Fix (Modus ≥ 2), c größte Zahl der Clients (nur die Anzahl).
+# Ältere Zeilen ohne „r“ wertet der Bericht über den Mittelwert des Fensters aus (und sagt das).
+REPORT_EDGES = (1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2,
+                0.1, 0.2, 0.5, 1.0)   # s – Klasse i: REPORT_EDGES[i-1] ≤ |Offset| < REPORT_EDGES[i], letzte ≥ 1 s
+REPORT_KEYS = frozenset({"n", "x", "g", "f", "c"} | {f"b{i}" for i in range(len(REPORT_EDGES) + 1)})
+
+
+def offset_class(value: float) -> int:
+    """Betragsklasse eines Offsets (Index in REPORT_EDGES, len(REPORT_EDGES) = ab 1 s)."""
+    magnitude = abs(value)
+    for index, edge in enumerate(REPORT_EDGES):
+        if magnitude < edge:
+            return index
+    return len(REPORT_EDGES)
+
+
+def report_counts(chunk: list[dict]) -> dict[str, Any]:
+    """Feld „r“ eines 5-Minuten-Punkts aus den Rohpunkten (siehe REPORT_EDGES)."""
+    out: dict[str, Any] = {"n": 0}
+    for sample in chunk:
+        offset = sample.get("offset")
+        if isinstance(offset, (int, float)) and not isinstance(offset, bool) and math.isfinite(offset):
+            out["n"] += 1
+            out["x"] = max(out.get("x", 0.0), abs(float(offset)))
+            key = f"b{offset_class(offset)}"
+            out[key] = out.get(key, 0) + 1
+        gps = sample.get("gps")
+        if isinstance(gps, dict):
+            out["g"] = out.get("g", 0) + 1
+            mode = gps.get("mode")
+            if isinstance(mode, (int, float)) and not isinstance(mode, bool) and mode >= 2:
+                out["f"] = out.get("f", 0) + 1
+        clients = sample.get("clients")
+        if isinstance(clients, (int, float)) and not isinstance(clients, bool) and math.isfinite(clients):
+            out["c"] = max(out.get("c", 0), int(clients))
+    return out
+
+
 # 1.14: Zähler je Quelle im 5-Minuten-Punkt für das Quellen-Zeugnis (sourcereport.py) – einzelne Zahlen statt
 # einer Liste, damit die Sicherung sie wie die übrigen Felder einer Quelle übernimmt (backup._SAMPLE_SOURCE):
 # c Punkte mit dieser Quelle, m davon mit Messung (point_measured), a ausgewählt („*“), p kombiniert („+“),
@@ -812,6 +890,7 @@ def _rollup_point(chunk: list[dict]) -> dict:
     # 1.6 (T7): Zähler je Zustand für das Zustandsband (timeline.py) – so liest das Band 288 Zeilen statt
     # des Rohverlaufs. Ältere Zeilen ohne „z“ leitet timeline aus dem gemittelten Punkt ab.
     merged["z"] = timeline.state_counts(chunk)
+    merged["r"] = report_counts(chunk)   # 1.15: Wochen-/Monatsbericht
     counts: dict[str, dict[str, int]] = {}
     for sample in chunk:
         for name, values in (sample.get("sources") or {}).items():

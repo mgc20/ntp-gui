@@ -1,0 +1,148 @@
+// Rundgang „Wochen-/Monatsbericht“ (1.15, System → Bericht) – gestartet von bericht.sh mit einem Testserver mit
+// 35 Tagen erfundenem Verlauf und Ereignissen (seed_bericht.py).
+//
+// Geprüft:
+//  * API: /api/v1/report (Woche) mit Kennzahlen; CSV mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je
+//    Zeile); ein Schlüssel mit Recht „summary“ bekommt 403 auf Bericht und CSV,
+//  * Seite bei 1440 und 390 px, hell und dunkel: Vorgabe „30 Tage“ per Klick, Kennzahlen, beide Diagramme, Band
+//    mit 30 Tagen, Tabellen; kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite,
+//  * Druck (dunkles Thema eingestellt): weißer Hintergrund, Bedienelemente weg, Diagramme innerhalb der Seitenbreite;
+//    PDF auf A4 (TOUR_SHOTS/bericht.pdf).
+// Aufruf: node tests/ui/bericht.js <Basis>
+const { chromium } = require("playwright");
+
+const BASE = process.argv[2];
+const SHOTS = process.env.TOUR_SHOTS || "";
+const COLUMNS = "t,offset_s,freq_ppm,error_bound_s,source_kind,gps_fix_pct,ptp_offset_ns";
+
+async function api(path, body, headers = {}) {
+  const options = body === undefined ? { headers } : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1", ...headers }, body: JSON.stringify(body) };
+  const response = await fetch(`${BASE}${path}`, options);
+  const text = await response.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { data = null; }
+  return { status: response.status, data, text, type: response.headers.get("content-type") || "" };
+}
+
+async function openPage(browser, route, width, theme, found, label, media = "screen") {
+  const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.addInitScript((value) => {
+    try { localStorage.setItem("ntp-gui-theme", JSON.stringify(value)); } catch { /* egal */ }
+    document.addEventListener("securitypolicyviolation", (e) => {
+      window.__csp = (window.__csp || []).concat(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  }, theme);
+  await page.emulateMedia({ media });
+  await page.goto(`${BASE}/${route}`, { waitUntil: "load" });
+  return { ctx, page, done: async () => {
+    const result = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, csp: window.__csp || [] }));
+    if (result.overflow > 1) found.push(`${label}: waagerechte Überbreite ${result.overflow} px`);
+    if (result.csp.length) found.push(`${label}: CSP ${result.csp.join(", ")}`);
+    for (const error of errors) found.push(`${label}: ${error}`);
+    await ctx.close();
+  } };
+}
+
+function checkCsv(text, delimiter, label, found, lines) {
+  const rows = text.trim().split("\r\n");
+  if (rows[0] !== COLUMNS.split(",").join(delimiter)) found.push(`${label}: Kopfzeile ${rows[0]}`);
+  const bad = rows.filter((r) => r.split(delimiter).length !== 7);
+  if (bad.length) found.push(`${label}: ${bad.length} Zeilen ohne sieben Spalten`);
+  if (rows.length < 24) found.push(`${label}: nur ${rows.length} Zeilen`);
+  lines.push(`${label}: ${rows.length - 1} Zeilen, z. B. ${rows[Math.min(5, rows.length - 1)]}`);
+}
+
+async function main() {
+  const found = [];
+  const lines = [];
+  await api("/api/setup", { action: "done" });
+  const week = await api("/api/v1/report");
+  if (week.status !== 200 || week.data?.days !== 7 || !(week.data.synced_pct > 90)) found.push(`API Woche: ${week.status} ${week.text.slice(0, 200)}`);
+  else lines.push(`API Woche ${week.data.from}…${week.data.to}: synchron ${week.data.synced_pct.toFixed(2)} %, max ${week.data.max_offset_s} s`);
+  const comma = await api("/api/v1/history?format=csv&step=3600&range=172800");
+  if (!comma.type.startsWith("text/csv")) found.push(`CSV Komma: ${comma.status} ${comma.type}`);
+  checkCsv(comma.text, ",", "CSV Komma", found, lines);
+  const semi = await api("/api/v1/history?format=csv&step=3600&range=172800&sep=semicolon");
+  checkCsv(semi.text, ";", "CSV Semikolon", found, lines);
+  const key = (await api("/api/apikeys", { name: "Verbund", scope: "summary" })).data?.token;
+  for (const path of ["/api/v1/report", "/api/v1/history?format=csv"]) {
+    const denied = await api(path, undefined, { Authorization: `Bearer ${key}` });
+    if (denied.status !== 403) found.push(`summary-Schlüssel ${path}: ${denied.status} statt 403`);
+  }
+  lines.push("summary-Schlüssel: 403 auf Bericht und CSV");
+
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1440, 390]) {
+      for (const theme of ["light", "dark"]) {
+        const label = `${width} ${theme}`;
+        const view = await openPage(browser, "#/system/bericht", width, theme, found, label);
+        const { page } = view;
+        await page.waitForSelector(".bericht-title", { timeout: 30000 });
+        await page.click("button.range >> text=30 Tage");
+        await page.waitForFunction(() => document.querySelectorAll(".bericht-band-row").length === 30, null, { timeout: 30000 })
+          .catch(() => found.push(`${label}: Band hat keine 30 Tage`));
+        const info = await page.evaluate(() => ({
+          hash: location.hash, stats: document.querySelectorAll(".bericht-stats .stat").length,
+          charts: document.querySelectorAll("svg.bericht-chart").length,
+          rows: document.querySelectorAll(".bericht-daily tbody tr").length,
+          sources: [...document.querySelectorAll(".bericht-section table tbody tr td.mono")].map((td) => td.textContent),
+          events: document.querySelectorAll(".bericht-events tbody tr").length,
+          text: document.querySelector(".bericht")?.innerText || "" }));
+        if (!/von=\d{4}-\d{2}-\d{2}&bis=/.test(info.hash)) found.push(`${label}: Route ohne von/bis: ${info.hash}`);
+        if (info.stats < 7 || info.charts !== 2 || info.rows !== 30 || info.events < 5) found.push(`${label}: ${JSON.stringify({ ...info, text: undefined })}`);
+        if (/192\.0\.2\.|203\.0\.113\.|192\.168\./.test(info.text)) found.push(`${label}: Adresse im Bericht`);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/bericht_${width}_${theme}.png`, fullPage: true });
+        await view.done();
+      }
+    }
+    // Druck: dunkles Thema eingestellt, Druckmedien, Breite der bedruckbaren A4-Fläche (186 mm ≈ 703 px).
+    // Im Druck sind die Knöpfe ausgeblendet – der Zeitraum kommt über die Route (30 Tage bis gestern).
+    const to = new Date(`${week.data.to}T00:00:00Z`);
+    const from = new Date(to.getTime() - 29 * 86400000);
+    const route = `#/system/bericht?von=${from.toISOString().slice(0, 10)}&bis=${week.data.to}`;
+    const view = await openPage(browser, route, 1440, "dark", found, "Druck", "print");
+    const { page } = view;
+    await page.waitForSelector(".bericht-title", { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelectorAll(".bericht-band-row").length === 30, null, { timeout: 30000 });
+    await page.setViewportSize({ width: 703, height: 1000 });
+    const print = await page.evaluate(() => {
+      const width = document.documentElement.clientWidth;
+      const charts = [...document.querySelectorAll("svg.bericht-chart")].map((svg) => {
+        const r = svg.getBoundingClientRect();
+        return { left: r.left, right: r.right, height: r.height };
+      });
+      const visible = (sel) => [...document.querySelectorAll(sel)].some((n) => n.getClientRects().length > 0);
+      return { width, charts, body: getComputedStyle(document.body).backgroundColor,
+        surface: getComputedStyle(document.querySelector(".bericht .card")).backgroundColor,
+        controls: visible(".no-print"), nav: visible(".topbar") || visible(".tabs") };
+    });
+    if (print.body !== "rgb(255, 255, 255)" || print.surface !== "rgb(255, 255, 255)") found.push(`Druck: nicht hell (${print.body}, ${print.surface})`);
+    if (print.controls || print.nav) found.push("Druck: Bedienelemente oder Navigation sichtbar");
+    for (const c of print.charts) if (c.left < 0 || c.right > print.width + 0.5 || c.height < 80) found.push(`Druck: Diagramm abgeschnitten ${JSON.stringify(c)}`);
+    lines.push(`Druck: ${JSON.stringify(print)}`);
+    if (SHOTS) {
+      await page.screenshot({ path: `${SHOTS}/bericht_druck.png`, fullPage: true });
+      await page.pdf({ path: `${SHOTS}/bericht.pdf`, format: "A4", printBackground: true, margin: { top: "0", bottom: "0", left: "0", right: "0" },
+        preferCSSPageSize: true });
+    }
+    await view.done();
+  } finally {
+    await browser.close();
+  }
+  for (const line of lines) console.log(line);
+  if (found.length) {
+    console.error(`${found.length} Befund(e):`);
+    for (const item of found) console.error(`  - ${item}`);
+    process.exit(1);
+  }
+  console.log("Rundgang „Bericht“: alles in Ordnung");
+}
+
+main().catch((error) => { console.error(error); process.exit(2); });

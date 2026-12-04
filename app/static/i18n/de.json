@@ -51,7 +51,8 @@
       "sources": "Quellen"
     },
     "displays": "Anzeigen",
-    "instances": "Instanzen"
+    "instances": "Instanzen",
+    "report": "Bericht"
   },
   "overview": {
     "band_label": "Gesamtzustand",
@@ -663,6 +664,98 @@
       "spark_foot": "Verlauf seit dem Start, höchstens 24 h · Band = Toleranz {tol}",
       "spark_empty": "Verlauf erscheint ab der zweiten Messung · Toleranz {tol}",
       "load_failed_title": "Eigene Instanzen nicht geladen"
+    },
+    "report": {
+      "title": "Bericht",
+      "kind": "Betriebsbericht",
+      "sub": "Woche oder Monat auf einen Blick – zum Drucken, als PDF oder als CSV für die Tabellenkalkulation. Gerechnet aus der 5-Minuten-Verdichtung des Verlaufs; nichts verlässt den Server.",
+      "presets": "Zeitraum",
+      "preset": {
+        "week": "Woche",
+        "month": "30 Tage",
+        "last_month": "Vormonat"
+      },
+      "from": "von",
+      "to": "bis",
+      "show": "Anzeigen",
+      "print": "Drucken / PDF",
+      "loading": "Bericht wird berechnet …",
+      "load_failed": "Bericht nicht geladen",
+      "empty": "Für diesen Zeitraum gibt es keinen Verlauf.",
+      "period": "{from} bis {to}",
+      "meta": "{days} Tage · Verlauf für {coverage} des Zeitraums · erstellt {time}",
+      "estimated": "Ein Teil des Verlaufs stammt aus einer älteren Version ohne Berichtszählung – Anteile und P99 sind dort aus 5-Minuten-Mitteln geschätzt.",
+      "figures_title": "Kennzahlen",
+      "fig": {
+        "synced": "Synchron",
+        "synced_note": "Quelle ausgewählt, Abweichung unter 50 ms",
+        "within": "Innerhalb 1 ms",
+        "within_note": "innerhalb 10 ms: {pct}",
+        "max": "Größte Abweichung",
+        "p99_note": "P99 ≤ {value}",
+        "holdover": "Holdover",
+        "restarts": "Neustarts",
+        "gps": "GPS verfügbar",
+        "gps_note": "Anteil mit Fix",
+        "gps_off": "GPS nicht genutzt",
+        "clients": "Clients (höchstens)",
+        "clients_note": "im Mittel {mean}",
+        "holdover_note_one": "{count} Abschnitt",
+        "holdover_note_other": "{count} Abschnitte"
+      },
+      "chart_offset": "Abweichung je Stunde",
+      "chart_offset_sub": "Größter |Offset| je Stunde, logarithmisch; Linien bei 1 ms und 10 ms.",
+      "chart_offset_label": "Diagramm: größte Abweichung je Stunde, logarithmische Achse",
+      "chart_daily": "Synchron je Tag",
+      "chart_daily_sub": "Anteil der Messpunkte mit ausgewählter Quelle und Abweichung unter 50 ms.",
+      "chart_daily_label": "Diagramm: Anteil synchron je Tag",
+      "no_data": "keine Daten",
+      "band_title": "Zustand je Tag",
+      "band_sub": "Ein Streifen je Tag, 0 bis 24 Uhr in 5-Minuten-Fenstern – Farben und Muster wie in der Zeitleiste „Heute“.",
+      "band_day_label": "Zustand am {day}",
+      "daily_title": "Werte je Tag",
+      "col": {
+        "day": "Tag",
+        "synced": "synchron",
+        "within_1ms": "≤ 1 ms",
+        "max": "max. |Offset|",
+        "holdover": "Holdover",
+        "gps": "GPS",
+        "coverage": "Verlauf",
+        "source": "Quelle",
+        "available": "verfügbar",
+        "outages": "Ausfälle",
+        "longest": "längster",
+        "down": "gesamt",
+        "time": "Zeit",
+        "event": "Ereignis"
+      },
+      "sources_title": "Quellen",
+      "sources_sub": "Nur die Art der Quelle (öffentliche Zeitdienste mit Namen) – Verfügbarkeit ab dem ersten Auftreten, Ausfall = Zeit ohne Messung.",
+      "sources_empty": "Keine Quellen im Verlauf.",
+      "holdover_title": "Holdover-Abschnitte",
+      "holdover_none": "Kein Holdover im Zeitraum.",
+      "holdover_more": "Die {shown} längsten von {total} Abschnitten.",
+      "events_title": "Ereignisse",
+      "events_none": "Keine Ereignisse im Zeitraum.",
+      "events_more": "Die neuesten {shown} von {total} Ereignissen.",
+      "title_filtered": "(Titel vom Datenschutzfilter zurückgehalten)",
+      "csv_title": "Verlauf als CSV",
+      "csv_step": "Verdichtung",
+      "csv_sep": "Trennzeichen",
+      "csv_download": "CSV herunterladen",
+      "csv_note": "Spalten: Zeit (UTC), Offset, Frequenz, Fehlerschranke, Art der gewählten Quelle, GPS-Fix, PTP-Offset – keine Position, keine Satelliten, keine Namen oder Adressen.",
+      "step": {
+        "300": "5 Minuten",
+        "900": "15 Minuten",
+        "3600": "1 Stunde",
+        "21600": "6 Stunden",
+        "86400": "1 Tag"
+      },
+      "sep": {
+        "comma": "Komma, Dezimalpunkt",
+        "semicolon": "Semikolon, Dezimalkomma (Excel/LibreOffice deutsch)"
+      }
     }
   },
   "setup": {

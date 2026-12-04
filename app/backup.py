@@ -206,13 +206,15 @@ class BackupError(RuntimeError):
 # sonst verliert die Sicherung es still (test_backup.HistoryFieldsTest prüft das). 1.6: „pi_state“ (Zahl)
 # und „z“ (Zähler je Zustand in samples_5m, Schlüssel wie timeline.CODES).
 _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "root_dispersion", "stratum",
-                         "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z"})
+                         "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z", "r"})
 _SAMPLE_GPS = frozenset({"used", "seen", "hdop", "snr", "mode", "cn4"})
 _SAMPLE_PTP = frozenset({"offset_ns", "delay_ns", "freq_ppb", "rms_ns"})
 # 1.13: „n“ = ohne Messung. 1.14: Zähler je Quelle in samples_5m für das Quellen-Zeugnis (history.SOURCE_COUNTS).
 _SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n", "c", "m", "a", "p", "f", "u"})
 _SAMPLE_Z = frozenset({"g", "w", "c", "h"})
-_SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z}
+# 1.15: Kennzahlen für den Wochen-/Monatsbericht in samples_5m (history.REPORT_KEYS) – nur Zahlen.
+_SAMPLE_R = frozenset({"n", "x", "g", "f", "c"} | {f"b{i}" for i in range(20)})
+_SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z, "r": _SAMPLE_R}
 
 
 def _scalar(value: Any) -> bool:

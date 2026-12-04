@@ -120,7 +120,7 @@ export async function openMoment(at, zone, focusKey) {
 }
 
 // --- Zustandsband -------------------------------------------------------------------------------------
-function bandRuns(states) {
+export function bandRuns(states) {
   const out = [];
   for (let i = 0; i < states.length; i += 1) {
     const last = out[out.length - 1];
@@ -217,7 +217,7 @@ function band(ctx, data) {
     el("span", { class: "sr-only", id: "timeline-hint", text: tr("pages.timeline.band_hint") }));
 }
 
-function legend() {
+export function legend() {
   return el("ul", { class: "timeline-legend", "aria-label": tr("pages.timeline.legend_label") },
     LEGEND.map((state) => el("li", {}, el("span", { class: "timeline-swatch", "data-state": state, "aria-hidden": "true" }),
       tr(`pages.timeline.state.${state}`))));

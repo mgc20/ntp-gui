@@ -76,7 +76,8 @@ wie genau seine Uhr geht – mit Uhrgüte, Gruppen, Regeln und Gerätepass –, 
 Betriebssysteme, Zeitserver erzwingen), **Uhr & Hardware** mit den Reitern Uhrqualität (Temperatur und
 Frequenz, Schaltsekunden, Holdover-Test), Hardware (was diese Hardware kann und was dafür fehlt) und PTP
 (Voraussetzungs-Check, Netzwerkkarten, Port-Zustand), **System** mit den Reitern Diagnose (Log,
-Ereignisse, Diagnosepaket), Benachrichtigungen (Kanäle und Zustellstand), Einstellungen (Quellen ·
+Ereignisse, Diagnosepaket), Benachrichtigungen (Kanäle und Zustellstand), Instanzen, Bericht (Wochen- und
+Monatsbericht zum Drucken, CSV-Export), Einstellungen (Quellen ·
 LAN-Server · GPS · PTP · Dashboard & Zugang · Sichern) und Einrichtung (Willkommens-Assistent) sowie
 **Hilfe** (Glossar und Entscheidungshilfe). Dazu die **Vollbild-Uhr** unter `/clock` mit
 Uhr-Werkstatt (`?design=`, `?kiosk=1`, `?eink=1`, `?tz=`, siehe
@@ -549,6 +550,35 @@ ihren Namen – mit nur einem eigenen DNS-Server rät ntp-gui zu einem zweiten, 
 Link-local-Adressen (`169.254.0.0/16`, `fe80::/10`) und bekannte Metadaten-Adressen nimmt ntp-gui
 nie als DNS-Server, DoT-/DoH-Server oder feste Adresse an. Ein Resolver auf Loopback (anderer Port
 als 53) bleibt im LAN möglich; mit `OUTBOUND_TARGETS=public` sind nur öffentliche Adressen erlaubt.
+
+### Wochen- und Monatsbericht, CSV-Export
+
+Unter **System → Bericht** (`#/system/bericht?von=JJJJ-MM-TT&bis=JJJJ-MM-TT`) fasst ntp-gui 1 bis 31 ganze Tage
+zusammen – Vorgaben **Woche** (letzte 7 Tage), **30 Tage** und **Vormonat**, Tage in der Zeitzone des Servers.
+Gerechnet wird aus der 5-Minuten-Verdichtung des Verlaufs (nur, was der Verlauf noch hat, Standard 30 Tage):
+
+- **Anteil synchron** (Quelle ausgewählt und |Offset| unter 50 ms – dieselbe Regel wie der Tagesbericht der
+  Zeitleiste), **Anteil innerhalb 1 ms und 10 ms**, **größte Abweichung** und **P99** (Obergrenze der
+  1-2-5-Stufe, in der das 99. Perzentil liegt),
+- **Holdover**-Zeit mit den längsten Abschnitten, **Neustarts**, **GPS-Verfügbarkeit** (Anteil mit Fix),
+  **Clients** nur als Anzahl (höchste und mittlere),
+- je Quelle Verfügbarkeit und **Ausfälle** – benannt nur nach Art (GPS, PPS, NTP 1 …), bekannte öffentliche
+  Zeitdienste mit Namen, eigene Adressen und Hostnamen nie,
+- zwei Diagramme (größte Abweichung je Stunde, Anteil synchron je Tag), **Zustandsband** je Tag, Werte je Tag und
+  die **Ereignisliste** (Titel durch den Datenschutzfilter, Adressen als Pseudonym).
+
+**Drucken / PDF** öffnet den Druckdialog des Browsers: immer hell, A4, ohne Navigation und Knöpfe. Für Skripte:
+`GET /api/v1/report?von=…&bis=…` (Leserecht, ein `summary`-Schlüssel bekommt `403`).
+
+**CSV**: `GET /api/v1/history?format=csv&step=3600&von=…&bis=…` (oder `range=` in Sekunden, Standard 7 Tage) liefert
+die feste Spaltenliste `t` (UTC, ISO 8601), `offset_s`, `freq_ppm`, `error_bound_s`, `source_kind` (Art der gewählten
+Quelle: GPS, PPS, PTP, NTP, DCF77, REFCLOCK oder HOLDOVER), `gps_fix_pct`, `ptp_offset_ns` – keine Position, keine
+Satellitenzahl, kein HDOP, keine Quellennamen, keine Client-Adressen. Stufen `step`: 300, 900, 3600, 21600, 86400 s;
+höchstens 92 Tage und 10 000 Zeilen. **Trennzeichen:** Standard ist Komma mit Dezimalpunkt (RFC 4180, für Skripte und
+englische Tabellenkalkulationen); `sep=semicolon` liefert Semikolon mit Dezimalkomma, so öffnen ein deutsches Excel
+oder LibreOffice die Datei direkt richtig. Offset und Fehlerschranke stehen in Exponentenschreibweise
+(`1.234560e-06`). Textzellen sind gegen Formel-Injektion geschützt (ein `'` vor `=`, `+`, `-`, `@`, Tab, CR). Den
+Download gibt es auch im Bericht (Knopf **CSV herunterladen**).
 
 ### Quellen-Zeugnis
 
@@ -2343,6 +2373,8 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/` | Dashboard |
 | `/api/status` | Kompletter Zustand als JSON, inkl. Hinweisen (`insights`) |
 | `/api/history?range=3600&points=600` | Verlauf (System, Quellen, GPS, PTP), ausgedünnt |
+| `/api/history?format=csv&step=3600&von=…&bis=…` | Verlauf als CSV mit fester Spaltenliste, `sep=semicolon` für Semikolon und Dezimalkomma, siehe [Wochen- und Monatsbericht](#wochen--und-monatsbericht-csv-export) |
+| `/api/report?von=…&bis=…` | Wochen-/Monatsbericht (1–31 Tage) aus der 5-Minuten-Verdichtung, siehe [Wochen- und Monatsbericht](#wochen--und-monatsbericht-csv-export) |
 | `/api/config` | Aktive `chrony.conf` / `ptp4l.conf` |
 | `/api/settings` | Einstellungen mit Schema, Wert und Herkunft; `POST` speichert |
 | `/api/settings/reset`, `/import`, `/export` | Dashboard-Werte zurücksetzen, importieren (auch Exporte älterer Versionen), exportieren |

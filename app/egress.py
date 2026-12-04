@@ -62,7 +62,10 @@ from typing import Any
 # selbst eingetragene eigene Instanz, leere Feldliste (FEDERATION_FIELDS), nur der Schlüssel der
 # Gegenstelle im Authorization-Kopf (federation_request). Dazu im selben Takt die Gegenmessung: genau ein
 # NTP-Paket an Port 123 derselben Gegenstelle, nur im eigenen Netz, ohne Nutzdaten (federation_ntp_target).
-PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation")
+# "report" (Wochen-/Monatsbericht und CSV-Export des Verlaufs, 1.15): Der Bericht zum Drucken filtert seine Texte
+# (Ereignistitel) wie das Diagnosepaket; der CSV-Export hat eine feste Spaltenliste (REPORT_CSV_COLUMNS) – nur Zahlen,
+# die Zeit und die Kategorie der gewählten Quelle aus einer festen Wortliste (report_csv).
+PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation", "report")
 
 PUBLIC_IP = "<öffentliche-IP>"
 REMOVED = "<entfernt>"
@@ -2874,3 +2877,115 @@ def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str
     if netguard.blocked_always(netguard.unwrap(ip)) or not netguard.local_address(ip):
         raise FederationRejected("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich oder gesperrt")
     return str(ip), port
+
+
+# --- Bericht und CSV-Export (Zweck "report", 1.15) -----------------------------------------------------------
+# Der Verlauf als CSV für Tabellenkalkulationen: feste Spalten, keine Position, keine Satellitenzahl, kein HDOP,
+# keine Quellennamen oder Adressen, keine Client-Angaben. Die Quelle steht nur als Kategorie aus einer festen
+# Wortliste da. Zahlen mit vielen Nachkommastellen (Offset, Fehlerschranke) in Exponentenschreibweise – derselbe
+# Wert für jede Tabellenkalkulation, aber nie in der Form, die die Koordinatenerkennung als Grad liest; die
+# Frequenz mit drei Nachkommastellen (1 ppb), PTP-Offset und GPS-Anteil als ganze Zahlen.
+REPORT_CSV_COLUMNS: tuple = ("t", "offset_s", "freq_ppm", "error_bound_s", "source_kind", "gps_fix_pct",
+                             "ptp_offset_ns")
+REPORT_SOURCE_KINDS = ("GPS", "PPS", "PTP", "DCF77", "REFCLOCK", "NTP", "LOCAL", "HOLDOVER", "")
+REPORT_SEPARATORS = {"comma": (",", "."), "semicolon": (";", ",")}
+_REPORT_EXP = ("offset_s", "error_bound_s")
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+class ReportRejected(ValueError):
+    """CSV-Export: eine Zeile entspricht nicht der festen Form, oder die Schlussprüfung hat etwas gefunden."""
+
+    def __init__(self, message: str, findings: list | None = None) -> None:
+        super().__init__(message)
+        self.findings = findings or []
+
+
+def csv_text_cell(value: Any) -> str:
+    """Textzelle gegen Formel-Injektion: beginnt sie mit = + - @, Tab oder Wagenrücklauf, kommt ein ' davor – so
+    liest eine Tabellenkalkulation sie als Text, nie als Formel."""
+    text = "" if value is None else str(value)
+    return "'" + text if text.startswith(_FORMULA_START) else text
+
+
+def _report_number(value: Any, column: str, decimal: str) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ReportRejected(f"CSV-Export: Spalte {column} ist keine Zahl")
+    if column in _REPORT_EXP:
+        text = f"{float(value):.6e}"
+    elif column == "freq_ppm":
+        text = f"{float(value):.3f}"
+    else:   # gps_fix_pct, ptp_offset_ns: ganze Zahlen
+        text = str(int(round(value)))
+    return text.replace(".", decimal) if decimal != "." else text
+
+
+def _report_time(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ReportRejected("CSV-Export: Zeit fehlt")
+    import time as _time
+    return _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(int(value)))
+
+
+def report_csv(rows: list, sep: str = "comma") -> str:
+    """Zeilen des Verlaufs → CSV-Text mit Kopfzeile REPORT_CSV_COLUMNS. sep „comma“: Komma und Dezimalpunkt,
+    „semicolon“: Semikolon und Dezimalkomma (deutsche Tabellenkalkulationen). Jede Zeile ist ein dict mit höchstens
+    den Spalten aus REPORT_CSV_COLUMNS; ein anderes Feld, eine fremde Kategorie oder ein Fund der beiden
+    Schlussprüfungen (check_no_leaks, backstop) bricht den Export ab (ReportRejected)."""
+    import csv
+    import io
+    if sep not in REPORT_SEPARATORS:
+        raise ReportRejected("CSV-Export: Trennzeichen comma oder semicolon")
+    delimiter, decimal = REPORT_SEPARATORS[sep]
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
+    writer.writerow(REPORT_CSV_COLUMNS)
+    for row in rows:
+        if not isinstance(row, dict) or not set(row) <= set(REPORT_CSV_COLUMNS):
+            raise ReportRejected("CSV-Export: Zeile mit Feldern außerhalb der festen Spaltenliste")
+        kind = row.get("source_kind") or ""
+        if kind not in REPORT_SOURCE_KINDS:
+            raise ReportRejected("CSV-Export: unbekannte Kategorie der Quelle")
+        cells = []
+        for column in REPORT_CSV_COLUMNS:
+            if column == "t":
+                cells.append(_report_time(row.get("t")))
+            elif column == "source_kind":
+                cells.append(csv_text_cell(kind))
+            else:
+                cells.append(_report_number(row.get(column), column, decimal))
+        writer.writerow(cells)
+    text = buffer.getvalue()
+    lines = text.split("\r\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    # Jede Datenzeile hat genau die feste Form (Zeit, Zahlen in ihrer Schreibweise, Kategorie aus der Wortliste) –
+    # so kann nichts anderes in der Datei stehen. Die beiden Schlussprüfungen laufen über die Kopfzeile und eine
+    # gleichmäßige Auswahl von Zeilen (sie kosten je Zeile rund eine Millisekunde, 10 000 Zeilen wären auf einem Pi
+    # eine halbe Minute); was sie in einer Zeile dieser Form finden könnten, hängt nur von der Form ab.
+    pattern = _report_line_re(delimiter, decimal)
+    for number, line in enumerate(lines[1:], 2):
+        if not pattern.fullmatch(line):
+            raise ReportRejected(f"CSV-Export: Zeile {number} entspricht nicht der festen Form",
+                                 [{"kind": "form", "path": f"Zeile {number}", "text": line[:80]}])
+    step = max(1, (len(lines) - 1) // REPORT_CHECK_LINES)
+    probe = "\n".join([lines[0]] + lines[1::step] + lines[-1:])
+    findings = check_no_leaks(probe)
+    if not findings:
+        findings = backstop({"verlauf.csv": probe.encode("utf-8")})
+    if findings:
+        raise ReportRejected("CSV-Export: die Schlussprüfung hat etwas gefunden", findings)
+    return text
+
+
+REPORT_CHECK_LINES = 400
+
+
+def _report_line_re(delimiter: str, decimal: str) -> "re.Pattern":
+    d, c = re.escape(delimiter), re.escape(decimal)
+    exp = rf"(?:-?\d{c}\d{{6}}e[-+]\d{{2,3}})?"
+    kinds = "|".join(re.escape(k) for k in REPORT_SOURCE_KINDS if k)
+    return re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}Z{d}{exp}{d}(?:-?\d{{1,6}}{c}\d{{3}})?{d}{exp}{d}"
+                      rf"(?:{kinds})?{d}(?:\d{{1,3}})?{d}(?:-?\d{{1,12}})?")

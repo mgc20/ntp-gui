@@ -1,0 +1,573 @@
+"""Wochen- und Monatsbericht und CSV-Export des Verlaufs (1.15).
+
+* history: Kennzahlen „r“ im 5-Minuten-Punkt (Betragsklassen, Maximum, GPS-Fix, Clients), Sicherung behält sie.
+* report: Zeitraum (von/bis, Vorgaben, Grenzen, Sommerzeit), Kennzahlen, Quellen nur nach Kategorie, Ereignistitel
+  nur gefiltert, Rückfall für ältere 5-Minuten-Punkte ohne „r“.
+* Abnahme: Monatsbericht für einen Replay-Datensatz (tests/ui/seed_bericht.py) stimmt mit den Werten der Zeitleiste
+  (Tagesberichte, Zustandsband) und mit den Rohpunkten überein.
+* CSV: feste Spalten, beide Trennzeichen mit csv.reader lesbar, Formel-Injektion, Stufen und Grenzen, Schlussprüfung
+  des Datenschutzfilters ohne Fund.
+* HTTP: /api/v1/history?format=csv und /api/v1/report mit Recht read; Schlüssel mit Recht summary bekommt 403.
+"""
+
+import base64
+import csv
+import datetime
+import http.client
+import io
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
+from _support import JoiningHTTPServer, stop_http_server  # noqa: E402
+
+import apikeys  # noqa: E402
+import apiv1  # noqa: E402
+import backup  # noqa: E402
+import egress  # noqa: E402
+import events  # noqa: E402
+import history  # noqa: E402
+import report  # noqa: E402
+import server  # noqa: E402
+import settings  # noqa: E402
+import store  # noqa: E402
+import timeline  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests" / "ui"))
+import seed_bericht  # noqa: E402
+
+STEP = 120
+KINDS = {"GPS": "GPS", "PPS": "GPS + PPS"}
+
+
+def kind_of(name):
+    return KINDS.get(name, "Referenzuhr")
+
+
+def local_midnight(now):
+    lt = time.localtime(now)
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
+class TempData(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.saved = settings.DATA_DIR
+        settings.DATA_DIR = os.path.join(self.tmp, "data")
+        os.makedirs(settings.DATA_DIR)
+        timeline.reset_cache()
+        report.reset()
+
+    def tearDown(self):
+        store.close_all()
+        settings.DATA_DIR = self.saved
+        timeline.reset_cache()
+        report.reset()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def make(self):
+        return history.History(None, os.path.join(settings.DATA_DIR, "history.json.gz"))
+
+
+class RollupReportCountsTest(unittest.TestCase):
+    def test_offset_classes(self):
+        self.assertEqual(history.offset_class(0.0), 0)
+        self.assertEqual(history.offset_class(9.99e-7), 0)
+        self.assertEqual(history.offset_class(1e-6), 1)
+        self.assertEqual(history.offset_class(-0.00099), 9)
+        self.assertEqual(history.offset_class(0.001), 10)
+        self.assertEqual(history.offset_class(5.0), len(history.REPORT_EDGES))
+        self.assertIn(1e-3, history.REPORT_EDGES)
+        self.assertIn(1e-2, history.REPORT_EDGES)
+
+    def test_counts(self):
+        chunk = [{"t": 0, "offset": 2e-6, "clients": 4, "gps": {"mode": 3}},
+                 {"t": 10, "offset": -0.003, "clients": 9, "gps": {"mode": 1}},
+                 {"t": 20, "offset": None, "gps": {"mode": None}},
+                 {"t": 30, "offset": 4e-7}]
+        r = history.report_counts(chunk)
+        self.assertEqual(r["n"], 3)
+        self.assertEqual(r["x"], 0.003)
+        self.assertEqual((r["b0"], r["b2"], r["b11"]), (1, 1, 1))
+        self.assertEqual((r["g"], r["f"], r["c"]), (3, 1, 9))
+        self.assertLessEqual(set(r), history.REPORT_KEYS)
+
+    def test_rollup_point_carries_r(self):
+        merged = history._rollup_point([{"t": 0, "offset": 1e-5}, {"t": 10, "offset": 2e-5}])
+        self.assertEqual(merged["r"]["n"], 2)
+        self.assertEqual(merged["r"]["x"], 2e-5)
+
+    def test_backup_keeps_r(self):
+        self.assertEqual(backup._SAMPLE_R, history.REPORT_KEYS)
+        text = json.dumps({"t": 0, "offset": 1e-5, "z": {"g": 2}, "r": {"n": 2, "x": 1e-5, "b3": 2, "c": 4}})
+        self.assertEqual(json.loads(backup.sample_json(text))["r"], {"n": 2, "x": 1e-5, "b3": 2, "c": 4})
+
+
+class PeriodTest(unittest.TestCase):
+    NOW = time.mktime((2026, 12, 4, 15, 0, 0, 0, 0, -1))
+
+    def test_default_week(self):
+        span = report.period(None, None, self.NOW)
+        self.assertEqual((span["from"], span["to"], span["days"]), ("2026-11-27", "2026-12-03", 7))
+        self.assertEqual(span["start"], time.mktime((2026, 11, 27, 0, 0, 0, 0, 0, -1)))
+        self.assertEqual(span["end"], time.mktime((2026, 12, 4, 0, 0, 0, 0, 0, -1)))
+
+    def test_presets(self):
+        self.assertEqual(report.preset("month", self.NOW), (datetime.date(2026, 11, 4), datetime.date(2026, 12, 3)))
+        self.assertEqual(report.preset("last_month", self.NOW),
+                         (datetime.date(2026, 11, 1), datetime.date(2026, 11, 30)))
+
+    def test_today_ends_now(self):
+        span = report.period("2026-12-01", "2026-12-31", self.NOW)
+        self.assertEqual((span["to"], span["end"]), ("2026-12-04", self.NOW))
+
+    def test_rejects(self):
+        for von, bis in (("2026-11-01", None), ("01.11.2026", "2026-11-02"), ("2026-02-30", "2026-03-01"),
+                         ("2026-11-10", "2026-11-01"), ("2026-10-01", "2026-11-30"), ("2027-01-01", "2027-01-02"),
+                         ("2026-11-01'; --", "2026-11-02")):
+            with self.subTest(von=von, bis=bis), self.assertRaises(report.ReportError):
+                report.period(von, bis, self.NOW)
+
+    def test_dst_days(self):
+        with mock.patch.dict(os.environ, {"TZ": "Europe/Berlin"}):
+            time.tzset()
+            try:
+                days = report.day_list("2026-10-24", "2026-10-26")
+                self.assertEqual([round((b - a) / 3600) for _d, a, b in days], [24, 25, 24])
+            finally:
+                os.environ.pop("TZ", None)
+        time.tzset()
+
+
+class ReplayMonthTest(unittest.TestCase):
+    """Abnahme: Monatsbericht für den Replay-Datensatz stimmt mit der Zeitleiste und den Rohpunkten überein."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.saved = settings.DATA_DIR
+        settings.DATA_DIR = os.path.join(cls.tmp, "data")
+        timeline.reset_cache()
+        report.reset()
+        cls.now = int(local_midnight(time.time()) + 6 * 3600)
+        seed_bericht.seed(settings.DATA_DIR, 33, now=cls.now, step=STEP)
+        cls.hist = history.History(None, os.path.join(settings.DATA_DIR, "history.json.gz"))
+        cls.raw = seed_bericht.samples(33, cls.now, STEP)
+        first, last = report.preset("month", cls.now)
+        cls.report = report.build(cls.hist, first.isoformat(), last.isoformat(), cls.now, kind_of,
+                                  scrub=server.report_titles)
+
+    @classmethod
+    def tearDownClass(cls):
+        store.close_all()
+        settings.DATA_DIR = cls.saved
+        timeline.reset_cache()
+        report.reset()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def raw_in(self, start, end):
+        return [s for s in self.raw if start <= s["t"] < end]
+
+    def test_matches_daily_reports(self):
+        rep = self.report
+        self.assertEqual(rep["days"], 30)
+        self.assertFalse(rep["estimated"])
+        covered = synced = gps_s = 0.0
+        worst, devices = 0.0, 0
+        for entry in rep["days_detail"]:
+            start = report._local_midnight(datetime.date.fromisoformat(entry["day"]))
+            end = report._local_midnight(datetime.date.fromisoformat(entry["day"]) + datetime.timedelta(days=1))
+            daily = timeline.daily_report(self.hist, start, end)
+            with self.subTest(day=entry["day"]):
+                self.assertAlmostEqual(entry["synced_pct"], daily["synced_pct"], places=6)
+                self.assertEqual(entry["max_offset_s"], daily["worst_offset"])
+                self.assertAlmostEqual(entry["gps_pct"], 100.0 * daily["gps_hours"] * 3600 / daily["covered_s"], places=6)
+                self.assertEqual(entry["covered_s"], daily["covered_s"])
+            covered += daily["covered_s"]
+            synced += daily["synced_pct"] * daily["covered_s"] / 100.0
+            gps_s += daily["gps_hours"] * 3600
+            worst = max(worst, daily["worst_offset"])
+            devices = max(devices, daily["devices"])
+        self.assertAlmostEqual(rep["synced_pct"], 100.0 * synced / covered, places=6)
+        self.assertAlmostEqual(rep["gps_pct"], 100.0 * gps_s / covered, places=6)
+        self.assertEqual(rep["max_offset_s"], worst)
+        self.assertEqual(rep["clients"]["max"], devices)
+        self.assertLess(rep["synced_pct"], 100.0)     # der Datensatz hat Holdover
+
+    def test_matches_raw_samples(self):
+        rep = self.report
+        raw = self.raw_in(rep["start"], rep["end"])
+        offsets = [abs(s["offset"]) for s in raw]
+        self.assertEqual(rep["samples"], len(raw))
+        self.assertAlmostEqual(rep["within_1ms_pct"], 100.0 * sum(o < 1e-3 for o in offsets) / len(raw), places=9)
+        self.assertAlmostEqual(rep["within_10ms_pct"], 100.0 * sum(o < 1e-2 for o in offsets) / len(raw), places=9)
+        exact_p99 = sorted(offsets)[math.ceil(0.99 * len(offsets)) - 1]
+        self.assertGreaterEqual(rep["p99_offset_s"], exact_p99)              # Obergrenze der Klasse …
+        self.assertLessEqual(rep["p99_offset_s"], exact_p99 * 2.5 + 1e-12)   # … höchstens eine 1-2-5-Stufe darüber
+        holdover = sum(1 for s in raw if not any(v.get("s") == "*" for v in s["sources"].values()))
+        self.assertAlmostEqual(rep["holdover_s"], holdover * STEP, delta=1e-6)
+        self.assertGreater(rep["holdover_count"], 0)
+        self.assertEqual(sum(p["to"] - p["from"] for p in rep["holdover_periods"]), holdover * STEP)
+
+    def test_band_matches_timeline(self):
+        tl = timeline.build(self.hist, now=self.report["end"] - 1)
+        last = self.report["band"][-1]
+        offset = int(tl["start"] - last["start"]) // report.BUCKET
+        overlap = tl["states"][:len(last["states"]) - offset]
+        self.assertGreater(len(overlap), 200)
+        self.assertEqual(last["states"][offset:offset + len(overlap)], overlap)
+        self.assertTrue(all(len(day["states"]) == 288 for day in self.report["band"]))
+        self.assertIn("h", "".join(day["states"] for day in self.report["band"]))
+
+    def test_events_and_restarts(self):
+        rep = self.report
+        expected = [r for r in seed_bericht.event_rows(33, self.now, STEP)
+                    if rep["start"] <= r[0] < rep["end"] and r[1] == "startup"]
+        self.assertEqual(rep["restarts"], len(expected))
+        titles = [e["title"] for e in rep["events"]]
+        self.assertIn("GPS-Fix verloren", titles)
+        dump = json.dumps(rep, ensure_ascii=False)
+        # Kein Quellenname, keine Client-Adresse – auch nicht im Titel eines Ereignisses.
+        for text in ("192.168.20.17", "203.0.113.9", "192.0.2.1"):
+            self.assertNotIn(text, dump)
+
+    def test_sources_by_category(self):
+        labels = {s["label"]: s for s in self.report["sources"]}
+        self.assertEqual(set(labels), {"GPS", "PPS", "NTP 1", "NTP 2"})
+        self.assertLess(labels["NTP 2"]["available_pct"], 90)       # nachts drei Stunden ohne Antwort
+        self.assertEqual(labels["NTP 2"]["longest_s"], 3 * 3600)
+        self.assertEqual(labels["NTP 1"]["outages"], 0)
+        self.assertGreater(labels["GPS"]["outages"], 0)
+
+    def test_no_leaks(self):
+        self.assertEqual(egress.check_no_leaks(self.report), [])
+
+    def test_cache(self):
+        a = report.cached(self.hist, self.report["from"], self.report["to"], self.now, kind_of)
+        b = report.cached(self.hist, self.report["from"], self.report["to"], self.now, kind_of)
+        self.assertFalse(a["cached"])
+        self.assertTrue(b["cached"])
+        self.assertEqual(a["synced_pct"], self.report["synced_pct"])
+
+
+class EstimatedTest(TempData):
+    def test_old_rollup_without_r(self):
+        hist = self.make()
+        now = int(local_midnight(time.time()))
+        for i in range(288):
+            hist.add({"t": now - 86400 + i * 300, "offset": 2e-3 if i < 100 else 2e-6, "clients": 5,
+                      "sources": {"GPS": {"o": 0, "s": "*", "k": "#"}}})
+        hist.save(force=True)
+        with store.transaction(hist.db_path) as conn:
+            rows = conn.execute("SELECT b, json FROM samples_5m").fetchall()
+            for b, text in rows:
+                point = json.loads(text)
+                point.pop("r", None)
+                conn.execute("UPDATE samples_5m SET json = ? WHERE b = ?", (json.dumps(point), b))
+        day = time.strftime("%Y-%m-%d", time.localtime(now - 43200))
+        rep = report.build(hist, day, day, now + 10, kind_of)
+        self.assertTrue(rep["estimated"])
+        self.assertAlmostEqual(rep["within_1ms_pct"], 100.0 * 188 / 288)
+        self.assertAlmostEqual(rep["max_offset_s"], 2e-3)
+        self.assertEqual(rep["clients"]["max"], 5)
+
+    def test_empty(self):
+        rep = report.build(self.make(), None, None, time.time())
+        self.assertEqual(rep["samples"], 0)
+        self.assertIsNone(rep["synced_pct"])
+        self.assertIsNone(rep["p99_offset_s"])
+        self.assertEqual(rep["sources"], [])
+
+
+class CsvTest(TempData):
+    def setUp(self):
+        super().setUp()
+        self.now = int(time.time())
+        seed_bericht.seed(settings.DATA_DIR, 3, now=self.now, step=STEP)
+        self.hist = self.make()
+
+    def parse(self, text, sep):
+        delimiter, decimal = egress.REPORT_SEPARATORS[sep]
+        rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+        self.assertEqual(rows[0], list(egress.REPORT_CSV_COLUMNS))
+        self.assertTrue(all(len(r) == 7 for r in rows))
+        for row in rows[1:]:
+            datetime.datetime.strptime(row[0], "%Y-%m-%dT%H:%M:%SZ")
+            for cell in row[1:4] + row[5:]:
+                if cell:
+                    float(cell.replace(decimal, ".") if decimal == "," else cell)
+        return rows
+
+    def test_both_separators(self):
+        rows = report.csv_rows(self.hist, self.now - 2 * 86400, self.now, 3600, kind_of)
+        self.assertGreaterEqual(len(rows), 47)
+        comma = egress.report_csv(rows, "comma")
+        semi = egress.report_csv(rows, "semicolon")
+        a, b = self.parse(comma, "comma"), self.parse(semi, "semicolon")
+        self.assertEqual(len(a), len(b))
+        self.assertIn(".", a[5][2])
+        self.assertIn(",", b[5][2])
+        self.assertNotIn(".", "".join(b[5][1:]))
+        self.assertEqual(float(a[5][1]), float(b[5][1].replace(",", ".")))
+        self.assertEqual({r[4] for r in a[1:]} - set(egress.REPORT_SOURCE_KINDS), set())
+        self.assertIn("GPS", {r[4] for r in a[1:]})
+        for text in (comma, semi):
+            self.assertEqual(egress.check_no_leaks(text), [])
+            self.assertEqual(egress.backstop({"verlauf.csv": text.encode()}), [])
+            for word in ("lat", "lon", "hdop", "used", "seen", "satell", "client", "192.0.2", "203.0.113"):
+                self.assertNotIn(word, text.lower())
+
+    def test_weighted_mean(self):
+        rows = report.csv_rows(self.hist, self.now - 86400, self.now, 3600, kind_of)
+        row = rows[3]
+        raw = [s for s in seed_bericht.samples(3, self.now, STEP) if row["t"] <= s["t"] < row["t"] + 3600]
+        self.assertAlmostEqual(row["offset_s"], sum(s["offset"] for s in raw) / len(raw), places=12)
+        self.assertIn(row["gps_fix_pct"], (0.0, 100.0))
+
+    def test_steps_and_limits(self):
+        self.assertEqual(report.parse_step(None), 3600)
+        for bad in ("60", "abc", "-300", "3600.5"):
+            with self.subTest(step=bad), self.assertRaises(report.ReportError):
+                report.parse_step(bad)
+        with self.assertRaises(report.ReportError):
+            report.csv_span({"range": str(100 * 86400)})
+        with self.assertRaises(report.ReportError):
+            report.csv_span({"range": "nan"})
+        with self.assertRaises(report.ReportError):
+            report.csv_rows(self.hist, self.now - 40 * 86400, self.now, 300)
+        self.assertLessEqual(len(report.csv_rows(self.hist, self.now - 3 * 86400, self.now, 300)), report.CSV_MAX_ROWS)
+
+    def test_formula_injection(self):
+        for start in ("=", "+", "-", "@", "\t", "\r"):
+            with self.subTest(start=start):
+                self.assertEqual(egress.csv_text_cell(start + "1+1"), "'" + start + "1+1")
+        self.assertEqual(egress.csv_text_cell("GPS"), "GPS")
+        with self.assertRaises(egress.ReportRejected):
+            egress.report_csv([{"t": 0, "source_kind": "=HYPERLINK(1)"}])
+
+    def test_fixed_columns(self):
+        for row in ({"t": 0, "lat": 48.1}, {"t": 0, "satellites": 9}, {"t": 0, "hdop": 0.9},
+                    {"t": 0, "offset_s": "1e-3"}, {"t": 0, "freq_ppm": float("nan")}, {"offset_s": 1.0}):
+            with self.subTest(row=row), self.assertRaises(egress.ReportRejected):
+                egress.report_csv([row])
+        with self.assertRaises(egress.ReportRejected):
+            egress.report_csv([], "tab")
+        self.assertIn("report", egress.PURPOSES)
+
+
+class HttpTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        now = int(time.time())
+        seed_bericht.seed(cls.tmp.name, 9, now=now, step=STEP)
+        cls.patches = [
+            mock.patch.object(settings, "DATA_DIR", cls.tmp.name),
+            mock.patch.object(settings, "SETTINGS_FILE", os.path.join(cls.tmp.name, "settings.json")),
+            mock.patch.object(server, "RUN_DIR", cls.tmp.name),
+            mock.patch.dict(os.environ, {"WEB_USER": "admin", "WEB_PASSWORD": "geheim123"}),
+        ]
+        for patch in cls.patches:
+            patch.start()
+        cls.hist_patch = mock.patch.object(server, "HISTORY",
+                                           history.History(None, os.path.join(cls.tmp.name, "history.json.gz")))
+        cls.hist_patch.start()
+        os.environ.pop("WEB_READONLY", None)
+        report.reset()
+        apikeys._READY["db"] = None
+        apikeys.clear_cache()
+        server.AUTH_CACHE.clear()
+        cls.httpd = JoiningHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.summary_key = apikeys.create("Andere Instanz", "summary")[1]
+        cls.read_key = apikeys.create("Lesen", "read")[1]
+        cls.clock_key = apikeys.create("Uhr", "clock")[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        stop_http_server(cls.httpd)
+        cls.hist_patch.stop()
+        for patch in reversed(cls.patches):
+            patch.stop()
+        store.close_all()
+        apikeys._READY["db"] = None
+        apikeys.clear_cache()
+        server.AUTH_CACHE.clear()
+        report.reset()
+        cls.tmp.cleanup()
+
+    def request(self, path, token=None, basic=False):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        headers = {}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if basic:
+            headers["Authorization"] = "Basic " + base64.b64encode(b"admin:geheim123").decode()
+        conn.request("GET", path, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        head = dict(resp.getheaders())
+        conn.close()
+        return resp.status, raw, head
+
+    def test_csv(self):
+        for sep, delimiter in (("comma", ","), ("semicolon", ";")):
+            with self.subTest(sep=sep):
+                status, raw, head = self.request(f"/api/v1/history?format=csv&step=3600&range=172800&sep={sep}",
+                                                 self.read_key)
+                self.assertEqual(status, 200, raw[:200])
+                self.assertTrue(head["Content-Type"].startswith("text/csv"))
+                self.assertIn("attachment", head["Content-Disposition"])
+                self.assertEqual(head["Cache-Control"], "no-store")
+                rows = list(csv.reader(io.StringIO(raw.decode()), delimiter=delimiter))
+                self.assertEqual(rows[0], list(egress.REPORT_CSV_COLUMNS))
+                self.assertGreaterEqual(len(rows), 48)
+                self.assertTrue(all(len(r) == 7 for r in rows))
+
+    def test_csv_dates_and_errors(self):
+        today = time.strftime("%Y-%m-%d")
+        status, raw, _ = self.request(f"/api/history?format=csv&step=300&von={today}&bis={today}", basic=True)
+        self.assertEqual(status, 200, raw[:200])
+        for query in ("format=csv&step=7", "format=csv&sep=tab", "format=xml", "format=csv&range=99999999",
+                      "format=csv&von=2026-01-01"):
+            with self.subTest(query=query):
+                status, raw, _ = self.request(f"/api/v1/history?{query}", self.read_key)
+                self.assertEqual(status, 400, raw)
+                self.assertEqual(json.loads(raw)["code"], "VALIDATION")
+
+    def test_report(self):
+        status, raw, _ = self.request("/api/v1/report", self.read_key)
+        self.assertEqual(status, 200, raw[:300])
+        data = json.loads(raw)
+        self.assertEqual(data["days"], 7)
+        entry = next(e for e in apiv1.ENDPOINTS if e["path"] == "/report")
+        self.assertLessEqual(set(entry["response_keys"]), set(data))
+        self.assertNotIn("192.168.20.17", raw.decode())
+        status, raw, _ = self.request("/api/report?von=2026-11-10&bis=2026-11-01", basic=True)
+        self.assertEqual(status, 400)
+
+    def test_summary_and_clock_keys_forbidden(self):
+        for key in (self.summary_key, self.clock_key):
+            for path in ("/api/v1/history?format=csv", "/api/v1/report", "/api/report", "/api/history?format=csv"):
+                with self.subTest(path=path):
+                    status, raw, _ = self.request(path, key)
+                    self.assertEqual(status, 403, raw)
+                    self.assertEqual(json.loads(raw)["code"], "FORBIDDEN_SCOPE")
+
+    def test_requires_login(self):
+        status, _raw, _ = self.request("/api/v1/history?format=csv")
+        self.assertEqual(status, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class PageTest(unittest.TestCase):
+    """System → Bericht (pages/report.js) im echten JS-Interpreter mit DOM-Attrappe und deutschem Katalog."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.saved = settings.DATA_DIR
+        settings.DATA_DIR = os.path.join(cls.tmp, "data")
+        report.reset()
+        now = int(local_midnight(time.time()) + 3 * 3600)
+        seed_bericht.seed(settings.DATA_DIR, 9, now=now, step=STEP)
+        hist = history.History(None, os.path.join(settings.DATA_DIR, "history.json.gz"))
+        cls.data = report.build(hist, None, None, now, kind_of, scrub=server.report_titles)
+
+    @classmethod
+    def tearDownClass(cls):
+        store.close_all()
+        settings.DATA_DIR = cls.saved
+        report.reset()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def run_js(self, body):
+        from test_frontend_states import DOM
+        js = ROOT / "app" / "static" / "js"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "dom.mjs").write_text(DOM, encoding="utf-8")
+            script = Path(tmp) / "run.mjs"
+            script.write_text('import { text, withAttr, ctx } from "./dom.mjs";\n'
+                              f'const JS = {json.dumps(js.resolve().as_uri())};\n' + body, encoding="utf-8")
+            result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60,
+                                    env={**os.environ, "TZ": "UTC"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    def test_helpers(self):
+        out = self.run_js("""
+const page = await import(JS + "/pages/report.js");
+console.log(JSON.stringify({
+  week: page.presetRange("week", "2026-12-04"), month: page.presetRange("month", "2026-03-01"),
+  last: page.presetRange("last_month", "2026-03-15"), lastJan: page.presetRange("last_month", "2026-01-10"),
+  query: page.parseQuery("von=2026-11-01&bis=2026-11-30"), bad: page.parseQuery("von=1.11.2026&bis=x"),
+  url: page.reportUrl({ von: "2026-11-01", bis: "2026-11-30" }), plain: page.reportUrl({ von: "", bis: "" }),
+  csv: page.csvHref({ von: "2026-11-01", bis: "2026-11-30" }, 900, "semicolon"),
+  csvComma: page.csvHref({ von: "", bis: "" }, 3600, "comma"),
+  widths: [page.chartWidth(390), page.chartWidth(1440), page.chartWidth(undefined)],
+  ys: [page.logY(1), page.logY(1e-7), page.logY(1e-9), page.logY(-1e-3)],
+}));
+""")
+        self.assertEqual(out["week"], {"von": "2026-11-27", "bis": "2026-12-03"})
+        self.assertEqual(out["month"], {"von": "2026-01-30", "bis": "2026-02-28"})
+        self.assertEqual(out["last"], {"von": "2026-02-01", "bis": "2026-02-28"})
+        self.assertEqual(out["lastJan"], {"von": "2025-12-01", "bis": "2025-12-31"})
+        # Dieselben Vorgaben wie der Server
+        now = time.mktime((2026, 12, 4, 12, 0, 0, 0, 0, -1))
+        self.assertEqual(out["week"]["von"], report.preset("week", now)[0].isoformat())
+        self.assertEqual(out["query"], {"von": "2026-11-01", "bis": "2026-11-30"})
+        self.assertEqual(out["bad"], {"von": "", "bis": ""})
+        self.assertEqual(out["url"], "/api/report?von=2026-11-01&bis=2026-11-30")
+        self.assertEqual(out["plain"], "/api/report")
+        self.assertEqual(out["csv"], "/api/v1/history?format=csv&step=900&von=2026-11-01&bis=2026-11-30&sep=semicolon")
+        self.assertEqual(out["csvComma"], "/api/v1/history?format=csv&step=3600")
+        self.assertEqual(out["widths"], [340, 720, 720])
+        top, bottom, clipped, neg = out["ys"]
+        self.assertLess(top, bottom)
+        self.assertEqual(bottom, clipped)
+        self.assertGreater(neg, top)
+
+    def test_render(self):
+        catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
+        out = self.run_js(f"""
+const i18n = await import(JS + "/i18n.js");
+i18n._setCatalogs({{ de: {catalog} }}, "de");
+const page = await import(JS + "/pages/report.js");
+const data = {json.dumps(self.data)};
+const nodes = page.render(ctx({{ data: () => data }}));
+const loading = page.render(ctx());
+const failed = page.render(ctx({{ dataError: () => ({{ status: 400, code: "VALIDATION", message: "bis liegt vor von" }}) }}));
+console.log(JSON.stringify({{ text: text(nodes), loading: text(loading), failed: text(failed),
+  bands: withAttr(nodes, "class", "bericht-band-row").length, charts: withAttr(nodes, "viewBox", "0 0 ").length,
+  csv: withAttr(nodes, "href", "/api/v1/history?format=csv").map((n) => n.attrs.href) }}));
+""")
+        text = out["text"]
+        for word in ("Kennzahlen", "Synchron", "Innerhalb 1 ms", "P99", "Holdover", "Neustarts", "GPS verfügbar",
+                     "Zustand je Tag", "Werte je Tag", "Quellen", "Ereignisse", "CSV herunterladen"):
+            self.assertIn(word, text)
+        self.assertEqual(out["bands"], 7)
+        self.assertEqual(out["charts"], 2)
+        self.assertEqual(out["csv"], [f"/api/v1/history?format=csv&step=3600&von={self.data['from']}&bis={self.data['to']}"])
+        self.assertNotRegex(text, r"\d\.\d+ (?:s|ms)\b")            # deutsches Komma
+        self.assertNotIn("192.168.20.17", text)
+        self.assertIn("Bericht wird berechnet", out["loading"])
+        self.assertIn("bis liegt vor von", out["failed"])

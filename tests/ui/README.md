@@ -227,6 +227,16 @@ etwa +5 ms, Pool-Kopfzeile, Umschalter auf 30 Tage, den Hinweis „… liegt sys
 Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen Schlüssel mit Recht `summary`, `400` für
 `days=8`, keine Konsolenfehler, CSP-Verletzungen oder Überbreite. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## Wochen-/Monatsbericht (bericht.sh)
+
+`tests/ui/bericht.sh [Port]` (Standard 19950) legt mit `seed_bericht.py` 35 Tage erfundenen Verlauf samt Ereignissen
+an (Holdover jeden fünften Tag, GPS ohne Fix jeden siebten, eine Netzquelle nachts aus). `bericht.js` prüft
+`/api/v1/report`, den CSV-Export mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je Zeile), `403` für einen
+Schlüssel mit Recht `summary`, die Seite System → Bericht bei 1440 und 390 px, hell und dunkel (Vorgabe „30 Tage“,
+Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite)
+und den Druck aus dem dunklen Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
+A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht.pdf` (A4) ab.
+
 ## Meldung (meldung.sh)
 
 `tests/ui/meldung.sh [Port]` (Standard 19940) startet einen Testserver mit erfundenem chronyc und Zustandsdatei; seine

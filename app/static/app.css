@@ -1484,3 +1484,65 @@ input.link-output { max-width: none; }
   .timeline-swatch[data-state="good"], .timeline-swatch[data-state="none"] { border: 1px solid var(--ink-muted); }
   :focus-visible { outline-width: 3px; }
 }
+
+/* --- Wochen-/Monatsbericht (1.15, System → Bericht) -------------------------------------------------------- */
+.bericht-controls { display: grid; gap: 10px; }
+.bericht-dates { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.bericht-dates label { display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-muted); }
+.bericht-dates input, .bericht-dates select { min-height: 36px; max-width: 100%; }
+.bericht-csv { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.bericht-csv h3 { font-size: 14px; margin-bottom: 6px; display: flex; align-items: center; gap: 4px; }
+.bericht { display: grid; gap: 16px; margin-top: 16px; }
+.bericht-head { padding: 2px 2px 0; }
+.bericht-kind { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-muted); }
+.bericht-title { font-size: 20px; margin: 2px 0 4px; }
+.bericht-meta { margin: 0; font-size: 13px; color: var(--ink-2); }
+.bericht-stats { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+@media (max-width: 640px) { .bericht-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bericht-chart-wrap { width: 100%; }
+.bericht-chart { display: block; width: 100%; height: auto; max-height: 260px; }
+.bericht-grid { stroke: var(--grid); stroke-width: 1; }
+.bericht-limit { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 4 3; }
+.bericht-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+.bericht-axis-text { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.bericht-bar { fill: var(--good); }
+.bericht-bar[data-tone="warn"] { fill: var(--warn); }
+.bericht-bar[data-tone="crit"] { fill: var(--crit); }
+.bericht-band { display: grid; gap: 3px; }
+.bericht-band-row, .bericht-band-hours { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
+.bericht-band-day { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bericht-band-track { position: relative; height: 12px; border-radius: 3px; overflow: hidden;
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 3px, var(--surface-3) 3px 6px); }
+.bericht-band-track .timeline-seg[data-state="crit"] { background-size: 6px 6px; }
+.bericht-band-track .timeline-seg[data-state="holdover"] { background-size: 5px 5px; }
+.bericht-band-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-muted); }
+.bericht-table td, .bericht-table th { padding: 5px 8px; }
+.bericht-nowrap { white-space: nowrap; width: 1%; }
+.bericht-event-kind { display: block; font-size: 12px; color: var(--ink-muted); }
+.bericht-events tr[data-level="warn"] td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.bericht-events tr[data-level="crit"] td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
+.bericht-list { margin: 0; padding-left: 20px; font-size: 13.5px; }
+
+/* Druck: immer hell (auch im dunklen Thema), A4, Diagramme mit der Seitenbreite, Farben und Muster mitdrucken. */
+@page { size: A4; margin: 12mm; }
+@media print {
+  :root[data-theme="dark"], :root[data-theme="light"] {
+    --bg: #ffffff; --surface: #ffffff; --surface-2: #f6f8fa; --surface-3: #eef2f6; --border: #c9d1db; --border-soft: #dde3ea;
+    --ink: #111820; --ink-2: #43515f; --ink-muted: #5f6c7b; --accent: #0969da; --accent-soft: #0969da17;
+    --good: #1a7f37; --good-soft: #1a7f3717; --warn: #9a6700; --warn-soft: #9a670017; --crit: #cf222e; --crit-soft: #cf222e14;
+    --info: #0969da; --info-soft: #0969da12; --grid: #0f172a1f; --chart-gap: #0f172a0b; --shadow: none; --code-bg: #f6f8fa;
+    --good-ink: #116329; --warn-ink: #7d5400; --crit-ink: #b31d28; --info-ink: #0757b8; --on-status: #ffffff; --pattern-ink: #ffffffc4;
+    color-scheme: light;
+  }
+  .page-help { display: none !important; }
+  .bericht { margin-top: 0; gap: 10px; font-size: 12px; }
+  .bericht, .bericht * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bericht .card { padding: 10px 12px; }
+  .bericht-section { break-inside: avoid; }
+  .bericht-break { break-inside: auto; }
+  .bericht-table tr { break-inside: avoid; }
+  .bericht .table-scroll { overflow: visible; }
+  .bericht-chart { max-height: none; }
+  .bericht-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .bericht-stats .stat { padding: 6px 8px; }
+}

@@ -119,12 +119,51 @@ export const HELP_BETRIEB = {
       + "Weiterleitungen werden nicht befolgt, jede Abfrage hat 5 s Frist; nach dem Speichern fragt die Instanz "
       + "höchstens alle 10 s sofort ab, sonst im normalen Takt.",
   },
+  report: {
+    title: "Wochen- und Monatsbericht",
+    text: "Unter **System → Bericht** fasst ntp-gui einen Zeitraum von 1 bis 31 ganzen Tagen zusammen – zum Ablegen, "
+      + "für einen Nachweis oder einfach zum Nachsehen. Die Knöpfe **Woche** (letzte 7 Tage), **30 Tage** und "
+      + "**Vormonat** setzen den Zeitraum, mit **von** und **bis** wählst du ihn selbst; die Adresse "
+      + "(`#/system/bericht?von=…&bis=…`) kannst du als Lesezeichen speichern. Tage gelten in der Zeitzone des Servers, "
+      + "der laufende Tag zählt bis jetzt. **Drucken** öffnet den Druckdialog des Browsers: Der Bericht kommt immer hell, "
+      + "auf A4, ohne Navigation und Knöpfe – „Als PDF speichern“ ergibt eine Datei. Gerechnet wird aus der "
+      + "5-Minuten-Verdichtung des Verlaufs, also nur für Tage, die der Verlauf noch hat (Standard 30 Tage, "
+      + "`HISTORY_DAYS`). Der Bericht wird nur angezeigt, nichts wird verschickt; mit der API: `GET /api/v1/report`.",
+  },
+  report_figures: {
+    title: "Kennzahlen im Bericht",
+    text: "**Synchron**: Anteil der Messpunkte, in denen chrony einer Quelle folgte und die Abweichung unter 50 ms lag – "
+      + "dieselbe Regel wie der Tagesbericht der Zeitleiste. **Innerhalb 1 ms / 10 ms**: Anteil der Messpunkte mit "
+      + "|Offset| darunter. **Größte Abweichung** ist der größte gemessene |Offset|; **P99** ist die Obergrenze der "
+      + "1-2-5-Stufe (… 100 µs, 200 µs, 500 µs, 1 ms …), in der das 99. Perzentil liegt – also „99 % lagen darunter“. "
+      + "**Holdover**: Zeit ohne ausgewählte Quelle, dazu die längsten Abschnitte. **Neustarts** zählt Starts und "
+      + "Updates aus dem Ereignisprotokoll. **GPS verfügbar**: Anteil der Messpunkte mit Fix. **Clients**: nur die "
+      + "Anzahl (höchste und mittlere), nie Adressen. **Quellen** stehen nur mit ihrer Art da (GPS, PPS, NTP 1 …); "
+      + "bekannte öffentliche Zeitdienste mit Namen – eigene Adressen und Hostnamen nie. Ein **Ausfall** ist eine "
+      + "zusammenhängende Zeit ohne Messung der Quelle. Das **Zustandsband** zeigt je Tag 5-Minuten-Fenster wie die "
+      + "Zeitleiste „Heute“. Ereignistitel laufen durch den Datenschutzfilter (Adressen als Pseudonym). Stammt ein Teil "
+      + "des Verlaufs aus einer älteren Version ohne Berichtszählung, sind Anteile und P99 dort aus 5-Minuten-Mitteln geschätzt; der "
+      + "Bericht sagt das dann.",
+  },
+  report_csv: {
+    title: "Verlauf als CSV",
+    text: "Der Knopf **CSV herunterladen** im Bericht liefert den Verlauf des gewählten Zeitraums als Tabelle, "
+      + "verdichtet auf 5 min, 15 min, 1 h, 6 h oder 1 Tag. Spalten: `t` (Zeit in UTC, ISO 8601), `offset_s`, "
+      + "`freq_ppm`, `error_bound_s` (halber Root-Delay plus Root-Dispersion), `source_kind` (Art der gewählten "
+      + "Quelle: GPS, PPS, PTP, NTP, DCF77, REFCLOCK oder HOLDOVER), `gps_fix_pct` und `ptp_offset_ns`. Keine "
+      + "Position, keine Satellitenzahl, kein HDOP, keine Quellennamen, keine Client-Adressen. **Trennzeichen**: "
+      + "Standard ist Komma mit Dezimalpunkt (international, für Skripte); **Semikolon** liefert Semikolon mit "
+      + "Dezimalkomma – so öffnen ein deutsches Excel oder LibreOffice die Datei direkt richtig. Kleine Werte stehen in "
+      + "Exponentenschreibweise (`1.234560e-06`), das lesen alle Tabellenkalkulationen als Zahl. Höchstens 92 Tage "
+      + "und 10 000 Zeilen – für längere Zeiträume eine gröbere Stufe wählen. Per API: "
+      + "`GET /api/v1/history?format=csv&step=3600&von=…&bis=…&sep=semicolon` (Recht „read“).",
+  },
 };
 
 export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
   keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_tile", "instances_offset",
-    "instances_key", "instances_net", "readyz", "metrics_ops"],
+    "instances_key", "instances_net", "report", "report_figures", "report_csv", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

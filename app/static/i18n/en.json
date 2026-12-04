@@ -51,7 +51,8 @@
       "sources": "Sources"
     },
     "displays": "Displays",
-    "instances": "Instances"
+    "instances": "Instances",
+    "report": "Report"
   },
   "overview": {
     "band_label": "Overall status",
@@ -663,6 +664,98 @@
       "spark_foot": "History since start, at most 24 h · band = tolerance {tol}",
       "spark_empty": "The history appears from the second measurement · tolerance {tol}",
       "load_failed_title": "Own instances not loaded"
+    },
+    "report": {
+      "title": "Report",
+      "kind": "Operations report",
+      "sub": "A week or a month at a glance – to print, save as PDF or export as CSV for spreadsheets. Computed from the 5-minute rollup of the history; nothing leaves the server.",
+      "presets": "Period",
+      "preset": {
+        "week": "Week",
+        "month": "30 days",
+        "last_month": "Last month"
+      },
+      "from": "from",
+      "to": "to",
+      "show": "Show",
+      "print": "Print / PDF",
+      "loading": "Computing the report …",
+      "load_failed": "Report not loaded",
+      "empty": "There is no history for this period.",
+      "period": "{from} to {to}",
+      "meta": "{days} days · history for {coverage} of the period · created {time}",
+      "estimated": "Part of the history comes from an older version without report counts – shares and P99 are estimated from 5-minute means there.",
+      "figures_title": "Key figures",
+      "fig": {
+        "synced": "Synchronised",
+        "synced_note": "source selected, offset below 50 ms",
+        "within": "Within 1 ms",
+        "within_note": "within 10 ms: {pct}",
+        "max": "Largest offset",
+        "p99_note": "P99 ≤ {value}",
+        "holdover": "Holdover",
+        "restarts": "Restarts",
+        "gps": "GPS available",
+        "gps_note": "share with fix",
+        "gps_off": "GPS not used",
+        "clients": "Clients (max)",
+        "clients_note": "{mean} on average",
+        "holdover_note_one": "{count} period",
+        "holdover_note_other": "{count} periods"
+      },
+      "chart_offset": "Offset per hour",
+      "chart_offset_sub": "Largest |offset| per hour, logarithmic; lines at 1 ms and 10 ms.",
+      "chart_offset_label": "Chart: largest offset per hour, logarithmic axis",
+      "chart_daily": "Synchronised per day",
+      "chart_daily_sub": "Share of samples with a selected source and an offset below 50 ms.",
+      "chart_daily_label": "Chart: share synchronised per day",
+      "no_data": "no data",
+      "band_title": "State per day",
+      "band_sub": "One strip per day, 0 to 24 h in 5-minute windows – colours and patterns as in the “Today” timeline.",
+      "band_day_label": "State on {day}",
+      "daily_title": "Values per day",
+      "col": {
+        "day": "Day",
+        "synced": "synced",
+        "within_1ms": "≤ 1 ms",
+        "max": "max |offset|",
+        "holdover": "Holdover",
+        "gps": "GPS",
+        "coverage": "History",
+        "source": "Source",
+        "available": "available",
+        "outages": "Outages",
+        "longest": "longest",
+        "down": "total",
+        "time": "Time",
+        "event": "Event"
+      },
+      "sources_title": "Sources",
+      "sources_sub": "Only the kind of source (public time services by name) – availability from first appearance, outage = time without a measurement.",
+      "sources_empty": "No sources in the history.",
+      "holdover_title": "Holdover periods",
+      "holdover_none": "No holdover in this period.",
+      "holdover_more": "The {shown} longest of {total} periods.",
+      "events_title": "Events",
+      "events_none": "No events in this period.",
+      "events_more": "The newest {shown} of {total} events.",
+      "title_filtered": "(title withheld by the privacy filter)",
+      "csv_title": "History as CSV",
+      "csv_step": "Resolution",
+      "csv_sep": "Separator",
+      "csv_download": "Download CSV",
+      "csv_note": "Columns: time (UTC), offset, frequency, error bound, kind of selected source, GPS fix, PTP offset – no position, no satellites, no names or addresses.",
+      "step": {
+        "300": "5 minutes",
+        "900": "15 minutes",
+        "3600": "1 hour",
+        "21600": "6 hours",
+        "86400": "1 day"
+      },
+      "sep": {
+        "comma": "Comma, decimal point",
+        "semicolon": "Semicolon, decimal comma (German Excel/LibreOffice)"
+      }
     }
   },
   "setup": {

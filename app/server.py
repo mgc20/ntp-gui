@@ -88,6 +88,7 @@ import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
 import providers
 import ptp
+import report
 import settings
 import sourcereport
 import confgen
@@ -1281,6 +1282,19 @@ KNOWN_REFIDS = {"GPS": "GPS", "PPS": "GPS + PPS", "NMEA": "GPS", "GNSS": "GNSS",
 # chrony vergibt ohne „refid“ den Treibernamen plus Nummer (PHC0, PHC1 …) – so schreibt confgen den PHC-Refclock.
 _DRIVER_REFID = re.compile(r"^(PHC|SHM|PPS|SOCK)(\d+)$")
 _DRIVER_KIND = {"PHC": "PTP", "SHM": "GPS", "PPS": "GPS + PPS", "SOCK": "GPS"}
+
+
+def report_titles(titles: list) -> list:
+    """Ereignistitel für den Wochen-/Monatsbericht (1.15) durch den Datenschutzfilter (Zweck „report“, eigene Namen
+    wie beim Diagnosepaket): Adressen als Pseudonym, eigene Host- und Gerätenamen ersetzt. Bleibt nach dem Filter
+    noch ein Fund, fällt der Titel weg (None) – Zeit, Art und Stufe bleiben."""
+    cfg = settings.values()
+    sanitizer = egress.Sanitizer("report", diagnostics._known_names(cfg), diagnostics._known_values(cfg))
+    out = []
+    for title in titles:
+        clean = sanitizer.text(str(title or ""))
+        out.append(None if egress.check_no_leaks(clean) else clean)
+    return out
 
 
 def source_kind(ref: str, cfg: dict | None = None) -> str:
@@ -2668,6 +2682,30 @@ class Handler(BaseHTTPRequestHandler):
         headers.update(extra or {})
         self._send(status, body, "application/json; charset=utf-8", headers)
 
+    def _send_history_csv(self, query: dict) -> None:
+        """1.15: Verlauf als CSV (report.csv_rows → egress.report_csv, Zweck „report“, feste Spaltenliste)."""
+        sep = query.get("sep") or "comma"
+        if sep not in egress.REPORT_SEPARATORS:
+            self._error(HTTPStatus.BAD_REQUEST, "sep muss comma oder semicolon sein")
+            return
+        try:
+            step = report.parse_step(query.get("step"))
+            span = report.csv_span(query)
+            cfg = settings.values()
+            rows = report.csv_rows(HISTORY, span["start"], span["end"], step, kind_of=lambda name: source_kind(name, cfg))
+            text = egress.report_csv(rows, sep)
+        except report.ReportError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        except egress.ReportRejected as exc:
+            print(f"[web] CSV-Export zurückgehalten: {exc} ({', '.join(sorted({f.get('kind', '?') for f in exc.findings}))})",
+                  flush=True)
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Der Datenschutzfilter hat den CSV-Export zurückgehalten")
+            return
+        name = report.csv_filename(span["start"], span["end"], step)
+        self._send(HTTPStatus.OK, text.encode("utf-8"), "text/csv; charset=utf-8",
+                   {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
     def _error(self, status: HTTPStatus, message: str, code: str | None = None, **extra) -> None:
         """JSON-Fehlerantwort mit Klartext und Code (ohne code: Standard zum Status, apiv1.error_code)."""
         self._send_json({"error": message, "code": apiv1.error_code(status, code), **extra}, status)
@@ -3102,6 +3140,18 @@ class Handler(BaseHTTPRequestHandler):
                 status["insights"] = [{k: v for k, v in item.items() if k != "fixes"}
                                       if isinstance(item, dict) else item for item in status["insights"]]
             self._send_json(status)
+        elif path == "/api/history" and query.get("format") == "csv":
+            self._send_history_csv(query)
+        elif path == "/api/history" and query.get("format") not in (None, "", "json"):
+            self._error(HTTPStatus.BAD_REQUEST, "format muss json oder csv sein")
+        elif path == "/api/report":
+            # 1.15: Wochen-/Monatsbericht aus der 5-Minuten-Verdichtung (report.py), 5 min zwischengespeichert.
+            try:
+                cfg = settings.values()
+                self._send_json(report.cached(HISTORY, query.get("von"), query.get("bis"),
+                                              kind_of=lambda name: source_kind(name, cfg), scrub=report_titles))
+            except report.ReportError as exc:
+                self._error(HTTPStatus.BAD_REQUEST, str(exc))
         elif path == "/api/history":
             seconds = env_like(query.get("range"), 3600.0)
             points = int(env_like(query.get("points"), 600))
@@ -3677,6 +3727,7 @@ class Handler(BaseHTTPRequestHandler):
             self._settings_event("Einstellungen wiederhergestellt", result, ident)
             onboarding.restored()  # Sicherung auf frischer Installation: „Einrichtung prüfen“ statt Assistent
             sourcereport.reset()   # Quellen-Zeugnis aus dem eingespielten Verlauf neu rechnen
+            report.reset()         # Wochen-/Monatsbericht ebenso
             self._send_json(self._after_change(result))
         elif path == "/api/restore/cancel":
             token = data.get("token")
