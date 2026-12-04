@@ -77,6 +77,7 @@ import events
 import gps
 import hardware
 import heartbeat
+import mqtt
 import history as historymod
 import insights
 import instance
@@ -291,9 +292,10 @@ apiv1.endpoint("GET", "/clients/pass", "/api/clients/pass", "read",
 apiv1.endpoint("GET", "/notify", "/api/notify", "admin",
                "Benachrichtigungen: Kanäle mit Filtern und Zustellstand. Tokens nur als „gesetzt“ "
                "(secret_set), nie im Klartext; Adressen mit Pfad/Abfrage nur gekürzt (url_hidden). heartbeat: "
-               "Zustand des Zeitwächter-Pings (Adresse nur gekürzt).", ["channels", "types", "levels", "kinds",
+               "Zustand des Zeitwächter-Pings (Adresse nur gekürzt). mqtt: Zustand der MQTT-Anbindung (Broker ohne "
+               "Zugangsdaten, Passwort nur password_set).", ["channels", "types", "levels", "kinds",
                                                                        "defaults", "limits", "dashboard_url",
-                                                                       "running", "heartbeat"])
+                                                                       "running", "heartbeat", "mqtt"])
 apiv1.endpoint("GET", "/notify/status", "/api/notify/status", "read",
                "Zustellstand je Benachrichtigungskanal (Kennung, Art, zuletzt gesendet, letzter Fehler) – "
                "ohne Namen, Adressen und Tokens.", ["channels", "running"])
@@ -312,6 +314,11 @@ apiv1.endpoint("POST", "/notify/heartbeat/test", "/api/notify/heartbeat/test", "
                "2 min Haltezeit), höchstens alle 10 s. ok nur, wenn etwas angekommen ist; note, wenn bei "
                "„nur Lebenszeichen“ nichts gesendet wurde; 409, solange gerade ein Ping läuft. Body: {}.",
                ["ok", "error", "note", "heartbeat"])
+apiv1.endpoint("POST", "/mqtt/test", "/api/mqtt/test", "admin",
+               "MQTT: Verbindung zum eingetragenen Broker testen (CONNECT, CONNACK, DISCONNECT – sendet nichts, "
+               "ohne Last Will), höchstens alle 10 s. error ist ein fester Code (config, dns, blocked, connect, "
+               "timeout, tls, tls_cert, ca, auth, refused, protocol, too_large, closed). Body: {}.",
+               ["ok", "error", "message", "mqtt"])
 apiv1.endpoint("GET", "/peers", "/api/peers", "read",
                "Eigene Instanzen im Verbund (opt-in): eingetragene andere eigene ntp-gui-Instanzen mit Name, "
                "Dashboard-Adresse und zuletzt abgefragtem Kurzzustand (GET /api/v1/summary der Gegenstelle, "
@@ -1167,6 +1174,7 @@ def build_status() -> dict:
     status["notify"] = _notify_summary()
     status["restarts"] = restartctl.status()   # 1.12: automatische Neustarts (Zahl, Grenze, wartend)
     status["heartbeat"] = _heartbeat_status()
+    status["mqtt"] = _mqtt_status()
     status["insights"] = combine_insights(insights.build(status, cfg),
                                           insights.exposure_insights(cfg, clients, clientmon.default_gateway(),
                                                                      devices.network_mode()),
@@ -1230,6 +1238,14 @@ def _heartbeat_status(full: bool = False) -> dict:
         return heartbeat.status(full)
     except Exception:
         return {"enabled": False}
+
+
+def _mqtt_status(full: bool = False) -> dict:
+    """MQTT-Anbindung (wirft nie). Ohne full weder Broker noch Hinweis auf Zugangsdaten."""
+    try:
+        return mqtt.status(full)
+    except Exception:
+        return {"enabled": False, "connected": False}
 
 
 def heartbeat_state() -> str:
@@ -3380,6 +3396,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/notify":
             payload = notify.api_config()
             payload["heartbeat"] = _heartbeat_status(full=True)
+            payload["mqtt"] = _mqtt_status(full=True)
             self._send_json(payload)
         elif path == "/api/notify/status":
             self._send_json(notify.api_status())
@@ -3591,6 +3608,10 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(changed, (list, dict, set, tuple)) and "trusted_proxies" in changed:
             # Neue Proxy-Liste gilt sofort – alte HTTPS-Hinweise beruhten auf der alten.
             webtransport.WATCH.reset()
+        try:
+            mqtt.start(summary_payload, VERSION)   # MQTT folgt seinen Einstellungen ohne Neustart (Thread nur, wenn an)
+        except Exception:
+            pass
         reloaded = trigger_reload() if result.get("restart") else False
         result["reload_triggered"] = reloaded
         if result.get("restart") and not reloaded:
@@ -3852,6 +3873,13 @@ class Handler(BaseHTTPRequestHandler):
             note = "Zustand kritisch – nichts gesendet (Art: nur Lebenszeichen)" \
                 if result.get("error") is None and result.get("last_sent") is None else None
             self._send_json({"ok": delivered, "error": result.get("error"), "note": note, "heartbeat": result})
+        elif path == "/api/mqtt/test":
+            try:
+                result = mqtt.test()
+            except mqtt.TestRateLimited as exc:
+                self._error(HTTPStatus.TOO_MANY_REQUESTS, str(exc))
+                return
+            self._send_json(dict(result, mqtt=_mqtt_status(full=True)))
         elif path == "/api/v1/clock/signal":
             self._clock_signal(data, ident)
         elif path == "/api/apikeys":
@@ -4166,6 +4194,7 @@ def main() -> None:
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
     peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
+    mqtt.start(summary_payload, VERSION)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
     # Folgt clientmon_enable/ntp_port ohne Neustart.
     threading.Thread(target=clientmon.watch, args=(settings.values,), daemon=True, name="clientmon-watch").start()
@@ -4185,6 +4214,7 @@ def main() -> None:
         if _CLIENT_ALARMS["loaded"]:
             _client_alarms_persist(restamp=True)
         heartbeat.flush()
+        mqtt.stop(2.0)  # „offline“ an den Broker, sauber trennen
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, save_and_exit)

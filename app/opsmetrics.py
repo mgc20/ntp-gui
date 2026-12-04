@@ -281,6 +281,22 @@ def heartbeat_rows(status: dict | None) -> list[Row]:
     return rows
 
 
+def mqtt_rows(status: dict | None) -> list[Row]:
+    """MQTT an den eigenen Broker (1.15): eingeschaltet und verbunden – ohne Labels, nie Broker oder Thema."""
+    if not isinstance(status, dict):
+        return []
+    on = bool(status.get("enabled"))
+    rows: list[Row] = [("ntpgui_mqtt_enabled", 1 if on else 0,
+                        "1 when sending to an own MQTT broker is switched on", "gauge", ""),
+                       ("ntpgui_mqtt_connected", 1 if on and status.get("connected") else 0,
+                        "1 while connected to the own MQTT broker", "gauge", "")]
+    last = _num(status.get("last_publish"))
+    if on and last is not None:
+        rows.append(("ntpgui_mqtt_last_publish_timestamp_seconds", round(last),
+                     "Unix time of the last message the MQTT broker acknowledged", "gauge", ""))
+    return rows
+
+
 def federation_rows(entries: list[dict] | None) -> list[Row]:
     """Eigene Instanzen im Verbund (1.14): je Gegenstelle erreichbar ja/nein und die Abweichung zu mir.
     Label nur das Pseudonym (p1 … p16) – nie Name, Adresse oder IP der Gegenstelle."""
@@ -324,6 +340,7 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
     import events
     import heartbeat
     import holdover
+    import mqtt
     import notify
     import peers
 
@@ -357,6 +374,7 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
         _part(rows, lambda: autocal_rows(autocal.metrics_state(cfg), tuple(autocal.MODE_LABELS),
                                          autocal.PHASE_KEYS, cfg.get("gps_offset")))
     _part(rows, lambda: heartbeat_rows(heartbeat.status()))
+    _part(rows, lambda: mqtt_rows(mqtt.status()))
     _part(rows, lambda: federation_rows(peers.metrics_info()))
     if cfg.get("ptp_enable") and state_watch is not None:
         _part(rows, lambda: ptp_rows(state_watch.ptp_metrics()))

@@ -250,7 +250,14 @@
       "scope_summary": "nur Kurzzustand (eigene Instanzen)",
       "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts."
     },
-    "save_failed": "Einstellungen nicht gespeichert"
+    "save_failed": "Einstellungen nicht gespeichert",
+    "secret": {
+      "set": "gesetzt",
+      "remove": "entfernen",
+      "keep": "gesetzt – leer lassen behält es",
+      "empty": "nicht gesetzt",
+      "removing": "wird beim Speichern entfernt"
+    }
   },
   "help": {
     "german_only": "Die Erklärungen auf dieser Seite gibt es vorerst nur auf Deutsch. Übersetzungen sind willkommen – siehe CONTRIBUTING.md.",
@@ -579,6 +586,59 @@
       "where": "Einstellen unter System → Einstellungen → Dashboard & Zugang („Zeitwächter-Ping“).",
       "settings_link": "Zu den Einstellungen →",
       "notify_link": "Zustand und „Jetzt senden“ unter Benachrichtigungen →"
+    },
+    "mqtt": {
+      "title": "MQTT an eigenen Broker",
+      "sub": "Schickt den Kurzzustand an deinen eigenen MQTT-Broker (Mosquitto, Home Assistant, Node-RED) – nur senden, ntp-gui nimmt keine Befehle an.",
+      "off": "Aus – ohne Einschalten gibt es weder Verbindung noch DNS-Abfrage.",
+      "never": "noch nichts",
+      "on": "an",
+      "off_short": "aus",
+      "interval": "alle {seconds} s",
+      "row": {
+        "connection": "Verbindung",
+        "broker": "Broker",
+        "topics": "Themen",
+        "last": "Zuletzt gesendet",
+        "extras": "Ereignisse · Discovery",
+        "access": "Anmeldung",
+        "retry": "Nächster Versuch"
+      },
+      "state": {
+        "connected": "verbunden",
+        "connecting": "noch nicht verbunden",
+        "error": "getrennt"
+      },
+      "access": {
+        "none": "ohne Anmeldung",
+        "user": "Benutzer gesetzt",
+        "password": "Benutzer und Passwort gesetzt"
+      },
+      "error": "Letzter Fehler ({count}× in Folge): {error} ({code})",
+      "withheld": "Vom Datenschutzfilter zurückgehalten: {count}",
+      "codes": {
+        "config": "Einstellung unvollständig oder ungültig",
+        "dns": "Name des Brokers lässt sich nicht auflösen",
+        "blocked": "Ziel nicht erlaubt (OUTBOUND_TARGETS, mqtt:// nur im eigenen Netz)",
+        "connect": "Broker nicht erreichbar",
+        "timeout": "Zeitüberschreitung",
+        "tls": "TLS-Verbindung gescheitert",
+        "tls_cert": "Zertifikat des Brokers nicht vertrauenswürdig",
+        "ca": "CA-Datei fehlt oder ist ungültig",
+        "auth": "Broker lehnt Benutzer oder Passwort ab",
+        "refused": "Broker lehnt die Verbindung ab",
+        "protocol": "Broker antwortet nicht nach MQTT 3.1.1",
+        "too_large": "Broker schickt ein zu großes Paket",
+        "closed": "Broker hat die Verbindung beendet",
+        "leak": "Filter hat eine Nachricht zurückgehalten"
+      },
+      "test": "Verbindung testen",
+      "test_ok": "Verbindung und Anmeldung erfolgreich",
+      "test_failed": "Test gescheitert: {error}",
+      "privacy": "Datenschutz: Hinaus gehen nur die Felder des Kurzzustands (Urteil, Stratum, Abweichung, Art der Referenz …) – keine Position, keine Adressen, keine Namen von Quellen oder Geräten.",
+      "where": "Einstellen unter System → Einstellungen → Dashboard & Zugang („MQTT an eigenen Broker“).",
+      "settings_link": "Zu den Einstellungen →",
+      "notify_link": "Zustand und „Verbindung testen“ unter Benachrichtigungen →"
     },
     "clockquality": {
       "holdover_cause": {

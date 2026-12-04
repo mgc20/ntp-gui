@@ -106,7 +106,7 @@ endpoint("GET", "/status", "/api/status", "read",
          "dieselben Daten wie die Übersicht im Dashboard.",
          ["system", "tracking", "sources", "activity", "serverstats", "clients", "client_count",
           "ptp", "gps", "gps_summary", "nts_server", "services", "chrony_running", "chrony_error", "update",
-          "heartbeat", "config", "ui", "insights"])
+          "heartbeat", "mqtt", "config", "ui", "insights"])
 endpoint("GET", "/history", "/api/history", "read",
          "Verlauf der Messwerte für Diagramme, auf höchstens „points“ Punkte verdichtet.",
          ["samples", "interval"],

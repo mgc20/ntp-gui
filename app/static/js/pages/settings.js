@@ -3,7 +3,7 @@ import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, 
 import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
 import { route } from "../routes.js";
-import { heartbeatRows, heartbeatError } from "./notify.js";
+import { heartbeatRows, heartbeatError, mqttRows, mqttError } from "./notify.js";
 import { enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "../tabstate.js";
 
 export const live = false; // nicht bei jedem Refresh neu aufbauen – Eingaben bleiben stehen
@@ -48,6 +48,9 @@ export const FIELD_HELP = {
   temp_sensor: "temp_sensor", clock_public: "clock_public", update_check: "update_check", backup_nightly: "backup_nightly",
   metrics_group_names: "metrics_privacy", ready_max_error_ms: "readyz",
   heartbeat_url: "heartbeat", heartbeat_interval: "heartbeat_mode", heartbeat_mode: "heartbeat_mode",
+  mqtt_enable: "mqtt", mqtt_url: "mqtt_security", mqtt_user: "mqtt_security", mqtt_password: "mqtt_security",
+  mqtt_ca_file: "mqtt_security", mqtt_prefix: "mqtt_topics", mqtt_interval: "mqtt_topics", mqtt_events: "mqtt_topics",
+  mqtt_discovery: "mqtt_topics",
   trusted_proxies: "trusted_proxies", web_allowed_hosts: "allowed_hosts",
   dns_mode: "dns_modes", dns_servers: "dns_upstreams", dns_dot: "dns_modes", dns_doh: "dns_modes",
   dns_pin: "dns_pin", dns_fallback: "dns_fallback",
@@ -299,6 +302,16 @@ function heartbeatStatus(hb) {
     kv(heartbeatRows(hb)),
     heartbeatError(hb),
     el("p", { class: "field-help" }, el("a", { href: "#/system/benachrichtigungen", text: t("pages.heartbeat.notify_link") })));
+}
+
+// MQTT: Zustand aus /api/status (ohne Broker und Zugangsdaten); steht direkt unter dem Schalter mqtt_enable.
+function mqttStatus(m) {
+  if (!m || !m.enabled) return null;
+  return el("div", { class: "heartbeat-status" },
+    el("h3", { class: "mini-head" }, `${t("pages.mqtt.title")} `, infoButton("mqtt_status", t("pages.mqtt.title"))),
+    kv(mqttRows(m)),
+    mqttError(m),
+    el("p", { class: "field-help" }, el("a", { href: "#/system/benachrichtigungen", text: t("pages.mqtt.notify_link") })));
 }
 
 function dnsStatus(ctx, dns) {
@@ -718,9 +731,12 @@ export function render(ctx) {
   const tab = tabFromQuery(query);
   const current = (key) => (key in st.draft ? st.draft[key] : byKey[key]?.value);
   // Entwürfe für Felder, die der Server nicht (mehr) kennt, zählen nicht.
-  const draftDiffers = (key) => key in st.draft && key in byKey && !same(st.draft[key], byKey[key].value);
+  // Geheimnisse (Typ „secret“): Der Server schickt nie den Wert – ein leeres Feld heißt „behalten“, entfernen geht
+  // über „auf den Standard“.
+  const draftDiffers = (key) => key in st.draft && key in byKey && (byKey[key].type === "secret"
+    ? st.draft[key] !== "" || Boolean(st.defaults[key]) : !same(st.draft[key], byKey[key].value));
   const changedKeys = () => Object.keys(st.draft).filter(draftDiffers);
-  const differsFromDefault = (field) => !same(current(field.key), field.default);
+  const differsFromDefault = (field) => field.type !== "secret" && !same(current(field.key), field.default);
   const isChanged = (field) => differsFromDefault(field) || draftDiffers(field.key);
 
   // 1.5.3: Läuft ein Holdover-Test, bricht jeder Neustart von chronyd ihn ab – vorher nachfragen.
@@ -878,6 +894,13 @@ export function render(ctx) {
     st.refocus = { key: field.key };
     ctx.rerender();
   }
+  function removeSecret(field) {
+    st.draft[field.key] = "";
+    st.defaults[field.key] = true;
+    delete st.fieldErrors[field.key];
+    st.refocus = { key: field.key };
+    ctx.rerender();
+  }
   function undoReset(field) {
     delete st.draft[field.key];
     delete st.defaults[field.key];
@@ -893,6 +916,14 @@ export function render(ctx) {
       nodes.push(badge(t("settings.badge.to_default"), "info"));
       nodes.push(el("button", { type: "button", class: "link", text: t("settings.badge.undo"), onclick: () => undoReset(field) }));
       return nodes;
+    }
+    if (field.type === "secret" && field.secret_set) {
+      nodes.push(badge(t("settings.secret.set"), "info"));
+      if (!readonly) {
+        nodes.push(el("span", { class: "muted", "aria-hidden": "true", text: "·" }));
+        nodes.push(el("button", { type: "button", class: "link", text: t("settings.secret.remove"),
+          "aria-label": `${field.label}: ${t("settings.secret.remove")}`, onclick: () => removeSecret(field) }));
+      }
     }
     if (differsFromDefault(field)) {
       const env = field.source === "env" && field.env && !draftDiffers(key);
@@ -937,6 +968,14 @@ export function render(ctx) {
           placeholder: "ein Netz pro Zeile, z. B. 192.168.0.0/16", value: (value || []).join("\n") });
         area.addEventListener("input", () => setDraft(field.key, area.value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)));
         return area;
+      }
+      case "secret": {
+        const removing = Boolean(st.defaults[field.key]);
+        const input = el("input", { id, type: "password", autocomplete: "new-password", disabled,
+          value: removing ? "" : (typeof st.draft[field.key] === "string" ? st.draft[field.key] : ""),
+          placeholder: removing ? t("settings.secret.removing") : field.secret_set ? t("settings.secret.keep") : t("settings.secret.empty") });
+        input.addEventListener("input", () => setDraft(field.key, input.value));
+        return el("div", { class: "input-wrap" }, input);
       }
       case "sources": return sourcesEditor(field, value || [], disabled);
       default: {
@@ -1036,7 +1075,8 @@ export function render(ctx) {
       envExtra(field),
       hint ? el("p", { class: "field-help" }, rich(hint)) : null,
       error ? el("p", { class: "field-error", role: "alert", text: error }) : null,
-      field.key === "heartbeat_url" && !st.onlyChanged ? heartbeatStatus(ctx.status?.heartbeat) : null);
+      field.key === "heartbeat_url" && !st.onlyChanged ? heartbeatStatus(ctx.status?.heartbeat) : null,
+      field.key === "mqtt_enable" && !st.onlyChanged ? mqttStatus(ctx.status?.mqtt) : null);
   }
 
   function sectionCard(section) {
@@ -1050,7 +1090,7 @@ export function render(ctx) {
     } else {
       // Eingeklappt bleiben nur erweiterte Felder auf ihrem Standard (Geändertes und Fehler stehen immer da).
       basic = sectionFields.filter((f) => !f.advanced || isChanged(f) || st.fieldErrors[f.key] || f.error
-        || (f.env_extra?.values || []).length > 0);
+        || (f.env_extra?.values || []).length > 0 || (f.type === "secret" && f.secret_set));
       advanced = sectionFields.filter((f) => !basic.includes(f));
     }
     const showAdv = Boolean(st.showAdvanced[section.key]) && advanced.length > 0;

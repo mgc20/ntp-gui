@@ -466,9 +466,12 @@ def _collect_settings(cfg: dict, options: dict) -> dict:
                 sources.setdefault(str(entry.get("source")), []).append(key)
     except Exception:
         pass
+    secrets_set = {key: bool(values.get(key)) for key in settings.SECRET_FIELDS if key in values}
     for key in list(values):
         if re.search(r"(?i)pass|hash|secret|token|auth", key):
             values.pop(key)
+    for key, is_set in secrets_set.items():
+        values[key] = "gesetzt" if is_set else ""   # Geheimnisse (MQTT-Passwort): nur, ob sie gesetzt sind
     if isinstance(values.get("dns_doh"), list):
         # Der Pfad einer DoH-Adresse kann eine Konto-Kennung sein (z. B. NextDNS) – nur der Server.
         import dnsfwd

@@ -65,7 +65,12 @@ from typing import Any
 # "report" (Wochen-/Monatsbericht und CSV-Export des Verlaufs, 1.15): Der Bericht zum Drucken filtert seine Texte
 # (Ereignistitel) wie das Diagnosepaket; der CSV-Export hat eine feste Spaltenliste (REPORT_CSV_COLUMNS) – nur Zahlen,
 # die Zeit und die Kategorie der gewählten Quelle aus einer festen Wortliste (report_csv).
-PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation", "report")
+# "mqtt" (MQTT an den eigenen Broker, 1.15): feste Feldlisten je Thema – der Zustand genau mit den Feldern des
+# Kurzzustands (MQTT_STATE_FIELDS = summary.FIELDS), Ereignisse nur Art, Stufe, gefilterter Text und Zeit
+# (MQTT_EVENT_FIELDS), Home-Assistant-Discovery nur feste Schlüssel ohne Adressen (MQTT_DISCOVERY_KEYS). Jede
+# Nachricht läuft durch check_no_leaks und backstop (mqtt_payload).
+PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation", "report",
+            "mqtt")
 
 PUBLIC_IP = "<öffentliche-IP>"
 REMOVED = "<entfernt>"
@@ -2877,6 +2882,123 @@ def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str
     if netguard.blocked_always(netguard.unwrap(ip)) or not netguard.local_address(ip):
         raise FederationRejected("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich oder gesperrt")
     return str(ip), port
+
+
+# --- MQTT an den eigenen Broker (Zweck "mqtt", 1.15) --------------------------------------------------------------
+# ntp-gui schickt an den Broker, den der Admin selbst einträgt – nur senden, nichts abonnieren. Drei Arten von
+# Nachrichten, jede mit fester Feldliste; was nicht darauf steht, wird abgelehnt statt still entfernt.
+MQTT_STATE_FIELDS: tuple = ("schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s",
+                            "reference", "gps_fix", "holdover", "version", "generated", "title")
+MQTT_EVENT_FIELDS: tuple = ("kind", "level", "text", "time")
+MQTT_AVAILABILITY = ("online", "offline")
+MQTT_DISCOVERY_KEYS = frozenset({
+    "name", "unique_id", "object_id", "state_topic", "value_template", "unit_of_measurement", "device_class",
+    "state_class", "icon", "availability_topic", "payload_available", "payload_not_available", "payload_on",
+    "payload_off", "entity_category", "suggested_display_precision", "device"})
+MQTT_DISCOVERY_DEVICE_KEYS = frozenset({"identifiers", "name", "manufacturer", "model", "sw_version"})
+MQTT_MAX_PAYLOAD = 4096
+_MQTT_COARSE = ("offset_s", "error_bound_s")
+_MQTT_ID_RE = re.compile(r"^ntp_gui(?:_[A-Za-z0-9_]{1,48})?_[a-z_]{4,16}$")
+
+
+class MqttRejected(ValueError):
+    """MQTT: die Nachricht entspricht nicht der festen Form (privacy False) oder die Schlussprüfung hat etwas
+    gefunden (privacy True) – dann geht sie nicht hinaus."""
+
+    def __init__(self, message: str, findings: list | None = None, privacy: bool = False) -> None:
+        super().__init__(message)
+        self.findings = findings or []
+        self.privacy = privacy
+
+
+def _mqtt_scalar(value: Any) -> bool:
+    if value is None or isinstance(value, (bool, str)):
+        return True
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def mqtt_payload(obj: Any, fixed: tuple = ()) -> bytes:
+    """Nachricht → kompaktes JSON (UTF-8). Beide Schlussprüfungen laufen auf dem Objekt und auf den fertigen
+    Bytes; ein Fund oder mehr als MQTT_MAX_PAYLOAD Byte → MqttRejected. fixed: Schlüssel, deren Wert der
+    Aufrufer schon in einer festen Form geprüft hat (Kennungen der Discovery) – sie fehlen nur in check_no_leaks,
+    die unabhängige Prüfung der Bytes (backstop) sieht alles."""
+    try:
+        text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError):
+        raise MqttRejected("MQTT: Nachricht lässt sich nicht als JSON schreiben") from None
+    data = text.encode("utf-8")
+    if len(data) > MQTT_MAX_PAYLOAD:
+        raise MqttRejected("MQTT: Nachricht zu groß")
+    probe = {k: v for k, v in obj.items() if k not in fixed} if fixed and isinstance(obj, dict) else obj
+    findings = check_no_leaks(probe) or check_no_leaks(json.dumps(probe, ensure_ascii=False, separators=(",", ":")))
+    if not findings:
+        findings = backstop({"mqtt": data}) or backstop_compact_json({"mqtt": data})
+    if findings:
+        raise MqttRejected("MQTT: Filter hat die Nachricht zurückgehalten", findings, privacy=True)
+    return data
+
+
+def mqtt_state(state: dict) -> bytes:
+    """Zustand für <präfix>/state: nur Felder aus MQTT_STATE_FIELDS, nur einfache Werte. Große Abweichungen
+    (ab 1 s) mit zwei Nachkommastellen – so liest kein Filter zwei Zahlen als Koordinatenpaar."""
+    if not isinstance(state, dict) or not set(state) <= set(MQTT_STATE_FIELDS):
+        raise MqttRejected("MQTT: Zustand mit Feldern außerhalb der festen Liste")
+    out = {}
+    for key in MQTT_STATE_FIELDS:
+        if key not in state:
+            continue
+        value = state[key]
+        if not _mqtt_scalar(value):
+            raise MqttRejected(f"MQTT: Feld {key} ist kein einfacher Wert")
+        if key in _MQTT_COARSE and isinstance(value, float) and abs(value) >= 1:
+            value = round(value, 2)
+        out[key] = value
+    return mqtt_payload(out)
+
+
+def mqtt_event(event: dict, known_names=(), known: dict | None = None) -> bytes:
+    """Ereignis für <präfix>/event: Art, Stufe, Text (Titel nach dem Filter für Benachrichtigungen) und Zeit
+    (ganze Sekunden). Keine Ereignisdaten, keine Geräteadressen oder -namen."""
+    if not isinstance(event, dict):
+        raise MqttRejected("MQTT: Ereignis ungültig")
+    draft = {"title": str(event.get("title") or ""), "level": event.get("level"), "kind": event.get("kind")}
+    try:
+        clean = notify_message(draft, known_names, known)
+    except NotifyLeak as exc:
+        raise MqttRejected("MQTT: Filter hat das Ereignis zurückgehalten", exc.findings, privacy=True) from None
+    when = event.get("t", event.get("time"))
+    when = int(when) if isinstance(when, (int, float)) and not isinstance(when, bool) and math.isfinite(when) \
+        else None
+    out = {"kind": clean.get("kind", "other"), "level": clean.get("level", "info"), "text": clean.get("title", ""),
+           "time": when}
+    return mqtt_payload({key: out[key] for key in MQTT_EVENT_FIELDS})
+
+
+def mqtt_discovery(config: dict) -> bytes:
+    """Home-Assistant-Discovery: nur Schlüssel aus MQTT_DISCOVERY_KEYS (Gerät: MQTT_DISCOVERY_DEVICE_KEYS), nur
+    Text, Zahlen und Wahrheitswerte – keine Adressen, keine Namen außer den festen."""
+    if not isinstance(config, dict) or not set(config) <= MQTT_DISCOVERY_KEYS:
+        raise MqttRejected("MQTT: Discovery mit Feldern außerhalb der festen Liste")
+    device = config.get("device")
+    if device is not None:
+        if not isinstance(device, dict) or not set(device) <= MQTT_DISCOVERY_DEVICE_KEYS:
+            raise MqttRejected("MQTT: Discovery-Gerät mit Feldern außerhalb der festen Liste")
+        for key, value in device.items():
+            values = value if key == "identifiers" and isinstance(value, list) else [value]
+            if not all(isinstance(v, str) for v in values):
+                raise MqttRejected(f"MQTT: Discovery-Gerät, Feld {key} ungültig")
+    for key, value in config.items():
+        if key != "device" and not _mqtt_scalar(value):
+            raise MqttRejected(f"MQTT: Discovery, Feld {key} ungültig")
+    # Kennungen der Sensoren: feste Form „ntp_gui[_<präfix>]_<feld>“ – gebaut aus dem Themenpräfix (A–Z, a–z, 0–9,
+    # _) und dem Namen eines Felds des Kurzzustands, nie aus einer Hardware-Kennung.
+    fixed = tuple(key for key in ("unique_id", "object_id") if key in config)
+    for key in fixed:
+        value = config[key]
+        if not isinstance(value, str) or not _MQTT_ID_RE.match(value) \
+                or not any(value.endswith("_" + field) for field in MQTT_STATE_FIELDS):
+            raise MqttRejected(f"MQTT: Discovery, Feld {key} hat nicht die feste Form")
+    return mqtt_payload(config, fixed)
 
 
 # --- Bericht und CSV-Export (Zweck "report", 1.15) -----------------------------------------------------------

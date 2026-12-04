@@ -169,7 +169,7 @@ _STORED_RE = re.compile(r"^(?:(?:vor-wiederherstellung|nacht)-\d{8}(?:-\d{6})?(?
 # Einstellungen, die Geheimnisse enthalten können – nie sichern: DoH-Pfad, DoT-Name und feste Adressen
 # tragen bei NextDNS die persönliche Konto-Kennung (<id>.dns.nextdns.io). Beim Wiederherstellen bleibt
 # der jetzige Wert stehen; fehlt er, nennt die Vorschau ihn unter „neu eingeben“.
-SECRET_SETTINGS = frozenset(settings.MASKED_FOR_READ) | {"dns_dot", "dns_pin"}
+SECRET_SETTINGS = frozenset(settings.MASKED_FOR_READ) | {"dns_dot", "dns_pin"} | frozenset(settings.SECRET_FIELDS)
 
 # Einstellungen, deren Änderung Zugang, Erreichbarkeit, ausgehende Verbindungen oder die ausgelieferte
 # Zeit betrifft – die Vorschau nennt sie zuerst und einzeln mit altem und neuem Wert (ein präpariertes
@@ -627,7 +627,7 @@ def _source_cols(expr: str) -> set[str]:
 
 
 def settings_part() -> dict:
-    exported = settings.export_values()
+    exported = settings.export_values(secrets=True)
     values = dict(exported.get("values") or {})
     omitted = sorted(k for k in values if k in SECRET_SETTINGS)
     for key in omitted:
@@ -1684,7 +1684,7 @@ def _settings_plan(data: Any) -> dict:
         except settings.ValidationError as exc:
             skipped.append({"key": key, "label": _label(key), "why": str(exc)[:200]})
     omitted = [k for k in (data.get("omitted") or []) if isinstance(k, str) and k in settings.FIELDS]
-    current = settings.export_values().get("values") or {}
+    current = settings.export_values(secrets=True).get("values") or {}
     reenter = [{"key": k, "label": _label(k)} for k in sorted(set(omitted) | (SECRET_SETTINGS & set(values)))
                if k not in current]
     kept = [{"key": k, "label": _label(k)} for k in sorted(set(omitted)) if k in current]

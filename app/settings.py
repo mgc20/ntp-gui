@@ -374,6 +374,17 @@ def _as_heartbeat_url(value: Any) -> str:
         raise ValidationError(str(exc)) from None
 
 
+def _mqtt_check(name: str) -> Callable[[Any], Any]:
+    """Prüfung aus mqtt.py (spät importiert: mqtt → settings)."""
+    def convert(value: Any) -> Any:
+        import mqtt
+        try:
+            return getattr(mqtt, name)(value)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from None
+    return convert
+
+
 def _as_link_url(value: Any) -> str:
     """Leer oder http(s)-URL (Adresse des Dashboards für Links in Benachrichtigungen)."""
     text = str(value if value is not None else "").strip()
@@ -1522,6 +1533,57 @@ SCHEMA: list[dict] = [
                 "Wächter, der nur das Ausbleiben bemerkt: Bei kritischem Zustand geht dann nichts hinaus. "
                 "„Kritisch“ zählt erst, wenn der Zustand mindestens 2 Minuten anhält – ein kurzes Neuladen "
                 "der Zeitdienste löst keinen Alarm aus."),
+    _field("mqtt_enable", "web", "MQTT an eigenen Broker", "bool", False, _as_bool, restart=RESTART_NONE,
+           hint="Schickt den Kurzzustand an deinen eigenen MQTT-Broker (z. B. Mosquitto für Home Assistant). Standard aus.",
+           help="Schickt den Kurzzustand dieser Instanz an deinen eigenen MQTT-Broker (Mosquitto, der Broker von "
+                "Home Assistant …): retained unter <Präfix>/state, dazu <Präfix>/availability (online/offline, "
+                "Last Will). Nur senden – ntp-gui abonniert nichts und nimmt keine Befehle an. Hinaus gehen genau "
+                "die Felder des Kurzzustands (Urteil, Zustand, Stratum, Abweichung, Fehlerschranke, Art der "
+                "Referenz, GPS-Fix, Holdover, Version) – keine Position, keine Adressen, keine Namen von Quellen "
+                "oder Geräten. Aus (Standard): kein Thread, keine Verbindung. Wirkt ohne Neustart."),
+    _field("mqtt_url", "web", "MQTT: Broker", "text", "", _mqtt_check("validate_url"), restart=RESTART_NONE,
+           placeholder="z. B. mqtts://broker.lan:8883 oder mqtt://192.168.1.10",
+           hint="mqtts:// (TLS, Zertifikat wird immer geprüft) oder mqtt:// – unverschlüsselt nur im eigenen Netz.",
+           help="Adresse deines Brokers: mqtts://host[:port] (TLS, Standard-Port 8883; das Zertifikat wird immer "
+                "geprüft, auch der Name) oder mqtt://host[:port] (unverschlüsselt, Port 1883 – nur zu Adressen im "
+                "eigenen Netz, geprüft nach der Namensauflösung). Link-local- und Metadaten-Adressen sind nie "
+                "erlaubt, der Rechner selbst (Loopback) nur mit OUTBOUND_TARGETS=loopback. Benutzer und Passwort "
+                "gehören in die eigenen Felder, nicht in die Adresse."),
+    _field("mqtt_user", "web", "MQTT: Benutzer", "text", "", _mqtt_check("validate_user"), restart=RESTART_NONE,
+           advanced=True, placeholder="leer = ohne Anmeldung",
+           help="Benutzer am Broker (optional). Am besten ein eigener Benutzer, der nur unter dem Präfix schreiben "
+                "darf – siehe das ACL-Beispiel in der Hilfe."),
+    _field("mqtt_password", "web", "MQTT: Passwort", "secret", "", _mqtt_check("validate_password"),
+           restart=RESTART_NONE, advanced=True,
+           help="Passwort des Benutzers (nur zusammen mit einem Benutzer). Es steht nie im Klartext im Dashboard, "
+                "in der API, in Sicherungen oder im Diagnosepaket – dort nur „gesetzt“. Leer lassen behält das "
+                "gespeicherte Passwort. Änderst du den Broker (Schema, Host oder Port), wird es entfernt und muss "
+                "neu eingegeben werden."),
+    _field("mqtt_prefix", "web", "MQTT: Themenpräfix", "text", "ntp-gui", _mqtt_check("validate_prefix"),
+           restart=RESTART_NONE, advanced=True, placeholder="ntp-gui",
+           help="Präfix der Themen: <Präfix>/state, <Präfix>/event, <Präfix>/availability. Erlaubt sind A–Z, a–z, "
+                "0–9, _ und -, bis zu vier Teile mit / getrennt (z. B. haus/zeitserver). Platzhalter + und # "
+                "sind nicht erlaubt."),
+    _field("mqtt_interval", "web", "MQTT: Intervall", "int", 60, _as_number(int, 10, 3600), unit="s",
+           restart=RESTART_NONE, advanced=True,
+           help="Alle wie viele Sekunden der Zustand neu gesendet wird (10 bis 3600, Standard 60)."),
+    _field("mqtt_events", "web", "MQTT: Ereignisse senden", "bool", False, _as_bool, restart=RESTART_NONE,
+           advanced=True,
+           help="Schickt neue Ereignisse (wie im Ereignisprotokoll) nicht retained an <Präfix>/event: Art, Stufe, "
+                "Text und Zeit. Der Text läuft durch denselben Datenschutzfilter wie Benachrichtigungen – "
+                "Adressen, Hostnamen und Gerätenamen werden ersetzt. Standard aus."),
+    _field("mqtt_discovery", "web", "MQTT: Home-Assistant-Discovery", "bool", False, _as_bool,
+           restart=RESTART_NONE, advanced=True,
+           hint="Legt in Home Assistant automatisch Sensoren an – nur feste Namen, keine Adressen. Standard aus.",
+           help="Legt in Home Assistant automatisch Sensoren an (Themen unter homeassistant/…/config, retained): "
+                "Gesamturteil, Zustand, Abweichung, Fehlerschranke, Stratum, Referenz, Hinweise, GPS-Fix und "
+                "Holdover. Die Einträge enthalten nur feste Namen, das Präfix und die Version – keine Adressen. "
+                "Ausschalten löscht sie beim Broker, solange die Verbindung steht. Standard aus."),
+    _field("mqtt_ca_file", "web", "MQTT: eigene CA-Datei", "text", "", _mqtt_check("validate_ca_name"),
+           restart=RESTART_NONE, advanced=True, placeholder="leer = System-Zertifikate, z. B. mqtt-ca.pem",
+           help="Für einen Broker mit eigener Zertifizierungsstelle: Name einer PEM-Datei direkt im "
+                "Datenverzeichnis (nur der Dateiname, höchstens 256 KiB). Dann gilt nur diese CA. Die Prüfung "
+                "des Zertifikats lässt sich nicht abschalten."),
     _field("ready_max_error_ms", "web", "Bereitschaft (/readyz): Fehlergrenze", "float", 100.0,
            _as_number(float, 0.001, 10000.0), env="READY_MAX_ERROR_MS", unit="ms", restart=RESTART_NONE,
            advanced=True,
@@ -2163,15 +2225,34 @@ def save(changes: dict[str, Any], defaults: Any = None) -> dict[str, Any]:
         stored = dict(data.get("values", {}))
         before = values()
         data["values"] = _stored_after(stored, clean, keys)
+        dropped = _secrets_for_new_target(stored, data["values"], clean)
         _write_file(data)
     after = values()
-    changed = [key for key in [*clean, *(k for k in keys if k not in clean)] if before.get(key) != after.get(key)]
+    changed = [key for key in [*clean, *(k for k in keys if k not in clean), *dropped]
+               if before.get(key) != after.get(key)]
+    changed = list(dict.fromkeys(changed))
     restart = any(FIELDS[key]["restart"] == RESTART_SERVICES for key in changed)
     result: dict[str, Any] = {"changed": changed, "restart": restart}
     warnings = save_warnings(clean)
+    if dropped:
+        warnings.append("MQTT: Der Broker hat sich geändert – das gespeicherte Passwort gilt nicht für das neue "
+                        "Ziel und wurde entfernt. Bitte neu eingeben.")
     if warnings:
         result["warnings"] = warnings
     return result
+
+
+def _secrets_for_new_target(before: dict[str, Any], after: dict[str, Any], clean: dict[str, Any]) -> list[str]:
+    """Ein gespeichertes MQTT-Passwort geht nie an ein neues Ziel: Ändert sich der Broker (Schema, Host, Port)
+    und kommt kein neues Passwort mit, wird es entfernt (ändert after). Gibt die entfernten Schlüssel zurück."""
+    if "mqtt_password" in clean or not after.get("mqtt_password"):
+        return []
+    import mqtt
+    old_url, new_url = before.get("mqtt_url"), after.get("mqtt_url")
+    if not old_url or mqtt.origin(old_url) == mqtt.origin(new_url):
+        return []
+    after.pop("mqtt_password", None)
+    return ["mqtt_password"]
 
 
 def save_warnings(clean: dict[str, Any]) -> list[str]:
@@ -2220,6 +2301,7 @@ def stage_replace(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]:
         stored = dict(data.get("values", {}))
         kept = {key: stored[key] for key in keep if key in stored and key not in clean}
         data["values"] = {**kept, **clean}
+        _secrets_for_new_target(stored, data["values"], clean)
         return {"tmp": _write_tmp(data)}
 
 
@@ -2246,6 +2328,9 @@ def discard_staged(staged: dict[str, Any]) -> None:
 # des DoT-Namens, Schlüssel des Zeitwächters im Pfad der Ping-Adresse): API-Schlüssel mit Leserecht sehen
 # sie nur gekürzt.
 MASKED_FOR_READ = ("dns_doh", "dns_dot", "dns_pin", "heartbeat_url")
+# Geheimnisse (Feldtyp „secret“): verlassen den Server nie – das Dashboard und die API sehen nur „gesetzt“
+# (secret_set), der Export und die Sicherung lassen sie weg, das Diagnosepaket schreibt nur „gesetzt“.
+SECRET_FIELDS = ("mqtt_password",)
 
 
 def _mask_host(host: str) -> str:
@@ -2285,7 +2370,11 @@ def public_schema(masked: bool = False) -> dict:
     fields = []
     for field in SCHEMA:
         entry = eff[field["key"]]
-        if masked and field["key"] in MASKED_FOR_READ:
+        secret = field["type"] == "secret"
+        if secret:
+            entry = dict(entry, value="", env=None, default="",
+                         error="Wert ungültig" if entry["error"] else None)
+        elif masked and field["key"] in MASKED_FOR_READ:
             entry = dict(entry, value=mask_value(field["key"], entry["value"]),
                          env=mask_value(field["key"], entry["env"]) if entry["env"] is not None else None,
                          error="Wert ungültig (Einzelheiten nur mit Admin-Recht)" if entry["error"] else None)
@@ -2301,6 +2390,7 @@ def public_schema(masked: bool = False) -> dict:
             "env_value": entry["env"], "error": entry["error"],
             **({"env_extra": {"name": "WEB_ALLOWED_HOSTS", "values": env_allowed_hosts()}}
                if field["key"] == "web_allowed_hosts" else {}),
+            **({"secret_set": bool(eff[field["key"]]["value"])} if secret else {}),
         })
     env_only = [{"name": name, "label": label, "set": name in os.environ,
                  "value": ("••••" if "PASSWORD" in name else os.environ.get(name, ""))}
@@ -2448,11 +2538,15 @@ def set_credentials(user: str, password: str | None) -> None:
         _write_file(data)
 
 
-def export_values(masked: bool = False) -> dict:
+def export_values(masked: bool = False, secrets: bool = False) -> dict:
     """Die im Dashboard gespeicherten Werte (ohne Passwort) – zum Sichern. masked=True (API-Schlüssel
-    mit Leserecht): MASKED_FOR_READ gekürzt und unter „masked“ vermerkt – beim Import übersprungen."""
+    mit Leserecht): MASKED_FOR_READ gekürzt und unter „masked“ vermerkt – beim Import übersprungen.
+    SECRET_FIELDS fehlen immer, außer mit secrets=True (nur intern: die Sicherung vermerkt sie als weggelassen)."""
     with _LOCK:
         values = dict(_load_file().get("values", {}))
+    if not secrets:
+        for key in SECRET_FIELDS:
+            values.pop(key, None)
     out: dict[str, Any] = {"schema": SCHEMA_VERSION, "values": values}
     if masked:
         hidden = [key for key in MASKED_FOR_READ if key in values]

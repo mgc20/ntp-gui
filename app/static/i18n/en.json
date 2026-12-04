@@ -250,7 +250,14 @@
       "scope_summary": "summary only (own instances)",
       "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything."
     },
-    "save_failed": "Settings not saved"
+    "save_failed": "Settings not saved",
+    "secret": {
+      "set": "set",
+      "remove": "remove",
+      "keep": "set – leave empty to keep it",
+      "empty": "not set",
+      "removing": "will be removed on save"
+    }
   },
   "help": {
     "german_only": "The explanations on this page are only available in German for now. Translations are welcome – see CONTRIBUTING.md.",
@@ -579,6 +586,59 @@
       "where": "Configure under System → Settings → Dashboard & access (“Watchdog ping”).",
       "settings_link": "To the settings →",
       "notify_link": "Status and “Send now” under Notifications →"
+    },
+    "mqtt": {
+      "title": "MQTT to your own broker",
+      "sub": "Sends the short status to your own MQTT broker (Mosquitto, Home Assistant, Node-RED) – send only, ntp-gui accepts no commands.",
+      "off": "Off – without switching it on there is no connection and no DNS lookup.",
+      "never": "nothing yet",
+      "on": "on",
+      "off_short": "off",
+      "interval": "every {seconds} s",
+      "row": {
+        "connection": "Connection",
+        "broker": "Broker",
+        "topics": "Topics",
+        "last": "Last sent",
+        "extras": "Events · Discovery",
+        "access": "Login",
+        "retry": "Next attempt"
+      },
+      "state": {
+        "connected": "connected",
+        "connecting": "not connected yet",
+        "error": "disconnected"
+      },
+      "access": {
+        "none": "without login",
+        "user": "user set",
+        "password": "user and password set"
+      },
+      "error": "Last error ({count}× in a row): {error} ({code})",
+      "withheld": "Held back by the privacy filter: {count}",
+      "codes": {
+        "config": "Setting incomplete or invalid",
+        "dns": "Broker name cannot be resolved",
+        "blocked": "Target not allowed (OUTBOUND_TARGETS, mqtt:// only within your own network)",
+        "connect": "Broker unreachable",
+        "timeout": "Timeout",
+        "tls": "TLS connection failed",
+        "tls_cert": "Broker certificate not trusted",
+        "ca": "CA file missing or invalid",
+        "auth": "Broker rejects user or password",
+        "refused": "Broker refuses the connection",
+        "protocol": "Broker does not answer according to MQTT 3.1.1",
+        "too_large": "Broker sends an oversized packet",
+        "closed": "Broker closed the connection",
+        "leak": "Filter held back a message"
+      },
+      "test": "Test connection",
+      "test_ok": "Connection and login successful",
+      "test_failed": "Test failed: {error}",
+      "privacy": "Privacy: only the fields of the short status leave the server (verdict, stratum, offset, kind of reference …) – no position, no addresses, no names of sources or devices.",
+      "where": "Configure under System → Settings → Dashboard & access (“MQTT to your own broker”).",
+      "settings_link": "To the settings →",
+      "notify_link": "Status and “Test connection” under Notifications →"
     },
     "clockquality": {
       "holdover_cause": {
