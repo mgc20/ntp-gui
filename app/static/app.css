@@ -1,6 +1,7 @@
 /* ntp-gui – Dashboard. Hell und dunkel mit eigenen, abgestimmten Stufen. */
 :root[data-theme="dark"] {
   --bg: #0d1117;
+  color-scheme: dark;
   --surface: #151b23;
   --surface-2: #1c2430;
   --surface-3: #232d3a;
@@ -28,6 +29,7 @@
 }
 :root[data-theme="light"] {
   --bg: #f4f6f9;
+  color-scheme: light;
   --surface: #ffffff;
   --surface-2: #f6f8fa;
   --surface-3: #eef2f6;
@@ -662,7 +664,7 @@ td.wrap-cell { min-width: 180px; }
 .inline-field span { display: flex; align-items: center; gap: 5px; }
 
 /* ---------- Formulare ---------- */
-input[type="text"], input[type="number"], input[type="password"], input[type="search"], select, textarea {
+input[type="text"], input[type="number"], input[type="password"], input[type="search"], input[type="date"], select, textarea {
   font: inherit; font-size: 14px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 9px; padding: 7px 10px; width: 100%; max-width: 460px; }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; resize: vertical; }

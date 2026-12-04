@@ -744,7 +744,8 @@
       "csv_step": "Verdichtung",
       "csv_sep": "Trennzeichen",
       "csv_download": "CSV herunterladen",
-      "csv_note": "Spalten: Zeit (UTC), Offset, Frequenz, Fehlerschranke, Art der gewählten Quelle, GPS-Fix, PTP-Offset – keine Position, keine Satelliten, keine Namen oder Adressen.",
+      "csv_note": "Spalten: Zeit (UTC), Offset, Frequenz, Fehlerschranke, Art der gewählten Quelle, GPS-Fix, PTP-Offset – keine Position, keine Satelliten, keine Namen oder Adressen. Die Zeilen beginnen ab Mitternacht Ortszeit des Servers, Tageszeilen decken sich mit den Tagen des Berichts.",
+      "csv_failed": "CSV-Export fehlgeschlagen",
       "step": {
         "300": "5 Minuten",
         "900": "15 Minuten",

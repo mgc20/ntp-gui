@@ -7,7 +7,9 @@
 //  * Seite bei 1440 und 390 px, hell und dunkel: Vorgabe „30 Tage“ per Klick, Kennzahlen, beide Diagramme, Band
 //    mit 30 Tagen, Tabellen; kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite,
 //  * Druck (dunkles Thema eingestellt): weißer Hintergrund, Bedienelemente weg, Diagramme innerhalb der Seitenbreite;
-//    PDF auf A4 (TOUR_SHOTS/bericht.pdf).
+//    PDF auf A4 (TOUR_SHOTS/bericht.pdf),
+//  * Datumsfelder im Thema gestaltet (wie die Auswahllisten), „CSV herunterladen“ speichert eine .csv-Datei, eine
+//    Fehlerantwort erscheint als Meldung unter dem Knopf statt als Datei.
 // Aufruf: node tests/ui/bericht.js <Basis>
 const { chromium } = require("playwright");
 
@@ -98,9 +100,42 @@ async function main() {
         if (!/von=\d{4}-\d{2}-\d{2}&bis=/.test(info.hash)) found.push(`${label}: Route ohne von/bis: ${info.hash}`);
         if (info.stats < 7 || info.charts !== 2 || info.rows !== 30 || info.events < 5) found.push(`${label}: ${JSON.stringify({ ...info, text: undefined })}`);
         if (/192\.0\.2\.|203\.0\.113\.|192\.168\./.test(info.text)) found.push(`${label}: Adresse im Bericht`);
+        const fields = await page.evaluate(() => {
+          const look = (n) => n && getComputedStyle(n).backgroundColor;
+          return { date: look(document.querySelector('.bericht-dates input[type="date"]')),
+            select: look(document.querySelector(".bericht-dates select")),
+            scheme: getComputedStyle(document.documentElement).colorScheme };
+        });
+        if (fields.date !== fields.select || fields.scheme !== theme) found.push(`${label}: Datumsfeld ${JSON.stringify(fields)}`);
+        if (width === 1440 && theme === "dark") {
+          const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }),
+            page.click("a.button >> text=CSV herunterladen")]);
+          const name = download.suggestedFilename();
+          if (!/^ntp-gui-verlauf-\d{8}-\d{8}-3600s\.csv$/.test(name)) found.push(`${label}: CSV-Datei ${name}`);
+          else lines.push(`${label}: CSV-Knopf speichert ${name}`);
+        }
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/bericht_${width}_${theme}.png`, fullPage: true });
         await view.done();
       }
+    }
+    // Fehlerantwort beim CSV-Export: Meldung auf der Seite, keine Datei (eigener Kontext – der Browser meldet die
+    // 400 als Konsolenfehler, das ist hier gewollt).
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const page = await ctx.newPage();
+      let saved = 0;
+      page.on("download", () => { saved += 1; });
+      await page.route("**/api/v1/history?format=csv*", (route) => route.fulfill({ status: 400,
+        contentType: "application/json", body: JSON.stringify({ error: "zu viele Zeilen (höchstens 10000) – wähle eine gröbere Stufe (step)", code: "VALIDATION" }) }));
+      await page.goto(`${BASE}/#/system/bericht`, { waitUntil: "load" });
+      await page.waitForSelector(".bericht-title", { timeout: 30000 });
+      await page.click("a.button >> text=CSV herunterladen");
+      const shown = await page.waitForSelector(".bericht-csv-status .notice", { timeout: 10000 })
+        .then((n) => n.innerText()).catch(() => "");
+      if (!/zu viele Zeilen/.test(shown) || saved) found.push(`CSV-Fehler: Meldung ${JSON.stringify(shown)}, Dateien ${saved}`);
+      else lines.push("CSV-Fehler: Meldung unter dem Knopf, keine Datei");
+      if (SHOTS) await page.locator(".bericht-csv").screenshot({ path: `${SHOTS}/bericht_csv_fehler.png` });
+      await ctx.close();
     }
     // Druck: dunkles Thema eingestellt, Druckmedien, Breite der bedruckbaren A4-Fläche (186 mm ≈ 703 px).
     // Im Druck sind die Knöpfe ausgeblendet – der Zeitraum kommt über die Route (30 Tage bis gestern).

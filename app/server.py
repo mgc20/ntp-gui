@@ -2700,7 +2700,8 @@ class Handler(BaseHTTPRequestHandler):
         except egress.ReportRejected as exc:
             print(f"[web] CSV-Export zurückgehalten: {exc} ({', '.join(sorted({f.get('kind', '?') for f in exc.findings}))})",
                   flush=True)
-            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Der Datenschutzfilter hat den CSV-Export zurückgehalten")
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Der Datenschutzfilter hat den CSV-Export zurückgehalten"
+                        if exc.privacy else "Der CSV-Export enthielt einen unerwarteten Wert und wurde nicht erstellt")
             return
         name = report.csv_filename(span["start"], span["end"], step)
         self._send(HTTPStatus.OK, text.encode("utf-8"), "text/csv; charset=utf-8",

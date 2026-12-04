@@ -350,6 +350,78 @@ class CsvTest(TempData):
             report.csv_rows(self.hist, self.now - 40 * 86400, self.now, 300)
         self.assertLessEqual(len(report.csv_rows(self.hist, self.now - 3 * 86400, self.now, 300)), report.CSV_MAX_ROWS)
 
+    def test_large_values_leave_cell_empty(self):
+        base = {"t": 1764800000, "offset_s": 1e-6, "error_bound_s": 1e-5, "source_kind": "PTP", "gps_fix_pct": None}
+        for sep in ("comma", "semicolon"):
+            for extra in ({"ptp_offset_ns": 1.7e18, "freq_ppm": 1.0}, {"ptp_offset_ns": -1.735e18, "freq_ppm": -12.3},
+                          {"ptp_offset_ns": 2e12, "freq_ppm": -1234567.0}, {"ptp_offset_ns": 123456789012, "freq_ppm": 1.0}, {"ptp_offset_ns": 5, "freq_ppm": 1e9},
+                          {"ptp_offset_ns": 5, "freq_ppm": 1.0, "gps_fix_pct": 150.0, "offset_s": 1e300}):
+                with self.subTest(sep=sep, row=extra):
+                    row = {**base, **extra}
+                    cells = self.parse(egress.report_csv([row], sep), sep)[1]
+                    by = dict(zip(egress.REPORT_CSV_COLUMNS, cells))
+                    for column in ("ptp_offset_ns", "freq_ppm", "gps_fix_pct"):
+                        value = row.get(column)
+                        if value is not None and (abs(value) > egress.REPORT_LIMITS.get(column, 100) or value < 0
+                                                  and column == "gps_fix_pct"):
+                            self.assertEqual(by[column], "", column)
+                        elif value is not None:
+                            self.assertNotEqual(by[column], "", column)
+        cells = egress.report_csv([{**base, "ptp_offset_ns": -99_999_999_999, "freq_ppm": 999_998.5}]).split("\r\n")[1]
+        self.assertTrue(cells.endswith(",-99999999999"), cells)
+        self.assertIn(",999998.500,", cells)
+
+    def test_ptp_outlier_not_in_mean(self):
+        class Fake:
+            def rollup_points(self, start, end):
+                b0 = int(start) // report.BUCKET + 1
+                for i in range(13):
+                    offset = -1.7e18 if i == 4 else 25
+                    yield b0 + i, {"offset": 1e-6, "freq": -1e7 if i == 5 else 2.0, "ptp": {"offset_ns": offset}}
+
+        start = 1764800000 - 1764800000 % 3600
+        rows = report.csv_rows(Fake(), start, start + 4 * 3600, 86400)
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["ptp_offset_ns"], 25.0)
+        self.assertAlmostEqual(rows[0]["freq_ppm"], 2.0)
+        self.assertIn(",25", egress.report_csv(rows))
+
+    def test_form_error_is_not_privacy(self):
+        with self.assertRaises(egress.ReportRejected) as caught:
+            egress.report_csv([{"t": 0, "offset_s": "x"}])
+        self.assertFalse(caught.exception.privacy)
+        with mock.patch.object(egress, "check_no_leaks", return_value=[{"kind": "coord"}]), \
+                self.assertRaises(egress.ReportRejected) as caught:
+            egress.report_csv([{"t": 0}])
+        self.assertTrue(caught.exception.privacy)
+
+    def test_windows_follow_local_days(self):
+        with mock.patch.dict(os.environ, {"TZ": "Europe/Berlin"}):
+            time.tzset()
+            try:
+                now = int(time.mktime((2026, 12, 4, 12, 0, 0, 0, 0, -1)))
+                tmp = tempfile.mkdtemp()
+                try:
+                    seed_bericht.seed(tmp, 5, now=now, step=STEP)
+                    hist = history.History(None, os.path.join(tmp, "history.json.gz"))
+                    span = report.csv_span({"von": "2026-12-01", "bis": "2026-12-02"}, now)
+                    days = report.csv_rows(hist, span["start"], span["end"], 86400, kind_of)
+                    self.assertEqual([r["t"] for r in days], [span["start"], span["start"] + 86400])
+                    self.assertEqual(egress.report_csv(days).split("\r\n")[1][:20], "2026-11-30T23:00:00Z")
+                    quarters = report.csv_rows(hist, span["start"], span["end"], 21600, kind_of)
+                    self.assertEqual([r["t"] for r in quarters], [span["start"] + i * 21600 for i in range(8)])
+                    # Sommerzeitende: Tageszeilen von Mitternacht zu Mitternacht (25 Stunden)
+                    self.assertEqual(report._window(int(time.mktime((2026, 10, 25, 23, 30, 0, 0, 0, -1))), 86400, {}),
+                                     int(time.mktime((2026, 10, 25, 0, 0, 0, 0, 0, -1))))
+                    self.assertEqual(report._window(int(time.mktime((2026, 10, 25, 5, 10, 0, 0, 0, -1))), 3600, {})
+                                     % 3600, 0)
+                finally:
+                    store.close_all()
+                    shutil.rmtree(tmp, ignore_errors=True)
+            finally:
+                os.environ.pop("TZ", None)
+        time.tzset()
+
     def test_formula_injection(self):
         for start in ("=", "+", "-", "@", "\t", "\r"):
             with self.subTest(start=start):
@@ -366,6 +438,15 @@ class CsvTest(TempData):
         with self.assertRaises(egress.ReportRejected):
             egress.report_csv([], "tab")
         self.assertIn("report", egress.PURPOSES)
+
+
+class StyleTest(unittest.TestCase):
+    def test_date_fields_follow_theme(self):
+        css = (ROOT / "app" / "static" / "app.css").read_text(encoding="utf-8")
+        shared = next(line for line in css.splitlines() if line.startswith('input[type="text"]'))
+        self.assertIn('input[type="date"]', shared)
+        for theme in ("dark", "light"):
+            self.assertRegex(css, rf':root\[data-theme="{theme}"\] \{{\s*--bg: #[0-9a-f]+;\s*color-scheme: {theme};')
 
 
 class HttpTest(unittest.TestCase):
@@ -469,6 +550,14 @@ class HttpTest(unittest.TestCase):
                     self.assertEqual(status, 403, raw)
                     self.assertEqual(json.loads(raw)["code"], "FORBIDDEN_SCOPE")
 
+    def test_csv_form_error_message(self):
+        for privacy, word in ((False, "unerwarteten Wert"), (True, "Datenschutzfilter")):
+            with self.subTest(privacy=privacy), mock.patch.object(
+                    egress, "report_csv", side_effect=egress.ReportRejected("x", privacy=privacy)):
+                status, raw, _ = self.request("/api/v1/history?format=csv&range=3600", self.read_key)
+                self.assertEqual(status, 500)
+                self.assertIn(word, json.loads(raw)["error"])
+
     def test_requires_login(self):
         status, _raw, _ = self.request("/api/v1/history?format=csv")
         self.assertEqual(status, 401)
@@ -523,6 +612,8 @@ console.log(JSON.stringify({
   url: page.reportUrl({ von: "2026-11-01", bis: "2026-11-30" }), plain: page.reportUrl({ von: "", bis: "" }),
   csv: page.csvHref({ von: "2026-11-01", bis: "2026-11-30" }, 900, "semicolon"),
   csvComma: page.csvHref({ von: "", bis: "" }, 3600, "comma"),
+  names: [page.csvFilename('attachment; filename="ntp-gui-verlauf-20261201-20261202-3600s.csv"'),
+    page.csvFilename('attachment; filename="../x y.csv"'), page.csvFilename(null)],
   widths: [page.chartWidth(390), page.chartWidth(1440), page.chartWidth(undefined)],
   ys: [page.logY(1), page.logY(1e-7), page.logY(1e-9), page.logY(-1e-3)],
 }));
@@ -540,11 +631,45 @@ console.log(JSON.stringify({
         self.assertEqual(out["plain"], "/api/report")
         self.assertEqual(out["csv"], "/api/v1/history?format=csv&step=900&von=2026-11-01&bis=2026-11-30&sep=semicolon")
         self.assertEqual(out["csvComma"], "/api/v1/history?format=csv&step=3600")
+        self.assertEqual(out["names"], ["ntp-gui-verlauf-20261201-20261202-3600s.csv", "ntp-gui-verlauf.csv",
+                                        "ntp-gui-verlauf.csv"])
         self.assertEqual(out["widths"], [340, 720, 720])
         top, bottom, clipped, neg = out["ys"]
         self.assertLess(top, bottom)
         self.assertEqual(bottom, clipped)
         self.assertGreater(neg, top)
+
+    def test_csv_download_errors(self):
+        catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
+        out = self.run_js(f"""
+const i18n = await import(JS + "/i18n.js");
+i18n._setCatalogs({{ de: {catalog} }}, "de");
+const page = await import(JS + "/pages/report.js");
+const ui = await import(JS + "/ui.js");
+const slot = document.createElement("div");
+const button = document.createElement("a");
+const answers = [
+  {{ ok: false, status: 400, headers: {{ get: () => null }},
+     json: async () => ({{ error: "zu viele Zeilen (höchstens 10000)", code: "VALIDATION" }}) }},
+  {{ ok: false, status: 401, headers: {{ get: () => null }}, json: async () => ({{ error: "Anmeldung nötig", code: "UNAUTHORIZED" }}) }},
+];
+const seen = [];
+let calls = 0;
+globalThis.fetch = async (url) => {{ calls += 1; if (!answers.length) throw new Error("Failed to fetch"); return answers.shift(); }};
+for (let i = 0; i < 3; i += 1) {{
+  await page.downloadCsv("/api/v1/history?format=csv&step=300", slot, button);
+  seen.push({{ text: text(slot), busy: button.getAttribute("aria-busy") }});
+}}
+console.log(JSON.stringify({{ seen, calls }}));
+""")
+        self.assertEqual(out["calls"], 3)
+        first, second, third = out["seen"]
+        self.assertIn("CSV-Export fehlgeschlagen", first["text"])
+        self.assertIn("zu viele Zeilen", first["text"])
+        self.assertIn("CSV-Export fehlgeschlagen", second["text"])
+        self.assertIn("CSV-Export fehlgeschlagen", third["text"])
+        self.assertNotIn("Failed to fetch", third["text"])
+        self.assertTrue(all(s["busy"] is None for s in out["seen"]))
 
     def test_render(self):
         catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")

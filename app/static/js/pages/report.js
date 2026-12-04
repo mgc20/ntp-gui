@@ -6,7 +6,7 @@
 // Kategorie bzw. öffentliche Zeitdienste), Holdover-Abschnitte und Ereignisse. „Drucken“ ruft window.print() –
 // das Druck-CSS (app.css) erzwingt hell und A4, Bedienelemente (.no-print) fallen weg.
 // CSV: Link auf /api/v1/history?format=csv mit Stufe und Trennzeichen (Komma/Punkt oder Semikolon/Komma).
-import { el, svgEl, fmtSeconds, fmtNumber, fmtDuration, fmtDate, fmtZoned, serverZone, isNum } from "../util.js";
+import { el, svgEl, fmtSeconds, fmtNumber, fmtDuration, fmtDate, fmtZoned, serverZone, isNum, apiFailure } from "../util.js";
 import { card, statCard, emptyState, notice, infoButton } from "../ui.js";
 import { bandRuns, legend } from "../timeline.js";
 import { t } from "../i18n.js";
@@ -64,6 +64,45 @@ export function csvHref(range, step, sep) {
   if (range.von) { params.set("von", range.von); params.set("bis", range.bis); }
   if (sep === "semicolon") params.set("sep", "semicolon");
   return `/api/v1/history?${params.toString()}`;
+}
+
+/** Dateiname aus Content-Disposition (nur einfache Zeichen), sonst ein fester Name. */
+export function csvFilename(header) {
+  const match = String(header || "").match(/filename="([A-Za-z0-9][A-Za-z0-9._-]*)"/);
+  return match ? match[1] : "ntp-gui-verlauf.csv";
+}
+
+/**
+ * CSV holen und nur bei 200 als Datei speichern. Bei einer Fehlerantwort (zu viele Zeilen, Sitzung abgelaufen,
+ * zurückgehaltener Export) zeigt slot die Meldung statt einer Datei mit dem Fehlertext.
+ */
+export async function downloadCsv(href, slot, button) {
+  button.setAttribute("aria-busy", "true");
+  slot.replaceChildren();
+  try {
+    let response;
+    try {
+      response = await fetch(href, { cache: "no-store", headers: { Accept: "text/csv" } });
+    } catch (error) {
+      throw apiFailure(String(error?.message || error), { path: href });
+    }
+    if (!response.ok) {
+      let data = null;
+      try { data = await response.json(); } catch (error) { /* kein JSON */ }
+      throw apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, path: href,
+        date: response.headers.get("Date") });
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const save = el("a", { href: url, download: csvFilename(response.headers.get("Content-Disposition")), hidden: true });
+    document.body.append(save);
+    save.click();
+    save.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (error) {
+    slot.replaceChildren(notice(error, { title: t("pages.report.csv_failed"), compact: true }));
+  } finally {
+    button.removeAttribute("aria-busy");
+  }
 }
 
 function pct(value) {
@@ -323,7 +362,12 @@ function controls(ctx, range, shown) {
     ["comma", "semicolon"].map((s) => el("option", { value: s, text: t(`pages.report.sep.${s}`) })));
   sep.value = ui.reportSep || "comma";
   const csvRange = range.von ? range : shown ? { von: shown.from, bis: shown.to } : range;
-  const link = el("a", { class: "button", href: csvHref(csvRange, step.value, sep.value), download: "", text: t("pages.report.csv_download") });
+  const link = el("a", { class: "button", href: csvHref(csvRange, step.value, sep.value), text: t("pages.report.csv_download") });
+  const csvStatus = el("div", { class: "bericht-csv-status", "aria-live": "polite" });
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (link.getAttribute("aria-busy") !== "true") downloadCsv(link.href, csvStatus, link);
+  });
   const update = () => { ui.reportStep = Number(step.value); ui.reportSep = sep.value; link.href = csvHref(csvRange, step.value, sep.value); };
   step.addEventListener("change", update);
   sep.addEventListener("change", update);
@@ -342,7 +386,8 @@ function controls(ctx, range, shown) {
         el("label", {}, el("span", { text: t("pages.report.csv_step") }), step),
         el("label", {}, el("span", { text: t("pages.report.csv_sep") }), sep),
         link),
-      el("p", { class: "field-help", text: t("pages.report.csv_note") })));
+      el("p", { class: "field-help", text: t("pages.report.csv_note") }),
+      csvStatus));
 }
 
 function header(data, zone) {

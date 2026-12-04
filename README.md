@@ -574,7 +574,10 @@ Gerechnet wird aus der 5-Minuten-Verdichtung des Verlaufs (nur, was der Verlauf 
 die feste Spaltenliste `t` (UTC, ISO 8601), `offset_s`, `freq_ppm`, `error_bound_s`, `source_kind` (Art der gewählten
 Quelle: GPS, PPS, PTP, NTP, DCF77, REFCLOCK oder HOLDOVER), `gps_fix_pct`, `ptp_offset_ns` – keine Position, keine
 Satellitenzahl, kein HDOP, keine Quellennamen, keine Client-Adressen. Stufen `step`: 300, 900, 3600, 21600, 86400 s;
-höchstens 92 Tage und 10 000 Zeilen. **Trennzeichen:** Standard ist Komma mit Dezimalpunkt (RFC 4180, für Skripte und
+höchstens 92 Tage und 10 000 Zeilen. Die Zeilen beginnen ab Mitternacht in der Ortszeit des Servers (`t` nennt den
+Beginn in UTC); mit `von`/`bis` decken sich die Tageszeilen also mit den Tagen des Berichts. Unplausible Rohwerte
+(PTP-Offset ab 10¹¹ ns, also 100 s, etwa beim Einrasten auf eine noch nicht gestellte PHC, Frequenz ab 10⁶ ppm) gehen nicht in
+die Mittel ein; liegt ein Mittel trotzdem außerhalb, bleibt die Zelle leer. **Trennzeichen:** Standard ist Komma mit Dezimalpunkt (RFC 4180, für Skripte und
 englische Tabellenkalkulationen); `sep=semicolon` liefert Semikolon mit Dezimalkomma, so öffnen ein deutsches Excel
 oder LibreOffice die Datei direkt richtig. Offset und Fehlerschranke stehen in Exponentenschreibweise
 (`1.234560e-06`). Textzellen sind gegen Formel-Injektion geschützt (ein `'` vor `=`, `+`, `-`, `@`, Tab, CR). Den

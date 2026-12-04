@@ -744,7 +744,8 @@
       "csv_step": "Resolution",
       "csv_sep": "Separator",
       "csv_download": "Download CSV",
-      "csv_note": "Columns: time (UTC), offset, frequency, error bound, kind of selected source, GPS fix, PTP offset – no position, no satellites, no names or addresses.",
+      "csv_note": "Columns: time (UTC), offset, frequency, error bound, kind of selected source, GPS fix, PTP offset – no position, no satellites, no names or addresses. Rows start at the server's local midnight; daily rows match the days of the report.",
+      "csv_failed": "CSV export failed",
       "step": {
         "300": "5 minutes",
         "900": "15 minutes",

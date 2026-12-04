@@ -2894,11 +2894,19 @@ _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 
 class ReportRejected(ValueError):
-    """CSV-Export: eine Zeile entspricht nicht der festen Form, oder die Schlussprüfung hat etwas gefunden."""
+    """CSV-Export: eine Zeile entspricht nicht der festen Form (privacy False), oder die Schlussprüfung hat etwas
+    gefunden (privacy True)."""
 
-    def __init__(self, message: str, findings: list | None = None) -> None:
+    def __init__(self, message: str, findings: list | None = None, privacy: bool = False) -> None:
         super().__init__(message)
         self.findings = findings or []
+        self.privacy = privacy
+
+
+# Größter Betrag, den eine Zahlenspalte zeigt; was darüber liegt (etwa der PTP-Offset beim Einrasten auf eine noch
+# nicht gestellte PHC), bleibt eine leere Zelle statt den Export zu verwerfen. gps_fix_pct gilt nur von 0 bis 100.
+# Der PTP-Offset bleibt unter 12 Ziffern: zwölf Ziffern am Stück liest der Datenschutzfilter als Kennung.
+REPORT_LIMITS = {"ptp_offset_ns": 99_999_999_999.0, "freq_ppm": 999_999.0}
 
 
 def csv_text_cell(value: Any) -> str:
@@ -2913,6 +2921,10 @@ def _report_number(value: Any, column: str, decimal: str) -> str:
         return ""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ReportRejected(f"CSV-Export: Spalte {column} ist keine Zahl")
+    if column in REPORT_LIMITS and abs(value) > REPORT_LIMITS[column]:
+        return ""
+    if column == "gps_fix_pct" and not 0 <= value <= 100:
+        return ""
     if column in _REPORT_EXP:
         text = f"{float(value):.6e}"
     elif column == "freq_ppm":
@@ -2976,7 +2988,7 @@ def report_csv(rows: list, sep: str = "comma") -> str:
     if not findings:
         findings = backstop({"verlauf.csv": probe.encode("utf-8")})
     if findings:
-        raise ReportRejected("CSV-Export: die Schlussprüfung hat etwas gefunden", findings)
+        raise ReportRejected("CSV-Export: die Schlussprüfung hat etwas gefunden", findings, privacy=True)
     return text
 
 
@@ -2988,4 +3000,4 @@ def _report_line_re(delimiter: str, decimal: str) -> "re.Pattern":
     exp = rf"(?:-?\d{c}\d{{6}}e[-+]\d{{2,3}})?"
     kinds = "|".join(re.escape(k) for k in REPORT_SOURCE_KINDS if k)
     return re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}Z{d}{exp}{d}(?:-?\d{{1,6}}{c}\d{{3}})?{d}{exp}{d}"
-                      rf"(?:{kinds})?{d}(?:\d{{1,3}})?{d}(?:-?\d{{1,12}})?")
+                      rf"(?:{kinds})?{d}(?:\d{{1,3}})?{d}(?:-?\d{{1,11}})?")

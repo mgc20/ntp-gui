@@ -476,18 +476,37 @@ def _weighted(pairs: list[tuple[float, float]]) -> float | None:
     return sum(v * w for v, w in pairs) / weight if weight else None
 
 
+# Rohwerte außerhalb dieser Beträge gehen nicht in die Mittel des CSV-Exports ein (ptp4l meldet beim Einrasten auf
+# eine noch nicht gestellte PHC Offsets bis 1e18 ns; ein solcher Punkt würde die ganze Zeile unbrauchbar machen).
+CSV_PTP_LIMIT_NS = 1e11
+CSV_FREQ_LIMIT_PPM = 1e6
+
+
+def _window(t: int, step: int, midnights: dict) -> int:
+    """Beginn des Fensters zu t: Fenster von step Sekunden ab Mitternacht Ortszeit des Servers (wie die Tage des
+    Berichts, sommerzeitrichtig; an Umstellungstagen ist das letzte Fenster kürzer oder länger)."""
+    day = datetime.date.fromtimestamp(t)
+    midnight = midnights.get(day)
+    if midnight is None:
+        midnight = midnights[day] = int(_local_midnight(day))
+    if step >= 86400:
+        return midnight
+    return midnight + (t - midnight) // step * step
+
+
 def csv_rows(hist, start: float, end: float, step: int, kind_of=None) -> list[dict]:
-    """Zeilen für egress.report_csv: je Fenster von step Sekunden (UTC-ausgerichtet) Offset, Frequenz und
+    """Zeilen für egress.report_csv: je Fenster von step Sekunden (ab Mitternacht Ortszeit) Offset, Frequenz und
     Fehlerschranke (gewichtetes Mittel der 5-Minuten-Punkte), die häufigste Kategorie der gewählten Quelle (HOLDOVER,
     wenn keine), Anteil der GPS-Punkte mit Fix in Prozent und PTP-Offset in ns. ReportError, wenn es mehr als
     CSV_MAX_ROWS Zeilen würden."""
     if (end - start) / step > CSV_MAX_ROWS + 1:
         raise ReportError(f"zu viele Zeilen (höchstens {CSV_MAX_ROWS}) – wähle eine gröbere Stufe (step)")
     groups: dict[int, list[dict]] = {}
+    midnights: dict = {}
     for b, point in hist.rollup_points(start, end):
         t = b * BUCKET
         if start - BUCKET < t <= end:
-            groups.setdefault(t // step * step, []).append(point)
+            groups.setdefault(_window(t, step, midnights), []).append(point)
     rows = []
     for t in sorted(groups):
         offsets, freqs, bounds, ptps = [], [], [], []
@@ -497,12 +516,12 @@ def csv_rows(hist, start: float, end: float, step: int, kind_of=None) -> list[di
             weight = max(1, sum(point_counts(point).values()))
             if _num(point.get("offset")):
                 offsets.append((float(point["offset"]), weight))
-            if _num(point.get("freq")):
+            if _num(point.get("freq")) and abs(point["freq"]) < CSV_FREQ_LIMIT_PPM:
                 freqs.append((float(point["freq"]), weight))
             if _num(point.get("root_delay")) and _num(point.get("root_dispersion")):
                 bounds.append((point["root_delay"] / 2 + point["root_dispersion"], weight))
             ptp = point.get("ptp") if isinstance(point.get("ptp"), dict) else {}
-            if _num(ptp.get("offset_ns")):
+            if _num(ptp.get("offset_ns")) and abs(ptp["offset_ns"]) < CSV_PTP_LIMIT_NS:
                 ptps.append((float(ptp["offset_ns"]), weight))
             name = selected(point.get("sources"))
             sources = point.get("sources") if isinstance(point.get("sources"), dict) else {}

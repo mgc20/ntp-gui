@@ -155,7 +155,11 @@ export const HELP_BETRIEB = {
       + "Standard ist Komma mit Dezimalpunkt (international, für Skripte); **Semikolon** liefert Semikolon mit "
       + "Dezimalkomma – so öffnen ein deutsches Excel oder LibreOffice die Datei direkt richtig. Kleine Werte stehen in "
       + "Exponentenschreibweise (`1.234560e-06`), das lesen alle Tabellenkalkulationen als Zahl. Höchstens 92 Tage "
-      + "und 10 000 Zeilen – für längere Zeiträume eine gröbere Stufe wählen. Per API: "
+      + "und 10 000 Zeilen – für längere Zeiträume eine gröbere Stufe wählen. Die Zeilen beginnen ab Mitternacht in der "
+      + "Ortszeit des Servers, Tageszeilen decken sich also mit den Tagen des Berichts. Unplausible Werte (etwa ein "
+      + "riesiger PTP-Offset beim Einrasten auf eine noch nicht gestellte PHC) zählen nicht mit, die Zelle bleibt dann "
+      + "leer. Klappt der Export nicht (zu viele Zeilen, Anmeldung abgelaufen), steht die Meldung unter dem Knopf. "
+      + "Per API: "
       + "`GET /api/v1/history?format=csv&step=3600&von=…&bis=…&sep=semicolon` (Recht „read“).",
   },
 };
