@@ -176,7 +176,7 @@ SECRET_SETTINGS = frozenset(settings.MASKED_FOR_READ) | {"dns_dot", "dns_pin"} |
 # Archiv soll nichts still ändern). Alle übrigen Änderungen stehen darunter („changes“).
 SECURITY_SETTINGS = ("bind_address", "allow_networks", "deny_networks", "trusted_proxies", "web_allowed_hosts",
                      "clock_public", "federation_title", "notify_lan_addresses", "notify_dashboard_url", "update_check",
-                     "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
+                     "mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file", "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
                      "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "serve_unsynced",
                      "local_stratum", "local_orphan", "ntp_ratelimit", "makestep", "ntp_minsources",
                      "ntp_source_options", "gps_refclock_options", "gps_pps_options")

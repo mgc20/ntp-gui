@@ -1,5 +1,5 @@
 // Einstieg: Navigation, Aktualisierung, Datencache, Neustart-Anzeige.
-import { el, apiGet, storageGet, storageSet, fmtTime, fmtServerDateTime, serverZone, staleText, isNum, serverClock, serverNow, reloadSettled, logout, noteServerClock } from "./util.js";
+import { el, STATUS_EVENT, apiGet, storageGet, storageSet, fmtTime, fmtServerDateTime, serverZone, staleText, isNum, serverClock, serverNow, reloadSettled, logout, noteServerClock } from "./util.js";
 import { toast, isPopoverOpen, infoButton, badge } from "./ui.js";
 import { resetChartState, setChartMarkers } from "./charts.js";
 import * as overview from "./pages/overview.js";
@@ -322,6 +322,7 @@ async function refresh() {
     // Karte (sonst klappte z. B. die Diagnose alle paar Sekunden alles zu und verlöre den Fokus).
     if (page.module.live !== false && !isPopoverOpen()) render({ background: true });
     else if (!main.childElementCount || main.querySelector(":scope > .empty-note:only-child")) render({ background: true });
+    else window.dispatchEvent(new CustomEvent(STATUS_EVENT, { detail: status }));
   } catch (error) {
     state.failed += 1;
     document.body.classList.add("is-stale");

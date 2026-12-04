@@ -1,4 +1,4 @@
-import { el, rich, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum } from "../util.js";
+import { el, rich, STATUS_EVENT, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen, notice } from "../ui.js";
 import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
@@ -313,6 +313,35 @@ function mqttStatus(m) {
     mqttError(m),
     el("p", { class: "field-help" }, el("a", { href: "#/system/benachrichtigungen", text: t("pages.mqtt.notify_link") })));
 }
+
+// Zustandsblöcke unter einzelnen Feldern (Zeitwächter, MQTT): Die Seite wird nicht bei jedem Refresh neu
+// aufgebaut (live = false). Kommt /api/status erst nach dem Aufbau oder ändert er sich, zieht ein Platzhalter
+// den Block nach – ohne die Eingaben anzufassen. Offene Erklärungen und der Fokus im Block bleiben unberührt.
+const STATUS_SLOTS = {
+  heartbeat_url: (status) => heartbeatStatus(status?.heartbeat),
+  mqtt_enable: (status) => mqttStatus(status?.mqtt),
+};
+
+function fillStatusSlot(slot, status) {
+  const node = STATUS_SLOTS[slot.dataset.statusSlot]?.(status);
+  slot.replaceChildren(...(node ? [node] : []));
+}
+
+export function statusSlot(key, status) {
+  const slot = el("div", { class: "status-slot", dataset: { statusSlot: key } });
+  fillStatusSlot(slot, status);
+  return slot;
+}
+
+export function refreshStatusSlots(status, root = document) {
+  if (isPopoverOpen()) return;
+  for (const slot of root.querySelectorAll("[data-status-slot]")) {
+    if (slot.contains(document.activeElement)) continue;
+    fillStatusSlot(slot, status);
+  }
+}
+
+window.addEventListener(STATUS_EVENT, (event) => refreshStatusSlots(event.detail));
 
 function dnsStatus(ctx, dns) {
   if (dns === undefined) return loadingOr(ctx, "dns", "/api/dns", "den Zustand");
@@ -1075,8 +1104,7 @@ export function render(ctx) {
       envExtra(field),
       hint ? el("p", { class: "field-help" }, rich(hint)) : null,
       error ? el("p", { class: "field-error", role: "alert", text: error }) : null,
-      field.key === "heartbeat_url" && !st.onlyChanged ? heartbeatStatus(ctx.status?.heartbeat) : null,
-      field.key === "mqtt_enable" && !st.onlyChanged ? mqttStatus(ctx.status?.mqtt) : null);
+      STATUS_SLOTS[field.key] && !st.onlyChanged ? statusSlot(field.key, ctx.status) : null);
   }
 
   function sectionCard(section) {

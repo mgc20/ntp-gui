@@ -52,7 +52,7 @@ MIN_INTERVAL = 10
 MAX_INTERVAL = 3600
 KEEPALIVE = 60                # s – im CONNECT angekündigt
 PING_AFTER = 30.0             # s ohne gesendetes Paket → PINGREQ
-TIMEOUT = 10.0                # s je Schritt: Verbinden, TLS, CONNACK, PUBACK, PINGRESP
+TIMEOUT = 10.0                # s je Schritt: Verbinden, TLS, CONNACK, PUBACK, PINGRESP (je ganzes Paket)
 MAX_INCOMING = 4              # Byte Inhalt eines eingehenden Pakets (CONNACK/PUBACK: 2, PINGRESP: 0)
 BACKOFF = (5, 10, 20, 40, 80, 160, 300)   # s bis zum nächsten Versuch, danach immer 300 s
 TICK = 2.0
@@ -408,9 +408,10 @@ class Connection:
             raise MqttError("closed") from None
         self.last_out = self.clock()
 
-    def _recv_exact(self, n: int) -> bytes:
+    def _recv_exact(self, n: int, deadline: float | None = None) -> bytes:
         buf = b""
-        deadline = time.monotonic() + self.timeout
+        if deadline is None:
+            deadline = time.monotonic() + self.timeout
         while len(buf) < n:
             left = deadline - time.monotonic()
             if left <= 0:
@@ -428,7 +429,9 @@ class Connection:
         return buf
 
     def read(self) -> tuple[int, bytes]:
-        return read_packet(self._recv_exact)
+        # Eine Frist für das ganze Paket (erstes Byte, Länge, Inhalt) – nicht je Lesevorgang.
+        deadline = time.monotonic() + self.timeout
+        return read_packet(lambda n: self._recv_exact(n, deadline))
 
     def check_incoming(self) -> None:
         """Ohne Abonnement schickt ein Broker nichts von sich aus. Liegt doch etwas an, ist das ein Fehler
@@ -444,11 +447,12 @@ class Connection:
         if not first:
             raise MqttError("closed")
         held = [first]
+        deadline = time.monotonic() + self.timeout
 
         def recv(n: int) -> bytes:
             if held:
                 return held.pop()
-            return self._recv_exact(n)
+            return self._recv_exact(n, deadline)
         read_packet(recv)                  # wirft „too_large“/„closed“ – oder es ist ein Paket, …
         raise MqttError("protocol")        # … das niemand angefordert hat
 
@@ -664,6 +668,7 @@ class Publisher:
                 return False
             identity = self._identity(cfg)
             if self.target != identity:
+                self._retire_discovery(cfg)
                 self._shutdown_locked()
                 self.target = identity
             if self.conn is None:
@@ -776,6 +781,23 @@ class Publisher:
             for topic, _config in discovery_messages(self.discovery_prefix, self.version):
                 self._publish(topic, b"", retain=True)
             self.discovery_prefix = None
+
+    def _retire_discovery(self, cfg: dict) -> None:
+        """Neues Ziel oder Präfix bei bestehender Verbindung: Die Discovery-Einträge des alten Präfixes beim
+        bisherigen Broker löschen (leer, retained), sonst bliebe in Home Assistant ein zweites Gerät dauerhaft
+        „nicht verfügbar“. Bleiben Broker und Präfix gleich (etwa neuer Benutzer), bleiben die Einträge."""
+        old = self.discovery_prefix
+        if self.conn is None or old is None:
+            return
+        same_broker = origin((self.target or (None,))[0]) == origin(cfg.get("url"))
+        if cfg.get("discovery") and same_broker and cfg.get("prefix") == old:
+            return
+        try:
+            for topic, _config in discovery_messages(old, self.version):
+                self._publish(topic, b"", retain=True)
+        except MqttError:
+            pass                           # Verbindung weg: _shutdown_locked() räumt auf
+        self.discovery_prefix = None
 
     def _shutdown_locked(self) -> None:
         if self.conn is not None:

@@ -1557,8 +1557,9 @@ SCHEMA: list[dict] = [
            restart=RESTART_NONE, advanced=True,
            help="Passwort des Benutzers (nur zusammen mit einem Benutzer). Es steht nie im Klartext im Dashboard, "
                 "in der API, in Sicherungen oder im Diagnosepaket – dort nur „gesetzt“. Leer lassen behält das "
-                "gespeicherte Passwort. Änderst du den Broker (Schema, Host oder Port), wird es entfernt und muss "
-                "neu eingegeben werden."),
+                "gespeicherte Passwort. Es gilt nur für den Broker, mit dem es gespeichert wurde: Änderst du den "
+                "Broker (Schema, Host oder Port) oder setzt die Adresse zurück, wird es entfernt und muss neu "
+                "eingegeben werden."),
     _field("mqtt_prefix", "web", "MQTT: Themenpräfix", "text", "ntp-gui", _mqtt_check("validate_prefix"),
            restart=RESTART_NONE, advanced=True, placeholder="ntp-gui",
            help="Präfix der Themen: <Präfix>/state, <Präfix>/event, <Präfix>/availability. Erlaubt sind A–Z, a–z, "
@@ -2235,21 +2236,24 @@ def save(changes: dict[str, Any], defaults: Any = None) -> dict[str, Any]:
     result: dict[str, Any] = {"changed": changed, "restart": restart}
     warnings = save_warnings(clean)
     if dropped:
-        warnings.append("MQTT: Der Broker hat sich geändert – das gespeicherte Passwort gilt nicht für das neue "
-                        "Ziel und wurde entfernt. Bitte neu eingeben.")
+        warnings.append(_DROPPED_WARNING)
     if warnings:
         result["warnings"] = warnings
     return result
 
 
+_DROPPED_WARNING = ("MQTT: Der Broker hat sich geändert – das gespeicherte Passwort gilt nicht für das neue Ziel "
+                    "und wurde entfernt. Bitte neu eingeben.")
+
+
 def _secrets_for_new_target(before: dict[str, Any], after: dict[str, Any], clean: dict[str, Any]) -> list[str]:
-    """Ein gespeichertes MQTT-Passwort geht nie an ein neues Ziel: Ändert sich der Broker (Schema, Host, Port)
-    und kommt kein neues Passwort mit, wird es entfernt (ändert after). Gibt die entfernten Schlüssel zurück."""
+    """Ein gespeichertes MQTT-Passwort gilt nur für den Broker, mit dem es gespeichert wurde: Ändert sich der
+    Broker (Schema, Host, Port) – auch von „keine Adresse“ zu einer Adresse oder umgekehrt (Zurücksetzen) – und
+    kommt kein neues Passwort mit, wird es entfernt (ändert after). Gibt die entfernten Schlüssel zurück."""
     if "mqtt_password" in clean or not after.get("mqtt_password"):
         return []
     import mqtt
-    old_url, new_url = before.get("mqtt_url"), after.get("mqtt_url")
-    if not old_url or mqtt.origin(old_url) == mqtt.origin(new_url):
+    if mqtt.origin(before.get("mqtt_url")) == mqtt.origin(after.get("mqtt_url")):
         return []
     after.pop("mqtt_password", None)
     return ["mqtt_password"]
@@ -2275,14 +2279,19 @@ def reset(keys: list[str]) -> dict[str, Any]:
         data = dict(_load_file())
         stored = dict(data.get("values", {}))
         before = values()
+        previous = dict(stored)
         for key in keys:
             stored.pop(key, None)
+        dropped = _secrets_for_new_target(previous, stored, {})
         data["values"] = stored
         _write_file(data)
     after = values()
-    changed = [key for key in keys if before.get(key) != after.get(key)]
+    changed = [key for key in dict.fromkeys([*keys, *dropped]) if before.get(key) != after.get(key)]
     restart = any(FIELDS[key]["restart"] == RESTART_SERVICES for key in changed)
-    return {"changed": changed, "restart": restart}
+    result: dict[str, Any] = {"changed": changed, "restart": restart}
+    if dropped:
+        result["warnings"] = [_DROPPED_WARNING]
+    return result
 
 
 def replace_values(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]:

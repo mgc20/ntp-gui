@@ -185,7 +185,8 @@ export const HELP_BETRIEB = {
       + "`<präfix>/event` (nicht retained, nur mit „Ereignisse senden“): `kind`, `level`, `text`, `time` – der Text "
       + "läuft durch denselben Filter wie Benachrichtigungen. **Home-Assistant-Discovery** (Schalter, Standard aus) "
       + "legt unter `homeassistant/…/config` Sensoren an: Gesamturteil, Zustand, Abweichung, Fehlerschranke, "
-      + "Stratum, Referenz, Hinweise, GPS-Fix und Holdover. Das Präfix (Standard `ntp-gui`) darf keine Platzhalter "
+      + "Stratum, Referenz, Hinweise, GPS-Fix und Holdover; änderst du Präfix oder Broker, löscht ntp-gui die "
+      + "bisherigen Einträge. Das Präfix (Standard `ntp-gui`) darf keine Platzhalter "
       + "`+` oder `#` enthalten.",
   },
   mqtt_security: {
@@ -195,8 +196,9 @@ export const HELP_BETRIEB = {
       + "Namen ein. `mqtt://host:1883` (unverschlüsselt) geht nur an Adressen im eigenen Netz. Geprüft wird nach der "
       + "Namensauflösung wie bei Benachrichtigungen: keine Link-local- oder Metadaten-Adressen, der Rechner selbst "
       + "nur mit `OUTBOUND_TARGETS=loopback`. Benutzer und Passwort sind optional; das Passwort steht nie im "
-      + "Klartext im Dashboard, in der API, in Sicherungen oder im Diagnosepaket. Änderst du den Broker, musst du es "
-      + "neu eingeben. Am besten bekommt ntp-gui einen eigenen Benutzer, der nur unter dem Präfix **schreiben** darf "
+      + "Klartext im Dashboard, in der API, in Sicherungen oder im Diagnosepaket. Es gilt nur für den Broker, mit dem "
+      + "es gespeichert wurde: Änderst du den Broker oder setzt die Adresse zurück, musst du es neu eingeben. Eine "
+      + "Sicherung auf demselben Gerät einzuspielen behält es, solange der Broker gleich bleibt. Am besten bekommt ntp-gui einen eigenen Benutzer, der nur unter dem Präfix **schreiben** darf "
       + "(Mosquitto-ACL: `user ntp-gui` und `topic write ntp-gui/#`, für Discovery zusätzlich "
       + "`topic write homeassistant/+/ntp_gui/#`).",
   },

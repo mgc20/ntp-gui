@@ -139,6 +139,33 @@ class PacketTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "too_large")
         self.assertEqual(mqtt.read_packet(reader(b"\x20\x02\x00\x00")), (0x20, b"\x00\x00"))
 
+    def test_timeout_for_whole_packet(self):
+        """Ein Broker, der Byte für Byte knapp unter der Frist schickt, hält einen Lesevorgang nicht länger offen
+        als die Frist für das ganze Paket."""
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        stop = threading.Event()
+
+        def trickle():
+            for byte in (0x20, 0x82, 0x80, 0x80, 0x00):
+                if stop.wait(0.3):
+                    return
+                try:
+                    b.sendall(bytes([byte]))
+                except OSError:
+                    return
+        thread = threading.Thread(target=trickle, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(stop.set)
+        conn = mqtt.Connection(a, timeout=0.5)
+        started = time.monotonic()
+        with self.assertRaises(mqtt.MqttError) as ctx:
+            conn.read()
+        self.assertEqual(ctx.exception.code, "timeout")
+        self.assertLess(time.monotonic() - started, 0.9)
+
     def test_connack_codes(self):
         mqtt.check_connack(0x20, b"\x00\x00")
         for body, code in ((b"\x00\x05", "auth"), (b"\x00\x04", "auth"), (b"\x00\x02", "refused"),
@@ -417,6 +444,39 @@ class BrokerTest(unittest.TestCase):
             self.assertTrue(all(p["retain"] for p in removed))
             pub.shutdown()
 
+    def test_new_prefix_removes_old_discovery(self):
+        with TestBroker() as broker:
+            cfg = base_cfg(broker, discovery=True)
+            pub = make_publisher(cfg)
+            self.assertTrue(pub.tick())
+            old_topics = {t for t, _c in mqtt.discovery_messages("ntp-gui", "1.15.0")}
+            self.assertTrue(old_topics <= set(broker.topics()))
+            # Neuer Benutzer, gleiches Präfix: Einträge bleiben, nichts wird gelöscht
+            pub.config = lambda: dict(cfg, user="zeit")
+            self.assertTrue(pub.tick())
+            self.assertFalse([p for p in broker.publishes if p["topic"] in old_topics and p["payload"] == b""])
+            # Neues Präfix: alte Einträge gelöscht (leer, retained), neue gesendet
+            pub.config = lambda: dict(cfg, user="zeit", prefix="haus/zeit")
+            self.assertTrue(pub.tick())
+            removed = {p["topic"] for p in broker.publishes
+                       if p["topic"] in old_topics and p["payload"] == b"" and p["retain"]}
+            self.assertEqual(removed, old_topics)
+            new_topics = {t for t, _c in mqtt.discovery_messages("haus/zeit", "1.15.0")}
+            self.assertTrue(new_topics <= {p["topic"] for p in broker.publishes if p["payload"]})
+            # Discovery aus und gleichzeitig neues Präfix: auch die Einträge des bisherigen löschen
+            pub.config = lambda: dict(cfg, prefix="ntp-gui", discovery=False)
+            count = len(broker.publishes)
+            self.assertTrue(pub.tick())
+            removed = {p["topic"] for p in broker.publishes[count:] if p["payload"] == b""}
+            self.assertEqual(removed, new_topics)
+            # MQTT aus: Einträge bleiben (Home Assistant zeigt „nicht verfügbar“)
+            pub.config = lambda: dict(cfg)
+            self.assertTrue(pub.tick())
+            count = len(broker.publishes)
+            pub.config = lambda: dict(cfg, enable=False)
+            pub.tick()
+            self.assertFalse([p for p in broker.publishes[count:] if p["topic"].startswith("homeassistant/")])
+
     def test_bad_brokers_give_codes(self):
         for mode, code in (("garbage", "protocol"), ("big", "too_large"), ("auth", "auth"), ("silent", "timeout"),
                            ("close", "closed")):
@@ -612,7 +672,13 @@ class SecretTest(unittest.TestCase):
     def test_diagnostics_only_says_set(self):
         out = diagnostics._collect_settings({}, {})
         self.assertEqual(out["values"]["mqtt_password"], "gesetzt")
+        self.assertEqual(out["values"]["mqtt_user"], "gesetzt")
         self.assertNotIn(PASSWORD, json.dumps(out))
+        settings.save({"mqtt_user": "annaschmidt"})
+        text = json.dumps(diagnostics._collect_settings({}, {}))
+        self.assertNotIn("annaschmidt", text)
+        settings.reset(["mqtt_user"])
+        self.assertEqual(diagnostics._collect_settings({}, {})["values"]["mqtt_user"], "")
         clean, _ = egress.sanitize(out, "diagnostics")
         self.assertNotIn(PASSWORD, json.dumps(clean))
 
@@ -625,6 +691,44 @@ class SecretTest(unittest.TestCase):
         self.assertTrue(any("Passwort" in w for w in result["warnings"]))
         settings.save({"mqtt_url": "mqtts://dritter.lan", "mqtt_password": "neu-12345"})
         self.assertEqual(settings.values()["mqtt_password"], "neu-12345")   # mitgeschickt: gilt
+
+    def test_reset_address_drops_password(self):
+        result = settings.reset(["mqtt_url"])
+        self.assertEqual(settings.values()["mqtt_password"], "")
+        self.assertIn("mqtt_password", result["changed"])
+        self.assertTrue(any("Passwort" in w for w in result["warnings"]))
+        settings.save({"mqtt_url": "mqtts://anderer.example.org:8883"})
+        self.assertEqual(mqtt.config_from_settings()["password"], "")
+        # Zurücksetzen anderer Felder lässt das Passwort stehen
+        settings.save({"mqtt_url": "mqtts://broker.lan:8883", "mqtt_password": PASSWORD})
+        result = settings.reset(["mqtt_interval"])
+        self.assertEqual(settings.values()["mqtt_password"], PASSWORD)
+        self.assertNotIn("warnings", result)
+
+    def test_password_without_address_not_for_new_address(self):
+        settings.reset(["mqtt_url", "mqtt_password"])
+        settings.save({"mqtt_password": PASSWORD})
+        self.assertEqual(settings.values()["mqtt_password"], PASSWORD)
+        result = settings.save({"mqtt_url": "mqtts://anderer.example.org:8883"})
+        self.assertEqual(settings.values()["mqtt_password"], "")
+        self.assertIn("mqtt_password", result["changed"])
+        # Adresse und Passwort im selben Speichervorgang: gilt
+        settings.save({"mqtt_url": "mqtts://broker.lan:8883", "mqtt_password": PASSWORD})
+        self.assertEqual(settings.values()["mqtt_password"], PASSWORD)
+
+    def test_restore_with_address_drops_password_saved_without_one(self):
+        settings.reset(["mqtt_url"])
+        settings.save({"mqtt_password": PASSWORD})
+        staged = settings.stage_replace({"mqtt_url": "mqtts://anderer.example.org:8883"},
+                                        keep=backup.SECRET_SETTINGS)
+        settings.commit_replace(staged)
+        self.assertEqual(settings.values()["mqtt_url"], "mqtts://anderer.example.org:8883")
+        self.assertEqual(settings.values()["mqtt_password"], "")
+        # gleicher Broker in der Sicherung: das Passwort bleibt
+        settings.save({"mqtt_url": "mqtts://broker.lan:8883", "mqtt_password": PASSWORD})
+        settings.commit_replace(settings.stage_replace({"mqtt_url": "mqtts://broker.lan:8883"},
+                                                       keep=backup.SECRET_SETTINGS))
+        self.assertEqual(settings.values()["mqtt_password"], PASSWORD)
 
     def test_settings_event_has_no_value(self):
         with mock.patch.object(server.events, "emit") as emit:

@@ -479,6 +479,9 @@ def _collect_settings(cfg: dict, options: dict) -> dict:
     if "heartbeat_url" in values:
         # Die Adresse des Zeitwächters enthält dessen Schlüssel – im Paket steht nur, ob sie gesetzt ist.
         values["heartbeat_url"] = "gesetzt" if values["heartbeat_url"] else ""
+    if "mqtt_user" in values:
+        # Benutzer am eigenen Broker: wie das Passwort nur, ob er gesetzt ist (kann ein Personenname sein).
+        values["mqtt_user"] = "gesetzt" if values["mqtt_user"] else ""
     try:
         import peers
         own = peers.diagnostics_info()

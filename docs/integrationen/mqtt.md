@@ -86,10 +86,17 @@ Alle Einstellungen wirken ohne Neustart.
 ### Das Passwort
 
 Das Passwort steht nie im Klartext im Dashboard, in der API, in Sicherungen, im Einstellungs-Export
-oder im Diagnosepaket – dort nur „gesetzt“. Ein leeres Feld behält das gespeicherte Passwort,
-„entfernen“ löscht es. Änderst du den Broker (Schema, Host oder Port), entfernt ntp-gui das
-gespeicherte Passwort und du gibst es neu ein: So geht es nie an ein Ziel, für das es nicht gedacht war.
-Nach dem Einspielen einer Sicherung musst du es ebenfalls neu eingeben.
+oder im Diagnosepaket – dort nur „gesetzt“; der Benutzer steht im Diagnosepaket ebenfalls nur als
+„gesetzt“. Ein leeres Feld behält das gespeicherte Passwort, „entfernen“ löscht es. Das Passwort gilt
+nur für den Broker, mit dem es gespeichert wurde: Änderst du den Broker (Schema, Host oder Port) oder
+setzt die Adresse zurück, entfernt ntp-gui das gespeicherte Passwort und du gibst es neu ein. Ein
+Passwort, das ohne Adresse gespeichert wurde, gilt nicht für eine später eingetragene Adresse. So geht
+es nie an ein Ziel, für das es nicht gedacht war.
+
+Die Sicherung enthält das Passwort nicht. Spielst du sie auf demselben Gerät ein, bleibt das jetzige
+Passwort erhalten, solange der Broker gleich bleibt; auf einer neuen Installation oder bei einem
+anderen Broker gibst du es neu ein. Die Vorschau der Wiederherstellung nennt ein geändertes MQTT-Ziel
+(Schalter, Broker, Ereignisse, Discovery, CA-Datei) bei den sicherheitsrelevanten Änderungen.
 
 ### Mosquitto: Benutzer mit Schreibrecht nur auf das Präfix
 
@@ -129,8 +136,10 @@ Referenz, Hinweise sowie die Binärsensoren GPS-Fix und Holdover. Alle lesen `<p
 als nicht verfügbar, sobald `<präfix>/availability` auf `offline` steht – also auch, wenn ntp-gui
 unerwartet wegfällt (Last Will).
 
-Schaltest du die Discovery aus, löscht ntp-gui die Einträge beim Broker (leere retained Nachricht),
-solange die Verbindung steht. War ntp-gui dabei nicht verbunden, löschst du sie im Broker selbst,
+Schaltest du die Discovery aus oder änderst das Themenpräfix oder den Broker, löscht ntp-gui die
+Einträge des bisherigen Präfixes beim bisherigen Broker (leere retained Nachricht), solange die
+Verbindung steht; mit dem neuen Präfix legt Home Assistant das Gerät neu an. Schaltest du MQTT ganz
+aus, bleiben die Einträge stehen und das Gerät gilt als nicht verfügbar. War ntp-gui dabei nicht verbunden, löschst du sie im Broker selbst,
 z. B. mit `mosquitto_pub -r -n -t homeassistant/sensor/ntp_gui/offset_s/config`.
 
 Ohne Discovery gehen eigene Sensoren genauso:

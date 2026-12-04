@@ -445,3 +445,39 @@ console.log(JSON.stringify({ with: legend({ emptyLabel: "keine Messung im Zeitra
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------- Zustandsblöcke unter Feldern (1.15)
+class ZustandsblockTest(NodeTest):
+    """Die Einstellungen werden nicht bei jedem Refresh neu aufgebaut. Kommt /api/status erst nach dem Aufbau
+    (Seite direkt geöffnet oder neu geladen), zieht der Platzhalter die Blöcke für MQTT und Zeitwächter nach."""
+
+    def test_block_erscheint_nach_spaetem_status(self):
+        out = self.run_js(SETTINGS + r"""
+schema.fields.push(field("mqtt_enable", "bool", "web", true, "none"), field("heartbeat_url", "text", "web", "x", "none"));
+Element.prototype.querySelectorAll = function () { return this.findAll((n) => n.dataset?.statusSlot !== undefined); };
+ctx.status = undefined;
+const root = show("zugang");
+const blocks = () => byClass(root, "heartbeat-status").map((n) => n.textContent);
+const before = blocks();
+const slots = find(root, (n) => n.dataset && n.dataset.statusSlot !== undefined).map((n) => n.dataset.statusSlot);
+const inputs = find(root, (n) => n.tagName === "INPUT");
+page.refreshStatusSlots({ mqtt: { enabled: true, connected: true, prefix: "ntp-gui", interval: 60 },
+  heartbeat: { enabled: true } }, root);
+const after = blocks();
+const sameInputs = find(root, (n) => n.tagName === "INPUT").every((n, i) => n === inputs[i]);
+page.refreshStatusSlots({ mqtt: { enabled: false } }, root);
+console.log(JSON.stringify({ before, after, slots, sameInputs, gone: blocks() }));
+""")
+        self.assertEqual(out["before"], [])
+        self.assertEqual(sorted(out["slots"]), ["heartbeat_url", "mqtt_enable"])
+        self.assertEqual(len(out["after"]), 2)
+        self.assertTrue(any("MQTT" in text for text in out["after"]))
+        self.assertTrue(out["sameInputs"], "Eingaben werden nicht neu aufgebaut")
+        self.assertEqual(out["gone"], [])
+
+    def test_app_meldet_neuen_status(self):
+        app = (JS / "app.js").read_text(encoding="utf-8")
+        self.assertIn("new CustomEvent(STATUS_EVENT, { detail: status })", app)
+        page = (JS / "pages/settings.js").read_text(encoding="utf-8")
+        self.assertIn("window.addEventListener(STATUS_EVENT", page)
