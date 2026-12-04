@@ -535,7 +535,29 @@ def collect_sample() -> dict:
 
 # Erkennt Quellenwechsel, GPS-Fix verloren/wieder da und PPS-Ausfälle → Ereignisprotokoll.
 # 1.5.4: Schwacher Empfang laut 24-h-Bewertung gilt gleich nach dem Start – keine Einzelmeldungen.
-STATE_WATCH = statewatch.StateWatcher(events.emit, weak_reception=lambda: gpsquality.reception_weak(HISTORY))
+def _ptp_gm_label(ident: str) -> str:
+    """Kurze Kennung eines PTP-Grandmasters für Ereignisse: HMAC mit dem lokalen Schlüssel der Benachrichtigungen
+    (bleibt über Neustarts gleich), sonst mit einem Schlüssel nur für diesen Lauf. Nie die Clock-ID selbst."""
+    try:
+        keyed = notify.target_id("ptp-gm", ident)
+    except Exception:
+        keyed = None
+    return keyed[:6] if keyed else statewatch.gm_label(ident)
+
+
+STATE_WATCH = statewatch.StateWatcher(events.emit, weak_reception=lambda: gpsquality.reception_weak(HISTORY),
+                                      gm_label=_ptp_gm_label)
+
+
+def ptp_track() -> None:
+    """PTP-Spur (1.15): Portzustand, Grandmaster und Offset-Alarm. Ohne PTP keine Spur. Wirft nie."""
+    try:
+        cfg = settings.values()
+        status = ptp.status() if cfg.get("ptp_enable") else None
+        starting = bool(status) and restartctl.starting("ptp4l")
+        STATE_WATCH.ptp(status, cfg.get("ptp_alarm_ns"), cfg.get("ptp_mode") == "master", starting)
+    except Exception as exc:  # die Spur darf die Messung nie aufhalten
+        print(f"[web] PTP-Spur nicht ausgewertet: {exc}", flush=True)
 
 
 def collector() -> None:
@@ -550,6 +572,7 @@ def collector() -> None:
             timeline.warm_report(HISTORY)  # Tagesbericht für gestern im Hintergrund, einmal am Tag; wirft nie
             sourcereport.warm(HISTORY)     # Quellen-Zeugnis (7 Tage) im Hintergrund, stündlich; wirft nie
             STATE_WATCH.sample(sample)
+            ptp_track()
             client_alarms()
             clients3.tick(settings.values(), events.emit)  # Regeln je Gerät, Inventar, Stundenwerte; wirft nie
             gpsquality.note_offset(settings.values())  # Offset-Änderung merken (Schranke, Kalibrierung)
@@ -967,8 +990,14 @@ def trigger_reload() -> bool:
     Früher per SIGHUP. Traf das Signal die bash genau beim Auswerten eines „$( … )“ (z. B. während
     ein Dienst gerade startete), verlor ihr Parser den Faden („trap: unexpected EOF while looking
     for matching `)'“) – und der Supervisor samt Container beendete sich. Eine Datei kann das nicht.
+
+    Ein angeforderter Neustart startet auch ptp4l neu: restartctl.note_restart merkt sich das, damit die
+    PTP-Spur (statewatch) in der Anlaufzeit keine Alarme meldet.
     """
-    return _request_reload(RELOAD_REQUEST)
+    requested = _request_reload(RELOAD_REQUEST)
+    if requested:
+        restartctl.note_restart("all")
+    return requested
 
 
 def trigger_reload_chronyd() -> bool:

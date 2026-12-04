@@ -1456,7 +1456,7 @@ Neue API-Endpunkte (lesend): `/api/v1/temperature`, `/api/v1/leap`, `/api/v1/tim
 
 Auf der Seite **Benachrichtigungen** legst du Kanäle an. Jeder Kanal hat eigene Regeln: ab
 welcher Stufe (Warnung, Kritisch …) und für welche Arten (GPS, PPS, Dienste, Zeitquellen,
-Clients, DNS …) er Nachrichten bekommt. **Ohne angelegten Kanal verlässt nichts den Server.**
+Clients, DNS, PTP …) er Nachrichten bekommt. **Ohne angelegten Kanal verlässt nichts den Server.**
 Die Kachel **Dienste** der Übersicht zeigt, ob die Zustellung klappt.
 
 | Kanal | Adresse | Thema/Schlüssel | Token |
@@ -1919,6 +1919,7 @@ docker compose -f docker-compose.ptp.yml up -d
 | `PTP_ANNOUNCE_RECEIPT_TIMEOUT` | `3` | So viele Announce-Intervalle ohne Nachricht, bis der Grandmaster als weg gilt |
 | `PTP_LOG_MIN_DELAY_REQ_INTERVAL` | `-3` | Delay-Request-Intervall als 2^n s |
 | `PTP_SUMMARY_INTERVAL` | `4` | Wie oft ptp4l Kennzahlen ins Log schreibt (2^n s) |
+| `PTP_ALARM_NS` | `0` | Alarm, wenn der Offset zum Master mindestens 60 s über diesem Wert (ns) liegt; `0` = aus (siehe [PTP-Ereignisse](#ptp-ereignisse-und-benachrichtigungen)). Wirkt ohne Neustart |
 | `PHC2SYS_ENABLE` | `false` | Systemuhr und PTP-Hardwareuhr koppeln |
 | `PHC2SYS_OPTIONS` | automatisch | Leer = passend zur Rolle: Grandmaster `-a -rr -m`, sonst `-a -r -m`. Der alte Standard `-a -r -m` (bis 1.1.0) gilt als Grandmaster ebenfalls als „automatisch“ und wird zu `-a -rr -m` (HINWEIS im Log). Andere eigene Optionen, mit denen phc2sys als Grandmaster die Systemuhr stellen würde, laufen wie angegeben, erzeugen aber eine WARNUNG im Log und im Dashboard |
 | `PHC_REFCLOCK` | – | PTP-Uhr als chrony-Referenz, z. B. `/dev/ptp0` (PTP→NTP-Brücke). **Nur als PTP-Slave** (`PTP_MODE` `slave` oder `auto`), nicht mit `master`: Dort stellt phc2sys die PTP-Uhr nach der Systemuhr, chrony bekäme seine eigene Zeit zurück. ntp-gui lässt die Refclock-Zeile dann weg und schreibt eine WARNUNG ins Log |
@@ -1959,6 +1960,30 @@ GPS + PPS weg, während chrony synchron bleibt, meldet er noch `PTP_HOLDOVER_SEC
 danach wieder 248. Hat chrony nur Internet-NTP als Quelle, kündigt er `timeSource NTP`
 (`0x50`) mit `clockClass 248` an; ohne Synchronisation 248 und „interner Oszillator“. Ohne
 eingeschaltetes phc2sys läuft die PHC frei – das Dashboard warnt dann.
+
+#### PTP-Ereignisse und Benachrichtigungen
+
+Mit eingeschaltetem PTP beobachtet ntp-gui ptp4l bei jedem Messpunkt und schreibt Ereignisse der Art
+**PTP** (`ptp`) ins Protokoll – Benachrichtigungskanäle bekommen sie wie jede andere Art, „behoben“
+inklusive. Ohne PTP gibt es weder diese Beobachtung noch Ereignisse.
+
+- **Port synchron ↔ nicht synchron:** Wechselt der Port aus `SLAVE`/`MASTER` heraus (z. B. `LISTENING`,
+  `FAULTY`) und bleibt mindestens 30 s (zwei Messpunkte) so, kommt eine Warnung „PTP nicht mehr synchron“;
+  zurück eine Info „PTP wieder synchron“, die die Warnung schließt.
+- **Grandmaster-Wechsel:** eine Info mit kurzer Kennung (`GM-3fa9c1`) – nie die Clock-ID, denn die wird aus
+  der MAC-Adresse gebildet. Die Kennung ist ein HMAC mit einem lokalen Zufallsschlüssel: gleiche Uhr, gleiche
+  Kennung, aber nicht zurückzurechnen. Steht die Rolle auf **Grandmaster** und gewinnt ein fremder Takt, ist
+  es eine Warnung mit dessen `clockClass` und `priority1`; übernimmt dieser Server wieder, ist sie behoben.
+- **Offset-Alarm:** `PTP_ALARM_NS` (System → Einstellungen → PTP, erweitert; Standard aus) – Warnung, wenn
+  |Offset zum Master| mindestens 60 s darüber liegt; „wieder im Rahmen“ nach zwei Messpunkten darunter.
+- **Anlaufzeit:** Ein Neustart von ptp4l – Speichern einer Einstellung, zurückgespielte Sicherung, Neustart
+  durch den Supervisor – ist kein Ausfall. Der Neustart-Koordinator merkt ihn sich; 150 s lang wird nichts
+  bewertet.
+- **Flattern:** Wechselt der Port viermal in 10 Minuten, gibt es **eine** Warnung „PTP-Port flattert“ statt
+  vieler Paare und erst nach 10 ruhigen Minuten den Abschluss.
+
+Die Ereignisse erscheinen als Marker (P) in den Diagrammen der PTP-Seite (und der Zeitleiste). `/metrics`
+zählt bestätigte Grandmaster-Wechsel seit dem Start in `ntpgui_ptp_gm_changes_total` – ohne Labels.
 
 **Profile:**
 
@@ -2357,7 +2382,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_ptp_gm_changes_total`, `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |

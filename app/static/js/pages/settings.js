@@ -39,7 +39,7 @@ export const FIELD_HELP = {
   gps_pps_device: "pps",
   ptp_enable: "ptp_vs_ntp", ptp_interface: "ptp_requirements", ptp_mode: "grandmaster", ptp_domain: "ptp_domain",
   ptp_transport: "ptp_transport", ptp_profile: "ptp_profile", ptp_time_stamping: "timestamping",
-  ptp_clock_class: "clock_class", phc2sys_enable: "phc2sys", phc_refclock: "phc",
+  ptp_clock_class: "clock_class", ptp_alarm_ns: "ptp_events", phc2sys_enable: "phc2sys", phc_refclock: "phc",
   gps_autocal: "autocal_mode", gps_autocal_max_step_ms: "autocal_step", gps_autocal_min_hours: "autocal_window",
   clientmon_enable: "clientmon", clients_alarm_ms: "clients_alarm", clients_rdns: "client_rdns",
   clients_new_device_alarm: "clients_new_device", notify_lan_addresses: "notify_lan_addresses",

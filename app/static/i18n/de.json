@@ -414,6 +414,7 @@
         "gps": "GPS-Ausfall",
         "restart": "Neustart",
         "pi": "Pi-Spannung",
+        "ptp": "PTP-Ereignis",
         "warn": "Warnung"
       },
       "filter_label": "Ereignisse in Band und Diagrammen",

@@ -1368,6 +1368,16 @@ SCHEMA: list[dict] = [
     _field("ptp_summary_interval", "ptp", "Log-Zusammenfassung (2^n s)", "int", 4,
            _as_number(int, 0, 10), env="PTP_SUMMARY_INTERVAL", advanced=True,
            help="Wie oft ptp4l eine Zusammenfassung ins Log schreibt (4 = alle 16 s)."),
+    _field("ptp_alarm_ns", "ptp", "Alarm, wenn der PTP-Offset abweicht", "int", 0,
+           _as_number(int, 0, 1_000_000_000), env="PTP_ALARM_NS", restart=RESTART_NONE,
+           advanced=True, unit="ns", placeholder="0 = aus",
+           hint="Ab dieser Abweichung vom Master (in Nanosekunden, mindestens 60 s lang) schreibt ntp-gui ein Ereignis. 0 = aus.",
+           help="Ab dieser Abweichung vom Master (in Nanosekunden) schreibt ntp-gui ein Ereignis „PTP-Offset "
+                "über der Schwelle“ – das kann eine Benachrichtigung auslösen. Es zählt erst, wenn der Offset "
+                "mindestens 60 s am Stück darüber liegt; „wieder im Rahmen“ folgt, wenn er zweimal hintereinander "
+                "darunter liegt. Gilt nur, solange dieser Server einem Master folgt (als Grandmaster gibt es keinen "
+                "Offset). In der Anlaufzeit nach einem Neustart von ptp4l bleibt es still. 0 = aus. Sinnvoll sind "
+                "mit Hardware-Zeitstempeln etwa 1000 ns, mit Software-Zeitstempeln 100000 ns. Wirkt ohne Neustart."),
     _field("phc2sys_enable", "ptp", "Systemuhr und PTP-Uhr koppeln (phc2sys)", "bool", False,
            _as_bool, env="PHC2SYS_ENABLE",
            hint="Verbindet die Systemuhr mit der PTP-Uhr (PHC) der Netzwerkkarte – nötig bei Hardware-Zeitstempeln.",

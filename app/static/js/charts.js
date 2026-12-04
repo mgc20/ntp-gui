@@ -430,7 +430,7 @@ function splitUnit(labels) {
 
 // --- Ereignismarker (1.6, T7) -----------------------------------------------------------------------
 // Jedes Zeitdiagramm (lineChart) zeigt Ereignisse aus dem Protokoll als dünne senkrechte Linie mit einem
-// Symbol darüber: Quellenwechsel, GPS-Ausfall, Neustart, Pi-Spannung, übrige Warnungen. Die Marker liefert
+// Symbol darüber: Quellenwechsel, GPS-Ausfall, Neustart, Pi-Spannung, PTP (1.15), übrige Warnungen. Die Marker liefert
 // /api/timeline/markers (app.js setzt sie mit setChartMarkers für die ganze Seite). Liegen Ereignisse enger als
 // eine Tippfläche beieinander, werden sie zu einem Marker mit Anzahl zusammengefasst – bei vielen Ereignissen
 // bleibt das Diagramm ruhig. Die Symbole sind echte Knöpfe (Tab erreicht sie, Enter/Fokus zeigt den Text);
@@ -440,6 +440,7 @@ export const MARKER_GROUPS = [
   { id: "gps", glyph: "◎" },
   { id: "restart", glyph: "↻" },
   { id: "pi", glyph: "π" },
+  { id: "ptp", glyph: "P" },
   { id: "warn", glyph: "!" },
 ];
 const MARKER_FILTER_KEY = "ntp-gui-marker-filter";

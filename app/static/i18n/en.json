@@ -414,6 +414,7 @@
         "gps": "GPS outage",
         "restart": "Restart",
         "pi": "Pi power",
+        "ptp": "PTP event",
         "warn": "Warning"
       },
       "filter_label": "Events in band and charts",

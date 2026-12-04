@@ -1,5 +1,6 @@
 """Prometheus-Metriken zum Betrieb (1.11): Client-Güte und Gruppen, Benachrichtigungen, nächtliche
-Sicherung, Ereignisse, Holdover-Test, GPS-Automatik, Zeitwächter-Ping und (1.14) eigene Instanzen im Verbund.
+Sicherung, Ereignisse, Holdover-Test, GPS-Automatik, Zeitwächter-Ping, (1.14) eigene Instanzen im Verbund und
+(1.15) Wechsel des PTP-Grandmasters.
 
 Jede Funktion liefert Zeilen (Name, Wert, Hilfetext, Art, Labels) – server.build_metrics() schreibt sie
 mit HELP/TYPE ins Textformat. Die Bausteine sind rein (Eingaben werden übergeben), collect() holt die
@@ -189,6 +190,18 @@ def event_rows(counts: dict[tuple[str, str], int], kinds: Iterable[str]) -> list
     return rows
 
 
+def ptp_rows(info: dict | None) -> list[Row]:
+    """ntpgui_ptp_gm_changes_total (1.15): bestätigte Wechsel des PTP-Grandmasters seit dem Start – ohne Labels,
+    nie die Clock-ID (sie wird aus der MAC gebildet)."""
+    if not isinstance(info, dict):
+        return []
+    count = info.get("gm_changes")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        return []
+    return [("ntpgui_ptp_gm_changes_total", count, "Confirmed changes of the PTP grandmaster since start",
+             "counter", "")]
+
+
 # ---------------------------------------------------------------------------
 # Holdover, GPS-Automatik, Zeitwächter-Ping
 # ---------------------------------------------------------------------------
@@ -345,4 +358,6 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
                                          autocal.PHASE_KEYS, cfg.get("gps_offset")))
     _part(rows, lambda: heartbeat_rows(heartbeat.status()))
     _part(rows, lambda: federation_rows(peers.metrics_info()))
+    if cfg.get("ptp_enable") and state_watch is not None:
+        _part(rows, lambda: ptp_rows(state_watch.ptp_metrics()))
     return rows

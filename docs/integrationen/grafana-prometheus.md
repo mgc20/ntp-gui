@@ -91,6 +91,7 @@ bleiben leer – die Metriken gibt es nur, wenn die Funktion an ist.
 | `ntpgui_auto_restart_pending` | 1 = eine automatische Änderung wartet auf ihren Neustart (wird gesammelt, Tagesgrenze oder Holdover-Test) |
 | `ntpgui_auto_restart_limited` | 1 = sie wartet, weil die Tagesgrenze erreicht ist |
 | `ntpgui_pps_live{device=…}` | 1 = PPS-Pulse kommen an |
+| `ntpgui_ptp_gm_changes_total` | Bestätigte Wechsel des PTP-Grandmasters seit dem Start (nur mit PTP, ohne Labels) – z. B. `increase(ntpgui_ptp_gm_changes_total[1h]) > 2` für einen unruhigen Grandmaster |
 | `ntpgui_temperature_celsius` | Temperatur des gewählten Sensors |
 | `ntpgui_pi_undervoltage` | 1 = Raspberry Pi meldet gerade Unterspannung (nur auf dem Pi) |
 | `ntpgui_pi_throttled` | 1 = Raspberry Pi drosselt gerade den Takt (nur auf dem Pi, mit Firmware-Bitfeld) |

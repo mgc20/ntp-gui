@@ -506,3 +506,58 @@ def status() -> dict[str, Any]:
         return COORD.status()
     except Exception:
         return {"auto_24h": None, "limit": MAX_PER_DAY, "state": "unknown", "pending": [], "pending_ids": []}
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Anlaufzeit der Zeitdienste (1.15)
+# ---------------------------------------------------------------------------------------------------------
+# Ein Neustart aller Zeitdienste (Einstellung gespeichert, Sicherung zurückgespielt, Koordinator mit Umfang
+# „all“, Knopf „Neu laden“) startet auch ptp4l neu. Danach horcht der Port erst (LISTENING), rastet ein
+# (UNCALIBRATED) und der Regler braucht eine Weile – das ist kein Ausfall. Wer Zustände von ptp4l bewertet
+# (statewatch, PTP-Spur), fragt hier, ob der Dienst gerade anläuft, und meldet in der Zeit nichts.
+# Zwei Quellen: der hier vermerkte Neustart-Wunsch (gilt sofort, auch bevor der Supervisor ihn ausführt) und
+# die Startzeit des Dienstes in services.json (deckt auch Neustarts durch den Supervisor selbst ab).
+STARTUP_GRACE = {"ptp4l": 150.0}   # s ab Neustart-Wunsch bzw. Start des Dienstes
+_STARTUP_SERVICES = {"all": ("ptp4l",)}
+_REQUESTED: dict[str, float] = {}
+_REQUESTED_LOCK = threading.Lock()
+
+
+def note_restart(scope: str = "all", now: float | None = None) -> None:
+    """Ein Neustart der Zeitdienste wurde angefordert (server.trigger_reload). Wirft nie."""
+    now = time.time() if now is None else float(now)
+    with _REQUESTED_LOCK:
+        for service in _STARTUP_SERVICES.get(scope, ()):
+            _REQUESTED[service] = now
+
+
+def _service_entry(service: str) -> dict:
+    run_dir = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
+    try:
+        with open(os.path.join(run_dir, "services.json"), encoding="utf-8") as handle:
+            entry = (json.load(handle).get("services") or {}).get(service)
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def starting(service: str = "ptp4l", now: float | None = None) -> bool:
+    """Läuft der Dienst gerade an (Neustart angefordert oder vor Kurzem gestartet)? Wirft nie."""
+    grace = STARTUP_GRACE.get(service)
+    if grace is None:
+        return False
+    now = time.time() if now is None else float(now)
+    with _REQUESTED_LOCK:
+        requested = _REQUESTED.get(service)
+    if requested is not None and requested - CLOCK_SLACK <= now < requested + grace:
+        return True
+    entry = _service_entry(service)
+    if entry.get("state") == "restarting":
+        return True
+    since = _num(entry.get("since"))
+    return entry.get("state") == "running" and since is not None and since - CLOCK_SLACK <= now < since + grace
+
+
+def _reset_startup_for_tests() -> None:
+    with _REQUESTED_LOCK:
+        _REQUESTED.clear()
