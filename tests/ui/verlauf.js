@@ -198,14 +198,42 @@ async function main() {
       if (parts < Math.min(3, count)) found.push(`${label}: Ansage nennt zu wenig Werte: ${JSON.stringify(state.live)}`);
       lines.push(`${label} Tastatur: ${atFocus} → ${afterKeys}, Ansage ${JSON.stringify(state.live)}`);
 
-      // Tastatur auf dem Band „Heute“: die Diagramme folgen.
+      // Fokus wandert vom Diagramm auf das Band „Heute“: Das Band übernimmt den Zeitpunkt, die nächste Pfeiltaste
+      // geht von dort aus (5 Minuten früher), nicht von der alten Stelle im Band.
       await page.focus(".timeline-track");
-      await page.keyboard.press("PageUp");
+      state = await cursors(page);
+      const taken = sameEverywhere(state, `${label} Fokus aufs Band`, found);
+      if (taken !== null && taken !== afterKeys) found.push(`${label}: Band hat den Zeitpunkt nicht übernommen (${afterKeys} → ${taken})`);
       await page.keyboard.press("ArrowLeft");
       state = await cursors(page);
+      const stepped = sameEverywhere(state, `${label} Pfeil auf dem Band`, found);
+      if (!(stepped < afterKeys && afterKeys - stepped <= 600)) found.push(`${label}: Pfeil auf dem Band springt von ${afterKeys} nach ${stepped}`);
+      // Bild auf heißt auf dem Band wie im Diagramm „später“.
+      await page.keyboard.press("PageUp");
+      state = await cursors(page);
       const fromBand = sameEverywhere(state, `${label} Band`, found);
-      lines.push(`${label} Band: t=${fromBand}`);
-      await page.keyboard.press("Escape").catch(() => {});
+      if (!(fromBand > stepped)) found.push(`${label}: Bild auf auf dem Band geht nicht nach später (${stepped} → ${fromBand})`);
+      lines.push(`${label} Band: übernommen t=${taken}, Pfeil ${stepped}, Bild auf ${fromBand}`);
+      await page.keyboard.press("Escape");
+      state = await cursors(page);
+      if ([...state.charts, state.band].some((c) => c.visible)) found.push(`${label}: Esc auf dem Band blendet das Fadenkreuz nicht aus`);
+
+      // Fokus in Diagramm A, Maus über B, die Seite baut neu (Fokus wiederhergestellt): Der Tooltip bleibt in B,
+      // und springt die Maus danach mit einer schnellen Bewegung hinaus, ist das Fadenkreuz überall weg.
+      await svgs.nth(0).focus();
+      await page.keyboard.press("Escape");
+      const boxB = await boxOf(page, 1);
+      await page.mouse.move(boxB.x + boxB.width * 0.5, boxB.y + boxB.height * 0.5);
+      await page.waitForTimeout(7000);
+      state = await cursors(page);
+      const tipIn = state.charts.map((c, n) => (c.tooltip ? n : -1)).filter((n) => n >= 0);
+      if (!(tipIn.length === 1 && tipIn[0] === 1)) found.push(`${label}: nach dem Neuaufbau Tooltip in ${JSON.stringify(tipIn)} statt in B`);
+      const focusKey = await page.evaluate(() => document.activeElement?.dataset?.focusKey || null);
+      await page.mouse.move(boxB.x + boxB.width * 0.5, Math.max(2, boxB.y - 300), { steps: 1 });
+      state = await cursors(page);
+      const stuck = [...state.charts, state.band].some((c) => c.visible);
+      if (stuck) found.push(`${label}: Fadenkreuz bleibt nach Neuaufbau mit Fokus in A stehen`);
+      lines.push(`${label} Fokus A + Maus B + Neuaufbau: Tooltip in ${JSON.stringify(tipIn)}, Fokus ${focusKey}, danach ${stuck ? "stehen geblieben" : "weg"}`);
 
       // Druck: kein Fadenkreuz, kein Tooltip. Erst ein Fadenkreuz setzen.
       await svgs.nth(0).focus();

@@ -3,8 +3,8 @@
 // /api/timeline/at (nächstgelegener Messpunkt). Alles bleibt lokal; Satelliten nur als Anzahl.
 //
 // Bedienung des Bands: Klick/Tipp auf eine Stelle öffnet den Dialog. Mit der Tastatur ist das Band ein
-// Schieberegler (role="slider"): Pfeiltasten 5 Minuten, Bild auf/ab eine Stunde, Pos1/Ende, Enter öffnet den
-// Dialog. Die Marker darüber sind eigene Knöpfe (Tab), Enter öffnet den Dialog zu ihrer Zeit.
+// Schieberegler (role="slider"): Pfeiltasten 5 Minuten, Bild auf eine Stunde später (ab: früher, wie in den
+// Diagrammen), Pos1/Ende, Esc blendet das gekoppelte Fadenkreuz aus, Enter öffnet den Dialog. Die Marker darüber sind eigene Knöpfe (Tab), Enter öffnet den Dialog zu ihrer Zeit.
 import { el, apiGet, fmtSeconds, fmtNumber, fmtZoned, serverZone, isNum } from "./util.js";
 import { card, kv, badge, emptyState, errorState, loadingOr } from "./ui.js";
 import { clusterMarkers, markerButtons, markerFilterControl, visibleMarkers, markerGlyph, cursorBus, linkCursor } from "./charts.js";
@@ -199,7 +199,14 @@ function band(ctx, data) {
   track.addEventListener("pointercancel", () => { hover.hidden = true; cursorBus.clear(cursorId); });
   const born = Date.now();
   track.addEventListener("focus", (event) => {
-    if (cursorBus.wantsFocusCursor(event, Date.now() - born < 1000)) publish(ui.timelineIndex);
+    const restoring = Date.now() - born < 1000;
+    const current = cursorBus.time();
+    if (current === null) {
+      if (cursorBus.wantsFocusCursor(event, restoring)) publish(ui.timelineIndex);
+    } else if (cursorBus.takeFocus(cursorId, event, restoring) && current >= start && current <= end) {
+      // Den Zeitpunkt aus dem Diagramm übernehmen: Die nächste Pfeiltaste geht von dort aus weiter.
+      setIndex(Math.floor((current - start) / bucket));
+    }
   });
   track.addEventListener("blur", () => setTimeout(() => {
     if (track.isConnected && document.activeElement !== track) cursorBus.clear(cursorId);
@@ -211,7 +218,7 @@ function band(ctx, data) {
       Home: 0, End: count - 1 };
     if (event.key in moves) { event.preventDefault(); publish(setIndex(moves[event.key]), true); } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault(); open(i);
-    }
+    } else if (event.key === "Escape") cursorBus.clear();
   });
 
   // Marker über dem Band: eigene Knöpfe; Enter/Klick öffnet den Dialog zu ihrer Zeit.

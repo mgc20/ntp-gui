@@ -407,7 +407,7 @@
       "sub": "Eine Farbe und ein Muster je 5 Minuten. Tippe auf eine Stelle oder wähle sie mit den Pfeiltasten und Enter – dann siehst du, wie es dort aussah.",
       "what": "die Zeitleiste",
       "band_label": "Zustand der letzten 24 Stunden",
-      "band_hint": "Pfeiltasten: 5 Minuten weiter, Bild auf/ab: eine Stunde, Pos1/Ende: Anfang/Ende, Enter: so sah es dort aus.",
+      "band_hint": "Pfeiltasten: 5 Minuten weiter, Bild auf: eine Stunde später, Bild ab: eine Stunde früher, Pos1/Ende: Anfang/Ende, Enter: so sah es dort aus, Esc: Fadenkreuz schließen.",
       "legend_label": "Farben und Muster im Band",
       "now": "jetzt",
       "state": {
@@ -820,7 +820,8 @@
     },
     "charts": {
       "now": "jetzt",
-      "cursor_hint": "Pfeiltasten: Messpunkte durchgehen – das Fadenkreuz steht in allen Diagrammen und auf der Zeitleiste beim selben Zeitpunkt. Bild auf/ab: größere Sprünge, Pos1/Ende: Anfang/Ende, Esc: schließen."
+      "cursor_hint": "Pfeiltasten: Messpunkte durchgehen – das Fadenkreuz steht in allen Zeitdiagrammen dieser Seite beim selben Zeitpunkt (auf der Übersicht auch auf der Zeitleiste „Heute“). Bild auf: größerer Sprung nach später, Bild ab: nach früher, Pos1/Ende: Anfang/Ende, Esc: schließen.",
+      "cursor_none": "kein Wert"
     }
   },
   "setup": {

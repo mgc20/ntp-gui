@@ -177,6 +177,68 @@ console.log(JSON.stringify({ fresh, restored, tab, later, showing, afterReset: b
         self.assertTrue(out["afterReset"])
         self.assertEqual(out["size"], 0)
 
+    def test_wiederhergestellter_fokus_uebernimmt_keinen_maus_cursor(self):
+        out = self.run_js(BUS + """
+member("a", 1); member("b", 2);
+// Fokus liegt in a, die Maus steht über b; nach dem Neuaufbau stellt app.js den Fokus in a wieder her.
+bus.set(100, "b", false, true); frame();
+const restored = bus.takeFocus("a", { relatedTarget: null }, true);
+const originAfterRestore = bus.origin();
+// Die Maus verlässt die Fläche, ohne über dem neuen b noch eine Bewegung auszulösen.
+bus.pointerAway(); frame();
+const afterLeave = bus.time();
+// Echter Fokuswechsel (Tab, relatedTarget gesetzt): a übernimmt, und Maus weg räumt nicht mehr ab.
+bus.set(120, "b", false, true);
+const tab = bus.takeFocus("a", { relatedTarget: {} }, true);
+bus.pointerAway();
+const kept = bus.time();
+const own = bus.takeFocus("a", { relatedTarget: {} }, false);
+console.log(JSON.stringify({ restored, originAfterRestore, afterLeave, tab, origin: bus.origin(), kept, own,
+  tooltip: log.filter((e) => e[2]).map((e) => e[0]) }));
+""")
+        self.assertFalse(out["restored"])
+        self.assertEqual(out["originAfterRestore"], "b")
+        self.assertIsNone(out["afterLeave"])        # überall weg, nichts bleibt hängen
+        self.assertTrue(out["tab"])
+        self.assertEqual(out["origin"], "a")
+        self.assertEqual(out["kept"], 120)
+        self.assertFalse(out["own"])                # hat ihn schon
+        self.assertEqual(out["tooltip"], ["b"])     # der Tooltip sprang nie nach a, solange die Maus über b stand
+
+    def test_viele_neuaufbauten_ohne_cursor_halten_nichts_fest(self):
+        out = self.run_js(BUS + """
+// Eine Stunde Neuaufbau alle 5 s mit fünf Flächen, niemand benutzt den Cursor.
+const ids = ["a", "b", "c", "d", "band"];
+let current = [];
+for (let n = 0; n < 720; n += 1) {
+  clock += 5000;
+  for (const node of current) node.isConnected = false;
+  current = ids.map((id) => member(id, 1, { isConnected: false }));
+  for (const node of current) node.isConnected = true;
+}
+const size = bus.size();
+// Auch schneller als die Frist (mehrmals je Sekunde): dieselbe id ersetzt den abgehängten Vorgänger.
+for (let n = 0; n < 200; n += 1) {
+  clock += 100;
+  for (const node of current) node.isConnected = false;
+  current = ids.map((id) => member(id, 1, { isConnected: false }));
+  for (const node of current) node.isConnected = true;
+}
+console.log(JSON.stringify({ size, fast: bus.size() }));
+""")
+        self.assertLessEqual(out["size"], 10)
+        self.assertLessEqual(out["fast"], 10)
+
+    def test_ansage_ohne_wert_kommt_aus_dem_katalog(self):
+        out = self.run_js(BUS + """
+bus.link({ node: { isConnected: true }, id: "leer", update: () => [] });
+bus.set(100, "leer", true); frame(); advance(ch.CURSOR_ANNOUNCE_MS);
+console.log(JSON.stringify({ spoken }));
+""")
+        self.assertEqual(len(out["spoken"]), 1)
+        self.assertNotIn("kein Wert", out["spoken"][0])
+        self.assertIn("cursor_none", out["spoken"][0])   # in Node ohne Katalog steht der Schlüssel da
+
     def test_set_ohne_zahl_wird_ignoriert(self):
         out = self.run_js(BUS + """
 member("a", 1);
@@ -277,6 +339,19 @@ class QuelltextTest(unittest.TestCase):
             data = json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
             self.assertTrue(data["pages"]["charts"]["now"])
             self.assertIn("Esc", data["pages"]["charts"]["cursor_hint"])
+            self.assertTrue(data["pages"]["charts"]["cursor_none"])
+            self.assertIn("Esc", data["pages"]["timeline"]["band_hint"])
+
+    def test_bild_auf_heisst_ueberall_spaeter_und_esc_auf_dem_band(self):
+        charts = (JS / "charts.js").read_text(encoding="utf-8")
+        timeline = (JS / "timeline.js").read_text(encoding="utf-8")
+        self.assertIn("PageUp: at + jump, PageDown: at - jump", charts)
+        self.assertIn("PageUp: i + 12, PageDown: i - 12", timeline)
+        self.assertIn('event.key === "Escape") cursorBus.clear();', timeline)
+        # Das Band übernimmt beim Fokus einen stehenden Zeitpunkt aus den Diagrammen.
+        self.assertIn("cursorBus.takeFocus(cursorId, event, restoring)", timeline)
+        self.assertIn("cursorBus.takeFocus(cursorId, event, restoring)", charts)
+        self.assertNotIn('"kein Wert"', charts)
 
 
 if __name__ == "__main__":

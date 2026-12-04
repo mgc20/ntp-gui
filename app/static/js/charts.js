@@ -246,7 +246,7 @@ export function createCursorBus(env = {}) {
     state.announce = false;
     if (state.timer !== null) cancel(state.timer);
     const t = state.t;
-    const text = `${stamp ? stamp(t) : fmtStamp(t, 86400)}: ${spoken.length ? spoken.join("; ") : "kein Wert"}`;
+    const text = `${stamp ? stamp(t) : fmtStamp(t, 86400)}: ${spoken.length ? spoken.join("; ") : tr("pages.charts.cursor_none")}`;
     state.timer = wait(() => { state.timer = null; if (state.t === t) speak(text); }, CURSOR_ANNOUNCE_MS);
   };
   const request = () => { if (!state.pending) { state.pending = true; schedule(flush); } };
@@ -254,6 +254,13 @@ export function createCursorBus(env = {}) {
     /** Teilnehmer anmelden; gibt die Abmeldung zurück. Steht schon ein Zeitpunkt, zeichnet er ihn gleich mit. */
     link(sub) {
       const entry = { ...sub, born: now() };
+      // Gleich hier aufräumen, nicht erst beim nächsten Zeichnen: Bleibt der Cursor stundenlang unbenutzt
+      // (Wandbildschirm), sammelte der Bus sonst bei jedem Neuaufbau die ersetzten Flächen. Weg sind abgehängte
+      // Einträge, die älter als die Frist sind oder dieselbe id haben wie der neue (dessen Vorgänger).
+      for (const old of [...subs]) {
+        if (old.node && old.node.isConnected) continue;
+        if (old.id === entry.id || entry.born - old.born > 2000) subs.delete(old);
+      }
       subs.add(entry);
       if (state.t !== null) request();
       return () => subs.delete(entry);
@@ -280,6 +287,18 @@ export function createCursorBus(env = {}) {
       request();
     },
     time: () => state.t,
+    /**
+     * Fokus auf einen Teilnehmer, während schon ein Zeitpunkt steht: Er übernimmt den Cursor (Tastatur führt ab
+     * jetzt, also kein Maus-Cursor mehr). Ein nach dem Neuaufbau nur wiederhergestellter Fokus (restoring, ohne
+     * relatedTarget) übernimmt nichts – sonst spränge der Tooltip in das fokussierte Diagramm, während die Maus
+     * über einem anderen steht, und bliebe nach dem Verlassen der Fläche stehen. Rückgabe: übernommen?
+     */
+    takeFocus(id, event, restoring = false) {
+      if (state.t === null || state.origin === id) return false;
+      if (restoring && !(event && event.relatedTarget)) return false;
+      this.set(state.t, id);
+      return true;
+    },
     /**
      * Soll ein Fokus den Cursor zeigen? Ja, wenn er von woanders kommt (Tab: relatedTarget gesetzt), wenn er kein
      * wiederhergestellter ist (restoring: Fläche eben erst gebaut) oder der Cursor nicht eben ausgeblendet wurde.
@@ -1196,7 +1215,8 @@ export function lineChart(container, opts) {
   svg.dataset.focusKey = `chart:${key}`;
   svg.addEventListener("focus", (event) => {
     const current = cursorBus.time();
-    if (current === null) { if (cursorBus.wantsFocusCursor(event, Date.now() - born < 1000)) show(hoverTimes.length - 1); } else if (cursorBus.origin() !== cursorId) cursorBus.set(current, cursorId);
+    const restoring = Date.now() - born < 1000;
+    if (current === null) { if (cursorBus.wantsFocusCursor(event, restoring)) show(hoverTimes.length - 1); } else cursorBus.takeFocus(cursorId, event, restoring);
   });
   // Beim Neuaufbau feuert blur, während das alte Diagramm noch im DOM hängt –
   // dann das Fadenkreuz behalten; nur echtes Weiterwandern blendet es aus.
@@ -1206,7 +1226,7 @@ export function lineChart(container, opts) {
   svg.addEventListener("keydown", (event) => {
     const jump = Math.max(1, Math.round(hoverTimes.length / 20));
     const at = index < 0 ? hoverTimes.length - 1 : index;
-    const moves = { ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - jump, PageDown: at + jump,
+    const moves = { ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at + jump, PageDown: at - jump,
       Home: 0, End: hoverTimes.length - 1 };
     if (event.key in moves) { event.preventDefault(); show(moves[event.key], true); } else if (event.key === "Escape") cursorBus.clear();
   });

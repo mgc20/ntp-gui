@@ -407,7 +407,7 @@
       "sub": "One colour and pattern per 5 minutes. Tap a spot or pick it with the arrow keys and Enter to see what it looked like then.",
       "what": "the timeline",
       "band_label": "State of the last 24 hours",
-      "band_hint": "Arrow keys: 5 minutes, Page up/down: one hour, Home/End: start/end, Enter: what it looked like then.",
+      "band_hint": "Arrow keys: 5 minutes, Page up: one hour later, Page down: one hour earlier, Home/End: start/end, Enter: what it looked like then, Esc: close the crosshair.",
       "legend_label": "Colours and patterns in the band",
       "now": "now",
       "state": {
@@ -820,7 +820,8 @@
     },
     "charts": {
       "now": "now",
-      "cursor_hint": "Arrow keys: step through the data points – the crosshair marks the same moment in every chart and on the timeline. Page up/down: larger steps, Home/End: start/end, Esc: close."
+      "cursor_hint": "Arrow keys: step through the data points – the crosshair marks the same moment in every time chart on this page (on the overview also on the “Today” timeline). Page up: larger step later, Page down: earlier, Home/End: start/end, Esc: close.",
+      "cursor_none": "no value"
     }
   },
   "setup": {
