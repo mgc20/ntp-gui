@@ -72,7 +72,11 @@ README_FIRST_SECTION = (1, 8)  # ältester Abschnitt „Von 1.8 auf 1.9“ – d
 MARKER_RE = re.compile(r"\bBREAKING\b|\b[Aa]chtung\b|⚠")
 _VERSION_RE = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-([0-9A-Za-z.-]{1,40}))?$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f​-‏‪-‮⁦-⁩]")
-_MARKDOWN_RE = re.compile(r"[*_`#>]+")
+# Unterstriche nur am Wortrand (Hervorhebung „_so_“), nicht in Namen wie GPS_AUTOCAL.
+_MARKDOWN_RE = re.compile(r"[*`#>]+|(?<!\w)_+|_+(?!\w)")
+# Aufzählungszeichen am Zeilenanfang („- “, „* “, „1. “) und Markdown-Links [Text](Adresse) → nur der Text.
+_LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
+_LINK_RE = re.compile(r"\[([^\]\n]*)\]\([^)\s]*\)")
 
 AUTOMATION_NOTE = ("Automatisch aktualisieren kann ntp-gui sich nicht – mit Absicht. Wer das will, nimmt "
                    "Diun (meldet neue Images) oder What's up Docker (WUD); Watchtower ist seit Dezember 2025 "
@@ -126,12 +130,17 @@ def _published(value: Any) -> float | None:
         return None
 
 
+def _note_text(line: str) -> str:
+    """Eine markierte Zeile ohne Aufzählungszeichen, Link-Adressen und Markdown-Zeichen, gekürzt."""
+    line = _LINK_RE.sub(r"\1", _LIST_RE.sub("", line))
+    return _clean_text(_MARKDOWN_RE.sub("", line), MAX_NOTE)
+
+
 def attention_note(body: str) -> str | None:
     """Erste Zeile des Release-Texts mit Markierung – gekürzt, ohne Markdown-Zeichen."""
     for line in str(body or "").splitlines():
         if MARKER_RE.search(line):
-            note = _clean_text(_MARKDOWN_RE.sub("", line), MAX_NOTE)
-            return note or "Achtung beim Update"
+            return _note_text(line) or "Achtung beim Update"
     return None
 
 
@@ -140,7 +149,7 @@ def attention_notes(body: str, limit: int = MAX_NOTES_PER_RELEASE) -> list[str]:
     notes: list[str] = []
     for line in str(body or "").splitlines():
         if MARKER_RE.search(line):
-            note = _clean_text(_MARKDOWN_RE.sub("", line), MAX_NOTE) or "Achtung beim Update"
+            note = _note_text(line) or "Achtung beim Update"
             if note not in notes:
                 notes.append(note)
             if len(notes) >= limit:

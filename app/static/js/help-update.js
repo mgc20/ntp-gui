@@ -32,7 +32,10 @@ export const HELP_UPDATE = {
       + "selbst tun oder prüfen – z. B. eine umbenannte Umgebungsvariable, ein geändertes Volume oder ein neuer Port. "
       + "Gezählt werden alle Versionen zwischen der installierten und der neuesten (die neueste eingeschlossen): Springst "
       + "du von 1.10 auf 1.12.1 und hatte 1.11 eine markierte Zeile, steht diese mit Versionsnummer im Hinweis, auch "
-      + "wenn 1.12.1 selbst keine hat. Lies vor dem Tausch des Images die vollständigen Release-Notizen.",
+      + "wenn 1.12.1 selbst keine hat. Gelesen wird nur der GitHub-Release-Text: Dort steht jeder Punkt des "
+      + "CHANGELOG-Abschnitts „Achtung beim Update“ als Zeile „Achtung: …“. Ältere Release-Texte enthalten keine "
+      + "solchen Zeilen; für sie gelten die Abschnitte „Von … auf …“ der README. Lies vor dem Tausch des Images die "
+      + "vollständigen Release-Notizen.",
   },
   update_skipped: {
     title: "Übersprungene Versionen",

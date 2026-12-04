@@ -1413,8 +1413,9 @@ Die Seite **Uhrqualität** zeigt, was die Uhr deines Servers langfristig beeinfl
   steht nur die Zeit: kein Osterei, kein Konfetti. Während des Prüfbilds (`?test=sync`) ebenso.
   **Ab 1.15 ist eine angekündigte Schaltsekunde kein Osterei mehr**, sondern eine Zeitinformation: Die Zeile „Heute
   Nacht gibt es eine Schaltsekunde“ bzw. „Heute fällt eine Sekunde aus“ steht auch mit `?fun=0`, `?eggs=0`, im Kiosk
-  und in der Voreinstellung `studio` da – nur nicht in Kachel, Streifen und Banner (dort steht nur die Zeit), in sehr
-  flachen Fenstern und über dem Prüfbild. Der Hinweis „23:59:60 wäre heute möglich“ ohne Ankündigung bleibt ein Osterei.
+  und in der Voreinstellung `studio` da, auch auf E-Ink – nur nicht in Kachel, Streifen und Banner (dort steht nur die
+  Zeit, auch mit eingeschalteten Spielereien), in einer OBS-Browserquelle (ihr Bild geht auf Sendung; die Ankündigung
+  steht dort weiter im Statusband, sofern es eingeblendet ist), in sehr flachen Fenstern und über dem Prüfbild. Der Hinweis „23:59:60 wäre heute möglich“ ohne Ankündigung bleibt ein Osterei.
 - **Timecode-Anzeige (Studiouhr, Design `tc`):** `/clock?design=tc` zeigt die Tageszeit des Servers als Timecode
   `HH:MM:SS` mit einer Feinstelle, gerechnet in der Zeitzone des Servers; weicht sie von der deines Geräts ab, gehören
   auch Datum und Woche darunter zur Zone des Servers, und nach Taste U steht dessen Zeit mit Zonenname in der
@@ -2724,7 +2725,9 @@ Nichts musst du umbauen. Am Verhalten ändert sich Folgendes:
 - **Update-Hinweis (nur wenn eingeschaltet):** ntp-gui fragt statt `releases/latest` einmal am Tag die
   Liste der letzten 20 Releases ab (`releases?per_page=20`, derselbe Host, weiterhin eine Anfrage). So
   sieht es, wie viele Versionen du überspringst, und sammelt die Achtung-Zeilen aller Versionen bis zur
-  neuesten, siehe [Update-Hinweis (opt-in)](#update-hinweis-opt-in).
+  neuesten, siehe [Update-Hinweis (opt-in)](#update-hinweis-opt-in). Ab 1.15 übernimmt der Release-Workflow den
+  Abschnitt „Achtung beim Update“ aus dem CHANGELOG in den Release-Text; die Release-Texte älterer Versionen
+  enthalten solche Zeilen nicht, für Sprünge über sie bleiben die Links auf die Abschnitte „Von … auf …“.
 
 ### Von 1.13 auf 1.14
 
@@ -2892,7 +2895,10 @@ letzten 20 Releases) und vergleicht die Versionen lokal. Ist eine neuere da, ers
 Banner (pro Version ausblendbar) und in der Übersicht ein Hinweis mit Release-Titel und Link zu den
 Release-Notizen – markiert mit **„Achtung beim Update“**, wenn der Release-Text einer Version
 zwischen deiner und der neuesten `BREAKING` oder „Achtung“ enthält; diese Zeilen stehen samt
-Versionsnummer im Hinweis. Überspringst du Versionen (etwa 1.10 → 1.12.1), heißt es „Du
+Versionsnummer im Hinweis. Gezählt wird nur, was im GitHub-Release-Text steht: Ab 1.15 schreibt der
+Release-Workflow jeden Punkt des CHANGELOG-Abschnitts „Achtung beim Update“ als eigene Zeile „Achtung: …“
+an den Anfang des Release-Texts. Die Release-Texte bis 1.14 enthalten keine solchen Zeilen – für diese
+Versionen lies die Abschnitte unter [Update-Hinweise](#update-hinweise). Überspringst du Versionen (etwa 1.10 → 1.12.1), heißt es „Du
 überspringst 2 Versionen“, mit Links auf die passenden Abschnitte unter
 [Update-Hinweise](#update-hinweise). Vorabversionen, Entwürfe und fehlerhafte Einträge der Liste
 werden übergangen; gelesen werden nur Versionsnummer, Titel, Datum, die beiden Markierungen

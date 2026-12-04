@@ -1845,6 +1845,27 @@ async function clockTimerChecks(browser) {
         expanded: document.getElementById("mode-more").getAttribute("aria-expanded"), focus: document.activeElement?.id || "" }));
       if (after.open || after.expanded !== "false") found.push("Esc schließt das Menü nicht");
       if (after.focus !== "mode-more") found.push(`Fokus nach Esc auf ${after.focus || "body"}`);
+      // Tab im offenen Menü: Menü zu, Tab geht von „⋯“ aus weiter – nicht vom Seitenanfang („← Dashboard“). Vergleich:
+      // dasselbe Tab bei geschlossenem Menü direkt von „⋯“ aus.
+      const where = () => page.evaluate(() => {
+        const el = document.activeElement;
+        return el && el !== document.body ? el.id || el.dataset?.target || el.tagName : "";
+      });
+      await page.focus("#mode-more");
+      await page.keyboard.press("Tab");
+      const plain = await where();
+      for (const keys of [["Tab"], ["Shift+Tab"]]) {
+        await page.focus("#mode-more");
+        await page.keyboard.press("Enter");
+        await clock.run(50);
+        await page.keyboard.press(keys[0]);
+        const open = await page.evaluate(() => !document.getElementById("more-menu").hidden);
+        const at = await where();
+        if (open) found.push(`${keys[0]} schließt das Menü nicht`);
+        if (keys[0] === "Tab" && at !== plain) found.push(`Tab im Menü springt auf ${at || "body"} statt auf ${plain || "body"}`);
+        if (at === "clock-back" && plain !== "clock-back") found.push(`${keys[0]} im Menü springt an den Seitenanfang`);
+      }
+      await page.focus("#mode-more");
       if (menu.items.includes("mode-timer")) {
         await page.keyboard.press("Enter");
         await clock.run(50);
@@ -2316,16 +2337,22 @@ async function clockFunChecks(browser) {
     }
   }
   // 4f) Angekündigte Schaltsekunde (1.15): eine Zeitinformation, kein Osterei – auch mit fun=0, eggs=0, im Kiosk und in
-  // der Voreinstellung studio sichtbar; nur nicht in Kachel und Banner (dort steht nur die Zeit).
+  // der Voreinstellung studio sichtbar; nur nicht in Kachel und Banner (dort steht nur die Zeit) – auch nicht mit
+  // Spielereien (Banner per ?layout=banner oder aus der Automatik bei 32:9) – und nicht in einer OBS-Browserquelle.
+  // Auf E-Ink steht er da.
   {
     const leapReply = (ms) => ({ t1: ms / 1000, t2: ms / 1000, synchronised: true, running: true, level: "good",
       accuracy: 0.0004, stratum: 1, leap: "Insert second", leap_next: "2026-07-01", source_kind: "GPS", source: null, public: true });
-    for (const [name, query, want] of [["fun0", "?fun=0", true], ["eggs0", "?eggs=0", true], ["studio", "?p=studio", true],
-      ["kiosk", "?kiosk=1", true], ["lock", "?lock=1", true], ["tile", "?p=tile", false], ["banner", "?p=banner", false]]) {
-      const { ctx, page, msgs } = await openPausedClock(browser, { width: 1920, height: 1080, query, reply: leapReply });
+    const obs = () => { window.obsstudio = { pluginVersion: "30.0.0" }; };
+    for (const [name, query, want, width = 1920, init = null] of [["fun0", "?fun=0", true], ["eggs0", "?eggs=0", true],
+      ["studio", "?p=studio", true], ["kiosk", "?kiosk=1", true], ["lock", "?lock=1", true], ["eink", "?eink=1", true],
+      ["normal-fun", "", true], ["tile", "?p=tile", false], ["banner", "?p=banner", false],
+      ["layout-banner", "?layout=banner", false], ["auto-banner", "", false, 3840], ["obs", "", false, 1920, obs],
+      ["obs-fun0", "?fun=0", false, 1920, obs]]) {
+      const { ctx, page, msgs } = await openPausedClock(browser, { width, height: 1080, query, reply: leapReply, init });
       await page.waitForTimeout(400);
       const got = await page.evaluate(funState);
-      if (["fun0", "studio", "banner"].includes(name)) await shot(page, `schaltsekunde-${name}`);
+      if (["fun0", "studio", "banner", "layout-banner", "auto-banner", "obs"].includes(name)) await shot(page, `schaltsekunde-${name}`);
       await ctx.close();
       note(`/clock Schaltsekunde angekündigt ${name}`, [
         want && !(got.egg && got.eggKind === "leap" && /Schaltsekunde/.test(got.eggText)) ? `Hinweis fehlt („${got.eggText}“)` : "",

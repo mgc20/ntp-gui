@@ -607,15 +607,28 @@ export function eggShown({ allowed = false, layout = "normal", test = false } = 
 /**
  * Schaltsekunden-Hinweis ohne Ostereier (1.15): Eine angekündigte Schaltsekunde („insert“, „delete“ aus kit.leapEgg) ist
  * eine echte Zeitinformation, keine Spielerei – sie steht auch mit fun=0, eggs=0, lock=1 und im Studio- oder Kiosk-Profil
- * da. Nur in Kachel, Streifen und Banner (dort steht nur die Zeit) und über dem Prüfbild nicht. „possible“ (am 30. Juni
+ * da. Nur in Kachel, Streifen und Banner (dort steht nur die Zeit), in einer OBS-Browserquelle und über dem Prüfbild nicht. „possible“ (am 30. Juni
  * und 31. Dezember ohne Ankündigung) bleibt ein Osterei.
  */
 export const LEAP_HIDDEN_LAYOUTS = Object.freeze(["tile", "strip", "banner"]);
 
-export function leapNotice(leap, { layout = "normal", test = false } = {}) {
+export function leapNotice(leap, { layout = "normal", test = false, obs = false } = {}) {
   if (leap !== "insert" && leap !== "delete") return null;
-  if (test || LEAP_HIDDEN_LAYOUTS.includes(layout)) return null;
+  // In einer OBS-Browserquelle nicht: Das Bild geht so auf Sendung, eine zusätzliche Textzeile gehört nicht hinein
+  // (wie Leiste und Panels). Auf E-Ink steht der Hinweis dagegen da – dort liest ihn jemand im Raum.
+  if (test || obs === true || LEAP_HIDDEN_LAYOUTS.includes(layout)) return null;
   return { kind: "leap", text: leap, confetti: false };
+}
+
+/**
+ * Ein Osterei (aus eggFor) im Layout zeigen? Die Schaltsekunden-Zeile (kind „leap“, auch „possible“) entfällt in
+ * Kachel, Streifen und Banner – gleich, ob sie als Osterei (Spielereien an) oder über leapNotice (Spielereien aus)
+ * käme. Andere Ostereier bleiben, wie eggShown sie zulässt.
+ */
+export function eggInLayout(egg, layout = "normal") {
+  if (!egg) return null;
+  if (egg.kind === "leap" && LEAP_HIDDEN_LAYOUTS.includes(layout)) return null;
+  return egg;
 }
 
 /** Ziel des Spiels: die volle Sekunde oder die volle Minute (Schrittweite in ms). */

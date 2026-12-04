@@ -137,6 +137,13 @@ class ParseTest(unittest.TestCase):
                 self.assertNotIn("#", info["attention_note"])
         self.assertFalse(updatecheck.parse_release(release(body="breaking news? nein, kleine Fixes"))["attention"])
 
+    def test_attention_lines_plain_text(self):
+        """Aufzählungszeichen und Link-Adressen fallen weg; Unterstriche in Namen bleiben (GPS_AUTOCAL)."""
+        body = ("- Achtung: **`GPS_AUTOCAL=auto`** ist neu, siehe [README](https://example.invalid/x).\n"
+                "* ⚠ _Hervorhebung_ entfällt\n12. BREAKING: Port")
+        self.assertEqual(updatecheck.attention_notes(body),
+                         ["Achtung: GPS_AUTOCAL=auto ist neu, siehe README.", "⚠ Hervorhebung entfällt", "BREAKING: Port"])
+
     def test_title_cleaned(self):
         info = updatecheck.parse_release(release(name="ntp-gui‮ 1.4\x00 " + "x" * 300))
         self.assertLessEqual(len(info["title"]), updatecheck.MAX_TITLE)

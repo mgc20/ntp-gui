@@ -1487,7 +1487,7 @@ function dstToday(ms, zone = null) {
  * Osterei zur angezeigten Zeit time = { h, m, s, mo, d } (zone: deren Zeitzone, null: dieses Gerät) – nur mit EGGS_ON
  * und nie in Kachel und Streifen: Dort steht nur die Zeit (wie beim Konfetti). Ausnahme (1.15): Eine angekündigte
  * Schaltsekunde ist eine echte Zeitinformation und steht auch ohne Ostereier da (fun=0, Studio, Kiosk) – nur nicht in
- * Kachel, Streifen und Banner (fx.leapNotice).
+ * Kachel, Streifen und Banner (fx.leapNotice, als Osterei fx.eggInLayout) und nicht in OBS.
  */
 function renderEgg(nowMs, time, zone = null) {
   const node = $("leap-egg");
@@ -1496,9 +1496,9 @@ function renderEgg(nowMs, time, zone = null) {
   const leap = state.status ? kit.leapEgg(nowMs, status.leap, status.leap_next) : null;
   if (fx.eggShown({ allowed: EGGS_ON, layout: state.layout, test: Boolean(state.test) })) {
     if (state.konamiUntil > performance.now()) egg = { kind: "konami", text: "konami", confetti: true };
-    else egg = fx.eggFor(time, { leap, dst: dstToday(nowMs, zone) });
+    else egg = fx.eggInLayout(fx.eggFor(time, { leap, dst: dstToday(nowMs, zone) }), state.layout);
   } else {
-    egg = fx.leapNotice(leap, { layout: state.layout, test: Boolean(state.test) });
+    egg = fx.leapNotice(leap, { layout: state.layout, test: Boolean(state.test), obs: OBS });
   }
   if (!egg) {
     setHidden(node, true);
@@ -1778,7 +1778,9 @@ $("more-menu").addEventListener("keydown", (event) => {
     closeMoreMenu(true);
     return;
   } else if (event.key === "Tab") {
-    closeMoreMenu(false);
+    // Erst den Fokus auf „⋯“ zurück, dann schließen: Der Browser führt Tab danach von dort aus weiter, statt (nach dem
+    // Entfernen des fokussierten Eintrags) am Seitenanfang. Kein preventDefault – Tab bzw. Umschalt+Tab wirkt normal.
+    closeMoreMenu(true);
     return;
   } else return;
   event.preventDefault();
@@ -3150,7 +3152,10 @@ function stageLayout(layout) {
   state.layout = layout;
   setAttr(stage, "data-layout", layout);
   // Kachel und Streifen (auch per Taste L oder im flachen Fenster): Osterei und Konfetti sofort weg, nicht erst im Takt.
-  if (!fx.eggShown({ allowed: true, layout }) && !$("leap-egg").hidden) {
+  // Die Schaltsekunden-Zeile ebenso im Banner (fx.eggInLayout).
+  const egg = $("leap-egg");
+  const kind = egg.getAttribute("data-egg");
+  if (!egg.hidden && (!fx.eggShown({ allowed: true, layout }) || !fx.eggInLayout({ kind }, layout))) {
     setHidden($("leap-egg"), true);
     state.eggKey = "";
     stopConfetti();
