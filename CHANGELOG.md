@@ -6,6 +6,136 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.15.0] – 2026-12-04
+
+Schwerpunkt: Betrieb und Anbindung. ntp-gui meldet jetzt, was ptp4l tut: Synchronverlust, Grandmaster-Wechsel,
+einen fremden Grandmaster und auf Wunsch einen zu großen PTP-Offset – als Ereignis und über deine
+Benachrichtigungskanäle. Ein Wochen- und Monatsbericht fasst den Betrieb zusammen und lässt sich drucken, der
+Verlauf lässt sich als CSV herunterladen. Wer einen eigenen MQTT-Broker betreibt, kann den Kurzzustand dorthin
+senden (nur senden, standardmäßig aus). Die Übersicht stellt die Verläufe im Raster nebeneinander und koppelt
+das Fadenkreuz aller Diagramme. Lies vor dem Update die Update-Hinweise „Von 1.14 auf 1.15“ in der
+[README](README.md#von-114-auf-115).
+
+### Hinzugefügt
+- **PTP-Ereignisse und Benachrichtigungen:** Neue Ereignisart „PTP“ (`ptp`), nur bei eingeschaltetem PTP.
+  „PTP nicht mehr synchron“ und „wieder synchron“ melden einen Portzustand, der mindestens 30 s lang anhält.
+  Ein Wechsel des Grandmasters erscheint als Info. Soll dieser Server Grandmaster sein und gewinnt ein fremder
+  Takt, kommt eine Warnung mit dessen clockClass und priority1 – auch, wenn die Rolle erst auf Grandmaster
+  gestellt wird, während der fremde Takt schon gewinnt. Wechselt die Rolle auf Slave oder Automatisch, wird
+  diese Warnung still geschlossen (ohne Benachrichtigung). Der Grandmaster steht nur als kurze Kennung
+  (GM-xxxxxx) in Ereignissen und Meldungen, nie mit seiner aus der MAC gebildeten Clock-ID. Flattert der Port,
+  gibt es eine einzige zusammengefasste Meldung.
+  - Ein angeforderter Neustart der Zeitdienste (Einstellung gespeichert, Sicherung zurückgespielt,
+    Neustart-Koordinator) wird vermerkt. In der Anlaufzeit von ptp4l (150 s, auch nach einem Neustart durch den
+    Supervisor, gemessen auf der monotonen Uhr) meldet die PTP-Beobachtung nichts – auch dann nicht, wenn die
+    Systemuhr kurz nach dem Start gestellt wird (Gerät ohne Echtzeituhr).
+  - PTP-Ereignisse erscheinen als Marker (P) in den Diagrammen der PTP-Seite und in der Zeitleiste.
+  - Metrik `ntpgui_ptp_gm_changes_total` (bestätigte Grandmaster-Wechsel seit dem Start, ohne Labels).
+- **PTP-Offset-Alarm:** Neue Einstellung „Alarm, wenn der PTP-Offset abweicht“ (`PTP_ALARM_NS`, Standard aus).
+  Sie warnt, wenn der Offset zum Master mindestens 60 s über der Schwelle liegt, und wirkt ohne Neustart.
+- **Wochen- und Monatsbericht** unter System → Bericht (`#/system/bericht?von=JJJJ-MM-TT&bis=JJJJ-MM-TT`) mit
+  den Vorgaben Woche, 30 Tage und Vormonat. Er zeigt den Anteil synchron und den Anteil innerhalb 1 ms und
+  10 ms, den größten Offset und P99, Holdover-Zeiten, Neustarts, GPS-Verfügbarkeit und die Zahl der Clients.
+  Dazu kommen Offset- und Tagesdiagramm, Zustandsband, Tageswerte, Quellenausfälle und eine Ereignisliste. Die
+  Druckansicht ist A4 und immer hell, auch als PDF. Die Datumsfelder folgen dem dunklen Thema.
+  - `GET /api/v1/report` liefert die Berichtskennzahlen als JSON (Recht read).
+  - „CSV herunterladen“ zeigt Fehler (zu viele Zeilen, Anmeldung abgelaufen) als Meldung unter dem Knopf.
+- **CSV-Export des Verlaufs:** `GET /api/v1/history?format=csv&step=…` (Recht read). Spalten: Zeit (UTC),
+  Offset, Frequenz, Fehlerschranke, Art der gewählten Quelle, GPS-Fix, PTP-Offset. Standard ist Komma mit
+  Dezimalpunkt, `sep=semicolon` liefert Semikolon mit Dezimalkomma. Die Verdichtung reicht von 5 Minuten bis
+  1 Tag; Zeitraum und Zeilenzahl sind begrenzt.
+  - Mit von/bis beginnen die Zeilen ab Mitternacht in der Ortszeit des Servers; Tageszeilen decken sich mit den
+    Tagen des Berichts, auch bei der Sommerzeitumstellung.
+  - Unplausible Rohwerte (etwa ein riesiger PTP-Offset beim Einrasten auf eine noch nicht gestellte PHC) gehen
+    nicht in die Mittel ein; Werte außerhalb des Spaltenbereichs ergeben eine leere Zelle. Ein Formfehler
+    bekommt eine eigene, sachliche Meldung.
+- **MQTT an den eigenen Broker** (opt-in, Standard aus, nur senden): Der Kurzzustand geht retained an
+  `<präfix>/state`, mit genau den Feldern von `GET /api/v1/summary`. `<präfix>/availability` steht auf
+  `online` bzw. `offline` (Last Will). Optional werden neue Ereignisse an `<präfix>/event` gesendet (nicht
+  retained, Text gefiltert wie bei Benachrichtigungen), dazu optional eine Home-Assistant-Discovery mit Sensoren
+  ohne Adressen; nach einem Wechsel von Themenpräfix oder Broker werden die alten Discovery-Einträge entfernt.
+  ntp-gui abonniert nichts und nimmt keine Befehle an. `mqtts://` prüft das Zertifikat immer (eigene CA als
+  Datei im Datenverzeichnis möglich), `mqtt://` geht nur an Adressen im eigenen Netz, das Ziel wird nach der
+  Namensauflösung geprüft (`OUTBOUND_TARGETS`). Ausgeschaltet laufen weder Thread noch Verbindung. Bei Ausfall
+  des Brokers wird mit wachsendem Abstand bis 5 Minuten neu verbunden; das Zeitlimit für Antworten des Brokers
+  gilt je Paket.
+  - Karte „MQTT an eigenen Broker“ auf der Seite Benachrichtigungen mit Verbindung, letzter Sendung,
+    Fehlercode und **Verbindung testen** (`POST /api/v1/mqtt/test`, Recht „verwalten“, höchstens alle 10 s).
+    Zustand auch in `/api/v1/status` unter `mqtt`.
+  - Die Einstellungen stehen unter „Erweitert“ im Reiter „Dashboard & Zugang“; ist MQTT eingeschaltet, sind
+    Schalter und Broker auch ohne „Erweitert“ sichtbar.
+  - Das Passwort gilt nur für den Broker, mit dem es gespeichert wurde: Ändert sich der Broker, wird die Adresse
+    zurückgesetzt oder nach einem Passwort ohne Adresse erstmals eine eingetragen, wird es entfernt und muss neu
+    eingegeben werden.
+  - Mit „Titel im Verbund zeigen“ steht der Titel des Dashboards auch in `<präfix>/state` (retained); das
+    steht in der Hilfe beider Einstellungen.
+  - Wiederherstellen: Die Vorschau nennt ein geändertes MQTT-Ziel (Schalter, Broker, Ereignisse, Discovery,
+    CA-Datei) bei den sicherheitsrelevanten Änderungen.
+  - Metriken `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds`
+    (ohne Labels), auch in der Prometheus-Anleitung.
+  - Anleitung `docs/integrationen/mqtt.md` mit Mosquitto-ACL (Schreibrecht nur auf das Präfix) und Home
+    Assistant.
+- **Übersicht, gekoppelter Cursor:** Wer mit der Maus oder dem Finger auf einen Zeitpunkt in einem
+  Verlaufsdiagramm zeigt oder ihn mit den Pfeiltasten wählt, sieht dasselbe Fadenkreuz zur selben Zeit in allen
+  Diagrammen der Seite und auf der Zeitleiste „Heute“. Pfeiltasten auf dem Band verschieben es ebenfalls
+  überall, Bild auf springt nach später, Bild ab nach früher, Esc blendet das Fadenkreuz aus; die
+  Tastaturhinweise nennen die Richtung. Die Zeitleiste übernimmt beim Fokus den Zeitpunkt aus dem Diagramm. Ein
+  Screenreader liest danach die Werte aller Diagramme zu diesem Zeitpunkt vor.
+- Übersicht: Ruhige Kurven stehen eingeklappt als breite Zeile mit kleinem Verlauf und aktuellem Wert.
+- **Update-Hinweis für übersprungene Versionen:** Wer mehrere Versionen überspringt, sieht „Du überspringst N
+  Versionen“ mit Links auf die passenden Abschnitte „Von … auf …“ der README. Die Achtung-Zeilen aller Versionen
+  zwischen der installierten und der neuesten stehen samt Versionsnummer im Hinweis, im Banner und in den
+  Einstellungen (Zeile „Übersprungen“); `/api/v1/update` hat dafür das Feld `skipped`. Die Zeilen erscheinen als
+  Klartext ohne Aufzählungszeichen und Link-Adressen; Unterstriche in Variablennamen (z. B. GPS_AUTOCAL) bleiben
+  erhalten.
+- Der Release-Text auf GitHub beginnt mit den Punkten aus „Achtung beim Update“ des Changelogs, jeder als
+  eigene Zeile „Achtung: …“; genau diese Zeilen zeigt der Update-Hinweis an.
+- Studiouhr: In sehr flachen Fenstern (bis 320 px Höhe) bietet der Knopf „⋯“ in der Leiste die dort
+  ausgeblendeten Modi Timer, Spiel und Nacht als kleines Menü an – per Tastatur bedienbar, Esc schließt und gibt
+  den Fokus zurück, Tab schließt das Menü und geht hinter „⋯“ weiter. Die Leiste bricht dabei nicht um.
+
+### Geändert
+- Einstellungen kennen Geheimnisse (Feldtyp „secret“): Das MQTT-Passwort steht nie im Klartext im Dashboard,
+  in der Settings-API, im Einstellungs-Export, in Sicherungen oder im Diagnosepaket („gesetzt“). Der MQTT-Benutzer
+  steht im Diagnosepaket ebenfalls nur als „gesetzt“.
+- API-Schlüssel mit Leserecht sehen in den Einstellungen und im Einstellungs-Export vom MQTT-Broker nur das
+  Schema (`mqtts://…`) und vom MQTT-Benutzer nur „gesetzt“. Sicherungen enthalten beide Werte, das Passwort nicht.
+- Datenschutzfilter: neue Zwecke „mqtt“ (feste Feldlisten für Zustand, Ereignisse und Discovery) und für
+  Exporte. Die Spalten des CSV-Exports sind fest, es gibt keine Position, Satellitenzahl, HDOP, Namen oder
+  Adressen; Textzellen sind gegen Formeln in Tabellenkalkulationen geschützt.
+- Die 5-Minuten-Verdichtung des Verlaufs zählt zusätzlich die Offset-Beträge in Klassen, die GPS-Verfügbarkeit
+  und die höchste Clientzahl. Für älteren Verlauf ohne diese Zählung schätzt der Bericht die Werte und weist
+  darauf hin. Sicherung und Wiederherstellung übernehmen die neuen Zählwerte.
+- Übersicht: Die Verläufe stehen ab etwa 1100 px Breite zu zweit nebeneinander, darunter untereinander. Bleibt
+  ein Diagramm allein, nimmt es die ganze Breite ein. Große Monitore verteilen eins bis drei offene Diagramme
+  ohne Lücke.
+- Diagramme: Auf dem Handy verschwindet das Fadenkreuz nach dem Tippen von selbst; Wischen scrollt die Seite wie
+  gewohnt. Im Druck erscheint kein Fadenkreuz, bei „mehr Kontrast“ ist es durchgezogen und kräftiger.
+- Das Dashboard setzt `color-scheme` je Thema, sodass Formularelemente des Browsers zum dunklen Thema passen.
+- Update-Hinweis (nur wenn eingeschaltet): ntp-gui fragt einmal am Tag die Liste der letzten 20 Releases ab
+  (`releases?per_page=20`) statt nur des neuesten – weiterhin eine Anfrage an denselben Host, höchstens 512 KiB.
+  Gelesen werden nur Versionsnummer, Titel, Datum, die Markierungen Entwurf/Vorabversion und die markierten
+  Zeilen des Release-Texts; Entwürfe, Vorabversionen und fehlerhafte Einträge werden übergangen.
+- Studiouhr: Eine angekündigte Schaltsekunde gilt nicht mehr als Osterei, sondern als Zeitinformation. Ihre
+  Zeile steht auch mit `fun=0`, `eggs=0`, `lock=1`, im Kiosk, auf E-Ink und in der Voreinstellung `studio` da –
+  nur nicht in Kachel, Streifen und Banner (auch nicht im automatischen Banner bei 32:9 oder nach Taste L) und
+  nicht in einer OBS-Browserquelle, weil das Bild dort auf Sendung geht. Der Hinweis „23:59:60 wäre heute
+  möglich“ ohne Ankündigung bleibt ein Osterei.
+- Hilfe, README, Konzeptentscheidungen und Prometheus-Anleitung sind um PTP-Ereignisse, Bericht, CSV-Export und
+  MQTT ergänzt.
+
+### Behoben
+- Update-Hinweis: Steht im Release-Text der Abschnitt „Vor dem Update lesen“, gelten nur dessen Zeilen als
+  Achtung-Hinweise. Titel aus den automatisch erzeugten Release-Notizen lösen keine falsche Warnung „Achtung beim
+  Update“ mehr aus.
+- Diagramme: Wurde die Seite neu aufgebaut, während die Maus über einem Diagramm stand, blieb das Fadenkreuz nach
+  dem Verlassen manchmal stehen. Ein nach dem Neuaufbau wiederhergestellter Fokus holt ein ausgeblendetes
+  Fadenkreuz nicht mehr zurück.
+- Einstellungen: Der Zustandsblock unter „Zeitwächter-Ping“ fehlte, wenn die Seite direkt geöffnet oder neu
+  geladen wurde.
+- Studiouhr: In kleinen, flachen Fenstern (bis 600 × 320 px) waren Timer, Nacht und Spiel nicht erreichbar,
+  weil die Leiste ihre Knöpfe ausblendete.
+
 ## [1.14.0] – 2026-12-02
 
 Schwerpunkt: eigene Instanzen im Verbund und Quellen-Zeugnis. Wer mehrere ntp-gui-Instanzen betreibt, kann sie
@@ -2501,6 +2631,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.15.0]: https://github.com/mgc20/ntp-gui/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/mgc20/ntp-gui/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/mgc20/ntp-gui/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/mgc20/ntp-gui/compare/v1.12.0...v1.12.1

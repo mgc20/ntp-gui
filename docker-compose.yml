@@ -9,8 +9,8 @@
 services:
   ntp-gui:
     build: .
-    # Version festhalten statt „:latest“: „:1.14“ bleibt auf 1.14.x (nur
-    # Fehlerbehebungen), „:1.14.0“ bleibt fest auf genau dieser Version.
+    # Version festhalten statt „:latest“: „:1.15“ bleibt auf 1.15.x (nur
+    # Fehlerbehebungen), „:1.15.0“ bleibt fest auf genau dieser Version.
     # Gilt für das geladene Image – mit „build: .“ (docker compose build bzw.
     # up --build) baust du stattdessen den lokalen Stand unter diesem Namen.
     # Umgezogen: Früher hieß das Image ghcr.io/congp20/ntp-gui – dort kommen

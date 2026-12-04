@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.14.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.15.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -2562,7 +2562,7 @@ Er liest ausschließlich `GET /api/v1/summary`; jeder andere Pfad antwortet mit 
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.14.0", "generated": 1790000000}
+#  "holdover": false, "version": "1.15.0", "generated": 1790000000}
 ```
 
 | Feld | Inhalt |
@@ -2720,14 +2720,28 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 
 ### Von 1.14 auf 1.15
 
-Nichts musst du umbauen. Am Verhalten ändert sich Folgendes:
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Neu sind `PTP_ALARM_NS` und die
+MQTT-Einstellungen, beide standardmäßig aus. Am Verhalten ändert sich Folgendes:
 
+- **PTP meldet Ereignisse:** Mit eingeschaltetem PTP schreibt ntp-gui Ereignisse der neuen Art **PTP**
+  (Synchronverlust, Grandmaster-Wechsel, fremder Grandmaster). Benachrichtigungskanäle ohne Auswahl der
+  Ereignisarten bekommen deren Warnungen ab sofort mit; wer das nicht möchte, schränkt die Arten des Kanals ein.
+  Ohne PTP ändert sich nichts. Siehe [PTP-Ereignisse und Benachrichtigungen](#ptp-ereignisse-und-benachrichtigungen).
+- **MQTT ist aus, bis du einen Broker einträgst:** Ohne Einstellung läuft kein Thread und geht keine Verbindung
+  hinaus, siehe [MQTT an den eigenen Broker](#mqtt-an-den-eigenen-broker-opt-in). Das MQTT-Passwort steht nie in
+  einer Sicherung: Nach dem Einspielen trägst du es neu ein.
+- **Bericht und CSV-Export:** Die 5-Minuten-Verdichtung zählt ab 1.15 zusätzlich Offset-Klassen,
+  GPS-Verfügbarkeit und Clients. Für Tage davor schätzt der Bericht diese Werte und sagt das dazu, siehe
+  [Wochen- und Monatsbericht, CSV-Export](#wochen--und-monatsbericht-csv-export).
 - **Update-Hinweis (nur wenn eingeschaltet):** ntp-gui fragt statt `releases/latest` einmal am Tag die
   Liste der letzten 20 Releases ab (`releases?per_page=20`, derselbe Host, weiterhin eine Anfrage). So
   sieht es, wie viele Versionen du überspringst, und sammelt die Achtung-Zeilen aller Versionen bis zur
   neuesten, siehe [Update-Hinweis (opt-in)](#update-hinweis-opt-in). Ab 1.15 übernimmt der Release-Workflow den
   Abschnitt „Achtung beim Update“ aus dem CHANGELOG in den Release-Text; die Release-Texte älterer Versionen
   enthalten solche Zeilen nicht, für Sprünge über sie bleiben die Links auf die Abschnitte „Von … auf …“.
+- **Zurück auf 1.14:** Beim ersten Start von 1.15 legt ntp-gui eine Sicherung
+  `sicherungen/vor-update-1.14.0-<Zeit>/` an. Zurückspielen geht wie unter [Von 1.12 auf 1.13](#von-112-auf-113)
+  beschrieben, nur mit diesem Ordner und dem Image `:1.14.0`.
 
 ### Von 1.13 auf 1.14
 
@@ -3022,7 +3036,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.14.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.15.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository
