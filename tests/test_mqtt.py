@@ -381,7 +381,8 @@ class BrokerTest(unittest.TestCase):
             pub.tick()
             self.assertTrue(broker.wait_for(lambda b: b.topics().count("ntp-gui/state") == 2))
             # Keepalive: ohne Senden nach PING_AFTER ein PINGREQ
-            pub.conn.last_out = clock.now - mqtt.PING_AFTER - 1
+            # last_out zählt auf der Uhr der Verbindung (monotonic), nicht auf der Testuhr des Publishers
+            pub.conn.last_out = pub.conn.clock() - mqtt.PING_AFTER - 1
             pub.last_state_mono = clock.now
             pub.tick()
             self.assertTrue(broker.wait_for(lambda b: b.pings == 1))
