@@ -1,0 +1,14 @@
+0161287003ffe4f9c112f9e14aa6a30e7ae8f524:tests/container-test.sh:curl-auth-user:901
+34868e0bdcee10d836e9906a8f137e7dd9709c7e:tests/container-test.sh:curl-auth-user:96
+370cc6572dd9c7c8f6e8084bae5b66493f9d1df4:tests/test_einstellungen.py:generic-api-key:250
+3e6dc7d780460cbd3b82f4061b097d00ff2419dc:tests/test_uhr_status.py:generic-api-key:39
+42ce0544f57b0161c946f1dab083c3dca0f8a818:tests/container-test.sh:curl-auth-user:311
+4968f0e5355a22e629df94ef315e19b5dc0a2e9d:tests/container-test.sh:curl-auth-user:96
+4cd8349450872991a779c98602e3ab4f644c6b43:tests/container-test.sh:curl-auth-user:291
+7ea00fd082cdd17c7b54d59658320a4d3e5493a6:tests/container-test.sh:curl-auth-user:216
+b83f0fd8b1135adf2b8e5558e57e05be426274d0:tests/container-test.sh:curl-auth-user:315
+b83f0fd8b1135adf2b8e5558e57e05be426274d0:tests/container-test.sh:curl-auth-user:321
+cef028ea82d96048c12e4feb44699f04396c0816:tests/test_uhr_status.py:generic-api-key:39
+d88ca587cc583cdea6c73a8c3ccb75ea1eb04c4d:tests/container-test.sh:curl-auth-user:239
+df82f984b7e1134dd9566d4ea830b4349a2a9098:tests/test_einstellungen.py:generic-api-key:250
+f47d7a97c1f39116e39225540619155cbadb708f:tests/container-test.sh:curl-auth-user:909
