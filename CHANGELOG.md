@@ -30,8 +30,8 @@ Update-Hinweise „Von 1.15 auf 1.16“ in der [README](README.md#von-115-auf-11
   geprüft, gedrosselt; Eingaben werden streng geprüft.
   - Für chrony-Geräte gibt es ein fertiges Snippet für die `chrony.conf` des Geräts (`bindcmdaddress`,
     `cmdallow`) und getrennt davon einen Shell-Block für Neustart und Testabfrage, jeweils mit Kopieren-Knopf.
-    Snippet, Hilfe und Doku erklären, dass `bindcmdaddress` die IPv4-Bindung des Monitoring-Ports an 127.0.0.1
-    ersetzt. Das aufgeklappte Snippet bleibt bei der regelmäßigen Aktualisierung offen.
+    Snippet, Hilfe und Doku erklären, dass `bindcmdaddress` die Bindung des Monitoring-Ports an 127.0.0.1 bzw.
+    ::1 (je nach Adressfamilie des Geräts) ersetzt. Das aufgeklappte Snippet bleibt bei der regelmäßigen Aktualisierung offen.
   - „Folgt ntp-gui“ wird immer erkannt; „folgt nicht ntp-gui“ meldet ntp-gui nur, wenn die „Adresse dieser
     Instanz“ eingetragen ist (im Docker-Bridge-Netz kennt der Container seine LAN-Adresse nicht). Diese Adresse
     nimmt nur Adressen im eigenen Netz an; der Konfigurator „Clients einrichten“ und die Schnipsel der
