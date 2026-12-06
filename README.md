@@ -2527,6 +2527,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `POST /api/v1/clock/signal` | On-Air/REC-Signal der Vollbild-Uhr setzen: `{"state": "on_air"\|"rec"\|"off", "ttl": Sekunden}` (`ttl` optional, 1–86400). Mit Anmeldung oder API-Schlüssel mit dem Recht `clock` (oder `admin`); andere Werte `400`, mehr als 10 Anfragen je Sekunde und Schlüssel `429` |
 | `/api/v1/sources/report?days=7\|30` | Quellen-Zeugnis aus dem Verlauf (stündlich zwischengespeichert): je Quelle Erreichbarkeit, Anteil ausgewählt/kombiniert/Falseticker/zu unruhig, Versatz gegen den Median aller Netzquellen, Streuung (IQR), Lücken, Note 1–5, Pool-Gruppe; Leserecht (ein `summary`-Schlüssel bekommt `403`), siehe [Quellen-Zeugnis](#quellen-zeugnis) |
 | `/api/v1/summary` | Kurzzustand für deine eigenen anderen Instanzen (Verbund): Gesamturteil, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover, Version, Zeitstempel – ohne Adressen, Position, Satellitenwerte und Einstellungen; Recht `summary`, `read` oder `admin`, siehe [Kurzzustand für eigene Instanzen](#kurzzustand-für-eigene-instanzen) |
+| `/api/v1/check` | Prüf-Endpunkt für Nagios, Icinga, Checkmk, Zabbix und Uptime Kuma: eine Zeile im Stil eines Nagios-Plugins (`OK`/`WARNING`/`CRITICAL`/`UNKNOWN – Kurztext \| offset=…s;warn;crit error_bound=… stratum=… hints=…`) oder mit `?format=json` ein Objekt mit `status` 0–3; dasselbe Gesamturteil wie die Ampel, ohne Adressen und Namen; Recht `check`, `read` oder `admin`, siehe [Prüf-Endpunkt fürs Monitoring](#prüf-endpunkt-fürs-monitoring) |
 | `/api/update` | Zustand des Update-Hinweises (ohne Netzzugriff, wenn ausgeschaltet) |
 | `/api/setup` | Willkommens-Assistent: Erststart oder Update, Prüfpunkte mit Abhilfe, Checkliste der Übersicht; `POST {"action": "done"\|"never"\|"close_hint"\|"close_checklist"\|"reset"}` mit Verwaltungsrecht (ändert keine Einstellungen) |
 | `/api/apikeys` (Alias `/api/keys`) | API-Schlüssel auflisten, `POST` legt an, `/api/apikeys/revoke` widerruft (nur mit Benutzer/Passwort) |
@@ -2603,6 +2604,7 @@ widerrufen.
 | **lesen und verwalten** (`admin`) | zusätzlich Änderungen per `POST` (Einstellungen, Neustart, Kalibrierung zurücknehmen, Aufzeichnung) |
 | **nur On-Air-Signal der Uhr** (`clock`) | allein `POST /api/v1/clock/signal` – liest nichts und ändert sonst nichts (für Stream Deck, Bitfocus Companion) |
 | **nur Kurzzustand (eigene Instanzen)** (`summary`) | allein `GET /api/v1/summary` – liest sonst nichts und ändert nichts (für den Verbund deiner eigenen Instanzen) |
+| **nur Prüf-Endpunkt (Monitoring)** (`check`) | allein `GET /api/v1/check` – liest sonst nichts und ändert nichts (für Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma) |
 | nur mit Benutzer und Passwort | Passwort ändern, API-Schlüssel anlegen/widerrufen, Instanz-Kennung neu erzeugen |
 
 Die letzte Zeile ist Absicht: Kein Schlüssel – auch kein `admin`-Schlüssel – kann das Passwort
@@ -2669,6 +2671,29 @@ curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel gibt die
 Antwort standardmäßig nicht mit, weil er oft einen Raum oder Ort beschreibt. Lese-Schlüssel und
 Anmeldung dürfen den Kurzzustand ebenfalls lesen.
+
+### Prüf-Endpunkt fürs Monitoring
+
+`GET /api/v1/check` beantwortet die Frage deines vorhandenen Monitorings – ist mit dem Zeitserver alles in
+Ordnung? – im Stil eines Nagios-Plugins, ohne Agent und ohne zusätzliche Software. Dafür legst du einen
+Schlüssel mit Recht **nur Prüf-Endpunkt (Monitoring)** (`check`) an; er liest ausschließlich diesen Endpunkt
+(jeder andere Pfad, auch `/api/v1/summary`, antwortet mit `403`, und ein `summary`-Schlüssel darf umgekehrt den
+Prüf-Endpunkt nicht). Lese- und Verwaltungsschlüssel und die Anmeldung dürfen ihn auch.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/check
+# OK – synchron, Stratum 1, Referenz PPS | offset=-0.00000023s;-0.1:0.1;-1:1 error_bound=0.0000045s;0.1;1 stratum=1;;;0;16 hints=0;;;0
+curl -s -H "Authorization: Bearer $TOKEN" "http://<host>:8080/api/v1/check?format=json"
+# {"status": 0, "label": "OK", "text": "synchron, Stratum 1, Referenz PPS", "verdict": "good", ...}
+```
+
+Das Urteil ist dasselbe wie die Ampel der Übersicht und `verdict` im Kurzzustand: `good` → `OK` (0), `warn` →
+`WARNING` (1), `crit` → `CRITICAL` (2); sind die Hinweise nicht ermittelbar (`state` `unknown`), meldet der
+Endpunkt `UNKNOWN` (3). Die Schwellen in den Leistungsdaten folgen der **Bereitschaft (/readyz): Fehlergrenze**
+(Warnung ab der Grenze, kritisch ab dem Zehnfachen). Der HTTP-Status ist immer `200`. Keine Adressen, keine
+Namen von Quellen, keine Position. Vorlagen für Zabbix (HTTP-Agent-Item), Checkmk (aktiver Check), Icinga und
+Nagios (`check_curl` bzw. ein kleines Prüfskript) und Uptime Kuma (Keyword bzw. Json Query):
+[docs/integrationen/monitoring.md](docs/integrationen/monitoring.md).
 
 ### Eigene Instanzen im Dashboard (System → Instanzen)
 
@@ -2762,6 +2787,13 @@ Fertig zum Importieren bzw. Abschreiben:
   selbst (Schleife), GNSS-Störung, Client-Uhren außer Toleranz, Client-Gruppe fragt nicht mehr,
   Benachrichtigungskanal stellt nicht zu, nächtliche Sicherung fehlt, kritisches Ereignis,
   Holdover-Test gescheitert, GPS-Automatik wartet, Zeitwächter-Ping scheitert.
+- **Uhren im Haus (node_exporter, windows_exporter):** [`docs/prometheus/uhren-im-haus.yml`](docs/prometheus/uhren-im-haus.yml)
+  (Alarmregeln: Linux nicht synchron, Abweichung, Fehlerschranke; Windows-Abweichung, ohne NTP-Quelle),
+  [`docs/grafana/uhren-im-haus.json`](docs/grafana/uhren-im-haus.json) (Board mit Ereignissen von ntp-gui als
+  Anmerkungen über Infinity), [`docs/grafana/ntp-gui-verbund.json`](docs/grafana/ntp-gui-verbund.json) (alle
+  eigenen Instanzen auf einen Blick) und ein `file_sd`-Beispiel. Anleitung:
+  [`docs/integrationen/uhren-im-haus.md`](docs/integrationen/uhren-im-haus.md).
+- **Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma (`/api/v1/check`):** [`docs/integrationen/monitoring.md`](docs/integrationen/monitoring.md).
 - **Home Assistant:** [`docs/integrationen/home-assistant.md`](docs/integrationen/home-assistant.md)
   – REST- und Template-Sensoren, Binärsensoren, Automations-Beispiel.
 - **Homepage und Glance:** [`docs/integrationen/homepage-glance.md`](docs/integrationen/homepage-glance.md).

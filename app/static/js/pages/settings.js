@@ -157,7 +157,9 @@ function keyListNodes(ctx, keys, disabled) {
 }
 
 // Rechte der API-Schlüssel – Auswahlfeld und Badge nennen dasselbe Recht gleich (i18n, wie apikeys.SCOPES).
-const API_KEY_SCOPES = ["read", "admin", "clock", "summary"];
+const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check"];
+// Enge Rechte mit eigener Erklärung unter der Auswahl (settings.apikey.scope_<recht>_note).
+const SCOPES_WITH_NOTE = ["summary", "check"];
 function scopeLabel(scope, fallback) {
   return API_KEY_SCOPES.includes(scope) && has(`settings.apikey.scope_${scope}`)
     ? t(`settings.apikey.scope_${scope}`) : (fallback || scope);
@@ -200,16 +202,19 @@ function apiCard(ctx, readonly, auth) {
   const name = el("input", { type: "text", maxlength: 64, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels", disabled });
   const scope = el("select", { "aria-label": "Recht", disabled },
     ...API_KEY_SCOPES.map((value) => el("option", { value, text: scopeLabel(value) })));
-  // Erklärung zum gewählten Recht – „summary“ ist neu und nur für die eigenen anderen Instanzen gedacht.
-  const scopeNote = el("p", { class: "field-help apikey-scope-note", id: "apikey-scope-note", hidden: true,
-    text: t("settings.apikey.scope_summary_note") });
+  // Erklärung zum gewählten Recht – die engen Rechte „summary“ (eigene andere Instanzen) und „check“
+  // (Monitoring) dürfen je nur einen Endpunkt; was genau, steht direkt unter der Auswahl.
+  const scopeNote = el("p", { class: "field-help apikey-scope-note", id: "apikey-scope-note", hidden: true });
+  const showScopeNote = (value) => {
+    const key = `settings.apikey.scope_${value}_note`;
+    scopeNote.hidden = !SCOPES_WITH_NOTE.includes(value);
+    scopeNote.textContent = scopeNote.hidden ? "" : t(key);
+  };
   scope.setAttribute("aria-describedby", "apikey-scope-note");
-  scope.addEventListener("change", () => { scopeNote.hidden = scope.value !== "summary"; });
+  scope.addEventListener("change", () => showScopeNote(scope.value));
   const preset = scopeFromQuery(hashQuery());
-  if (preset) {
-    scope.value = preset;
-    scopeNote.hidden = preset !== "summary";
-  }
+  if (preset) scope.value = preset;
+  showScopeNote(scope.value);
   const create = async () => {
     try {
       const result = await apiPost("/api/apikeys", { name: name.value, scope: scope.value });

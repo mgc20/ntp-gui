@@ -261,8 +261,8 @@ class SummaryScopeTest(unittest.TestCase):
         self.assertIn("eigene Instanzen", de["settings"]["apikey"]["scope_summary"])
         self.assertTrue(de["settings"]["apikey"]["scope_summary_note"].startswith("Für eigene andere Instanzen"))
         page = (ROOT / "app/static/js/pages/settings.js").read_text(encoding="utf-8")
-        self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary"];', page)
-        self.assertEqual(list(apikeys.SCOPES), ["read", "admin", "clock", "summary"])
+        self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check"];', page)
+        self.assertEqual(list(apikeys.SCOPES), ["read", "admin", "clock", "summary", "check"])
         self.assertIn("badge(scopeLabel(key.scope, key.scope_label)", page)
         for german in ('text: "nur lesen"', 'text: "lesen und verwalten"', 'text: "nur On-Air-Signal der Uhr"'):
             self.assertNotIn(german, page)

@@ -18,6 +18,8 @@ Rechte (scope):
                Schlüssel mit Recht „clock“ darf nichts anderes: weder lesen noch sonst etwas ändern.
     summary  – Anmeldung oder API-Schlüssel mit Recht „summary“, „read“ oder „admin“ (nur GET /summary). Ein
                Schlüssel mit Recht „summary“ darf nichts anderes lesen und nichts ändern.
+    check    – Anmeldung oder API-Schlüssel mit Recht „check“, „read“ oder „admin“ (nur GET /check). Ein
+               Schlüssel mit Recht „check“ darf nichts anderes lesen und nichts ändern.
     session  – nur mit Anmeldung (Benutzer/Passwort), nie per API-Schlüssel:
                Zugang und Schlüssel selbst verwalten. So kann ein entwendeter
                Schlüssel weder das Passwort ändern noch sich neue Schlüssel
@@ -92,7 +94,7 @@ ENDPOINTS: list[dict[str, Any]] = []
 def endpoint(method: str, path: str, legacy: str | None, scope: str, description: str,
              keys: list[str] | None = None, query: dict[str, str] | None = None) -> None:
     """Trägt einen Endpunkt ein (auch für andere Module, die eigene Endpunkte mitbringen)."""
-    assert path.startswith("/") and scope in {"public", "read", "admin", "clock", "summary", "session"}
+    assert path.startswith("/") and scope in {"public", "read", "admin", "clock", "summary", "check", "session"}
     method = method.upper()
     for entry in ENDPOINTS:
         if entry["method"] == method and entry["path"] == path:
@@ -210,6 +212,21 @@ endpoint("GET", "/summary", None, "summary",
          ["schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",
           "gps_fix", "holdover", "version", "generated", "title"])
 
+# --- Prüf-Endpunkt für das vorhandene Monitoring (eigenes Recht „check“) ---------
+endpoint("GET", "/check", None, "check",
+         "Zustand für Nagios, Icinga, Checkmk, Zabbix und Uptime Kuma – dasselbe Gesamturteil wie die Ampel der "
+         "Übersicht und /api/v1/summary. Standard: eine Zeile text/plain im Stil eines Nagios-Plugins, "
+         "„OK|WARNING|CRITICAL|UNKNOWN – Kurztext | offset=…s;warn;crit error_bound=…s;warn;crit stratum=… hints=…“. "
+         "Mit format=json ein Objekt mit status (0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN), label, text, verdict, "
+         "state, hints, stratum, offset_s, error_bound_s, reference (nur die Art), thresholds (warn_s, crit_s aus der "
+         "Grenze für /readyz, kritisch ab dem Zehnfachen) und generated. UNKNOWN, wenn die Hinweise nicht "
+         "ermittelbar sind. HTTP-Status immer 200 – das Ergebnis steht im Inhalt. Keine Adressen, keine Namen von "
+         "Quellen, keine Position. Lesbar mit einem Schlüssel mit Recht „check“ (darf nur diesen Endpunkt), „read“ "
+         "oder „admin“ und mit Anmeldung.",
+         ["status", "label", "text", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s",
+          "reference", "thresholds", "generated"],
+         {"format": "text (Standard) oder json"})
+
 # --- Ändern -------------------------------------------------------------------
 endpoint("POST", "/settings", "/api/settings", "admin",
          "Einstellungen ändern. Body: {\"values\": {schlüssel: wert}}. Startet bei Bedarf die "
@@ -255,7 +272,7 @@ endpoint("POST", "/auth/logout", "/api/auth/logout", "session",
 endpoint("GET", "/apikeys", "/api/apikeys", "session",
          "API-Schlüssel auflisten (Name, Recht, zuletzt benutzt – nie das Geheimnis).", ["keys"])
 endpoint("POST", "/apikeys", "/api/apikeys", "session",
-         "API-Schlüssel anlegen. Body: {\"name\": …, \"scope\": \"read\"|\"admin\"|\"clock\"|\"summary\"}. Der Schlüssel "
+         "API-Schlüssel anlegen. Body: {\"name\": …, \"scope\": \"read\"|\"admin\"|\"clock\"|\"summary\"|\"check\"}. Der Schlüssel "
          "steht nur in dieser einen Antwort.", ["id", "token", "name", "scope"])
 endpoint("POST", "/apikeys/revoke", "/api/apikeys/revoke", "session",
          "API-Schlüssel widerrufen. Body: {\"id\": …}.", ["ok"])
@@ -330,7 +347,8 @@ def describe() -> dict:
             "bearer": "Header „Authorization: Bearer ntpg_…“ mit einem API-Schlüssel aus "
                       "System → Einstellungen → Dashboard & Zugang. Recht „read“: nur GET. Recht „admin“: auch "
                       "POST, aber nicht „session“-Endpunkte. Recht „clock“: nur POST /api/v1/clock/signal. "
-                      "Recht „summary“: nur GET /api/v1/summary (Kurzzustand für eigene andere Instanzen).",
+                      "Recht „summary“: nur GET /api/v1/summary (Kurzzustand für eigene andere Instanzen). "
+                      "Recht „check“: nur GET /api/v1/check (Prüf-Endpunkt für das Monitoring).",
             "csrf": "Mit API-Schlüssel ist kein X-NTP-GUI-Header nötig; POST braucht "
                     "Content-Type: application/json.",
             "note": "Ist kein Passwort gesetzt, ist das Dashboard offen und Schlüssel werden "

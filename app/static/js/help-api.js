@@ -22,7 +22,8 @@ export const HELP_API = {
       + "Vollbild-Uhr setzen (`POST /api/v1/clock/signal`) – für Stream Deck oder Bitfocus Companion. Dieser Schlüssel "
       + "liest nichts und ändert sonst nichts. **nur Kurzzustand (eigene Instanzen)**: für eigene andere Instanzen, darf allein "
       + "`GET /api/v1/summary` lesen – gedacht für den Verbund deiner eigenen Instanzen, siehe „Kurzzustand für eigene "
-      + "Instanzen“. Gib einem Programm nur so viel Recht, wie es braucht: Gerät ein "
+      + "Instanzen“. **nur Prüf-Endpunkt (Monitoring)**: darf allein `GET /api/v1/check` lesen – für Nagios, Icinga, "
+      + "Checkmk, Zabbix oder Uptime Kuma, siehe „Prüf-Endpunkt fürs Monitoring“. Gib einem Programm nur so viel Recht, wie es braucht: Gerät ein "
       + "Lese-Schlüssel in falsche Hände, kann damit niemand deine Zeitversorgung verstellen. Passwort und "
       + "Schlüssel selbst lassen sich mit **keinem** Schlüssel verwalten, nur mit Benutzer und Passwort – so "
       + "reicht Widerrufen, um einen entwendeten Schlüssel loszuwerden.",
@@ -61,6 +62,19 @@ export const HELP_API = {
       + "oder eine Straße mit Hausnummer, bleibt er auch dann weg. Lese-Schlüssel und Anmeldung dürfen den Kurzzustand "
       + "ebenfalls lesen.",
   },
+  monitoring_check: {
+    title: "Prüf-Endpunkt fürs Monitoring (/api/v1/check)",
+    text: "Dein vorhandenes Monitoring fragt ntp-gui ab wie ein Nagios-Plugin – ohne Agent und ohne zusätzliche "
+      + "Software. Lege dafür einen Schlüssel mit Recht **nur Prüf-Endpunkt (Monitoring)** an. Er liest ausschließlich "
+      + "`GET /api/v1/check`; jede andere Seite antwortet mit 403 (auch `/api/v1/summary` – und ein Kurzzustand-Schlüssel "
+      + "darf umgekehrt den Prüf-Endpunkt nicht). Die Antwort ist eine Zeile Text: `OK`, `WARNING`, `CRITICAL` oder "
+      + "`UNKNOWN`, ein Kurztext und hinter `|` die Leistungsdaten `offset`, `error_bound`, `stratum` und `hints`. Mit "
+      + "`?format=json` kommt dasselbe als JSON mit `status` 0 bis 3. Das Urteil ist dasselbe wie die Ampel der Übersicht; "
+      + "UNKNOWN heißt, die Hinweise ließen sich nicht ermitteln. Die Schwellen in den Leistungsdaten folgen der "
+      + "**Bereitschaft (/readyz): Fehlergrenze** (Warnung ab der Grenze, kritisch ab dem Zehnfachen). Keine "
+      + "Adressen, keine Namen von Quellen, keine Position. Vorlagen für Zabbix, Checkmk, Icinga/Nagios und Uptime Kuma "
+      + "stehen in `docs/integrationen/monitoring.md`.",
+  },
   instance_id: {
     title: "Instanz-Kennung",
     text: "Eine zufällige Kennung dieser Installation. Sie ist bewusst **nicht** aus der Hardware abgeleitet "
@@ -90,5 +104,5 @@ export const HELP_API = {
 export const HELP_GROUP_API = {
   id: "api",
   title: "API, Schlüssel und Updates",
-  keys: ["api_keys", "api_key_scope", "api_key_token", "api_key_used", "api_v1", "federation_summary", "instance_id", "metrics_privacy", "settings_notes"],
+  keys: ["api_keys", "api_key_scope", "api_key_token", "api_key_used", "api_v1", "federation_summary", "monitoring_check", "instance_id", "metrics_privacy", "settings_notes"],
 };

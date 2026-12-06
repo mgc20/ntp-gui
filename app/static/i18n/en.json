@@ -248,7 +248,9 @@
       "scope_admin": "read and manage",
       "scope_clock": "clock on-air signal only",
       "scope_summary": "summary only (own instances)",
-      "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything."
+      "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything.",
+      "scope_check": "check endpoint only (monitoring)",
+      "scope_check_note": "For your existing monitoring (Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma): this key only reads the check endpoint (GET /api/v1/check) – OK, WARNING, CRITICAL or UNKNOWN with a short text, offset, error bound, stratum and number of hints. No addresses, no source names, no position; it cannot read anything else or change anything."
     },
     "save_failed": "Settings not saved",
     "secret": {

@@ -46,6 +46,11 @@ Ist „Vollbild-Uhr ohne Anmeldung“ eingeschaltet, geht `/api/v1/time` auch oh
 Wer zusätzlich die Genauigkeit überwachen will: Json Query `accuracy < 0.01` (Sekunden),
 erwarteter Wert `true` – sofern deine Uptime-Kuma-Version Ausdrücke (JSONata) auswertet.
 
+Statt eines Lese-Schlüssels genügt für Uptime Kuma auch ein Schlüssel mit dem engen Recht **nur Prüf-Endpunkt
+(Monitoring)** und der Endpunkt `/api/v1/check` – Json Query `status`, erwarteter Wert `0`, URL
+`http://zeitserver.lan:8080/api/v1/check?format=json`. Er meldet dasselbe Gesamturteil wie die Ampel der Übersicht
+und darf sonst nichts lesen; Einzelheiten in [monitoring.md](monitoring.md).
+
 ## 3. NTP-Monitor: antwortet UDP 123?
 
 Die beiden HTTP-Monitore prüfen das Dashboard, nicht den NTP-Dienst selbst. Eine falsche

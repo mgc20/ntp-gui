@@ -248,7 +248,9 @@
       "scope_admin": "lesen und verwalten",
       "scope_clock": "nur On-Air-Signal der Uhr",
       "scope_summary": "nur Kurzzustand (eigene Instanzen)",
-      "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts."
+      "scope_summary_note": "Für eigene andere Instanzen: Dieser Schlüssel liest nur den Kurzzustand (GET /api/v1/summary) – Ampel, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover und Version. Keine Adressen, keine Position, keine Einstellungen. Sonst liest und ändert er nichts.",
+      "scope_check": "nur Prüf-Endpunkt (Monitoring)",
+      "scope_check_note": "Für dein vorhandenes Monitoring (Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma): Dieser Schlüssel liest nur den Prüf-Endpunkt (GET /api/v1/check) – OK, WARNING, CRITICAL oder UNKNOWN mit Kurztext, Offset, Fehlerschranke, Stratum und Zahl der Hinweise. Keine Adressen, keine Namen von Quellen, keine Position. Sonst liest und ändert er nichts."
     },
     "save_failed": "Einstellungen nicht gespeichert",
     "secret": {

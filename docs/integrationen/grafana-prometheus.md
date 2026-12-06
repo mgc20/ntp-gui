@@ -19,6 +19,11 @@ Dateien:
   wartet auf dich, Zeitwächter-Ping scheitert; ab 1.12 Tagesgrenze automatischer Neustarts seit
   über einer Stunde erreicht (`NtpGuiAutoRestartLimit`, Info).
 
+Für mehrere eigene Instanzen und für die Uhren deiner anderen Rechner (node_exporter, windows_exporter) gibt
+es ab 1.16 eigene Vorlagen – Board „ntp-gui Verbund“, Board und Regeln „Uhren im Haus“, `file_sd`-Beispiel und
+Ereignisse als Grafana-Anmerkungen: [uhren-im-haus.md](uhren-im-haus.md). Nagios, Icinga, Checkmk und Zabbix
+fragen statt `/metrics` den Prüf-Endpunkt `/api/v1/check`: [monitoring.md](monitoring.md).
+
 Ein Test (`tests/test_integrations.py`) prüft, dass jede Metrik aus beiden Dateien wirklich im
 `/metrics`-Output steht – Dashboard und Regeln veralten also nicht still.
 

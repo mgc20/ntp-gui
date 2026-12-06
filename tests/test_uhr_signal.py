@@ -960,7 +960,7 @@ class UhrTest(unittest.TestCase):
         self.assertNotIn('"aria-pressed"', page)
         self.assertNotIn("innerHTML", page)
         settings_page = (JS / "pages" / "settings.js").read_text(encoding="utf-8")
-        self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary"];', settings_page)
+        self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check"];', settings_page)
         de = json.loads((ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8"))
         self.assertEqual(de["settings"]["apikey"]["scope_clock"], "nur On-Air-Signal der Uhr")
         self.assertEqual(apikeys.SCOPE_LABELS["clock"], "nur On-Air-Signal der Uhr")

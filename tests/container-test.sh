@@ -491,6 +491,22 @@ if [[ "$SUM_KEY" == ntpg_* && "$CSV_KEY" == ntpg_* ]]; then ok "Schlüssel summa
 check "summary-Schlüssel: Kurzzustand erlaubt"  200 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/v1/summary")"
 check "summary-Schlüssel: /api/report abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/report")"
 check "summary-Schlüssel: CSV-Export abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/history?format=csv")"
+# 1.16: Prüf-Endpunkt fürs Monitoring – Recht „check“ darf nur GET /api/v1/check, „summary“ diesen nicht.
+CHK_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"Monitoring","scope":"check"}' "$B/api/apikeys" | token_of)
+if [[ "$CHK_KEY" == ntpg_* ]]; then ok "Schlüssel check angelegt"; else bad "Schlüssel check nicht angelegt"; fi
+check "check-Schlüssel: Prüf-Endpunkt erlaubt"     200 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/check")"
+check "check-Schlüssel: /api/v1/summary abgewiesen" 403 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/summary")"
+check "check-Schlüssel: /api/v1/status abgewiesen"  403 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/status")"
+check "check-Schlüssel: /metrics abgewiesen"        403 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/metrics")"
+check "summary-Schlüssel: Prüf-Endpunkt abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/v1/check")"
+check "Prüf-Endpunkt ohne Schlüssel: 401"          401 "$(http "$B/api/v1/check")"
+CHK_LINE=$(curl -s --max-time 15 -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/check")
+if grep -qE '^(OK|WARNING|CRITICAL|UNKNOWN) – [^|]+ \| offset=' <<<"$CHK_LINE"; then ok "Prüf-Endpunkt: Zeile im Nagios-Stil"; else bad "Prüf-Endpunkt: unerwartete Zeile »$CHK_LINE«"; fi
+CHK_JSON=$(curl -s --max-time 15 -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/check?format=json" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(d['status'] in (0, 1, 2, 3) and d['label'] in ('OK', 'WARNING', 'CRITICAL', 'UNKNOWN') and 'title' not in d)" 2>/dev/null)
+check "Prüf-Endpunkt: JSON mit status 0–3" True "$CHK_JSON"
 CSV_HEAD=$(curl -s --max-time 15 -D - -o "$DIAG_DIR/verlauf.csv" -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/history?format=csv")
 contains "CSV-Export: Status 200"            "$CSV_HEAD" " 200"
 contains "CSV-Export: text/csv"              "$(grep -i '^content-type:' <<<"$CSV_HEAD")" "text/csv"

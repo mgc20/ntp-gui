@@ -1,0 +1,83 @@
+# Alarmregeln „Uhren im Haus“: Folgen deine eigenen Rechner der Zeit? (Prometheus / Alertmanager)
+#
+# Grundlage sind Exporter, die du wahrscheinlich ohnehin betreibst – nichts Zusätzliches auf den Geräten:
+#   - node_exporter (Linux): Collector „timex“, standardmäßig an. Er liest den Zustand der Kernel-Uhr
+#     (adjtimex) – egal, ob chrony, systemd-timesyncd oder ntpd sie regelt.
+#   - windows_exporter (Windows): Collector „time“ – nicht in jeder Version standardmäßig an, dann z. B.
+#     mit --collectors.enabled "[defaults],time" einschalten.
+#
+# Einbinden in prometheus.yml:
+#   rule_files:
+#     - /etc/prometheus/rules/uhren-im-haus.yml
+# Scrape-Jobs und ein file_sd-Beispiel: docs/integrationen/uhren-im-haus.md.
+#
+# Schwellen sind Vorschläge fürs Heimnetz mit ntp-gui als Zeitserver im LAN: Linux-Rechner mit chrony
+# liegen meist weit unter 1 ms, Windows mit w32time eher bei einigen Millisekunden. Prüfen:
+#   promtool check rules uhren-im-haus.yml
+# Die Struktur prüft auch tests/test_monitoring_vorlagen.py (ohne promtool).
+
+groups:
+  - name: uhren-im-haus
+    rules:
+      - alert: UhrLinuxNichtSynchron
+        expr: node_timex_sync_status == 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Linux-Uhr nicht synchron ({{ $labels.instance }})"
+          description: "Der Kernel meldet seit 30 Minuten „nicht synchronisiert“. Läuft chrony bzw. systemd-timesyncd, und erreicht der Rechner den Zeitserver? Auf dem Gerät: timedatectl timesync-status bzw. chronyc tracking – die Ausgabe lässt sich in ntp-gui unter Clients → Ausgabe vom Gerät prüfen einordnen."
+
+      - alert: UhrLinuxAbweichung
+        expr: abs(node_timex_offset_seconds) > 0.05 and node_timex_sync_status == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Linux-Uhr weicht ab ({{ $labels.instance }}: {{ $value | humanizeDuration }})"
+          description: "Die Kernel-Uhr liegt seit 15 Minuten mehr als 50 ms neben ihrer Zeitquelle. Meist fragt der Rechner eine ferne Quelle statt ntp-gui oder die Verbindung ist stark belastet."
+
+      - alert: UhrLinuxFehlerschrankeGross
+        expr: node_timex_maxerror_seconds > 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Linux-Uhr: Fehlerschranke über 1 s ({{ $labels.instance }})"
+          description: "Der Kernel schätzt den größten möglichen Fehler auf über eine Sekunde – die Uhr wird seit längerer Zeit nicht mehr nachgeführt (der Wert wächst ohne Synchronisierung stetig bis 16 s)."
+
+      - alert: UhrWindowsAbweichung
+        expr: windows_time_computed_time_offset_seconds > 0.1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Windows-Uhr weicht ab ({{ $labels.instance }}: {{ $value | humanizeDuration }})"
+          description: "w32time meldet seit 30 Minuten über 100 ms Abstand zur gewählten Zeitquelle. Auf dem Gerät: w32tm /query /status – die Ausgabe lässt sich in ntp-gui unter Clients → Ausgabe vom Gerät prüfen einordnen."
+
+      - alert: UhrWindowsAbweichungKritisch
+        expr: windows_time_computed_time_offset_seconds > 2
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Windows-Uhr weicht über 2 s ab ({{ $labels.instance }})"
+          description: "Ab einigen Sekunden scheitern Anmeldungen per Kerberos (Domäne, Freigaben). w32time neu einrichten: Clients → Konfigurator öffnen erzeugt die passenden w32tm-Befehle."
+
+      - alert: UhrWindowsOhneZeitquelle
+        expr: windows_time_ntp_client_time_sources == 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Windows ohne NTP-Quelle ({{ $labels.instance }})"
+          description: "w32time nutzt seit einer Stunde keine NTP-Quelle (oft „Local CMOS Clock“). Die Uhr läuft frei. w32tm /query /source zeigt die Quelle; Clients → Konfigurator öffnen erzeugt die Befehle für ntp-gui."
+
+      - alert: UhrExporterWeg
+        expr: up{job=~"uhren-im-haus.*"} == 0
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Uhr nicht abfragbar ({{ $labels.instance }})"
+          description: "Der Exporter antwortet seit 15 Minuten nicht – Gerät aus, schläft oder ist nicht im Netz. Für Rechner, die nachts aus sind, ist das normal; dann die Regel weglassen oder „for“ verlängern."

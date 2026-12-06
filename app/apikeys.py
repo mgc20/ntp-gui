@@ -8,6 +8,8 @@ Ein Schlüssel hat einen Namen und ein Recht:
            ändert sonst nichts. Gedacht für Stream Deck/Bitfocus Companion.
   summary – nur GET /api/v1/summary (Kurzzustand für eigene andere Instanzen im Verbund); liest sonst nichts
            und ändert nichts.
+  check  – nur GET /api/v1/check (Zustand für Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma); liest sonst nichts
+           und ändert nichts.
 
 Format: "ntpg_" + 32 URL-sichere Zeichen. Die ersten 8 Zeichen nach dem
 Präfix sind die öffentliche Kennung (id, steht in der Liste), die übrigen 24
@@ -42,9 +44,9 @@ import settings
 import store
 
 PREFIX = "ntpg_"
-SCOPES = ("read", "admin", "clock", "summary")
+SCOPES = ("read", "admin", "clock", "summary", "check")
 SCOPE_LABELS = {"read": "nur lesen", "admin": "lesen und verwalten", "clock": "nur On-Air-Signal der Uhr",
-                "summary": "nur Kurzzustand (eigene Instanzen)"}
+                "summary": "nur Kurzzustand (eigene Instanzen)", "check": "nur Prüf-Endpunkt (Monitoring)"}
 READ_SCOPES = ("read", "admin")
 MAX_KEYS = 50
 CACHE_SECONDS = 60.0
@@ -158,8 +160,9 @@ def _validate(name: Any, scope: Any) -> tuple[str, str]:
     scope = str(scope or "").strip()
     if scope not in SCOPES:
         raise settings.ValidationError("Recht: „read“ (nur lesen), „admin“ (lesen und verwalten), "
-                                       "„clock“ (nur On-Air-Signal der Uhr) oder „summary“ (nur Kurzzustand "
-                                       "für eigene andere Instanzen)")
+                                       "„clock“ (nur On-Air-Signal der Uhr), „summary“ (nur Kurzzustand "
+                                       "für eigene andere Instanzen) oder „check“ (nur Prüf-Endpunkt für das "
+                                       "Monitoring)")
     return name, scope
 
 
@@ -282,7 +285,7 @@ def _touch(key_id: str) -> None:
 
 
 def allows(scope: str, method: str) -> bool:
-    """Darf ein Schlüssel mit diesem Recht die HTTP-Methode nutzen? „clock“ und „summary“ nie – diese Rechte
+    """Darf ein Schlüssel mit diesem Recht die HTTP-Methode nutzen? „clock“, „summary“ und „check“ nie – diese Rechte
     gelten nur für den einen Endpunkt, den apiv1 mit demselben Recht führt (server.py prüft das vorab)."""
     method = str(method or "").upper()
     if method in {"GET", "HEAD"}:

@@ -77,6 +77,7 @@ import events
 import gps
 import hardware
 import heartbeat
+import monitorcheck
 import mqtt
 import history as historymod
 import insights
@@ -874,6 +875,12 @@ def troubleshoot_view(ip) -> dict:
 
 # POST-Pfade, die nichts ändern (Recht „read“, auch bei WEB_READONLY).
 READ_ONLY_POSTS = frozenset({"/api/clients/outputcheck"})
+# Enge Schlüsselrechte für genau einen Endpunkt (apiv1) → Rechte, die diesen Endpunkt nutzen dürfen.
+NARROW_SCOPES = {
+    "clock": ("clock", "admin"),                       # On-Air-Signal der Uhr setzen
+    "summary": ("summary", *apikeys.READ_SCOPES),      # Kurzzustand für eigene andere Instanzen
+    "check": ("check", *apikeys.READ_SCOPES),          # Prüf-Endpunkt für das Monitoring
+}
 
 
 def outputcheck_view(text, host_header: str | None = None) -> dict:
@@ -1801,6 +1808,20 @@ def time_payload(received: float, public: bool) -> dict:
     out.update(t1=received, public=public,
                source=None if public else (str(tracking.get("ref_name") or "") or None))
     out["t2"] = time.time()
+    return out
+
+
+def check_payload(now: float | None = None) -> dict:
+    """GET /api/v1/check: Urteil wie summary_payload (ohne Titel), Schwellen aus der Grenze für /readyz.
+    Lässt sich der Zustand nicht ermitteln, UNKNOWN statt eines Fehlers – das Monitoring soll das sehen."""
+    try:
+        state = summary_payload(now)
+        state.pop("title", None)
+    except Exception:
+        state = None
+    out = monitorcheck.build(state, ready_limit_ms())
+    if egress.check_no_leaks(out):   # Schlussprüfung wie bei jedem Export
+        out = monitorcheck.build(None, ready_limit_ms())
     return out
 
 
@@ -2759,6 +2780,18 @@ class Handler(BaseHTTPRequestHandler):
         headers.update(extra or {})
         self._send(status, body, "application/json; charset=utf-8", headers)
 
+    def _send_check(self, fmt: str) -> None:
+        """GET /api/v1/check: Nagios-Stil als Text oder JSON (monitorcheck.py), immer HTTP 200."""
+        if fmt not in monitorcheck.FORMATS:
+            self._error(HTTPStatus.BAD_REQUEST, "format muss text oder json sein")
+            return
+        result = check_payload()
+        if fmt == "json":
+            self._send_json(result)
+        else:
+            self._send(HTTPStatus.OK, monitorcheck.text_line(result).encode("utf-8"), "text/plain; charset=utf-8",
+                       {"Cache-Control": "no-store"})
+
     def _send_history_csv(self, query: dict) -> None:
         """1.15: Verlauf als CSV (report.csv_rows → egress.report_csv, Zweck „report“, feste Spaltenliste)."""
         sep = query.get("sep") or "comma"
@@ -2881,14 +2914,11 @@ class Handler(BaseHTTPRequestHandler):
         needed = apiv1.required_scope(method, path)
         if needed == "session":
             return False  # Zugang und Schlüssel nur mit Benutzer/Passwort verwalten
-        if needed == "clock" or ident["scope"] == "clock":
-            # Das On-Air-Signal setzt ein Schlüssel mit Recht „clock“ (oder „admin“). Umgekehrt darf ein
-            # „clock“-Schlüssel nichts anderes – weder lesen noch schreiben.
-            return needed == "clock" and ident["scope"] in ("clock", "admin")
-        if needed == "summary" or ident["scope"] == "summary":
-            # Kurzzustand für eigene andere Instanzen: lesbar mit „summary“, „read“ oder „admin“. Ein
-            # „summary“-Schlüssel darf nichts anderes – weder sonst lesen noch schreiben.
-            return needed == "summary" and ident["scope"] in ("summary", *apikeys.READ_SCOPES)
+        for narrow, allowed in NARROW_SCOPES.items():
+            # Enge Rechte gelten für genau einen Endpunkt (dort dürfen auch die genannten weiteren Rechte).
+            # Umgekehrt darf ein Schlüssel mit engem Recht nichts anderes – weder sonst lesen noch schreiben.
+            if needed == narrow or ident["scope"] == narrow:
+                return needed == narrow and ident["scope"] in allowed
         if needed == "admin" and ident["scope"] != "admin":
             return False
         if needed == "read" and path in READ_ONLY_POSTS:
@@ -2906,6 +2936,9 @@ class Handler(BaseHTTPRequestHandler):
         elif ident.get("scope") == "summary":
             text = ("Dieser API-Schlüssel hat das Recht „summary“ und darf nur den Kurzzustand für eigene andere "
                     "Instanzen lesen (GET /api/v1/summary).")
+        elif ident.get("scope") == "check":
+            text = ("Dieser API-Schlüssel hat das Recht „check“ und darf nur den Prüf-Endpunkt für das Monitoring "
+                    "lesen (GET /api/v1/check).")
         else:
             text = (f"Dieser API-Schlüssel hat das Recht „{ident.get('scope')}“; hier ist "
                     f"„{needed}“ nötig.")
@@ -3211,6 +3244,8 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_static(path[len("/static/"):])
         elif path == "/api/v1/summary":
             self._send_json(summary_payload())
+        elif path == "/api/v1/check":
+            self._send_check(query.get("format") or "text")
         elif path == "/api/status":
             status = build_status()
             if isinstance(status.get("ui"), dict):
