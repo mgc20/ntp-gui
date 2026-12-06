@@ -1082,8 +1082,10 @@ def snippet(device_address: str, own_ip: str) -> str:
     nur lesend (chronyd erlaubt aus dem Netz ohnehin keine Änderungen). bindcmdaddress ersetzt die IPv4-Bindung
     an 127.0.0.1 (je Adressfamilie gilt eine Direktive)."""
     bind, own = _snippet_parts(device_address, own_ip)
+    dev = netguard.parse(device_address)
+    family = ("IPv6", "::1") if dev is not None and dev.version == 6 else ("IPv4", "127.0.0.1")
     return ("# /etc/chrony/chrony.conf (bzw. /etc/chrony.conf) auf dem Gerät\n"
-            "# Monitoring-Port UDP 323 über IPv4 auf der LAN-Adresse des Geräts (statt 127.0.0.1) …\n"
+            f"# Monitoring-Port UDP 323 über {family[0]} auf der LAN-Adresse des Geräts (statt {family[1]}) …\n"
             f"bindcmdaddress {bind}\n"
             "# … und nur diese ntp-gui-Instanz fragen lassen (nur lesende Abfragen)\n"
             f"cmdallow {own}\n")

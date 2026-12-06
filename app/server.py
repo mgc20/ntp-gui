@@ -3582,9 +3582,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self._pickup_take(key_id):
                 return
             headers["Content-Disposition"] = f'attachment; filename="ntp-gui-{name}"'
+            try:
+                self._send_file(path, "application/gzip", headers)
+            except Exception:
+                if key_id is not None:
+                    BACKUP_PICKUP.refund(key_id)   # nicht abgeholt – nächster Versuch sofort möglich
+                raise
             if key_id is not None:
-                backup.pickup_event(key_id, stored=True)
-            self._send_file(path, "application/gzip", headers)
+                backup.pickup_event(key_id, stored=True)   # erst nach vollständiger Auslieferung
             return
         if not self._pickup_take(key_id):
             return
