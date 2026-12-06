@@ -49,7 +49,7 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 - **„Mein Gerät bekommt keine Zeit“** – geführte Fehlersuche für eine IP-Adresse: feste Prüfliste, genau ein Befund mit nächstem Schritt und passender Anleitung
 - **Ausgabe vom Gerät prüfen** – die Ausgabe von `w32tm`, `timedatectl`, `chronyc` oder `ntpq` einfügen und erfahren, ob das Gerät ntp-gui folgt („fragt time.windows.com statt ntp-gui“, „folgt ntp-gui, Abweichung +0,3 ms“) – ohne Software auf dem Gerät
 - **Wie genau gehen meine Clients?** – misst passiv aus den NTP-Anfragen, wie weit die Uhr jedes Geräts im LAN danebenliegt – mit 7-Tage-Verlauf und Detailseite je Gerät, Netzüberblick und Alarm bei falsch gehender Uhr
-- **Benachrichtigungen** – per ntfy, Gotify, Webhook oder Apprise (E-Mail, Telegram, Matrix …), entprellt, mit „behoben“-Meldung und durch den Datenschutzfilter
+- **Benachrichtigungen** – per ntfy, Gotify, Webhook, E-Mail über dein eigenes Mail-Relay oder Apprise (Telegram, Matrix …), entprellt, mit „behoben“-Meldung und durch den Datenschutzfilter
 - **Uhrqualität** – Temperatur gegen Frequenz, Ablauf der Schaltsekunden-Liste und eine Vollbild-Uhr unter `/clock` für Wandmonitor und Tablet
 - **Eigener DNS für ntp-gui** – DNS-over-TLS/-HTTPS oder feste Server, damit eine DNS-Umschreibung im LAN keine Schleife baut
 - **Diagnose ohne Datenleck** – Log-Seite, Ereignisprotokoll und ein Diagnosepaket mit Vorschau; ein zentraler Datenschutzfilter sorgt dafür, dass sich aus dem Paket kein Standort ablesen lässt. Hochgeladen wird nichts
@@ -1593,6 +1593,7 @@ Die Kachel **Dienste** der Übersicht zeigt, ob die Zustellung klappt.
 | Gotify | `http://gotify.lan` | – | App-Token (Pflicht) |
 | Webhook | beliebige URL, z. B. Home-Assistant-Webhook | – | optional: Schlüssel für die Signatur |
 | Apprise-API | `http://apprise:8000` | Schlüssel einer gespeicherten Konfiguration | oder direkt Apprise-URLs |
+| E-Mail | Mailserver, Port und Verschlüsselung (SMTPS 465, STARTTLS 587, unverschlüsselt 25 nur im eigenen Netz) | Absender, bis zu 5 Empfänger | optional: Benutzer und Passwort |
 
 - **Entprellen:** dieselbe Meldung höchstens einmal je N Minuten; „behoben“ kommt mit Dauer,
   „Kritisch“ immer sofort. Offene Probleme, Sperrzeiten, offene Client-Alarme und der Fehlerzähler
@@ -1632,6 +1633,15 @@ das Token neu eingeben. Tokens liegen in der Datenbank im Volume, werden im Dash
 API nie wieder angezeigt und landen nie im Diagnosepaket; Adressen mit Pfad zeigen Dashboard
 und API nur gekürzt. Jede Nachricht läuft durch den Datenschutzfilter: keine Koordinaten, keine
 öffentlichen IP-Adressen, keine eigenen Hostnamen, keine Client-Namen.
+
+**E-Mail:** reine Text-Mail (UTF-8) über dein eigenes Mail-Relay, ohne Zusatz-Container. Zertifikat und
+Hostname werden immer geprüft; für ein Relay mit eigener CA legst du die CA-Datei ins Datenverzeichnis und
+trägst nur ihren Namen ein (wie bei MQTT). Unverschlüsselt (Port 25) geht nur an Adressen im eigenen Netz,
+geprüft beim Speichern und nach der Namensauflösung. Betreff und Kopfzeilen enthalten keine Zeilenumbrüche,
+das Datum steht in UTC, EHLO und Message-ID nennen nie den Namen des Rechners. Das Passwort wird nie angezeigt,
+steht nicht in Sicherungen (nach dem Einspielen neu eingeben) und im Diagnosepaket nicht. Optional (Standard
+aus) kommt jeden Morgen ab 6 Uhr eine **Tageszusammenfassung** mit den Ereignissen des Vortags. Details:
+[docs/integrationen/e-mail.md](docs/integrationen/e-mail.md).
 
 **Webhook-Format:** `POST` mit JSON-Feldern `source` („ntp-gui“), `version` (1), `title`,
 `text`, `level` (info/warn/crit), `kind`, `time` (Unix-Zeit), `resolved`, `duration_s` (bei
@@ -2801,6 +2811,7 @@ Fertig zum Importieren bzw. Abschreiben:
 - **keepalived, Docker-Healthcheck, Load-Balancer (`/readyz`):** [`docs/integrationen/bereitschaft.md`](docs/integrationen/bereitschaft.md).
 - **Zeitwächter-Ping an Uptime Kuma oder Healthchecks:** [`docs/integrationen/zeitwaechter.md`](docs/integrationen/zeitwaechter.md).
 - **MQTT an den eigenen Broker (Mosquitto, Home-Assistant-Discovery):** [`docs/integrationen/mqtt.md`](docs/integrationen/mqtt.md).
+- **E-Mail über das eigene Mail-Relay (SMTPS/STARTTLS, Tageszusammenfassung):** [`docs/integrationen/e-mail.md`](docs/integrationen/e-mail.md).
 - **Studiouhr als Browserquelle (OBS, vMix, CasparCG) und Pi-Kiosk:** [`docs/integrationen/studiouhr.md`](docs/integrationen/studiouhr.md).
 - **Eigene Geräte regelmäßig prüfen (NTP-Server, Linux mit chrony, ohne Agent):** [`docs/integrationen/eigene-geraete.md`](docs/integrationen/eigene-geraete.md).
 - **Clients einrichten (chrony, timesyncd, Windows, cloud-init, Ansible, DHCP):** [`docs/integrationen/clients-einrichten.md`](docs/integrationen/clients-einrichten.md).

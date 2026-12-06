@@ -17,7 +17,7 @@ Spalten, die eine spätere Version hinzufügt, erst nach ausdrücklicher Freigab
 
 Nie in der Sicherung (Entscheidung F4): gelernte GPS-Position, Satellitenwinkel (Tabellen
 gnss_state, gps_bound, antenna_tests, holdover_*), API-Schlüssel (api_keys), Passwort-Hash,
-Kanal-Tokens (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern das einzige
+Kanal-Tokens und das Passwort eines E-Mail-Kanals (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern das einzige
 Zugangsmerkmal), Adressen mit Pfad (dort stecken oft Webhook-IDs – gespeichert wird dann nur
 Schema://Host:Port), DNS-over-HTTPS-Adressen (Konto-Kennung im Pfad), NTS-Schlüssel und
 -Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
@@ -1935,7 +1935,7 @@ def _channels_plan(rows: list[tuple], existing: dict[str, dict]) -> tuple[list[t
             data.update(url=url, topic=_PLACEHOLDER if topic_cut else topic,
                         secret=_PLACEHOLDER if secret_set else "")
             if secret_set:
-                missing.append("Token" if kind != "apprise" else "Apprise-URLs")
+                missing.append({"apprise": "Apprise-URLs", "email": "Passwort"}.get(kind, "Token"))
             if url_cut:
                 missing.append("vollständige Adresse")
             if topic_cut:

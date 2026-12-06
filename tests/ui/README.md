@@ -242,6 +242,15 @@ füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeil
 NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
 Überbreite gibt. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## E-Mail-Kanal (mail.sh)
+
+`tests/ui/mail.sh [Port]` (Standard 20340) startet einen Testserver mit `OUTBOUND_TARGETS=loopback` und daneben den
+kleinen Test-SMTP-Server aus `tests/_smtp_server.py` (nur 127.0.0.1). `mail.js` legt auf **System →
+Benachrichtigungen** einen Kanal der Art „E-Mail“ an, prüft die Felder (Tageszusammenfassung standardmäßig aus),
+die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die Testnachricht und prüft, dass sie mit
+dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
+`TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
+
 ## Ausgabe vom Gerät prüfen (ausgabe.sh)
 
 `tests/ui/ausgabe.sh [Port]` (Standard 20320) startet einen Testserver mit erfundenem chronyc und trägt
