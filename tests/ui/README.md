@@ -242,6 +242,15 @@ füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeil
 NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
 Überbreite gibt. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## Ausgabe vom Gerät prüfen (ausgabe.sh)
+
+`tests/ui/ausgabe.sh [Port]` (Standard 20320) startet einen Testserver mit erfundenem chronyc und trägt
+192.168.1.10 als Adresse dieser Instanz ein. `ausgabe.js` folgt dem Verweis aus der Fehlersuche
+(`#/clients?s=ausgabe`, Fokus im Feld), fügt Ausgaben aus `tests/fixtures/ausgaben` ein (w32tm englisch und
+deutsch, `chronyc -n sources`) und prüft den Befund, die Klartext-Fehlermeldung bei Unsinn (eingefügtes HTML
+bleibt Text), den Sprung in den Konfigurator mit dem Format Windows sowie Konsolenfehler und Überbreite bei 390 und
+1440 px. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
 ## Quellen-Zeugnis (zeugnis.sh)
 
 `tests/ui/zeugnis.sh [Port mit Verlauf] [Port ohne Verlauf]` (Standard 19930 19931) legt mit `seed_zeugnis.py` sieben

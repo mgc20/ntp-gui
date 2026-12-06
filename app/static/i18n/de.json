@@ -336,7 +336,9 @@
           "fail": "Problem",
           "info": "Info",
           "skip": "entfällt"
-        }
+        },
+        "output_hint": "Kommst du an das Gerät heran? Seine eigene Sicht (w32tm, timedatectl, chronyc) sagt oft mehr:",
+        "output_link": "Ausgabe vom Gerät prüfen"
       }
     },
     "sources": {
@@ -955,6 +957,28 @@
       "seen_no_text": "Prüfzeile auf dem Gerät ausführen oder kurz warten – die Liste aktualisiert sich von selbst. Fragt es über NAT oder einen Proxy, erscheint dessen Adresse.",
       "new_title": "Neu seit dem Öffnen dieser Seite",
       "new_none": "Noch kein neues Gerät."
+    },
+    "outputcheck": {
+      "title": "Ausgabe vom Gerät prüfen",
+      "sub": "Führe auf dem Gerät einen der Befehle aus und füge die Ausgabe hier ein: ntp-gui erkennt den Befehl und nennt genau einen Befund mit dem nächsten Schritt – z. B. ob das Gerät dieser Instanz folgt und wie weit es daneben liegt. Der Text wird nur geprüft: nicht gespeichert, nicht ausgeführt und nicht weitergegeben. Abgeglichen wird mit den Adressen und Namen dieser Instanz und deiner eigenen Instanzen im Verbund.",
+      "commands": "Unterstützte Befehle (Windows englisch und deutsch):",
+      "platform": {
+        "windows": "Windows",
+        "systemd": "Linux mit systemd",
+        "chrony": "chrony",
+        "ntpd": "ntpd/ntpsec"
+      },
+      "input_label": "Ausgabe des Befehls",
+      "placeholder": "Ausgabe hier einfügen, z. B. von „w32tm /query /status /verbose“",
+      "run": "Ausgabe prüfen",
+      "clear": "Leeren",
+      "empty": "Füge zuerst die Ausgabe eines der Befehle ein.",
+      "too_large": "Der Text ist zu groß – höchstens 32 KB. Füge nur die Ausgabe eines Befehls ein.",
+      "verdict": "Befund",
+      "detected": "Erkannt: {type}",
+      "generator": "Einstellungen für {platform} erzeugen",
+      "troubleshoot": "Fehlersuche „Mein Gerät bekommt keine Zeit“",
+      "own_unknown": "Hinweis: Diese Instanz kennt gerade keine eigene Adresse. Trage unter „Eigene Geräte“ die Adresse dieser Instanz ein, damit die Prüfung sie erkennt."
     }
   },
   "setup": {
@@ -1646,6 +1670,18 @@
       "peer_invalid": {
         "title": "Eintrag ungültig",
         "cause": "Eine Angabe zur Instanz passt nicht."
+      },
+      "output_empty": {
+        "title": "Ausgabe leer",
+        "cause": "Der eingefügte Text ist leer."
+      },
+      "output_binary": {
+        "title": "Keine Textausgabe",
+        "cause": "Der eingefügte Text sieht nach Binärdaten aus."
+      },
+      "output_unknown": {
+        "title": "Ausgabe nicht erkannt",
+        "cause": "Der Text gehört zu keinem unterstützten Befehl."
       },
       "validation": {
         "title": "Nicht gespeichert",

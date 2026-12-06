@@ -1,0 +1,9 @@
+#Peers: 1
+
+Peer: time.windows.com,0x9
+State: Active
+Time Remaining: 31.2345678s
+Mode: 3 (Client)
+Stratum: 3 (secondary reference - syncd by (S)NTP)
+PeerPoll Interval: 17 (out of valid range)
+HostPoll Interval: 10 (1024s)

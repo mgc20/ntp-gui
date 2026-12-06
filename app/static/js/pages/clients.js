@@ -8,6 +8,7 @@ import { renderPass } from "./clientpass.js";
 import { troubleshootCard } from "./troubleshoot.js";
 import { ownDevicesCard } from "./owndevices.js";
 import { renderConfigurator } from "./clientconf.js";
+import { outputCheckCard } from "./outputcheck.js";
 
 // Unterseite des Konfigurators (1.16) – Client-Adressen sind IPs, das Wort kollidiert mit keiner.
 export const CONFIGURATOR_PATH = "einrichten";
@@ -701,6 +702,7 @@ export function render(ctx) {
       sub: rows.length ? null : "Noch keine Anfragen. Sobald die Adresse verteilt ist, erscheinen die Geräte hier." },
       rows.length ? table : null, clientmonNote(mon)),
     troubleshootCard(ctx, clientSnippets(ip)),
+    outputCheckCard(ctx, knownIp),
     ...ownDevicesCard(ctx, knownIp && isIp(knownIp) ? knownIp : null),
     overviewCard(ctx),
     groupsCard(ctx, names),

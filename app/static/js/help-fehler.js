@@ -82,6 +82,14 @@ export const HELP_FEHLER = {
       + "`ntpg_…` mit Recht „summary“ von der anderen Instanz. Hat sich das Ziel geändert, muss der Schlüssel neu "
       + "eingegeben werden. **Was tun?** Die Ursache in der Meldung nennt das Feld – korrigieren und erneut speichern.",
   },
+  err_output: {
+    title: "Ausgabe nicht prüfbar (OUTPUT_EMPTY, OUTPUT_BINARY, OUTPUT_UNKNOWN)",
+    text: "„Ausgabe vom Gerät prüfen“ konnte den eingefügten Text nicht auswerten: Er ist **leer**, sieht nach "
+      + "**Binärdaten** aus oder gehört zu **keinem unterstützten Befehl**. Zu groß (über 32 KB) meldet die Prüfung "
+      + "als TOO_LARGE. Gespeichert wird in keinem Fall etwas. **Was tun?** Einen der genannten Befehle auf dem "
+      + "Gerät ausführen (z. B. `w32tm /query /status /verbose`, `timedatectl timesync-status`, `chronyc -n sources`) "
+      + "und nur dessen Ausgabe als Text einfügen.",
+  },
   err_validation: {
     title: "Eingabe ungültig (VALIDATION)",
     text: "Ein Wert liegt außerhalb des erlaubten Bereichs oder hat das falsche Format; bei den Einstellungen "
@@ -125,6 +133,6 @@ export const HELP_GROUP_FEHLER = {
   keys: [
     "err_codes", "err_chrony_unreachable", "err_chrony_timeout", "err_chrony_unsupported", "err_csrf", "err_auth",
     "err_forbidden_scope", "err_host_not_allowed", "err_readonly", "err_netguard_blocked", "err_peer_invalid",
-    "err_validation", "err_not_found", "err_conflict", "err_rate_limited", "err_internal", "err_network",
+    "err_output", "err_validation", "err_not_found", "err_conflict", "err_rate_limited", "err_internal", "err_network",
   ],
 };

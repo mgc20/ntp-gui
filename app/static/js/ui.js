@@ -554,13 +554,15 @@ export const NOTICE_HELP = {
   CSRF: "err_csrf", AUTH: "err_auth", AUTH_SETUP_REQUIRED: "err_auth", FORBIDDEN_SCOPE: "err_forbidden_scope",
   FORBIDDEN: "err_forbidden_scope", HOST_NOT_ALLOWED: "err_host_not_allowed", READONLY: "err_readonly",
   NETGUARD_BLOCKED: "err_netguard_blocked", PEER_INVALID: "err_peer_invalid", VALIDATION: "err_validation",
+  OUTPUT_EMPTY: "err_output", OUTPUT_BINARY: "err_output", OUTPUT_UNKNOWN: "err_output",
   NOT_FOUND: "err_not_found", CONFLICT: "err_conflict", RATE_LIMITED: "err_rate_limited",
   TOO_LARGE: "err_validation", METHOD_NOT_ALLOWED: "err_not_found", INTERNAL: "err_internal",
   NOT_IMPLEMENTED: "err_internal", UNAVAILABLE: "err_internal", SETTINGS_UNREADABLE: "err_internal",
   TIMEOUT: "err_network", NETWORK: "err_network", UNEXPECTED_RESPONSE: "err_network",
 };
 const CLIENT_CODES = new Set(["NETWORK", "TIMEOUT", "UNEXPECTED_RESPONSE"]);
-const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND"]);
+const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND",
+  "OUTPUT_EMPTY", "OUTPUT_BINARY", "OUTPUT_UNKNOWN"]);
 
 /** Hilfe-Schlüssel zu einem Code (unbekannt: die Übersicht aller Codes). */
 export function noticeHelp(code) {

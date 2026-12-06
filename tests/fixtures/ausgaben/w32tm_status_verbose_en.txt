@@ -1,0 +1,17 @@
+Leap Indicator: 0(no warning)
+Stratum: 2 (secondary reference - syncd by (S)NTP)
+Precision: -23 (119.209ns per tick)
+Root Delay: 0.0011234s
+Root Dispersion: 0.0254180s
+ReferenceId: 0xC000020A (source IP:  192.0.2.10)
+Last Successful Sync Time: 12/6/2026 10:02:11 AM
+Source: 192.0.2.10,0x8
+Poll Interval: 6 (64s)
+
+Phase Offset: 0.0003412s
+ClockRate: 0.0156250s
+State Machine: 2 (Sync)
+Time Source Flags: 0 (None)
+Server Role: 0 (None)
+Last Sync Error: 0 (The command completed successfully.)
+Time since Last Good Sync Time: 312.4561234s

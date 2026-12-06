@@ -336,7 +336,9 @@
           "fail": "problem",
           "info": "info",
           "skip": "skipped"
-        }
+        },
+        "output_hint": "Can you reach the device? Its own view (w32tm, timedatectl, chronyc) often tells more:",
+        "output_link": "Check output from the device"
       }
     },
     "sources": {
@@ -955,6 +957,28 @@
       "seen_no_text": "Run the check command on the device or wait a moment – the list refreshes by itself. Behind NAT or a proxy, that address shows up instead.",
       "new_title": "New since this page was opened",
       "new_none": "No new device yet."
+    },
+    "outputcheck": {
+      "title": "Check output from the device",
+      "sub": "Run one of the commands on the device and paste its output here: ntp-gui recognises the command and names exactly one finding with the next step – e.g. whether the device follows this instance and how far off it is. The text is only checked: not stored, not executed and not passed on. It is matched against the addresses and names of this instance and your own instances in the network.",
+      "commands": "Supported commands (Windows in English and German):",
+      "platform": {
+        "windows": "Windows",
+        "systemd": "Linux with systemd",
+        "chrony": "chrony",
+        "ntpd": "ntpd/ntpsec"
+      },
+      "input_label": "Output of the command",
+      "placeholder": "Paste the output here, e.g. from “w32tm /query /status /verbose”",
+      "run": "Check output",
+      "clear": "Clear",
+      "empty": "Paste the output of one of the commands first.",
+      "too_large": "The text is too large – at most 32 KB. Paste the output of a single command only.",
+      "verdict": "Finding",
+      "detected": "Detected: {type}",
+      "generator": "Generate settings for {platform}",
+      "troubleshoot": "Troubleshooting “My device gets no time”",
+      "own_unknown": "Note: this instance currently knows no address of its own. Enter this instance's address under “Own devices” so the check can recognise it."
     }
   },
   "setup": {
@@ -1646,6 +1670,18 @@
       "peer_invalid": {
         "title": "Invalid entry",
         "cause": "A detail of the instance does not fit."
+      },
+      "output_empty": {
+        "title": "Output empty",
+        "cause": "The pasted text is empty."
+      },
+      "output_binary": {
+        "title": "Not a text output",
+        "cause": "The pasted text looks like binary data."
+      },
+      "output_unknown": {
+        "title": "Output not recognised",
+        "cause": "The text belongs to no supported command."
       },
       "validation": {
         "title": "Not saved",

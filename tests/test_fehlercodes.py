@@ -267,6 +267,8 @@ class RoutesTest(unittest.TestCase):
             for method, path, scope in self.routes("POST"):
                 if scope == "session" or path.endswith("/restore/preview"):
                     continue
+                if (apiv1.resolve(path) or path) in server.READ_ONLY_POSTS:
+                    continue   # ändert nichts (Ausgabe prüfen) – eigener Test in test_outputcheck
                 with self.subTest(path=path):
                     status, payload = self.request("POST", path, b"{}", {"Authorization": BASIC, "X-NTP-GUI": "1"})
                     self.assert_code(status, payload, f"POST {path}", "READONLY")

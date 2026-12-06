@@ -135,6 +135,10 @@ nichts. „Neu seit dem Öffnen dieser Seite“ zeigt Adressen, die erst danach 
 Seite und öffnest sie wieder, beginnt die Liste von vorn. Hinter NAT oder einem Proxy erscheint dessen
 Adresse.
 
+Genauer geht es mit der Sicht des Geräts selbst: Die Prüfzeile (z. B. `w32tm /query /status /verbose` oder
+`chronyc -n sources`) ausführen und ihre Ausgabe unter **Clients → Ausgabe vom Gerät prüfen** einfügen – siehe
+[ausgabe-pruefen.md](ausgabe-pruefen.md).
+
 ## API
 
 `GET /api/v1/clients/config` (Recht `read`) – Parameter `servers` (mit Komma), `shared`, `fallback`, `nts` (1),

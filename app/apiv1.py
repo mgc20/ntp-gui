@@ -40,6 +40,9 @@ ERROR_CODES: dict[str, str] = {
     "PEER_INVALID": "Eintrag einer eigenen Instanz ungültig (422): Name, Adresse, Schlüssel oder Toleranz.",
     "NETGUARD_BLOCKED": "Ziel gesperrt (422): Link-local, Metadaten-Dienst, Loopback oder ein Netz, das "
                         "OUTBOUND_TARGETS nicht erlaubt.",
+    "OUTPUT_EMPTY": "Ausgabe prüfen: Der eingefügte Text ist leer (400).",
+    "OUTPUT_BINARY": "Ausgabe prüfen: Der eingefügte Text sieht nach Binärdaten aus (400).",
+    "OUTPUT_UNKNOWN": "Ausgabe prüfen: Die Ausgabe gehört zu keinem unterstützten Befehl (400).",
     "AUTH": "Anmeldung fehlt oder stimmt nicht (401), bzw. das bisherige Passwort stimmt nicht (403).",
     "AUTH_SETUP_REQUIRED": "Zugang verlangt, aber keiner eingerichtet (503, WEB_REQUIRE_AUTH).",
     "SETTINGS_UNREADABLE": "Die Einstellungen sind nicht lesbar (503).",

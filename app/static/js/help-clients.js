@@ -476,6 +476,30 @@ export const HELP_CLIENTS = {
       + "`network_mode: host`. Chronyd leert seine Zähler bei jedem Neustart; die eigene Messung "
       + "kennt Geräte länger.",
   },
+  // --- Ausgabe vom Gerät prüfen (1.16) -------------------------------------------
+  output_check: {
+    title: "Ausgabe vom Gerät prüfen",
+    text: "Ohne Software auf dem Gerät: Führe dort einen Befehl aus, den das System mitbringt, und füge die "
+      + "Ausgabe ein. Erkannt werden **Windows** `w32tm /query /status` (auch mit `/verbose`) und "
+      + "`w32tm /query /peers` – englisch und deutsch –, **systemd** `timedatectl timesync-status` und "
+      + "`timedatectl status`, **chrony** `chronyc -n tracking` und `chronyc -n sources` sowie **ntpd** `ntpq -pn`. "
+      + "ntp-gui vergleicht die Quelle des Geräts mit den Adressen dieser Instanz (Netzwerkschnittstellen, die "
+      + "unter „Eigene Geräte“ eingetragene Adresse), ihrem Rechnernamen, dem NTS-Namen, dem Namen in der "
+      + "Adresszeile des Browsers und deinen eigenen Instanzen im Verbund. Namen werden dabei **nicht** "
+      + "aufgelöst. Der Text wird nur geprüft – höchstens 32 KB, nicht gespeichert, nicht ausgeführt, nicht "
+      + "protokolliert und nicht weitergegeben. Zeitangaben aus w32tm haben keine Zeitzone; „letzte "
+      + "Synchronisierung vor … Tagen“ ist deshalb auf etwa einen halben Tag genau, mit `/verbose` exakt.",
+  },
+  output_check_verdict: {
+    title: "Befund zur Ausgabe",
+    text: "Genau ein Befund mit dem nächsten Schritt, zum Beispiel **folgt ntp-gui, Abweichung +0,3 ms**, "
+      + "**fragt time.windows.com statt ntp-gui**, **Quelle: Local CMOS Clock – Windows synchronisiert nicht**, "
+      + "**letzte Synchronisierung vor 9 Tagen** oder **NTP aus**. „timedatectl status“ zeigt nicht, welchen "
+      + "Server das Gerät fragt – dafür `timedatectl timesync-status` oder `chronyc -n sources` einfügen. "
+      + "Erkennt die Prüfung diese Instanz nicht, obwohl das Gerät sie fragt (z. B. über einen Namen im "
+      + "eigenen DNS oder die Adresse des Docker-Hosts), trage unter „Eigene Geräte“ die Adresse dieser "
+      + "Instanz ein. Passende Einstellungen erzeugt **Clients einrichten**.",
+  },
   enforce_verdict: {
     title: "Ergebnis der Prüfung",
     text: "**DNS-Umschreibung wirkt**: Der Name zeigt auf ntp-gui. **Antwortet wie dieser Server**: "
@@ -579,7 +603,7 @@ export const HELP_GROUP_CLIENTS = {
     "client_group", "clients_groups", "clients_group_by", "clients_group_stats", "clients_group_suggest",
     "client_nts", "client_pass", "client_pass_share", "client_pass_values", "clients_new_device", "notify_lan_addresses",
     "own_devices", "own_devices_kind", "own_devices_net", "own_devices_offset", "own_devices_follow",
-    "troubleshoot", "troubleshoot_verdict",
+    "troubleshoot", "troubleshoot_verdict", "output_check", "output_check_verdict",
     "client_config", "client_config_servers", "client_config_shared", "client_config_nts", "client_config_poll",
     "client_config_fallback", "client_config_seen",
     "enforce", "enforce_dns", "enforce_nat", "enforce_hairpin", "enforce_nts", "enforce_not_ntp",

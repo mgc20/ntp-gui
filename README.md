@@ -47,6 +47,7 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 - **Hardware-Check** – erkennt GPS-Empfänger, PPS, PTP-Netzwerkkarten, VM und Container-Rechte und sagt, was geht und welche Zeile in der Compose-Datei fehlt
 - **Zeitserver erzwingen** – fertige Anleitungen für AdGuard, Pi-hole, dnsmasq, Unbound, OPNsense, MikroTik, OpenWrt, nftables und UniFi, damit auch Geräte mit fest eingebautem Zeitserver bei dir landen – samt Prüfung per Klick
 - **„Mein Gerät bekommt keine Zeit“** – geführte Fehlersuche für eine IP-Adresse: feste Prüfliste, genau ein Befund mit nächstem Schritt und passender Anleitung
+- **Ausgabe vom Gerät prüfen** – die Ausgabe von `w32tm`, `timedatectl`, `chronyc` oder `ntpq` einfügen und erfahren, ob das Gerät ntp-gui folgt („fragt time.windows.com statt ntp-gui“, „folgt ntp-gui, Abweichung +0,3 ms“) – ohne Software auf dem Gerät
 - **Wie genau gehen meine Clients?** – misst passiv aus den NTP-Anfragen, wie weit die Uhr jedes Geräts im LAN danebenliegt – mit 7-Tage-Verlauf und Detailseite je Gerät, Netzüberblick und Alarm bei falsch gehender Uhr
 - **Benachrichtigungen** – per ntfy, Gotify, Webhook oder Apprise (E-Mail, Telegram, Matrix …), entprellt, mit „behoben“-Meldung und durch den Datenschutzfilter
 - **Uhrqualität** – Temperatur gegen Frequenz, Ablauf der Schaltsekunden-Liste und eine Vollbild-Uhr unter `/clock` für Wandmonitor und Tablet
@@ -741,6 +742,34 @@ Anmeldung, liest nur, was der Server schon weiß, und schickt nichts ins Netz. N
 weiter nur über **Aktiv nachmessen** auf der Seite des Geräts (private Adressen, gedrosselt).
 API: `/api/clients/troubleshoot?ip=` (Leserecht). Direkt zur Karte springt `#/clients?s=fehlersuche`
 (so verlinkt auch die Diagnose-Seite).
+
+### Ausgabe vom Gerät prüfen (ab 1.16)
+
+Die Fehlersuche sieht das Gerät von außen. Kommst du an das Gerät heran, sagt seine eigene Sicht oft mehr:
+Führe dort einen Befehl aus, den das System ohnehin mitbringt, und füge die Ausgabe in die Karte
+**Clients → Ausgabe vom Gerät prüfen** ein (`#/clients?s=ausgabe`). Keine Software, kein Agent auf dem Gerät.
+
+| System | Befehl |
+|---|---|
+| Windows (englisch und deutsch) | `w32tm /query /status /verbose` (auch ohne `/verbose`), `w32tm /query /peers` |
+| Linux mit systemd | `timedatectl timesync-status`, `timedatectl status` |
+| chrony | `chronyc -n tracking`, `chronyc -n sources` |
+| ntpd/ntpsec | `ntpq -pn` |
+
+ntp-gui erkennt den Befehl und nennt **genau einen Befund** mit dem nächsten Schritt, zum Beispiel
+„fragt time.windows.com statt ntp-gui“, „Quelle: Local CMOS Clock – Windows synchronisiert nicht“,
+„letzte Synchronisierung vor 9 Tagen“, „NTP aus“ oder „folgt ntp-gui, Abweichung +0,3 ms“. Verglichen wird
+mit den Adressen dieser Instanz (Netzwerkschnittstellen, die unter „Eigene Geräte“ eingetragene Adresse), ihren
+Namen (Rechnername, NTS-Name, Name in der Adresszeile des Browsers) und den eigenen Instanzen im Verbund – ohne
+Namensauflösung. Läuft ntp-gui im Bridge-Netz, trage unter „Eigene Geräte“ die Adresse des Docker-Hosts ein,
+sonst erkennt die Prüfung diese Instanz nicht. Der Befund verlinkt auf **Clients einrichten** mit dem passenden
+Format und auf die Fehlersuche.
+
+Der Text bleibt bei der Prüfung: höchstens 32 KB, zeilenweise gelesen, nichts wird ausgeführt, gespeichert,
+protokolliert oder weitergegeben. API: `POST /api/v1/clients/outputcheck` mit `{"text": "…"}` (Recht `read`, aus
+dem Dashboard mit der üblichen CSRF-Prüfung; geht auch bei `WEB_READONLY`, weil es nichts ändert). Fehlercodes:
+`OUTPUT_EMPTY`, `OUTPUT_BINARY`, `OUTPUT_UNKNOWN` (400) und `TOO_LARGE` (413). Ausführlich:
+[docs/integrationen/ausgabe-pruefen.md](docs/integrationen/ausgabe-pruefen.md).
 
 ### Clients 3: Uhrgüte, Gruppen, Regeln, Gerätepass (ab 1.5)
 
@@ -2481,6 +2510,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/enforce/snippets`, `/api/enforce/check` | Zeitserver erzwingen: Anleitungen (DNS/Firewall) und Prüfung |
 | `/api/clients/offsets` | Passiv gemessene Abweichung der Client-Uhren (mit eigenen Namen) |
 | `/api/clients/troubleshoot?ip=` | Fehlersuche „Mein Gerät bekommt keine Zeit“: Prüfliste und genau ein Befund für eine IP-Adresse (rein lesend, keine Namensauflösung); Leserecht |
+| `POST /api/clients/outputcheck` | Ausgabe vom Gerät prüfen: eingefügte Ausgabe von `w32tm`, `timedatectl`, `chronyc` oder `ntpq` (`{"text": …}`, höchstens 32 KB) → erkannter Typ und genau ein Befund; ändert und speichert nichts; Leserecht |
 | `/api/clients/overview`, `/api/clients/detail?ip=&range=` | Netzüberblick bzw. Verlauf und Gerätedaten eines Clients; `POST /api/clients/meta` (Name, Notiz) und `/api/clients/probe` (Aktiv nachmessen) mit Verwaltungsrecht |
 | `/api/notify/status` | Zustellstand je Benachrichtigungskanal (ohne Namen, Adressen, Tokens); `/api/notify` (mit Zustand des Zeitwächter-Pings, Adresse gekürzt), `POST /api/notify/channels`, `/channels/delete`, `/test` und `POST /api/notify/heartbeat/test` (Zeitwächter-Ping sofort senden, höchstens alle 10 s) und `POST /api/mqtt/test` (Verbindung zum MQTT-Broker testen, sendet nichts, höchstens alle 10 s) mit Verwaltungsrecht; `/api/notify` enthält `mqtt` (Broker ohne Zugangsdaten); `/api/status` enthält `heartbeat` ohne Adresse und `mqtt` ohne Broker |
 | `/api/dns` | DNS für ntp-gui: Modus, Zustand des Weiterleiters, Server, resolv.conf, letzte erfolgreiche Auflösung |
@@ -2740,6 +2770,7 @@ Fertig zum Importieren bzw. Abschreiben:
 - **Studiouhr als Browserquelle (OBS, vMix, CasparCG) und Pi-Kiosk:** [`docs/integrationen/studiouhr.md`](docs/integrationen/studiouhr.md).
 - **Eigene Geräte regelmäßig prüfen (NTP-Server, Linux mit chrony, ohne Agent):** [`docs/integrationen/eigene-geraete.md`](docs/integrationen/eigene-geraete.md).
 - **Clients einrichten (chrony, timesyncd, Windows, cloud-init, Ansible, DHCP):** [`docs/integrationen/clients-einrichten.md`](docs/integrationen/clients-einrichten.md).
+- **Ausgabe vom Gerät prüfen (w32tm, timedatectl, chronyc, ntpq):** [`docs/integrationen/ausgabe-pruefen.md`](docs/integrationen/ausgabe-pruefen.md).
 
 Der API-Schlüssel reist über HTTP im Klartext. Nutze `https://` über einen Reverse Proxy oder
 ein vertrauenswürdiges Netz und gib jeder Integration einen eigenen Lese-Schlüssel.

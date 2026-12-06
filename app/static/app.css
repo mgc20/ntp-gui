@@ -1458,6 +1458,20 @@ input.link-output { max-width: none; }
 .ts-result .verdict p + p { margin-top: 6px; }
 .ts-links { font-size: 13.5px; }
 .ts-checks { margin-top: 8px; }
+.ts-output { margin: 0 0 10px; }
+/* 1.16 Ausgabe vom Gerät prüfen */
+.oc-commands ul { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 3px; font-size: 13.5px; }
+.oc-commands code { overflow-wrap: anywhere; }
+.oc-form { display: grid; gap: 8px; margin: 4px 0 10px; min-width: 0; }
+.oc-form .oc-text { width: 100%; max-width: none; min-width: 0; min-height: 9em; resize: vertical; font-size: 12.5px; line-height: 1.4;
+  white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.oc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.oc-type { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.oc-facts { margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 6px 16px; }
+.oc-fact { min-width: 0; }
+.oc-fact dt { color: var(--ink-muted); font-size: 12.5px; }
+.oc-fact dd { margin: 0; overflow-wrap: anywhere; }
 
 /* --- Zustände nicht nur über Farbe (1.13) ---------------------------------------------------------------
    Synchron flach, Warnung schraffiert, Fehler kariert, Holdover gepunktet, keine Daten wie bisher (graue

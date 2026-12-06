@@ -101,6 +101,7 @@ import pistate
 import thermal
 import timeline
 import troubleshoot
+import outputcheck
 import updatecheck
 import versionwatch
 import webtransport
@@ -266,6 +267,14 @@ apiv1.endpoint("GET", "/clients/troubleshoot", "/api/clients/troubleshoot", "rea
                "genau ein Befund mit nächstem Schritt. Rein lesend, keine Namensauflösung, keine Messung.",
                ["address", "lan", "known", "probe_allowed", "checks", "verdict"],
                {"ip": "IPv4- oder IPv6-Adresse des Geräts (Pflicht, kein Name)"})
+apiv1.endpoint("POST", "/clients/outputcheck", "/api/clients/outputcheck", "read",
+               "Ausgabe prüfen: eingefügte Ausgabe von w32tm /query /status bzw. /peers, timedatectl status bzw. "
+               "timesync-status, chronyc -n tracking bzw. sources oder ntpq -pn ({\"text\": \"…\"}, höchstens 32 KB) → "
+               "erkannter Typ und genau ein Befund mit nächstem Schritt, abgeglichen mit den Adressen und Namen dieser "
+               "Instanz und des Verbunds. Ändert nichts, speichert nichts, führt nichts aus; daher Recht „read“ "
+               "(auch bei WEB_READONLY).",
+               ["type", "type_label", "generator", "level", "title", "text", "next", "follows", "facts", "own_known"],
+               {"text": "die eingefügte Ausgabe (Pflicht)"})
 apiv1.endpoint("GET", "/clients/config", "/api/clients/config", "read",
                "Client-Konfigurator: fertige Einstellungen für chrony (sources.d), systemd-timesyncd, Windows (w32tm, "
                ".reg, Gruppenrichtlinie), cloud-init, Ansible und DHCP (dnsmasq, ISC dhcpd, Kea) mit Prüfzeile. Reine "
@@ -861,6 +870,29 @@ def troubleshoot_view(ip) -> dict:
                             listeners=troubleshoot.udp_listeners(int(cfg["ntp_port"])),
                             net_mode=devices.network_mode(), gateway=clientmon.default_gateway(),
                             others=[a for a in others if a])
+
+
+# POST-Pfade, die nichts ändern (Recht „read“, auch bei WEB_READONLY).
+READ_ONLY_POSTS = frozenset({"/api/clients/outputcheck"})
+
+
+def outputcheck_view(text, host_header: str | None = None) -> dict:
+    """Ausgabe prüfen: eigene Adressen (Interfaces, Adresse dieser Instanz, Verbund) und Namen (Rechnername,
+    NTS-Name, Verbund, Host der Anfrage) sammeln – ohne Namensauflösung – und den Text auswerten."""
+    addresses = set(owndevices.own_addresses())
+    names: set = set(diagnostics.own_hostnames())
+    names.add(settings.values().get("nts_server_name") or "")
+    for peer in peers.list_addresses():
+        try:
+            names.add(urlparse(str(peer.get("url") or "")).hostname or "")
+        except ValueError:
+            continue
+    if host_header and len(host_header) <= 300:
+        try:
+            names.add(urlparse("//" + host_header).hostname or "")
+        except ValueError:
+            pass
+    return outputcheck.analyze(text, outputcheck.own_targets(addresses, names), time.time())
 
 
 def system_info(cfg: dict) -> dict:
@@ -2859,6 +2891,8 @@ class Handler(BaseHTTPRequestHandler):
             return needed == "summary" and ident["scope"] in ("summary", *apikeys.READ_SCOPES)
         if needed == "admin" and ident["scope"] != "admin":
             return False
+        if needed == "read" and path in READ_ONLY_POSTS:
+            return ident["scope"] in apikeys.READ_SCOPES   # POST, der nichts ändert (Ausgabe prüfen)
         return apikeys.allows(ident["scope"], method)
 
     def _deny_scope(self, ident: dict, method: str, path: str) -> None:
@@ -3608,7 +3642,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True  # ein evtl. Body bleibt ungelesen
             self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)", code="CSRF")
             return
-        if env_flag("WEB_READONLY"):
+        if env_flag("WEB_READONLY") and path not in READ_ONLY_POSTS:
             self.close_connection = True
             self._error(HTTPStatus.FORBIDDEN, "Einstellungen sind gesperrt (WEB_READONLY)", code="READONLY")
             return
@@ -3627,6 +3661,10 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
         except (ValueError, UnicodeDecodeError) as exc:
             try:
+                if path in READ_ONLY_POSTS and str(exc) == "Anfrage zu groß":
+                    self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                                "Der Text ist zu groß – höchstens 32 KB.", code="TOO_LARGE")
+                    return
                 self._error(HTTPStatus.BAD_REQUEST, f"Ungültige Anfrage: {exc}")
             except OSError:
                 pass  # Verbindung nach Fristablauf schon geschlossen
@@ -3846,6 +3884,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
                 return
             self._send_json(result)
+        elif path == "/api/clients/outputcheck":
+            # Der Text wird nur ausgewertet: nicht gespeichert, nicht protokolliert, nichts ausgeführt.
+            try:
+                self._send_json(outputcheck_view(data.get("text"), self.headers.get("Host")))
+            except outputcheck.OutputError as exc:
+                self._error(HTTPStatus(exc.status), str(exc), code=exc.code)
         elif path == "/api/clients/probe":
             try:
                 self._send_json(clientinfo.probe(data.get("ip"), lambda ip: clientmon.client(ip) is not None))
