@@ -15,6 +15,9 @@ stehen gelöschte Werte weiter (alte GPS-Zustände, API-Schlüssel-Hashes, Satel
 Antennentests). Die neue Datei enthält nur, was ausdrücklich auf der Allowlist steht – auch
 Spalten, die eine spätere Version hinzufügt, erst nach ausdrücklicher Freigabe hier.
 
+Abholen lassen (1.16): Ein Schlüssel mit Recht „backup“ darf GET /api/backup und /api/backup/list – sonst
+nichts. PickupGate drosselt je Schlüssel, pickup_event() schreibt jede Abholung ins Ereignisprotokoll.
+
 Nie in der Sicherung (Entscheidung F4): gelernte GPS-Position, Satellitenwinkel (Tabellen
 gnss_state, gps_bound, antenna_tests, holdover_*), API-Schlüssel (api_keys), Passwort-Hash,
 Kanal-Tokens und das Passwort eines E-Mail-Kanals (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern das einzige
@@ -1182,6 +1185,60 @@ def nightly_attempt(version: str = "", now: float | None = None) -> bool:
         events.emit("backup", "info", "Nächtliche Sicherung wieder erfolgreich – behoben",
                     {"subject": "nightly"})
     return True
+
+
+# --- Sicherung abholen lassen (1.16, Schlüsselrecht „backup“) ---------------------------------------------
+# Ein NAS, restic oder ein systemd-Timer holt die Sicherung per API-Schlüssel ab. Je Schlüssel höchstens eine
+# Abholung je PICKUP_INTERVAL Sekunden: Jede neue Sicherung kostet Rechenzeit und Schreibzugriffe auf die
+# SD-Karte, und ein entwendeter Schlüssel soll das Gerät nicht in einer Schleife beschäftigen können.
+PICKUP_INTERVAL = 60
+PICKUP_MAX_KEYS = 256   # Merker je Schlüssel-Kennung (es gibt höchstens apikeys.MAX_KEYS Schlüssel)
+
+
+class PickupGate:
+    """Drossel je Schlüssel-Kennung. take() reserviert eine Abholung (0.0) oder nennt die Wartezeit in Sekunden;
+    refund() gibt die Reservierung zurück, wenn die Abholung gar nicht zustande kam (404, belegt, Fehler).
+    Die Uhr ist einstellbar (Tests); der erste Aufruf je Kennung ist immer frei – unabhängig vom Stand der Uhr."""
+
+    def __init__(self, interval: float = PICKUP_INTERVAL, clock: Callable[[], float] = time.monotonic) -> None:
+        self.interval = float(interval)
+        self.clock = clock
+        self._last: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def take(self, key_id: str) -> float:
+        key = str(key_id or "")[:64]
+        with self._lock:
+            now = self.clock()
+            last = self._last.get(key)
+            if last is not None and now - last < self.interval:
+                return max(0.001, self.interval - (now - last))
+            if len(self._last) >= PICKUP_MAX_KEYS and key not in self._last:
+                oldest = min(self._last, key=self._last.get)
+                del self._last[oldest]
+            self._last[key] = now
+            return 0.0
+
+    def refund(self, key_id: str) -> None:
+        with self._lock:
+            self._last.pop(str(key_id or "")[:64], None)
+
+
+def pickup_event(key_id: str, stored: bool) -> None:
+    """Ereignis „Sicherung per API-Schlüssel abgeholt“ (Stufe info). Nur die öffentliche Kennung des Schlüssels
+    (ntpg_<kennung>…), nie das Geheimnis und nicht der frei gewählte Name – der kann einen Ort nennen und hat im
+    Ereignisprotokoll (und damit im Diagnosepaket) nichts verloren. Geht nicht an die Benachrichtigungskanäle und
+    beendet kein offenes Problem der nächtlichen Sicherung. Wirft nie."""
+    ident = str(key_id or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8}", ident):
+        ident = "?"
+    what = "Gespeicherte Sicherung" if stored else "Sicherung"
+    try:
+        events.emit("backup", "info", f"{what} per API-Schlüssel abgeholt: ntpg_{ident}…",
+                    {"subject": "pickup", "key": ident, "stored": bool(stored), "notify": False, "resolves": False},
+                    source="api")
+    except Exception:
+        pass
 
 
 def insights(enabled: bool, now: float | None = None, mono: float | None = None) -> list[dict]:

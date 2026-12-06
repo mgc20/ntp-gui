@@ -203,13 +203,19 @@ apiv1.endpoint("GET", "/diagnostics/bundle", "/api/diagnostics/bundle", "read",
                 "reuse": "Merker „reuse“ einer Vorschau: genau dieses Paket sofort (gleiche Schalter und "
                          "Einstellungen, höchstens 10 min alt – auch wenn die Aufzeichnung gewachsen ist); "
                          "gilt er nicht mehr: 409. Ohne Merker wird neu gebaut."})
-apiv1.endpoint("GET", "/backup", "/api/backup", "admin",
+# 1.16: Sicherung per Schlüssel abholen lassen (Recht „backup“) – je Schlüssel höchstens eine Abholung je Minute.
+BACKUP_PICKUP_INTERVAL = backup.PICKUP_INTERVAL
+BACKUP_PICKUP = backup.PickupGate(BACKUP_PICKUP_INTERVAL)
+apiv1.endpoint("GET", "/backup", "/api/backup", "backup",
                "Sicherung als tar.gz: Einstellungen, Verlauf, Ereignisse, Clients mit Namen, Gruppen und "
                "Regeln, Kalibrierung, Kanäle – ohne Position, Passwort, Tokens und API-Schlüssel. Wird nie "
-               "hochgeladen.", [],
+               "hochgeladen. Lesbar mit Anmeldung oder einem Schlüssel mit Recht „backup“ (darf nur diesen "
+               "Endpunkt und /backup/list) oder „admin“. Jede Abholung per Schlüssel steht im Ereignisprotokoll; "
+               f"je Schlüssel höchstens eine Abholung in {BACKUP_PICKUP_INTERVAL} s (sonst 429 mit Retry-After).", [],
                {"name": "statt einer neuen Sicherung eine gespeicherte aus /backup/list herunterladen"})
-apiv1.endpoint("GET", "/backup/list", "/api/backup/list", "admin",
-               "Im Datenverzeichnis gespeicherte Sicherungen (vor einer Wiederherstellung, nächtlich).",
+apiv1.endpoint("GET", "/backup/list", "/api/backup/list", "backup",
+               "Im Datenverzeichnis gespeicherte Sicherungen (vor einer Wiederherstellung, nächtlich). Lesbar mit "
+               "Anmeldung oder einem Schlüssel mit Recht „backup“ oder „admin“.",
                ["backups", "nightly"])
 apiv1.endpoint("POST", "/restore/preview", "/api/restore/preview", "admin",
                "Sicherung hochladen (Body: die .tar.gz, Content-Type application/gzip, höchstens 200 MiB) und "
@@ -880,6 +886,7 @@ NARROW_SCOPES = {
     "clock": ("clock", "admin"),                       # On-Air-Signal der Uhr setzen
     "summary": ("summary", *apikeys.READ_SCOPES),      # Kurzzustand für eigene andere Instanzen
     "check": ("check", *apikeys.READ_SCOPES),          # Prüf-Endpunkt für das Monitoring
+    "backup": ("backup", "admin"),                     # Sicherung abholen (Download und Liste)
 }
 
 
@@ -2942,6 +2949,9 @@ class Handler(BaseHTTPRequestHandler):
         elif ident.get("scope") == "check":
             text = ("Dieser API-Schlüssel hat das Recht „check“ und darf nur den Prüf-Endpunkt für das Monitoring "
                     "lesen (GET /api/v1/check).")
+        elif ident.get("scope") == "backup":
+            text = ("Dieser API-Schlüssel hat das Recht „backup“ und darf nur die Sicherung abholen "
+                    "(GET /api/v1/backup und /api/v1/backup/list) – nichts zurückspielen, nichts ändern.")
         else:
             text = (f"Dieser API-Schlüssel hat das Recht „{ident.get('scope')}“; hier ist "
                     f"„{needed}“ nötig.")
@@ -3538,29 +3548,65 @@ class Handler(BaseHTTPRequestHandler):
             options["allan"] = None
         return options
 
+    def _pickup_key(self) -> str | None:
+        """Kennung des API-Schlüssels, mit dem diese Anfrage kommt (Abholung der Sicherung), sonst None."""
+        ident = getattr(self, "_ident", None) or {}
+        return str(ident.get("id") or "?") if ident.get("kind") == "key" else None
+
+    def _pickup_take(self, key_id: str | None) -> bool:
+        """Drossel je Schlüssel (BACKUP_PICKUP). False: 429 mit Retry-After ist schon gesendet."""
+        if key_id is None:
+            return True   # Anmeldung im Dashboard: wie bisher ohne eigene Drossel
+        wait = BACKUP_PICKUP.take(key_id)
+        if wait <= 0:
+            return True
+        seconds = max(1, int(wait + 0.999))
+        self._send_json({"error": f"Mit diesem Schlüssel wurde die Sicherung gerade erst abgeholt – höchstens eine "
+                                  f"Abholung je {BACKUP_PICKUP_INTERVAL} s; bitte in {seconds} s erneut versuchen.",
+                         "code": "RATE_LIMITED", "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS,
+                        {"Retry-After": str(seconds)})
+        return False
+
     def _send_backup(self, query: dict) -> None:
-        """GET /api/backup: neue Sicherung (oder mit name= eine gespeicherte) als Download."""
+        """GET /api/backup: neue Sicherung (oder mit name= eine gespeicherte) als Download. Per API-Schlüssel
+        (Recht „backup“ oder „admin“) gedrosselt und mit einem Eintrag im Ereignisprotokoll je Abholung."""
         headers = {"Cache-Control": "no-store"}  # nosniff kommt mit SECURITY_HEADERS
         name = query.get("name")
+        key_id = self._pickup_key()
         if name is not None:
             path = backup.stored_path(name)
             if path is None:
                 self._error(HTTPStatus.NOT_FOUND, "Diese gespeicherte Sicherung gibt es nicht (mehr).")
                 return
+            if not self._pickup_take(key_id):
+                return
             headers["Content-Disposition"] = f'attachment; filename="ntp-gui-{name}"'
+            if key_id is not None:
+                backup.pickup_event(key_id, stored=True)
             self._send_file(path, "application/gzip", headers)
+            return
+        if not self._pickup_take(key_id):
             return
         # Nur eine neue Sicherung gleichzeitig: Jede legt bis zur Auslieferung eine volle Kopie im
         # Datenverzeichnis ab – viele langsam gelesene Downloads füllten sonst den Speicher.
         if not BACKUP_DOWNLOAD_SLOT.acquire(blocking=False):
+            if key_id is not None:
+                BACKUP_PICKUP.refund(key_id)
             self._error(HTTPStatus.TOO_MANY_REQUESTS,
                         "Es wird gerade schon eine Sicherung erstellt oder heruntergeladen – bitte warten.")
             return
         try:
             dest = backup.download_path()
             try:
-                manifest = backup.create(dest, VERSION)
+                try:
+                    manifest = backup.create(dest, VERSION)
+                except Exception:
+                    if key_id is not None:
+                        BACKUP_PICKUP.refund(key_id)   # keine Abholung – nächster Versuch sofort möglich
+                    raise
                 headers["Content-Disposition"] = f'attachment; filename="{backup.file_name(manifest["created"])}"'
+                if key_id is not None:
+                    backup.pickup_event(key_id, stored=False)
                 self._send_file(dest, "application/gzip", headers)
             finally:
                 try:

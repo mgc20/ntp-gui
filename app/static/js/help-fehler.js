@@ -52,7 +52,7 @@ export const HELP_FEHLER = {
   err_forbidden_scope: {
     title: "Fehlendes Recht (FORBIDDEN_SCOPE)",
     text: "Der API-Schlüssel darf das nicht: „read“ nur lesen, „summary“ nur den Kurzzustand, „check“ nur den "
-      + "Prüf-Endpunkt fürs Monitoring, „clock“ nur das On-Air-Signal; Zugang und Schlüssel verwalten geht nur mit Benutzer und Passwort. Das Feld "
+      + "Prüf-Endpunkt fürs Monitoring, „backup“ nur die Sicherung abholen (Download und Liste), „clock“ nur das On-Air-Signal; Zugang und Schlüssel verwalten geht nur mit Benutzer und Passwort. Das Feld "
       + "`scope_required` nennt das nötige Recht. **Was tun?** Einen Schlüssel mit passendem Recht anlegen oder im "
       + "Browser mit Benutzer und Passwort arbeiten.",
   },

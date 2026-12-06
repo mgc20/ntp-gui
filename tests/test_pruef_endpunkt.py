@@ -299,7 +299,7 @@ class CheckScopeTest(unittest.TestCase):
 
     def test_ui_and_help(self):
         page = (JS / "pages" / "settings.js").read_text(encoding="utf-8")
-        self.assertIn('const SCOPES_WITH_NOTE = ["summary", "check"];', page)
+        self.assertIn('const SCOPES_WITH_NOTE = ["summary", "check", "backup"];', page)
         for lang in ("de", "en"):
             catalog = json.loads((ROOT / f"app/static/i18n/{lang}.json").read_text(encoding="utf-8"))
             self.assertIn("/api/v1/check", catalog["settings"]["apikey"]["scope_check_note"])

@@ -251,6 +251,15 @@ die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die T
 dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
 `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
 
+## Sicherung abholen lassen (abholen.sh)
+
+`tests/ui/abholen.sh [Port]` (Standard 20350) startet einen Testserver mit erfundenem chronyc. `abholen.js` öffnet
+`#/system/einstellungen?s=zugang&scope=backup`, prüft die Vorwahl „nur Sicherung abholen“ und die Erklärung darunter
+(Download und Liste, nur über HTTPS oder im eigenen Netz, keine Passwörter in der Sicherung), legt den Schlüssel an
+(Warn-Badge in der Liste) und holt damit die Sicherung ab: `200` mit gzip, zweite Abholung `429` mit `Retry-After`,
+Liste `200`, Status, Einstellungen und `/metrics` `403` – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
+`TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Schlüssel-Dialogs ab.
+
 ## Ausgabe vom Gerät prüfen (ausgabe.sh)
 
 `tests/ui/ausgabe.sh [Port]` (Standard 20320) startet einen Testserver mit erfundenem chronyc und trägt

@@ -20,6 +20,9 @@ Rechte (scope):
                Schlüssel mit Recht „summary“ darf nichts anderes lesen und nichts ändern.
     check    – Anmeldung oder API-Schlüssel mit Recht „check“, „read“ oder „admin“ (nur GET /check). Ein
                Schlüssel mit Recht „check“ darf nichts anderes lesen und nichts ändern.
+    backup   – Anmeldung oder API-Schlüssel mit Recht „backup“ oder „admin“ (nur GET /backup und
+               /backup/list). Ein Schlüssel mit Recht „backup“ darf nichts anderes lesen, nichts zurückspielen
+               und nichts ändern.
     session  – nur mit Anmeldung (Benutzer/Passwort), nie per API-Schlüssel:
                Zugang und Schlüssel selbst verwalten. So kann ein entwendeter
                Schlüssel weder das Passwort ändern noch sich neue Schlüssel
@@ -94,7 +97,8 @@ ENDPOINTS: list[dict[str, Any]] = []
 def endpoint(method: str, path: str, legacy: str | None, scope: str, description: str,
              keys: list[str] | None = None, query: dict[str, str] | None = None) -> None:
     """Trägt einen Endpunkt ein (auch für andere Module, die eigene Endpunkte mitbringen)."""
-    assert path.startswith("/") and scope in {"public", "read", "admin", "clock", "summary", "check", "session"}
+    assert path.startswith("/") and scope in {"public", "read", "admin", "clock", "summary", "check", "backup",
+                                              "session"}
     method = method.upper()
     for entry in ENDPOINTS:
         if entry["method"] == method and entry["path"] == path:
@@ -272,7 +276,7 @@ endpoint("POST", "/auth/logout", "/api/auth/logout", "session",
 endpoint("GET", "/apikeys", "/api/apikeys", "session",
          "API-Schlüssel auflisten (Name, Recht, zuletzt benutzt – nie das Geheimnis).", ["keys"])
 endpoint("POST", "/apikeys", "/api/apikeys", "session",
-         "API-Schlüssel anlegen. Body: {\"name\": …, \"scope\": \"read\"|\"admin\"|\"clock\"|\"summary\"|\"check\"}. Der Schlüssel "
+         "API-Schlüssel anlegen. Body: {\"name\": …, \"scope\": \"read\"|\"admin\"|\"clock\"|\"summary\"|\"check\"|\"backup\"}. Der Schlüssel "
          "steht nur in dieser einen Antwort.", ["id", "token", "name", "scope"])
 endpoint("POST", "/apikeys/revoke", "/api/apikeys/revoke", "session",
          "API-Schlüssel widerrufen. Body: {\"id\": …}.", ["ok"])
@@ -348,7 +352,8 @@ def describe() -> dict:
                       "System → Einstellungen → Dashboard & Zugang. Recht „read“: nur GET. Recht „admin“: auch "
                       "POST, aber nicht „session“-Endpunkte. Recht „clock“: nur POST /api/v1/clock/signal. "
                       "Recht „summary“: nur GET /api/v1/summary (Kurzzustand für eigene andere Instanzen). "
-                      "Recht „check“: nur GET /api/v1/check (Prüf-Endpunkt für das Monitoring).",
+                      "Recht „check“: nur GET /api/v1/check (Prüf-Endpunkt für das Monitoring). "
+                      "Recht „backup“: nur GET /api/v1/backup und /api/v1/backup/list (Sicherung abholen).",
             "csrf": "Mit API-Schlüssel ist kein X-NTP-GUI-Header nötig; POST braucht "
                     "Content-Type: application/json.",
             "note": "Ist kein Passwort gesetzt, ist das Dashboard offen und Schlüssel werden "

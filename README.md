@@ -1902,7 +1902,9 @@ ausgeschaltet an, bis du Ziel und Token geprüft hast.
 
 **Versionsregel:** Sicherungen älterer Versionen werden beim Einspielen umgewandelt, Sicherungen aus
 einer neueren Version lehnt ntp-gui ab. API (nur mit Verwaltungsrecht): `GET /api/v1/backup`,
-`/api/v1/backup/list`, `POST /api/v1/restore/preview`, `/apply`, `/cancel`.
+`/api/v1/backup/list`, `POST /api/v1/restore/preview`, `/apply`, `/cancel`. Die beiden lesenden Endpunkte
+(`GET /api/v1/backup` und `/api/v1/backup/list`) darf auch ein Schlüssel mit Recht **nur Sicherung abholen**
+(`backup`) – für NAS, restic oder einen systemd-Timer, siehe [Sicherung abholen lassen](#sicherung-abholen-lassen).
 
 ## Konfiguration
 
@@ -2505,7 +2507,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/settings` | Einstellungen mit Schema, Wert und Herkunft; `POST` speichert |
 | `/api/settings/reset`, `/import`, `/export` | Dashboard-Werte zurücksetzen, importieren (auch Exporte älterer Versionen), exportieren |
 | `/api/settings/preview` | `POST` mit Verwaltungsrecht: prüft Änderungen wie das Speichern und liefert den Diff von `chrony.conf`/`ptp4l.conf` – schreibt nichts, startet nichts neu |
-| `/api/backup`, `/api/backup/list` | Sicherung als `.tar.gz` (ohne Position und Geheimnisse) bzw. die gespeicherten Sicherungen im Datenverzeichnis; nur mit Verwaltungsrecht, siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
+| `/api/backup`, `/api/backup/list` | Sicherung als `.tar.gz` (ohne Position und Geheimnisse) bzw. die gespeicherten Sicherungen im Datenverzeichnis; mit Verwaltungsrecht oder Recht `backup` (per Schlüssel höchstens eine Abholung je Minute, jede steht im Ereignisprotokoll), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) und [Sicherung abholen lassen](#sicherung-abholen-lassen) |
 | `/api/restore/preview`, `/apply`, `/cancel` | `POST` mit Verwaltungsrecht: Sicherung hochladen und prüfen (Vorschau, schreibt nichts), übernehmen bzw. verwerfen |
 | `/api/settings/notes` | Hinweise der Einstellungs-Migration; `POST /api/settings/notes/ack` markiert sie als gelesen |
 | `/api/version/notice` | `POST {"action": "close"}` mit Verwaltungsrecht: Hinweis „Was ist neu“ nach einem Versionswechsel schließen (steht in `/api/status` unter `ui.version_change`), siehe [Von 1.12 auf 1.13](#von-112-auf-113) |
@@ -2616,6 +2618,7 @@ widerrufen.
 | **nur On-Air-Signal der Uhr** (`clock`) | allein `POST /api/v1/clock/signal` – liest nichts und ändert sonst nichts (für Stream Deck, Bitfocus Companion) |
 | **nur Kurzzustand (eigene Instanzen)** (`summary`) | allein `GET /api/v1/summary` – liest sonst nichts und ändert nichts (für den Verbund deiner eigenen Instanzen) |
 | **nur Prüf-Endpunkt (Monitoring)** (`check`) | allein `GET /api/v1/check` – liest sonst nichts und ändert nichts (für Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma) |
+| **nur Sicherung abholen** (`backup`) | allein `GET /api/v1/backup` und `GET /api/v1/backup/list` – spielt nichts zurück, löscht nichts, liest sonst nichts (für NAS, restic, rclone, systemd-Timer) |
 | nur mit Benutzer und Passwort | Passwort ändern, API-Schlüssel anlegen/widerrufen, Instanz-Kennung neu erzeugen |
 
 Die letzte Zeile ist Absicht: Kein Schlüssel – auch kein `admin`-Schlüssel – kann das Passwort
@@ -2705,6 +2708,26 @@ Endpunkt `UNKNOWN` (3). Die Schwellen in den Leistungsdaten folgen der **Bereits
 Namen von Quellen, keine Position. Vorlagen für Zabbix (HTTP-Agent-Item), Checkmk (aktiver Check), Icinga und
 Nagios (`check_curl` bzw. ein kleines Prüfskript) und Uptime Kuma (Keyword bzw. Json Query):
 [docs/integrationen/monitoring.md](docs/integrationen/monitoring.md).
+
+### Sicherung abholen lassen
+
+Dein NAS, restic, rclone oder ein systemd-Timer holt die Sicherung regelmäßig ab – ntp-gui schickt nichts von
+sich aus hinaus. Dafür legst du einen Schlüssel mit Recht **nur Sicherung abholen** (`backup`) an. Er darf
+ausschließlich `GET /api/v1/backup` (eine neue Sicherung als `.tar.gz`, mit `?name=` eine gespeicherte) und
+`GET /api/v1/backup/list`; Zurückspielen, Einstellungen und alle anderen Seiten antworten mit `403`.
+
+```bash
+# Schlüssel aus einer Datei (chmod 600), nicht in der Kommandozeile
+curl -fsS -H @/etc/ntp-gui/backup.header -o ntp-gui.tar.gz http://<host>:8080/api/v1/backup
+```
+
+Je Schlüssel geht höchstens eine Abholung pro Minute (sonst `429` mit `Retry-After`). Jede Abholung steht als
+Info im Ereignisprotokoll – mit der Kennung `ntpg_…` des Schlüssels, ohne Geheimnis, ohne Namen und ohne
+Benachrichtigung. Die Sicherung enthält **keine** Passwörter, Kanal-Tokens, API-Schlüssel, NTS-Schlüssel oder die
+Position (alles, was ntp-gui als Geheimnis führt, bleibt draußen), aber Einstellungen, Verlauf, Ereignisse und
+Client-Namen – sie ist trotzdem vertraulich. Verwende den Schlüssel nur über HTTPS (Reverse-Proxy) oder im eigenen
+Netz. Rezepte für systemd-Timer, restic, rclone und Synology samt Prüfsumme und Rotation:
+[docs/integrationen/sicherung-abholen.md](docs/integrationen/sicherung-abholen.md).
 
 ### Eigene Instanzen im Dashboard (System → Instanzen)
 
@@ -2805,6 +2828,7 @@ Fertig zum Importieren bzw. Abschreiben:
   eigenen Instanzen auf einen Blick) und ein `file_sd`-Beispiel. Anleitung:
   [`docs/integrationen/uhren-im-haus.md`](docs/integrationen/uhren-im-haus.md).
 - **Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma (`/api/v1/check`):** [`docs/integrationen/monitoring.md`](docs/integrationen/monitoring.md).
+- **Sicherung abholen lassen (NAS, restic, rclone, systemd-Timer):** [`docs/integrationen/sicherung-abholen.md`](docs/integrationen/sicherung-abholen.md).
 - **Home Assistant:** [`docs/integrationen/home-assistant.md`](docs/integrationen/home-assistant.md)
   – REST- und Template-Sensoren, Binärsensoren, Automations-Beispiel.
 - **Homepage und Glance:** [`docs/integrationen/homepage-glance.md`](docs/integrationen/homepage-glance.md).

@@ -250,7 +250,9 @@
       "scope_summary": "summary only (own instances)",
       "scope_summary_note": "For your own other instances: this key only reads the short status (GET /api/v1/summary) – verdict, number of hints, stratum, offset, error bound, reference type, GPS fix, holdover and version. No addresses, no position, no settings; it cannot read anything else or change anything.",
       "scope_check": "check endpoint only (monitoring)",
-      "scope_check_note": "For your existing monitoring (Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma): this key only reads the check endpoint (GET /api/v1/check) – OK, WARNING, CRITICAL or UNKNOWN with a short text, offset, error bound, stratum and number of hints. No addresses, no source names, no position; it cannot read anything else or change anything."
+      "scope_check_note": "For your existing monitoring (Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma): this key only reads the check endpoint (GET /api/v1/check) – OK, WARNING, CRITICAL or UNKNOWN with a short text, offset, error bound, stratum and number of hints. No addresses, no source names, no position; it cannot read anything else or change anything.",
+      "scope_backup": "fetch backup only",
+      "scope_backup_note": "For fetching the backup (NAS, restic, rclone, systemd timer): this key may only download the backup (GET /api/v1/backup) and list the stored backups (GET /api/v1/backup/list) – at most once per minute, and every download is recorded in the event log. It cannot restore, delete or read anything else. The backup contains no passwords, tokens or keys, but it does contain settings, history and client names: only use this key over HTTPS or within your own network."
     },
     "save_failed": "Settings not saved",
     "secret": {

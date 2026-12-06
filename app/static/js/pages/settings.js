@@ -147,7 +147,7 @@ function keyListNodes(ctx, keys, disabled) {
     + "Das kann jedes Gerät im Netz gewesen sein. Behalte nur, was du selbst angelegt hast, und widerrufe den Rest.")) : null,
   el("ul", { class: "apikey-list" }, keys.keys.map((key) => el("li", { class: "apikey" },
     el("div", { class: "apikey-main" },
-      el("strong", { text: key.name }), " ", badge(scopeLabel(key.scope, key.scope_label), key.scope === "admin" ? "warn" : "info"),
+      el("strong", { text: key.name }), " ", badge(scopeLabel(key.scope, key.scope_label), SCOPES_WARN.includes(key.scope) ? "warn" : "info"),
       flagged(key) ? badge("ohne Passwort angelegt", "warn") : null,
       el("span", { class: "mono muted", text: ` ntpg_${key.id}…` })),
     kv([["Angelegt", dateOrNever(key.created), "api_keys"], ["Zuletzt benutzt", dateOrNever(key.last_used), "api_key_used"]]),
@@ -157,9 +157,11 @@ function keyListNodes(ctx, keys, disabled) {
 }
 
 // Rechte der API-Schlüssel – Auswahlfeld und Badge nennen dasselbe Recht gleich (i18n, wie apikeys.SCOPES).
-const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check"];
+const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check", "backup"];
 // Enge Rechte mit eigener Erklärung unter der Auswahl (settings.apikey.scope_<recht>_note).
-const SCOPES_WITH_NOTE = ["summary", "check"];
+const SCOPES_WITH_NOTE = ["summary", "check", "backup"];
+// Rechte, die viel lesen oder ändern dürfen – in der Liste als Warnung markiert.
+const SCOPES_WARN = ["admin", "backup"];
 function scopeLabel(scope, fallback) {
   return API_KEY_SCOPES.includes(scope) && has(`settings.apikey.scope_${scope}`)
     ? t(`settings.apikey.scope_${scope}`) : (fallback || scope);
@@ -202,8 +204,8 @@ function apiCard(ctx, readonly, auth) {
   const name = el("input", { type: "text", maxlength: 64, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels", disabled });
   const scope = el("select", { "aria-label": "Recht", disabled },
     ...API_KEY_SCOPES.map((value) => el("option", { value, text: scopeLabel(value) })));
-  // Erklärung zum gewählten Recht – die engen Rechte „summary“ (eigene andere Instanzen) und „check“
-  // (Monitoring) dürfen je nur einen Endpunkt; was genau, steht direkt unter der Auswahl.
+  // Erklärung zum gewählten Recht – die engen Rechte „summary“ (eigene andere Instanzen), „check“ (Monitoring)
+  // und „backup“ (Sicherung abholen) dürfen nur ihre Endpunkte; was genau, steht direkt unter der Auswahl.
   const scopeNote = el("p", { class: "field-help apikey-scope-note", id: "apikey-scope-note", hidden: true });
   const showScopeNote = (value) => {
     const key = `settings.apikey.scope_${value}_note`;

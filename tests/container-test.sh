@@ -507,6 +507,25 @@ import json, sys
 d = json.load(sys.stdin)
 print(d['status'] in (0, 1, 2, 3) and d['label'] in ('OK', 'WARNING', 'CRITICAL', 'UNKNOWN') and 'title' not in d)" 2>/dev/null)
 check "Prüf-Endpunkt: JSON mit status 0–3" True "$CHK_JSON"
+# 1.16: Sicherung abholen lassen – Recht „backup“ darf nur Download und Liste, je Schlüssel eine Abholung je Minute.
+BAK_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"NAS","scope":"backup"}' "$B/api/apikeys" | token_of)
+if [[ "$BAK_KEY" == ntpg_* ]]; then ok "Schlüssel backup angelegt"; else bad "Schlüssel backup nicht angelegt"; fi
+( umask 077; printf 'Authorization: Bearer %s\n' "$BAK_KEY" > "$DIAG_DIR/backup.header" )
+check "backup-Schlüssel: Liste erlaubt"          200 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/backup/list")"
+check "backup-Schlüssel: Download erlaubt"       200 "$(curl -s --max-time 60 -o "$DIAG_DIR/abgeholt.tar.gz" -w '%{http_code}' -H @"$DIAG_DIR/backup.header" "$B/api/v1/backup")"
+check "backup-Schlüssel: zweite Abholung 429"    429 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/backup")"
+check "backup-Schlüssel: Zurückspielen 403"      403 "$(http -X POST -H @"$DIAG_DIR/backup.header" -H 'Content-Type: application/gzip' --data-binary @"$DIAG_DIR/abgeholt.tar.gz" "$B/api/v1/restore/preview")"
+check "backup-Schlüssel: Einstellungen 403"      403 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/settings")"
+check "backup-Schlüssel: Status 403"             403 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/status")"
+check "backup-Schlüssel: Einstellungen ändern 403" 403 "$(http -X POST -H @"$DIAG_DIR/backup.header" "${JSON[@]}" -d '{"values":{}}' "$B/api/v1/settings")"
+check "read-Schlüssel: Sicherung weiter 403"     403 "$(http -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/backup/list")"
+awk '/^```python$/{f=1;next} /^```$/{if(f)exit} f' "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docs/integrationen/sicherung-abholen.md" > "$DIAG_DIR/pruefen.py"
+check "abgeholte Sicherung besteht die Prüfung" ok "$(python3 -I "$DIAG_DIR/pruefen.py" "$DIAG_DIR/abgeholt.tar.gz" 2>&1)"
+contains "abgeholte Sicherung ohne den Schlüssel" "$(if tar -xzOf "$DIAG_DIR/abgeholt.tar.gz" 2>/dev/null | grep -aqF "$BAK_KEY"; then echo enthalten; else echo frei; fi)" "frei"
+BAK_EVENTS=$(curl -s --max-time 10 "${LOGIN[@]}" "$B/api/v1/events?kinds=backup" | python3 -c "
+import json, sys
+print(sum(1 for e in json.load(sys.stdin)['events'] if (e.get('data') or {}).get('subject') == 'pickup' and e['level'] == 'info'))" 2>/dev/null)
+check "Ereignis je Abholung (genau eins)" 1 "$BAK_EVENTS"
 CSV_HEAD=$(curl -s --max-time 15 -D - -o "$DIAG_DIR/verlauf.csv" -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/history?format=csv")
 contains "CSV-Export: Status 200"            "$CSV_HEAD" " 200"
 contains "CSV-Export: text/csv"              "$(grep -i '^content-type:' <<<"$CSV_HEAD")" "text/csv"

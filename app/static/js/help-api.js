@@ -23,7 +23,9 @@ export const HELP_API = {
       + "liest nichts und ändert sonst nichts. **nur Kurzzustand (eigene Instanzen)**: für eigene andere Instanzen, darf allein "
       + "`GET /api/v1/summary` lesen – gedacht für den Verbund deiner eigenen Instanzen, siehe „Kurzzustand für eigene "
       + "Instanzen“. **nur Prüf-Endpunkt (Monitoring)**: darf allein `GET /api/v1/check` lesen – für Nagios, Icinga, "
-      + "Checkmk, Zabbix oder Uptime Kuma, siehe „Prüf-Endpunkt fürs Monitoring“. Gib einem Programm nur so viel Recht, wie es braucht: Gerät ein "
+      + "Checkmk, Zabbix oder Uptime Kuma, siehe „Prüf-Endpunkt fürs Monitoring“. **nur Sicherung abholen**: darf allein "
+      + "die Sicherung herunterladen und die gespeicherten Sicherungen auflisten, siehe „Sicherung abholen lassen“. "
+      + "Gib einem Programm nur so viel Recht, wie es braucht: Gerät ein "
       + "Lese-Schlüssel in falsche Hände, kann damit niemand deine Zeitversorgung verstellen. Passwort und "
       + "Schlüssel selbst lassen sich mit **keinem** Schlüssel verwalten, nur mit Benutzer und Passwort – so "
       + "reicht Widerrufen, um einen entwendeten Schlüssel loszuwerden.",
@@ -75,6 +77,19 @@ export const HELP_API = {
       + "Adressen, keine Namen von Quellen, keine Position. Vorlagen für Zabbix, Checkmk, Icinga/Nagios und Uptime Kuma "
       + "stehen in `docs/integrationen/monitoring.md`.",
   },
+  backup_pickup: {
+    title: "Sicherung abholen lassen (/api/v1/backup)",
+    text: "Dein NAS, restic, rclone oder ein systemd-Timer holt die Sicherung regelmäßig ab – ohne Software auf "
+      + "ntp-gui. Lege dafür einen Schlüssel mit Recht **nur Sicherung abholen** an. Er darf ausschließlich "
+      + "`GET /api/v1/backup` (neue Sicherung als .tar.gz, mit `?name=` eine gespeicherte) und "
+      + "`GET /api/v1/backup/list`; Zurückspielen, Löschen, Einstellungen und alle anderen Seiten antworten mit 403. "
+      + "Je Schlüssel geht höchstens eine Abholung pro Minute (sonst 429 mit `Retry-After`), und jede Abholung "
+      + "steht als Info im Ereignisprotokoll – mit der Kennung `ntpg_…` des Schlüssels, ohne Geheimnis und ohne "
+      + "Benachrichtigung. Die Sicherung enthält **keine** Passwörter, Tokens, API-Schlüssel oder die Position, "
+      + "aber Einstellungen, Verlauf, Ereignisse und Client-Namen – sie bleibt vertraulich. Verwende den Schlüssel "
+      + "darum nur über HTTPS oder im eigenen Netz und leg ihn beim Ziel in eine Datei, nicht in die Kommandozeile. "
+      + "Rezepte stehen in `docs/integrationen/sicherung-abholen.md`.",
+  },
   instance_id: {
     title: "Instanz-Kennung",
     text: "Eine zufällige Kennung dieser Installation. Sie ist bewusst **nicht** aus der Hardware abgeleitet "
@@ -104,5 +119,5 @@ export const HELP_API = {
 export const HELP_GROUP_API = {
   id: "api",
   title: "API, Schlüssel und Updates",
-  keys: ["api_keys", "api_key_scope", "api_key_token", "api_key_used", "api_v1", "federation_summary", "monitoring_check", "instance_id", "metrics_privacy", "settings_notes"],
+  keys: ["api_keys", "api_key_scope", "api_key_token", "api_key_used", "api_v1", "federation_summary", "monitoring_check", "backup_pickup", "instance_id", "metrics_privacy", "settings_notes"],
 };
