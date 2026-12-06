@@ -1683,6 +1683,7 @@ def _clock_zone() -> str | None:
 CLOCK_SIGNAL = clocksignal.Signal()
 CLOCK_SIGNAL_RATE = clocksignal.RateLimit()
 BACKUP_DOWNLOAD_SLOT = threading.BoundedSemaphore(1)   # GET /api/backup: eine neue Sicherung gleichzeitig
+BACKUP_BUSY_RETRY = 15   # Retry-After (s), solange eine andere Sicherung erstellt oder heruntergeladen wird
 SIGNAL_TITLES = {"off": "aus", "on_air": "ON AIR", "rec": "REC"}
 SIGNAL_AUDIT_TITLE = "On-Air-Signal der Uhr:"
 # Einträge ins Ereignisprotokoll: Die ersten SIGNAL_AUDIT_BURST stehen sofort da (ein Abend mit vielen Wechseln), danach
@@ -3592,8 +3593,10 @@ class Handler(BaseHTTPRequestHandler):
         if not BACKUP_DOWNLOAD_SLOT.acquire(blocking=False):
             if key_id is not None:
                 BACKUP_PICKUP.refund(key_id)
-            self._error(HTTPStatus.TOO_MANY_REQUESTS,
-                        "Es wird gerade schon eine Sicherung erstellt oder heruntergeladen – bitte warten.")
+            seconds = BACKUP_BUSY_RETRY
+            self._send_json({"error": f"Es wird gerade schon eine Sicherung erstellt oder heruntergeladen – bitte in "
+                                      f"{seconds} s erneut versuchen.", "code": "RATE_LIMITED",
+                             "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS, {"Retry-After": str(seconds)})
             return
         try:
             dest = backup.download_path()

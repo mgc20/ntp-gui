@@ -37,6 +37,7 @@ from test_backup import _DataDir, populate  # noqa: E402
 import apikeys  # noqa: E402
 import apiv1  # noqa: E402
 import backup  # noqa: E402
+import egress  # noqa: E402
 import events  # noqa: E402
 import notify  # noqa: E402
 import server  # noqa: E402
@@ -154,20 +155,32 @@ class PickupEventTest(unittest.TestCase):
             backup.pickup_event("ab/../x", stored=True)
         kind, level, title, data = emit.call_args_list[0].args
         self.assertEqual((kind, level), ("backup", "info"))
-        self.assertEqual(title, "Sicherung per API-Schlüssel abgeholt: ntpg_abcd1234…")
+        self.assertEqual(title, "Sicherung per API-Schlüssel abgeholt (Kennung abcd1234)")
         self.assertEqual(data, {"subject": "pickup", "key": "abcd1234", "stored": False, "notify": False,
                                 "resolves": False})
         self.assertEqual(emit.call_args_list[0].kwargs, {"source": "api"})
         kind, level, title, data = emit.call_args_list[1].args
-        self.assertTrue(title.startswith("Gespeicherte Sicherung per API-Schlüssel abgeholt: ntpg_?"))
+        self.assertEqual(title, "Gespeicherte Sicherung per API-Schlüssel abgeholt (Kennung ?)")
         self.assertEqual(data["key"], "?")
+
+    def test_title_survives_privacy_filter(self):
+        # Die Kennung muss im Diagnosepaket lesbar bleiben und zählt nicht als entfernte Zugangsdaten.
+        for ident in ("abcd1234", "aB3_-x9Z", "ntpgntpg"):
+            with mock.patch.object(events, "emit") as emit:
+                backup.pickup_event(ident, stored=False)
+            title = emit.call_args.args[2]
+            for purpose in ("diagnostics", "notify"):
+                text, report = egress.sanitize_text(title, purpose)
+                self.assertEqual(report["removed"], {}, (ident, purpose))
+                self.assertEqual(text, title)
+                self.assertIn(ident, text)
 
     def test_event_never_raises(self):
         with mock.patch.object(events, "emit", side_effect=RuntimeError("kaputt")):
             backup.pickup_event("abcd1234", stored=False)
 
     def test_not_sent_and_resolves_nothing(self):
-        event = {"kind": "backup", "level": "info", "title": "Sicherung per API-Schlüssel abgeholt: ntpg_abcd1234…",
+        event = {"kind": "backup", "level": "info", "title": "Sicherung per API-Schlüssel abgeholt (Kennung abcd1234)",
                  "data": {"subject": "pickup", "key": "abcd1234", "notify": False, "resolves": False}, "t": 1.0}
         self.assertFalse(notify.resolves(event))
         self.assertNotEqual(notify.subject_key(event), "backup:nightly")
@@ -251,7 +264,8 @@ class PickupHttpTest(_DataDir, unittest.TestCase):
         self.assertEqual(rows[0]["level"], "info")
         self.assertEqual(rows[0]["source"], "api")
         ident = self.keys["backup"][0]
-        self.assertIn(f"ntpg_{ident}…", rows[0]["title"])
+        self.assertIn(f"(Kennung {ident})", rows[0]["title"])
+        self.assertNotIn("ntpg_", rows[0]["title"])
         self.assertNotIn("Test backup", json.dumps(rows[0], ensure_ascii=False))   # kein frei gewählter Name
         self.assertNotIn(self.keys["backup"][1], json.dumps(rows[0]))
 
@@ -306,6 +320,32 @@ class PickupHttpTest(_DataDir, unittest.TestCase):
         self.assertIn("gerade schon", json.loads(raw)["error"])
         self.assertEqual(self.request("GET", "/api/v1/backup", self.bearer("backup"))[0], 200)
 
+    def test_admin_key_also_throttled_for_stored(self):
+        # Die Drossel gilt je Schlüssel, auch mit Recht „admin“ und für gespeicherte Sicherungen.
+        backup.save_local(backup.NIGHTLY_PREFIX, backup.KEEP_NIGHTLY, "1.16.0")
+        listed = json.loads(self.request("GET", "/api/v1/backup/list", self.bearer("admin"))[1])["backups"]
+        name = next(b["name"] for b in listed if b.get("kind") == "nightly")
+        self.assertEqual(self.request("GET", "/api/v1/backup", self.bearer("admin"))[0], 200)
+        status, _raw, resp = self.request("GET", f"/api/v1/backup?name={name}", self.bearer("admin"))
+        self.assertEqual(status, 429)
+        self.assertEqual(resp.getheader("Retry-After"), "60")
+        # Ein anderer Schlüssel hat seine eigene Drossel.
+        self.assertEqual(self.request("GET", "/api/v1/backup", self.bearer("backup"))[0], 200)
+
+    def test_busy_slot_sends_retry_after(self):
+        # Auch wenn gerade eine andere Sicherung entsteht, bekommt ein Skript einen Wert für Retry-After.
+        self.assertTrue(server.BACKUP_DOWNLOAD_SLOT.acquire(blocking=False))
+        try:
+            status, raw, resp = self.request("GET", "/api/v1/backup", self.bearer("backup"))
+        finally:
+            server.BACKUP_DOWNLOAD_SLOT.release()
+        self.assertEqual(status, 429)
+        payload = json.loads(raw)
+        self.assertEqual(payload["code"], "RATE_LIMITED")
+        self.assertEqual(resp.getheader("Retry-After"), str(server.BACKUP_BUSY_RETRY))
+        self.assertEqual(payload["retry_after"], server.BACKUP_BUSY_RETRY)
+        self.assertTrue(1 <= server.BACKUP_BUSY_RETRY <= server.BACKUP_PICKUP_INTERVAL)
+
     def test_backup_key_nothing_else(self):
         for path in ("/api/v1/status", "/api/status", "/api/settings", "/api/v1/settings", "/metrics", "/api/v1",
                      "/api/v1/events", "/api/v1/check", "/api/v1/summary", "/api/diagnostics/bundle",
@@ -351,8 +391,8 @@ class UiAndDocsTest(unittest.TestCase):
         self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check", "backup"];', page)
         self.assertIn('const SCOPES_WITH_NOTE = ["summary", "check", "backup"];', page)
         self.assertIn('const SCOPES_WARN = ["admin", "backup"];', page)
-        wants = {"de": ("HTTPS", "eigenen Netz", "/api/v1/backup/list", "keine Passwörter"),
-                 "en": ("HTTPS", "own network", "/api/v1/backup/list", "no passwords")}
+        wants = {"de": ("HTTPS", "eigenen Netz", "/api/v1/backup/list", "keine Passwörter", "Adressen", "Notizen"),
+                 "en": ("HTTPS", "own network", "/api/v1/backup/list", "no passwords", "addresses", "notes")}
         for lang, words in wants.items():
             catalog = json.loads((ROOT / f"app/static/i18n/{lang}.json").read_text(encoding="utf-8"))
             self.assertTrue(catalog["settings"]["apikey"]["scope_backup"])
@@ -382,6 +422,35 @@ class UiAndDocsTest(unittest.TestCase):
                 self.assertNotIn("Bearer", line)
                 self.assertNotRegex(line, r"\s-u\s")
         self.assertNotRegex(text, r"ntpg_[A-Za-z0-9_-]{32}")
+
+    def test_doc_recipes_hold(self):
+        text = DOC.read_text(encoding="utf-8")
+        # Das Abholkonto braucht den Ordner der Kopfzeile, nicht nur die Datei.
+        self.assertIn("install -d -m 700 -o sicherung -g sicherung /etc/ntp-gui /srv/sicherung/ntp-gui", text)
+        self.assertNotIn("sudo install -d -m 700 /etc/ntp-gui\n", text)
+        # Vertraulich: auch Client-Adressen und Notizen werden genannt.
+        self.assertIn("IP-Adressen", text)
+        self.assertIn("Notizen", text)
+        # Prüfsummen bleiben nach der Rotation prüfbar.
+        self.assertIn("sha256sum -c --ignore-missing SHA256SUMS", text)
+        self.assertIn("SHA256SUMS.neu", text)
+        # rclone löscht nie bedingungslos nach Alter.
+        self.assertNotIn("rclone delete --min-age", text)
+        self.assertIn("head -n 7", text.split("## rclone")[1].split("## Synology")[0])
+        self.assertIn("set -eu", text.split("## rclone")[1].split("## Synology")[0])
+        # Letzte nächtliche Sicherung: fehlt sie, bricht das Rezept verständlich ab.
+        self.assertIn('), ""))', text)
+        self.assertIn('[ -n "$name" ] ||', text)
+        # Ereignistitel ohne Präfix, 429 bei belegter Sicherung mit festem Retry-After.
+        self.assertIn("(Kennung abcd1234)", text)
+        self.assertNotIn("ntpg_abcd1234", text)
+        self.assertIn(f"Retry-After: {server.BACKUP_BUSY_RETRY}", text)
+
+    def test_messblatt(self):
+        text = (ROOT / "docs" / "messblatt-pi.md").read_text(encoding="utf-8")
+        self.assertIn("„nur Sicherung abholen“", text.replace("\n", " ").replace("Sicherung\nabholen", "Sicherung abholen"))
+        self.assertIn("Retry-After", text)
+        self.assertIn("höchstens eine Abholung pro\nMinute", text)
 
     def test_doc_checker_rejects_damage(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -2721,11 +2721,13 @@ ausschließlich `GET /api/v1/backup` (eine neue Sicherung als `.tar.gz`, mit `?n
 curl -fsS -H @/etc/ntp-gui/backup.header -o ntp-gui.tar.gz http://<host>:8080/api/v1/backup
 ```
 
-Je Schlüssel geht höchstens eine Abholung pro Minute (sonst `429` mit `Retry-After`). Jede Abholung steht als
-Info im Ereignisprotokoll – mit der Kennung `ntpg_…` des Schlüssels, ohne Geheimnis, ohne Namen und ohne
-Benachrichtigung. Die Sicherung enthält **keine** Passwörter, Kanal-Tokens, API-Schlüssel, NTS-Schlüssel oder die
-Position (alles, was ntp-gui als Geheimnis führt, bleibt draußen), aber Einstellungen, Verlauf, Ereignisse und
-Client-Namen – sie ist trotzdem vertraulich. Verwende den Schlüssel nur über HTTPS (Reverse-Proxy) oder im eigenen
+Je Schlüssel geht höchstens eine Abholung pro Minute (sonst `429` mit `Retry-After`). Jede Abholung steht als Info
+im Ereignisprotokoll – mit der Kennung des Schlüssels aus der Schlüsselliste, ohne Geheimnis, ohne Namen und ohne
+Benachrichtigung. Das gilt auch für Schlüssel mit Recht „lesen und verwalten“: Auch sie holen je Schlüssel
+höchstens eine Sicherung pro Minute ab, neue wie gespeicherte (`?name=`). Die Sicherung enthält **keine**
+Passwörter, Kanal-Tokens, API-Schlüssel, NTS-Schlüssel oder die Position (alles, was ntp-gui als Geheimnis führt,
+bleibt draußen), aber Einstellungen, Verlauf, Ereignisse und die Clients mit Adressen, Namen, Notizen und
+Messreihen – sie ist trotzdem vertraulich. Verwende den Schlüssel nur über HTTPS (Reverse-Proxy) oder im eigenen
 Netz. Rezepte für systemd-Timer, restic, rclone und Synology samt Prüfsumme und Rotation:
 [docs/integrationen/sicherung-abholen.md](docs/integrationen/sicherung-abholen.md).
 

@@ -42,7 +42,7 @@ Einmal je Messreihe ausfüllen. Alle Befehle laufen auf dem Pi, wenn nicht ander
 
 Ist ein Passwort gesetzt, brauchen die Abrufe in den Abschnitten 3 und 4 und die Versionsabfrage einen
 API-Schlüssel. Leg ihn in den Einstellungen unter **API-Schlüssel** an – für Abschnitt 3 mit dem Recht
-„lesen und verwalten“, sonst genügt „nur lesen“ – und widerruf ihn nach der Messung. Den Schlüssel nur
+„nur Sicherung abholen“, sonst genügt „nur lesen“ – und widerruf ihn nach der Messung. Den Schlüssel nur
 in die Shell geben, nicht in dieses Blatt. Er landet in einer Datei, die nur du lesen kannst, und nicht
 in der Befehlszeile von `curl` (die sehen andere Konten mit `ps`):
 
@@ -163,8 +163,9 @@ im Dashboard zeigt **Verlauf → 30 Tage** Daten über den ganzen Zeitraum. Grö
 docker exec ntp-gui ls -l /var/lib/chrony/ntp-gui/ntp-gui.db
 ```
 
-Ist ein Passwort gesetzt, braucht die Sicherung einen API-Schlüssel mit dem Recht „lesen und
-verwalten“ ([Schlüssel bereitlegen](#schlüssel-bereitlegen)).
+Ist ein Passwort gesetzt, braucht die Sicherung einen API-Schlüssel mit dem Recht „nur Sicherung
+abholen“ ([Schlüssel bereitlegen](#schlüssel-bereitlegen)); „lesen und verwalten“ geht auch, ist aber mehr als
+nötig.
 
 ```sh
 # Gegenprobe im Hintergrund: jede Sekunde /healthz, Status und Antwortzeit in Sekunden
@@ -180,11 +181,12 @@ sort -k2 -n healthz.txt | tail -1          # langsamste /healthz-Antwort währen
 ```
 
 Zählt nur, wenn die Sicherung mit **HTTP 200** und mehr als 0 Bytes endet. Eine Absage (401/403:
-Schlüssel fehlt oder hat zu wenig Rechte, 429: eine andere Sicherung läuft noch) kommt sofort und ist
-kein Messwert – Ursache beheben und den Lauf wiederholen.
+Schlüssel fehlt oder hat zu wenig Rechte, 429: eine andere Sicherung läuft noch oder mit diesem Schlüssel
+wurde in der letzten Minute schon abgeholt) kommt sofort und ist kein Messwert – Ursache beheben, die in
+`Retry-After` genannte Zeit abwarten (sie steht auch im Text der Absage) und den Lauf wiederholen.
 
-Dreimal messen, zwischen den Läufen 1 min Pause (eine Sicherung gleichzeitig; eine zweite
-Anfrage bekommt sonst eine Absage).
+Dreimal messen, zwischen den Läufen mindestens 1 min Pause: Je Schlüssel geht höchstens eine Abholung pro
+Minute, auch mit Recht „lesen und verwalten“; eine frühere Anfrage bekommt `429`.
 
 | Feld | Lauf 1 | Lauf 2 | Lauf 3 |
 |---|---|---|---|

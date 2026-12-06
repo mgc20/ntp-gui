@@ -84,9 +84,9 @@ export const HELP_API = {
       + "`GET /api/v1/backup` (neue Sicherung als .tar.gz, mit `?name=` eine gespeicherte) und "
       + "`GET /api/v1/backup/list`; Zurückspielen, Löschen, Einstellungen und alle anderen Seiten antworten mit 403. "
       + "Je Schlüssel geht höchstens eine Abholung pro Minute (sonst 429 mit `Retry-After`), und jede Abholung "
-      + "steht als Info im Ereignisprotokoll – mit der Kennung `ntpg_…` des Schlüssels, ohne Geheimnis und ohne "
+      + "steht als Info im Ereignisprotokoll – mit der Kennung des Schlüssels aus der Schlüsselliste, ohne Geheimnis und ohne "
       + "Benachrichtigung. Die Sicherung enthält **keine** Passwörter, Tokens, API-Schlüssel oder die Position, "
-      + "aber Einstellungen, Verlauf, Ereignisse und Client-Namen – sie bleibt vertraulich. Verwende den Schlüssel "
+      + "aber Einstellungen, Verlauf, Ereignisse und die Clients mit Adressen, Namen und Notizen – sie bleibt vertraulich. Verwende den Schlüssel "
       + "darum nur über HTTPS oder im eigenen Netz und leg ihn beim Ziel in eine Datei, nicht in die Kommandozeile. "
       + "Rezepte stehen in `docs/integrationen/sicherung-abholen.md`.",
   },

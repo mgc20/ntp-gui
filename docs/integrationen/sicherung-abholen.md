@@ -24,12 +24,13 @@ Weitere Regeln:
   Schreibzugriffe; ein zweiter Abruf innerhalb von 60 s bekommt `429` mit `Retry-After`. Die Liste ist davon
   ausgenommen.
 - **Jede Abholung steht im Ereignisprotokoll** (Art „Sicherung“, Stufe Info): „Sicherung per API-Schlüssel
-  abgeholt: ntpg_abcd1234…“. Dort steht nur die öffentliche Kennung des Schlüssels – nie das Geheimnis und auch
+  abgeholt (Kennung abcd1234)“. Dort steht nur die öffentliche Kennung des Schlüssels – nie das Geheimnis und auch
   nicht der frei gewählte Name. Die Kennung findest du in der Schlüsselliste wieder. Benachrichtigungen löst
   eine Abholung nicht aus.
 - Ein Schlüssel mit Recht `admin` darf die Sicherung ebenfalls abholen (gleiche Drossel, gleicher Eintrag) –
   für ein Sicherungsziel ist `backup` aber die richtige Wahl: Gerät er in falsche Hände, lässt sich damit nichts
-  verstellen.
+  verstellen. Die Drossel gilt je Schlüssel für neue und gespeicherte Sicherungen (`?name=`) gleichermaßen: Wer
+  mehrere gespeicherte Sicherungen nacheinander spiegelt, wartet zwischen zwei Abrufen jeweils `Retry-After` ab.
 
 ## Enthält die Sicherung Geheimnisse?
 
@@ -41,7 +42,8 @@ GPS-Position und Satellitenwinkel fehlen. Welche Einstellungen das sind, legt `S
 nennt die Vorschau, was neu einzugeben ist.
 
 **Trotzdem ist die Sicherung vertraulich.** Sie enthält deine Einstellungen (Netze, Quellen, Kanäle ohne
-Tokens), den Verlauf, das Ereignisprotokoll und die Clients mit den Namen, die du ihnen gegeben hast. Darum:
+Tokens), den Verlauf, das Ereignisprotokoll und die Clients: ihre IP-Adressen mit den Messreihen, die Namen, die
+du ihnen gegeben hast, und deine Notizen dazu. Darum:
 
 - den Schlüssel **nur über HTTPS** (Reverse-Proxy, siehe [https.md](https.md)) **oder im eigenen Netz**
   verwenden – über reines HTTP gehen Schlüssel und Sicherung im Klartext durchs Netz;
@@ -51,12 +53,20 @@ Tokens), den Verlauf, das Ereignisprotokoll und die Clients mit den Namen, die d
 
 ## Grundrezept: curl mit Schlüssel aus einer Datei
 
-Einmal auf dem Ziel die Kopfzeile ablegen (Schlüssel aus dem Dashboard statt `DEIN_SCHLUESSEL`):
+Die Rezepte holen mit einem eigenen Konto `sicherung` ab (nicht `root`). Einmal auf dem Ziel das Konto, den
+Zielordner und die Kopfzeile anlegen (Schlüssel aus dem Dashboard statt `DEIN_SCHLUESSEL`):
 
 ```bash
-sudo install -d -m 700 /etc/ntp-gui
+sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin sicherung   # falls es noch fehlt
+sudo install -d -m 700 -o sicherung -g sicherung /etc/ntp-gui /srv/sicherung/ntp-gui
 sudo sh -c 'umask 077; printf "Authorization: Bearer %s\n" "ntpg_DEIN_SCHLUESSEL" > /etc/ntp-gui/backup.header'
+sudo chown sicherung:sicherung /etc/ntp-gui/backup.header
 ```
+
+Das Konto `sicherung` muss **den Ordner** `/etc/ntp-gui` betreten und die Datei darin lesen dürfen – gehört der
+Ordner `root` mit Modus 700, scheitert curl trotz lesbarer Datei („error encountered when reading a file“). Der
+Zielordner `/srv/sicherung/ntp-gui` muss für das Konto beschreibbar sein. Wer ein anderes Konto nimmt, setzt
+dessen Namen in beiden `install`/`chown`-Zeilen ein.
 
 `printf` ist in der Shell eingebaut – der Schlüssel erscheint dabei nicht in der Prozessliste. Wer ihn gar nicht
 erst in den Shell-Verlauf schreiben will, legt die Datei mit einem Editor an. Abholen:
@@ -71,11 +81,14 @@ curl -fsS --max-time 300 -H @/etc/ntp-gui/backup.header \
 Datei mit Fehlertext. `-H @datei` liest die Kopfzeile aus der Datei (curl ab 7.55).
 
 Statt einer neuen Sicherung kannst du auch die letzte **nächtliche** abholen – dann muss ntp-gui nichts neu
-erstellen:
+erstellen. Die nächtliche Sicherung ist standardmäßig aus; gibt es keine, bricht das Rezept mit einer klaren
+Meldung ab:
 
 ```bash
+set -eu
 name=$(curl -fsS -H @/etc/ntp-gui/backup.header https://zeitserver.lan/api/v1/backup/list \
-       | python3 -c 'import json,sys; print(next(b["name"] for b in json.load(sys.stdin)["backups"] if b.get("download") and b.get("kind") == "nightly"))')
+       | python3 -c 'import json,sys; print(next((b["name"] for b in json.load(sys.stdin)["backups"] if b.get("download") and b.get("kind") == "nightly"), ""))')
+[ -n "$name" ] || { echo "keine nächtliche Sicherung – im Dashboard „Nächtliche Sicherung“ einschalten" >&2; exit 1; }
 curl -fsS -H @/etc/ntp-gui/backup.header -o "/srv/sicherung/ntp-gui/$name" \
      "https://zeitserver.lan/api/v1/backup?name=$name"
 ```
@@ -117,7 +130,10 @@ sys.exit(1 if fehler else 0)
 ```
 
 Zusätzlich lohnt eine eigene Prüfsumme beim Ziel, um später stille Veränderungen auf dem Datenträger zu erkennen:
-`sha256sum ntp-gui-*.tar.gz > SHA256SUMS` und später `sha256sum -c SHA256SUMS`.
+`sha256sum ntp-gui-*.tar.gz > SHA256SUMS` und später `sha256sum -c --ignore-missing SHA256SUMS`.
+`--ignore-missing` (GNU coreutils) überspringt Archive, die die Rotation inzwischen gelöscht hat – ohne den
+Schalter meldet die Prüfung nach der ersten Rotation für jedes gelöschte Archiv „FAILED“. Das Abholskript unten
+streicht die Zeilen gelöschter Archive zusätzlich selbst aus `SHA256SUMS`.
 
 ## systemd-Timer
 
@@ -165,10 +181,14 @@ mv "$DATEI.part" "$DATEI"
 ls -1t "$ZIEL"/ntp-gui-*.tar.gz | tail -n +8 | while read -r alt; do
   find "$alt" -mtime +30 -delete
 done
+# Zeilen gelöschter Archive aus SHA256SUMS streichen (die übrigen Prüfsummen bleiben unverändert)
+( cd "$ZIEL" && while read -r summe datei; do [ ! -e "$datei" ] || printf '%s  %s\n' "$summe" "$datei"; done \
+    < SHA256SUMS > SHA256SUMS.neu && mv SHA256SUMS.neu SHA256SUMS )
 ```
 
-Einschalten: `sudo systemctl daemon-reload && sudo systemctl enable --now ntp-gui-sicherung.timer`. Die
-Kopfzeilen-Datei muss für das Konto `sicherung` lesbar sein (`chown sicherung /etc/ntp-gui/backup.header`).
+Einschalten: `sudo systemctl daemon-reload && sudo systemctl enable --now ntp-gui-sicherung.timer`. Das Konto
+`sicherung` braucht den Ordner `/etc/ntp-gui` samt Kopfzeilen-Datei und den beschreibbaren Zielordner
+`/srv/sicherung/ntp-gui` – beides legt das [Grundrezept](#grundrezept-curl-mit-schlüssel-aus-einer-datei) so an.
 Den Takt nicht enger als einmal je Minute wählen – eine Abholung am Tag reicht fast immer.
 
 ## restic (Sicherung direkt ins Repository)
@@ -194,13 +214,24 @@ restic verschlüsselt das Repository selbst und erkennt Veränderungen mit `rest
 Erst lokal abholen und prüfen, dann mit rclone kopieren – so landet nie ein abgebrochenes Archiv im Ziel:
 
 ```bash
+#!/bin/sh
+set -eu
+ZIEL=nas:sicherung/ntp-gui
 TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
 curl -fsS --max-time 300 -H @/etc/ntp-gui/backup.header -o "$TMP/ntp-gui.tar.gz" https://zeitserver.lan/api/v1/backup
 ntp-gui-sicherung-pruefen "$TMP/ntp-gui.tar.gz"
-rclone copyto "$TMP/ntp-gui.tar.gz" "nas:sicherung/ntp-gui/ntp-gui-$(date +%Y%m%d-%H%M).tar.gz"
-rclone delete --min-age 30d nas:sicherung/ntp-gui
-rm -rf "$TMP"
+rclone copyto "$TMP/ntp-gui.tar.gz" "$ZIEL/ntp-gui-$(date +%Y%m%d-%H%M).tar.gz"
+# Rotation: Archive älter als 30 Tage löschen, die neuesten 7 aber immer behalten
+rclone lsf --files-only --include 'ntp-gui-*.tar.gz' "$ZIEL" | sort -r | head -n 7 > "$TMP/behalten"
+rclone lsf --files-only --include 'ntp-gui-*.tar.gz' --min-age 30d "$ZIEL" > "$TMP/alt"
+grep -vxF -f "$TMP/behalten" "$TMP/alt" | while read -r alt; do
+  rclone deletefile "$ZIEL/$alt"
+done
 ```
+
+`set -eu` bricht beim ersten Fehler ab – dann wird auch nichts rotiert. Die Dateinamen enthalten Datum und
+Uhrzeit, darum ergibt `sort -r` die neuesten zuerst.
 
 `nas:` ist ein eigenes rclone-Ziel (SFTP, WebDAV, SMB oder ein eigener S3-kompatibler Speicher). Mit
 `rclone check` oder `rclone hashsum sha256` lässt sich das Ziel später abgleichen. Für einen fremden
@@ -223,7 +254,7 @@ Hyper Backup kann keine Datei über HTTP abholen. Der übliche Weg auf einer Syn
 
 ntp-gui hält im eigenen Datenverzeichnis nur wenige Sicherungen vor (nächtlich 7, siehe `keep_nightly` in
 `/api/v1/backup/list`). Die Aufbewahrung über Wochen und Monate gehört zum Ziel: `find -mtime` im Skript,
-`restic forget --keep-…`, `rclone delete --min-age` oder die Versionierung in Hyper Backup. Behalte immer
+`restic forget --keep-…`, `rclone lsf --min-age` mit `rclone deletefile` oder die Versionierung in Hyper Backup. Behalte immer
 mindestens einige der neuesten Archive, auch wenn sie älter sind als die Frist – sonst löscht eine längere
 Störung beim Abholen irgendwann alles.
 
@@ -233,5 +264,5 @@ Störung beim Abholen irgendwann alles.
 |---|---|
 | `401` | Schlüssel fehlt, ist falsch oder widerrufen. |
 | `403` mit `FORBIDDEN_SCOPE` | Der Schlüssel hat ein anderes Recht – oder es wurde ein anderer Pfad als die beiden Sicherungs-Endpunkte abgefragt. |
-| `429` mit `Retry-After` | Mit diesem Schlüssel wurde gerade erst abgeholt (höchstens einmal je Minute) – oder eine andere Sicherung wird gerade erstellt. Später erneut versuchen. |
+| `429` mit `Retry-After` | Mit diesem Schlüssel wurde gerade erst abgeholt (höchstens einmal je Minute, `Retry-After` nennt die Restzeit) – oder eine andere Sicherung wird gerade erstellt oder heruntergeladen (`Retry-After: 15`). Nach der genannten Zeit erneut versuchen. |
 | `404` | Die gespeicherte Sicherung mit diesem `name` gibt es nicht (mehr) – die Liste neu abfragen. |

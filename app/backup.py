@@ -1225,8 +1225,9 @@ class PickupGate:
 
 
 def pickup_event(key_id: str, stored: bool) -> None:
-    """Ereignis „Sicherung per API-Schlüssel abgeholt“ (Stufe info). Nur die öffentliche Kennung des Schlüssels
-    (ntpg_<kennung>…), nie das Geheimnis und nicht der frei gewählte Name – der kann einen Ort nennen und hat im
+    """Ereignis „Sicherung per API-Schlüssel abgeholt (Kennung …)“ (Stufe info). Nur die öffentliche Kennung des
+    Schlüssels – ohne Präfix „ntpg_“ wie in apikeys._event, sonst hält der Datenschutzfilter (egress) sie für einen
+    Schlüssel und entfernt sie im Diagnosepaket –, nie das Geheimnis und nicht der frei gewählte Name – der kann einen Ort nennen und hat im
     Ereignisprotokoll (und damit im Diagnosepaket) nichts verloren. Geht nicht an die Benachrichtigungskanäle und
     beendet kein offenes Problem der nächtlichen Sicherung. Wirft nie."""
     ident = str(key_id or "")
@@ -1234,7 +1235,7 @@ def pickup_event(key_id: str, stored: bool) -> None:
         ident = "?"
     what = "Gespeicherte Sicherung" if stored else "Sicherung"
     try:
-        events.emit("backup", "info", f"{what} per API-Schlüssel abgeholt: ntpg_{ident}…",
+        events.emit("backup", "info", f"{what} per API-Schlüssel abgeholt (Kennung {ident})",
                     {"subject": "pickup", "key": ident, "stored": bool(stored), "notify": False, "resolves": False},
                     source="api")
     except Exception:
