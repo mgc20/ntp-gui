@@ -112,9 +112,18 @@ async function main() {
       for (const want of ["folgt ntp-gui", "nicht erreichbar", "d1", "d2", "d3"]) {
         if (!text.includes(want)) found.push(`${width}: „${want}“ fehlt`);
       }
-      await page.click("#eigene-geraete .device-snippet summary");
+      await page.click("#eigene-geraete .device-snippet summary");   // bleibt danach offen (ui.deviceSnippetOpen)
       const snippet = await page.textContent("#eigene-geraete .device-snippet pre");
       if (!snippet.includes("bindcmdaddress 127.0.0.1") || !snippet.includes("cmdallow 192.168.1.10")) found.push(`${width}: Snippet ${snippet}`);
+      // Der Block „chrony.conf“ enthält nur Kommentare und Direktiven; Neustart und Test stehen getrennt darunter.
+      const bad = snippet.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#") && !/^(bindcmdaddress|cmdallow) /.test(l.trim()));
+      if (bad.length) found.push(`${width}: chrony.conf-Block mit fremden Zeilen: ${bad.join(" | ")}`);
+      const shell = await page.textContent("#eigene-geraete .device-snippet-shell pre").catch(() => "");
+      if (!shell.includes("systemctl restart chrony")) found.push(`${width}: Shell-Block fehlt`);
+      // Snippet bleibt nach einer Aktualisierung der Seite offen.
+      await page.waitForTimeout(7000);
+      const stillOpen = await page.$eval("#eigene-geraete .device-snippet", (d) => d.open);
+      if (!stillOpen) found.push(`${width}: Snippet nach einer Aktualisierung wieder zu`);
       const over = await overflow(page);
       if (over > 1) found.push(`${width}: waagerechte Überbreite ${over} px`);
       await page.locator("#eigene-geraete").scrollIntoViewIfNeeded();
@@ -140,6 +149,19 @@ async function main() {
     for (const name of NAMES) if (metrics.includes(name)) found.push(`/metrics nennt ${name}`);
     if (own.some((l) => l.includes("127.0.0"))) found.push("/metrics nennt eine Adresse");
     lines.push(`/metrics: ${own.slice(0, 3).join(" | ")}`);
+
+    // Ausschalten: keine alten Werte mehr – /metrics ohne Zeilen, keine grüne Ampel.
+    await api("/api/owndevices/config", { enabled: false });
+    const offMetrics = (await (await fetch(`${BASE}/metrics`)).text()).split("\n").filter((l) => l.startsWith("ntpgui_own_device"));
+    if (offMetrics.length) found.push(`/metrics nach dem Ausschalten: ${offMetrics.join(" | ")}`);
+    await page.reload({ waitUntil: "load" });
+    await page.waitForSelector("#eigene-geraete .device-tile", { timeout: 20000 });
+    await page.waitForTimeout(800);
+    const offTones = await page.$$eval("#eigene-geraete .device-tile", (els) => els.map((e) => e.dataset.tone));
+    if (offTones.some((tone) => tone !== "muted")) found.push(`Ampeln nach dem Ausschalten: ${offTones.join(",")}`);
+    const offText = await page.textContent("#eigene-geraete");
+    if (!offText.includes("Prüfung aus") || offText.includes("folgt ntp-gui")) found.push("Kacheln nach dem Ausschalten nicht „Prüfung aus“");
+    if (SHOTS) await page.locator("#eigene-geraete").screenshot({ path: `${SHOTS}/geraete_aus_1440_karte.png` });
     if (errors.length) found.push(`Konsole: ${errors.join(" | ")}`);
     await ctx.close();
   } finally {

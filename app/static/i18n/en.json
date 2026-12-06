@@ -844,7 +844,7 @@
       "enable_idle": "On – checks start as soon as a device is added.",
       "server_ip": "Address of this instance",
       "server_ip_save": "Apply",
-      "server_ip_note": "How the devices see ntp-gui (e.g. the host's LAN address). Used to tell whether a device follows ntp-gui and in the chrony snippet (cmdallow).",
+      "server_ip_note": "How the devices see ntp-gui (e.g. the host's LAN address, private or VPN). Used to tell whether a device follows ntp-gui and in the chrony snippet (cmdallow). Without it ntp-gui never reports “does not follow” – in the Docker bridge network the container does not know its LAN address.",
       "range_label": "History range",
       "range_24h": "24 h",
       "range_7d": "7 days",
@@ -859,14 +859,18 @@
       "spark_foot": "History {range}, band: tolerance {tol}. Gaps: no valid answer.",
       "spark_empty": "The history appears after the second check.",
       "snippet_title": "Snippet for the device's chrony.conf",
-      "snippet_note": "Opens the device's monitoring port UDP 323 only on its LAN address and allows queries only from this instance. From the network chronyd answers read-only queries only – nothing can be changed that way.",
+      "snippet_note": "Goes into the device's chrony.conf: the monitoring port UDP 323 then listens over IPv4 on the LAN address instead of 127.0.0.1 (only one bindcmdaddress per address family) and answers only this instance. chronyc as root keeps using the local Unix socket; local monitoring via 127.0.0.1:323 (e.g. an exporter) then only works via ::1 or has to query the LAN address. From the network chronyd answers read-only queries only – nothing can be changed that way.",
+      "snippet_shell_title": "Then in a shell",
+      "snippet_shell_note": "Do not paste into chrony.conf – these commands belong in a terminal.",
       "foot": "Only addresses in your own network are checked (OUTBOUND_TARGETS={targets}). Alerts after {confirm} checks in a row, then exactly one “resolved”.",
       "state": {
         "ok": "fine",
         "over": "offset",
         "error": "unreachable",
         "unsynced": "no valid time",
-        "pending": "not checked yet"
+        "pending": "not checked yet",
+        "off": "checks off",
+        "stale": "stale – no current check"
       },
       "row": {
         "kind": "Type",

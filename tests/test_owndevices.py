@@ -162,16 +162,42 @@ class ValidateTest(unittest.TestCase):
                     {"name": "a", "address": "192.168.1.2", "interval_s": 10},
                     {"name": "a", "address": "192.168.1.2", "kind": "chrony", "interval_s": 120},
                     {"name": "a", "address": "192.168.1.2", "tolerance_ms": "nan"},
-                    {"name": "a", "address": "192.168.1.2", "tolerance_ms": True}, []):
+                    {"name": "a", "address": "192.168.1.2", "tolerance_ms": True},
+                    {"name": "a", "address": "192.168.1.2", "expect_follow": "false"},
+                    {"name": "a", "address": "192.168.1.2", "expect_follow": "nein"},
+                    {"name": "a", "address": "192.168.1.2", "expect_follow": None},
+                    {"name": "a", "address": "192.168.1.2", "expect_follow": 0}, []):
             with self.subTest(bad=bad), self.assertRaises(owndevices.DeviceError):
                 owndevices.validate(bad, env={})
 
-    def test_server_ip(self):
-        self.assertEqual(owndevices.clean_server_ip(""), "")
-        self.assertEqual(owndevices.clean_server_ip(" 192.168.1.10 "), "192.168.1.10")
-        for bad in ("zeit.fritz.box", "192.168.1.300", "1.2.3.4/24"):
+    def test_expect_follow_strict(self):
+        self.assertFalse(owndevices.validate({"name": "a", "address": "192.168.1.2", "expect_follow": False},
+                                             env={})["expect_follow"])
+        kept = owndevices.validate({"name": "b"}, existing={"name": "a", "address": "192.168.1.2",
+                                                            "expect_follow": False}, env={})
+        self.assertFalse(kept["expect_follow"])
+
+    def test_trailing_dot_does_not_bypass_target_check(self):
+        for bad in ("169.254.169.254.", "8.8.8.8.", "127.0.0.1.", "localhost.", "0x7f.1.", "."):
             with self.subTest(bad=bad), self.assertRaises(owndevices.DeviceError):
-                owndevices.clean_server_ip(bad)
+                owndevices.clean_address(bad, {})
+        self.assertEqual(owndevices.clean_address("192.168.1.20.", {}), "192.168.1.20")
+        with self.assertRaises(owndevices.DeviceError):
+            owndevices.clean_address("nas.fritz.box..", {})
+
+    def test_server_ip(self):
+        self.assertEqual(owndevices.clean_server_ip("", {}), "")
+        self.assertEqual(owndevices.clean_server_ip(" 192.168.1.10 ", {}), "192.168.1.10")
+        self.assertEqual(owndevices.clean_server_ip("100.100.1.2", {}), "100.100.1.2")   # VPN
+        self.assertEqual(owndevices.clean_server_ip("fd00::10", {}), "fd00::10")
+        for bad in ("zeit.fritz.box", "192.168.1.300", "1.2.3.4/24", "169.254.169.254", "fe80::1", "8.8.8.8",
+                    "2a00:1450::1", "224.0.0.1", "0.0.0.0", "::", "255.255.255.255", "127.0.0.1"):
+            with self.subTest(bad=bad), self.assertRaises(owndevices.DeviceError):
+                owndevices.clean_server_ip(bad, {})
+        self.assertEqual(owndevices.clean_server_ip("127.0.0.1", LOOPBACK), "127.0.0.1")
+        self.assertEqual(owndevices.clean_server_ip("8.8.8.8", {"OUTBOUND_TARGETS": "public"}), "8.8.8.8")
+        with self.assertRaises(owndevices.DeviceError):
+            owndevices.clean_server_ip("169.254.169.254", {"OUTBOUND_TARGETS": "public"})
 
 
 class TargetTest(unittest.TestCase):
@@ -252,9 +278,9 @@ class NtpCheckTest(unittest.TestCase):
     def tearDown(self):
         self.env.stop()
 
-    def poller(self, own=frozenset({OWN_IP})):
+    def poller(self, own=frozenset({OWN_IP}), pinned=True):
         return owndevices.Poller(load=lambda: [], own=lambda: own, emit=lambda *a: self.events.append(a),
-                                 save=lambda *a: self.samples.append(a))
+                                 save=lambda *a: self.samples.append(a), pinned=lambda: pinned)
 
     def test_values_appear(self):
         with FakeNtp(offset=0.005, refid=socket.inet_aton(OWN_IP)) as ntp, \
@@ -312,6 +338,18 @@ class NtpCheckTest(unittest.TestCase):
         self.assertEqual(len([t for t in titles if t[1].endswith("folgt nicht ntp-gui")]), 1, titles)
         self.assertEqual(len([t for t in titles if "wieder innerhalb" in t[1]]), 1, titles)
         self.assertEqual(len([t for t in titles if "folgt wieder ntp-gui" in t[1]]), 1, titles)
+
+    def test_without_server_ip_no_foreign_alarm(self):
+        """Nur Interface-Adressen bekannt (Bridge-Netz): „folgt nicht“ ist unbekannt, keine Warnung; „folgt“ bleibt."""
+        poll = self.poller(own=frozenset({"172.18.0.5"}), pinned=False)
+        with FakeNtp(refid=socket.inet_aton(OWN_IP)) as ntp, \
+                mock.patch.dict(os.environ, {owndevices.NTP_PORT_ENV: str(ntp.port)}):
+            for _ in range(3):
+                res = poll.check(device())
+            self.assertIsNone(res["follows"])
+            ntp.refid = socket.inet_aton("172.18.0.5")
+            self.assertTrue(poll.check(device())["follows"])
+        self.assertEqual(self.events, [])
 
     def test_no_follow_alarm_when_not_expected(self):
         poll = self.poller()
@@ -389,6 +427,16 @@ class ChronyCheckTest(unittest.TestCase):
         text = owndevices.snippet("192.168.1.20", OWN_IP)
         self.assertIn("bindcmdaddress 192.168.1.20", text)
         self.assertIn(f"cmdallow {OWN_IP}", text)
+        # Der Block kommt so in chrony.conf: jede Zeile ist Kommentar, leer oder eine chrony-Direktive
+        for snip in (text, owndevices.snippet("pi.fritz.box", ""), owndevices.snippet("fd00::20", "fd00::10")):
+            for line in snip.splitlines():
+                if line.strip() and not line.lstrip().startswith("#"):
+                    self.assertIn(line.split()[0], ("bindcmdaddress", "cmdallow"), line)
+            self.assertNotIn("sudo", snip)
+            self.assertNotIn("systemctl", snip)
+        shell = owndevices.snippet_shell("192.168.1.20", OWN_IP)
+        self.assertIn("systemctl restart chrony", shell)
+        self.assertIn("chronyc -h 192.168.1.20 tracking", shell)
         self.assertIn("cmdallow <IP-dieser-Instanz>", owndevices.snippet("pi.fritz.box", ""))
         self.assertIn("bindcmdaddress <IP-des-Geräts>", owndevices.snippet("pi.fritz.box", ""))
 
@@ -489,11 +537,101 @@ class StoreAndThreadTest(DataDirMixin, unittest.TestCase):
         owndevices.delete_device(entry["id"])
         self.assertEqual(store.query("SELECT count(*) FROM own_device_samples")[0][0], 0)
 
+    def test_history_ignores_future_and_condenses_in_sql(self):
+        with mock.patch.object(owndevices, "ensure_running", return_value=False):
+            entry = owndevices.save_device({"name": "NAS", "address": "192.168.1.20"})
+        now = 1_800_000_000.0
+        owndevices._store_sample(entry["id"], now - 60, 0.001, True)
+        owndevices._store_sample(entry["id"], now + 86400 * 365, 0.001, True)   # Uhrsprung beim Start
+        hist = owndevices.history_of(entry["id"], 86400, now=now)
+        self.assertEqual(hist, [[round(now - 60), 0.001]])
+        owndevices.prune(now)
+        self.assertEqual(store.query("SELECT count(*) FROM own_device_samples")[0][0], 1)
+        # Viele Proben: höchstens HISTORY_POINTS Punkte, Ausreißer (mit Vorzeichen) bleibt sichtbar, Lücke = None
+        rows = []
+        for n in range(3000):
+            t = now - 86400 + 1 + n * 28.0
+            ok = not 1000 <= n < 1100
+            rows.append((entry["id"], t, 0.0005 if ok else None, 1 if ok else 0))
+        rows[2000] = (entry["id"], rows[2000][1], -0.25, 1)
+        with store.transaction() as conn:
+            conn.executemany("INSERT INTO own_device_samples(id, t, offset, ok) VALUES (?, ?, ?, ?)", rows)
+        hist = owndevices.history_of(entry["id"], 86400, now=now)
+        self.assertLessEqual(len(hist), owndevices.HISTORY_POINTS)
+        self.assertGreater(len(hist), owndevices.HISTORY_POINTS // 2)
+        self.assertIn(-0.25, [p[1] for p in hist])
+        self.assertIn(None, [p[1] for p in hist])
+        self.assertEqual([p[0] for p in hist], sorted(p[0] for p in hist))
+        self.assertTrue(all(p[0] <= now + owndevices.FUTURE_SLACK for p in hist))
+
+    def test_condensed_history_cached_until_delete(self):
+        with mock.patch.object(owndevices, "ensure_running", return_value=False):
+            entry = owndevices.save_device({"name": "NAS", "address": "192.168.1.20"})
+        now = time.time()
+        rows = [(entry["id"], now - 3000 * 20 + n * 20, 0.001, 1) for n in range(3000)]
+        with store.transaction() as conn:
+            conn.executemany("INSERT INTO own_device_samples(id, t, offset, ok) VALUES (?, ?, ?, ?)", rows)
+        first = owndevices.history_of(entry["id"], 86400)
+        self.assertLessEqual(len(first), owndevices.HISTORY_POINTS)
+        with mock.patch.object(owndevices.store, "query", side_effect=AssertionError("nicht erneut lesen")):
+            self.assertEqual(owndevices.history_of(entry["id"], 86400), first)
+        owndevices.delete_device(entry["id"])
+        self.assertEqual(owndevices.history_of(entry["id"], 86400), [])
+
+    def test_range_parameter(self):
+        for raw in ("inf", "-inf", "1e400", "nan", "604800.0", None, "abc", True, 3.5):
+            with self.subTest(raw=raw):
+                self.assertEqual(owndevices.api_payload(raw)["range"], 86400)
+        self.assertEqual(owndevices.api_payload("604800")["range"], 604800)
+        self.assertEqual(owndevices.api_payload(604800)["range"], 604800)
+
+    def test_switched_off_shows_nothing_old(self):
+        """Ausschalten verwirft die Ergebnisse: keine Metrik-Zeilen, Kachel „aus“ ohne Messwerte."""
+        with FakeNtp(offset=0.003, refid=socket.inet_aton(OWN_IP)) as ntp, \
+                mock.patch.dict(os.environ, {**LOOPBACK, owndevices.NTP_PORT_ENV: str(ntp.port)}), \
+                mock.patch.object(owndevices, "ensure_running", return_value=False):
+            owndevices.save_config({"server_ip": OWN_IP, "enabled": True})
+            entry = owndevices.save_device({"name": "NAS", "address": "127.0.0.1"})
+            owndevices.poller().check(owndevices._get(entry["id"]))
+        self.assertEqual(owndevices.api_payload()["devices"][0]["status"]["state"], "ok")
+        self.assertTrue(opsmetrics.own_device_rows(owndevices.metrics_info()))
+        with mock.patch.object(owndevices, "ensure_running", return_value=False):
+            owndevices.save_config({"enabled": False})
+        self.assertEqual(owndevices.metrics_info(), [])
+        st = owndevices.api_payload()["devices"][0]["status"]
+        self.assertEqual(st["state"], "off")
+        self.assertIsNone(st["offset_s"])
+        self.assertIsNone(st["follows"])
+        # wieder an: erst „pending“, nicht das alte Ergebnis
+        with mock.patch.object(owndevices, "ensure_running", return_value=False):
+            owndevices.save_config({"enabled": True})
+        self.assertEqual(owndevices.api_payload()["devices"][0]["status"]["state"], "pending")
+        self.assertEqual(opsmetrics.own_device_rows(owndevices.metrics_info()), [])
+
+    def test_stale_results_and_new_server_ip(self):
+        wall = [1_800_000_000.0]
+        dev = device(address="192.168.1.20")
+        poll = owndevices.Poller(load=lambda: [dev], wall=lambda: wall[0], resolver=lambda _h: [
+            owndevices.netguard.parse("192.168.1.20")], ntp=lambda _ip: {
+                "offset_s": 0.001, "stratum": 2, "refid_raw": "C0A8010A", "rtt_s": 0.001, "leap": 0},
+            own=lambda: frozenset({OWN_IP}), emit=lambda *a: None, save=lambda *a: None, pinned=lambda: True)
+        poll.check(dev)
+        self.assertEqual(poll.status_of(dev["id"], 64)["state"], "ok")
+        self.assertTrue(poll.status_of(dev["id"], 64)["follows"])
+        poll.refollow()
+        self.assertIsNone(poll.status_of(dev["id"], 64)["follows"])
+        wall[0] += owndevices.STALE_MIN + 1
+        st = poll.status_of(dev["id"], 64)
+        self.assertEqual(st["state"], "stale")
+        self.assertIsNone(st["offset_s"])
+        self.assertEqual(opsmetrics.own_device_rows([{"alias": "d1", **st}]), [])
+        self.assertEqual(poll.status_of(dev["id"], 86400)["state"], "ok")   # langes Intervall: noch aktuell
+
     def test_metrics_and_diagnostics_without_names_or_addresses(self):
         with FakeNtp(offset=0.003, refid=socket.inet_aton(OWN_IP)) as ntp, \
                 mock.patch.dict(os.environ, {**LOOPBACK, owndevices.NTP_PORT_ENV: str(ntp.port)}), \
                 mock.patch.object(owndevices, "ensure_running", return_value=False):
-            owndevices.save_config({"server_ip": OWN_IP})
+            owndevices.save_config({"server_ip": OWN_IP, "enabled": True})
             entry = owndevices.save_device({"name": "Keller-NAS Sonnenweg", "address": "127.0.0.1"})
             owndevices.save_device({"name": "Wohnzimmer-Pi", "address": "pi-wohnzimmer.heimnetz.lan",
                                     "kind": "chrony"})

@@ -31,6 +31,8 @@ function stateText(dev) {
   const st = dev.status || {};
   if (st.state === "error") return t("pages.owndevices.state.error");
   if (st.state === "unsynced") return t("pages.owndevices.state.unsynced");
+  if (st.state === "off") return t("pages.owndevices.state.off");
+  if (st.state === "stale") return t("pages.owndevices.state.stale");
   if (st.state !== "ok") return t("pages.owndevices.state.pending");
   if (overTolerance(st.offset_s, dev.tolerance_ms)) return t("pages.owndevices.state.over");
   return t("pages.owndevices.state.ok");
@@ -69,12 +71,24 @@ function switchControl(checked, label, onChange, disabled) {
   return el("label", { class: "switch" }, input, el("span", { class: "switch-track", "aria-hidden": "true" }), text);
 }
 
-function snippetBlock(code) {
+/** Snippet für chrony-Geräte: oben nur Zeilen für chrony.conf (kopierbar), darunter getrennt die Shell-Befehle.
+ * Der Offen-Zustand steht je Gerät in ui.deviceSnippetOpen – die regelmäßige Aktualisierung klappt ihn nicht zu. */
+function snippetBlock(ctx, dev) {
+  const ui = ctx.uiState;
+  if (!ui.deviceSnippetOpen || typeof ui.deviceSnippetOpen !== "object") ui.deviceSnippetOpen = {};
+  const code = dev.snippet;
+  const shell = typeof dev.snippet_shell === "string" && dev.snippet_shell ? dev.snippet_shell : null;
   const pre = el("pre", { class: "code", text: code });
-  return el("details", { class: "explain-more device-snippet" },
+  const shellPre = shell ? el("pre", { class: "code", text: shell }) : null;
+  const details = el("details", { class: "explain-more device-snippet", open: ui.deviceSnippetOpen[dev.id] ? true : null },
     el("summary", { text: t("pages.owndevices.snippet_title") }),
     el("p", { class: "field-help", text: t("pages.owndevices.snippet_note") }),
-    el("div", { class: "snippet" }, el("div", { class: "snippet-head" }, el("strong", { text: "chrony.conf" }), copyButton(code, pre)), pre));
+    el("div", { class: "snippet" }, el("div", { class: "snippet-head" }, el("strong", { text: "chrony.conf" }), copyButton(code, pre)), pre),
+    shell ? el("div", { class: "snippet device-snippet-shell" },
+      el("div", { class: "snippet-head" }, el("strong", { text: t("pages.owndevices.snippet_shell_title") }), copyButton(shell, shellPre)),
+      el("p", { class: "field-help", text: t("pages.owndevices.snippet_shell_note") }), shellPre) : null);
+  details.addEventListener("toggle", () => { ui.deviceSnippetOpen[dev.id] = details.open; });
+  return details;
 }
 
 function offsetBlock(dev, range) {
@@ -135,7 +149,7 @@ function deviceTile(ctx, dev, disabled, range) {
     el("span", { class: "mono muted device-address", text: dev.address }),
     offsetBlock(dev, range),
     kv(rows),
-    dev.kind === "chrony" && dev.snippet ? snippetBlock(dev.snippet) : null,
+    dev.kind === "chrony" && dev.snippet ? snippetBlock(ctx, dev) : null,
     el("div", { class: "button-row" },
       el("button", { type: "button", class: "button", text: t("pages.owndevices.edit"), disabled,
         onclick: () => { ui.deviceDraft = draftFrom(dev); ui.deviceErrors = null; ctx.rerender();

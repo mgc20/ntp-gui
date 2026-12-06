@@ -746,13 +746,17 @@ mit dem, was sie ohnehin können:
   64 s). Ergebnis: Abweichung zu ntp-gui, Stratum, Referenz-ID, Erreichbarkeit.
 - **Linux mit chrony**: `chronyc tracking` und `chronyc sources` an das Gerät (nur lesend, höchstens alle 5 min).
   Auf dem Gerät gehören dafür zwei Zeilen in die `chrony.conf` – die Kachel zeigt sie fertig zum Kopieren:
-  `bindcmdaddress <IP des Geräts>` und `cmdallow <IP dieser Instanz>`. Damit öffnet das Gerät den Monitoring-Port
-  UDP 323 nur für diese eine Adresse; aus dem Netz beantwortet chronyd ohnehin nur Abfragen, nie Änderungen.
+  `bindcmdaddress <IP des Geräts>` und `cmdallow <IP dieser Instanz>`; den Neustart von chronyd zeigt sie getrennt
+  als Shell-Befehl. Damit beantwortet der Monitoring-Port UDP 323 nur diese eine Adresse; aus dem Netz beantwortet
+  chronyd ohnehin nur Abfragen, nie Änderungen. Achtung: `bindcmdaddress` ersetzt die IPv4-Bindung an `127.0.0.1` –
+  ein lokales Monitoring über `127.0.0.1:323` (z. B. ein Exporter) muss danach `::1` oder die LAN-Adresse fragen.
 
 Je Gerät: Ampel, Abweichung mit Toleranzband (Standard 10 ms), Verlauf über 24 Stunden oder 7 Tage und der Hinweis
 **„folgt nicht ntp-gui“**, wenn die Referenz-ID bzw. die ausgewählte Quelle weder auf diese Instanz noch auf eine
-eigene Instanz im Verbund zeigt. Läuft ntp-gui im Docker-Bridge-Netz, trag die LAN-Adresse des Hosts als
-„Adresse dieser Instanz“ ein. Ereignisse (Art „Eigene Geräte“) gibt es nach zwei Prüfungen in Folge: nicht
+eigene Instanz im Verbund zeigt. Trag dafür die LAN-Adresse des Hosts als „Adresse dieser Instanz“ ein – ohne sie
+meldet ntp-gui nie „folgt nicht“, weil der Container im Docker-Bridge-Netz seine LAN-Adresse nicht kennt.
+Ausgeschaltet zeigen Kacheln und `/metrics` keine alten Werte; ein Ergebnis älter als drei Intervalle gilt als
+veraltet. Ereignisse (Art „Eigene Geräte“) gibt es nach zwei Prüfungen in Folge: nicht
 erreichbar, Abweichung über der Toleranz, folgt nicht ntp-gui – jeweils mit genau einem „behoben“.
 
 Grenzen: Standard **aus**; ohne Schalter und ohne Eintrag läuft kein Thread und geht kein Paket hinaus. Geprüft

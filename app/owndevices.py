@@ -74,6 +74,10 @@ HISTORY_RETENTION = 7 * 86400
 HISTORY_POINTS = 240
 RANGES = (86400, 7 * 86400)
 PRUNE_EVERY = 3600.0
+FUTURE_SLACK = 300.0      # Messpunkte höchstens so weit „in der Zukunft“ (Uhrsprung) – später: verworfen
+STALE_ROUNDS = 3          # Ergebnis älter als so viele Intervalle (mindestens STALE_MIN s): veraltet, kein „ok“
+STALE_MIN = 900.0
+HISTORY_CACHE_TTL = 120.0  # verdichteter Verlauf (viele Proben) so lange wiederverwenden – die Seite fragt alle 15 s
 OWN_TTL = 60.0
 NTP_PORT_ENV = "NTPGUI_DEVICE_NTP_PORT"   # nur Tests und Rundgänge (Fake-NTP-Server); im Betrieb 123
 LABEL = {"ntp": "NTP-Server", "chrony": "Linux mit chrony"}
@@ -164,13 +168,21 @@ def server_ip() -> str:
         return ""
 
 
-def clean_server_ip(value: Any) -> str:
+def clean_server_ip(value: Any, env: dict | None = None) -> str:
+    """Adresse dieser Instanz im eigenen Netz: privat oder VPN (Loopback nur mit OUTBOUND_TARGETS=loopback,
+    öffentlich nur mit OUTBOUND_TARGETS=public) – nie link-local, Metadaten-Dienst, Multicast oder reserviert."""
     text = str(value if value is not None else "").strip()
     if not text:
         return ""
     ip = netguard.parse(text)
     if ip is None or len(text) > 45:
         raise DeviceError("Adresse dieser Instanz: eine IPv4- oder IPv6-Adresse (ohne Namen), z. B. 192.168.1.10")
+    why = netguard.reason(ip, "notify", env)
+    if why is not None:
+        raise DeviceError(f"Adresse dieser Instanz: nicht verwendbar ({why})", code="NETGUARD_BLOCKED")
+    if not netguard.local_address(ip) and netguard.mode(env) != "public":
+        raise DeviceError("Adresse dieser Instanz: öffentliche Adresse – hier gehört die Adresse im eigenen Netz "
+                          "hin (privat oder VPN), z. B. 192.168.1.10", code="NETGUARD_BLOCKED")
     return str(ip)
 
 
@@ -194,6 +206,8 @@ def save_config(data: Any) -> dict:
                                                               else "ausgeschaltet"), {})
         if changes["enabled"] == "0":
             poller().close_all("Prüfung ausgeschaltet")
+    if "server_ip" in changes:
+        poller().refollow()
     ensure_running()
     return {"enabled": enabled(), "server_ip": server_ip()}
 
@@ -222,8 +236,13 @@ def clean_address(value: Any, env: dict | None = None) -> str:
     if not text or len(text) > 253:
         raise DeviceError("Adresse: IP-Adresse oder Name des Geräts im eigenen Netz, z. B. 192.168.1.20 oder "
                           "nas.fritz.box")
+    if text.endswith(".") and not text.endswith(".."):
+        text = text[:-1]   # Schlusspunkt (voll qualifizierter Name) VOR der Prüfung entfernen
+    if not text:
+        raise DeviceError("Adresse: IP-Adresse oder Name des Geräts im eigenen Netz, z. B. 192.168.1.20 oder "
+                          "nas.fritz.box")
     ip = netguard.literal(text)
-    if ip is None and (text.lower() == "localhost" or text.lower().rstrip(".").endswith(".localhost")):
+    if ip is None and (text.lower() == "localhost" or text.lower().endswith(".localhost")):
         ip = ipaddress.ip_address("127.0.0.1")
     if ip is not None:
         why = target_reason(ip, env)
@@ -232,9 +251,9 @@ def clean_address(value: Any, env: dict | None = None) -> str:
         if netguard.parse(text) is None:
             return str(ip)   # Kurzform wie 10.1 → ausgeschrieben speichern
         return str(netguard.parse(text))
-    if "%" in text or not _HOSTNAME.match(text):
+    if "%" in text or text.endswith(".") or not _HOSTNAME.match(text):
         raise DeviceError("Adresse: IP-Adresse oder Name (Buchstaben, Ziffern, Bindestrich, Punkte), ohne Port")
-    return text.rstrip(".").lower()
+    return text.lower()
 
 
 def _number(value: Any, low: float, high: float, default: float, text: str) -> float:
@@ -276,9 +295,9 @@ def validate(data: Any, existing: dict | None = None, env: dict | None = None) -
                               f"Toleranz: {numfmt.number(TOLERANCE_MIN, 2, group=False)} bis "
                               f"{numfmt.number(TOLERANCE_MAX, 0, group=False)} ms (leer = "
                               f"{numfmt.number(DEFAULT_TOLERANCE_MS, 0, group=False)} ms)"), 3)
-    follow = data.get("expect_follow", base.get("expect_follow", True))
+    follow = data["expect_follow"] if "expect_follow" in data else bool(base.get("expect_follow", True))
     if not isinstance(follow, bool):
-        follow = bool(follow) if isinstance(follow, int) else True
+        raise DeviceError("Soll ntp-gui folgen (expect_follow): true oder false")
     return {"name": name, "address": address, "kind": kind, "interval_s": interval, "tolerance_ms": tolerance,
             "expect_follow": follow}
 
@@ -357,6 +376,7 @@ def save_device(data: Any) -> dict:
             title = "Eigenes Gerät eingetragen"
     _emit("settings", "info", f"{title}: d{slot}", {"device": device_id})   # nur das Pseudonym, nie Name/Adresse
     if retarget:
+        _forget_history(device_id)
         poller().reset(device_id)
     else:
         poller().retune(device_id)
@@ -375,6 +395,7 @@ def delete_device(device_id: Any) -> bool:
         with store.transaction() as conn:
             conn.execute("DELETE FROM own_devices WHERE id=?", (device_id,))
             conn.execute("DELETE FROM own_device_samples WHERE id=?", (device_id,))
+    _forget_history(device_id)
     poller().forget(device_id)
     _emit("settings", "info", f"Eigenes Gerät entfernt: {alias(existing)}", {"device": device_id})
     return True
@@ -393,35 +414,65 @@ def prune(now: float | None = None) -> int:
     now = time.time() if now is None else now
     try:
         _ensure()
-        removed = store.execute("DELETE FROM own_device_samples WHERE t < ?", (now - HISTORY_RETENTION,))
+        removed = store.execute("DELETE FROM own_device_samples WHERE t < ? OR t > ?",
+                                (now - HISTORY_RETENTION, now + FUTURE_SLACK))
         removed += store.execute("DELETE FROM own_device_samples WHERE id NOT IN (SELECT id FROM own_devices)")
         return removed
     except Exception:  # noqa: BLE001
         return 0
 
 
+_HISTORY_CACHE: dict[tuple, tuple[float, list]] = {}
+_HISTORY_LOCK = threading.Lock()
+
+
 def history_of(device_id: str, seconds: float = 86400, now: float | None = None,
                points: int = HISTORY_POINTS) -> list:
-    """Verlauf der Abweichung: [[Unix-Zeit, Sekunden oder None]], höchstens points Punkte – bei mehr je Abschnitt
-    der Wert mit der größten Abweichung (Ausreißer bleiben sichtbar). None = keine gültige Antwort."""
+    """Verlauf der Abweichung: [[Unix-Zeit, Sekunden oder None]], höchstens points Punkte – bei mehr je
+    Zeitabschnitt der Wert mit der größten Abweichung (Ausreißer bleiben sichtbar). None = keine gültige Antwort.
+    Verdichtet wird in SQLite (je Abschnitt eine Zeile) – auch bei 7 Tagen und vielen Geräten liest Python nur
+    höchstens points Zeilen je Gerät. Punkte mit Zeitstempel in der Zukunft (Uhrsprung) bleiben draußen."""
+    cached = now is None
     now = time.time() if now is None else now
+    start, end = now - seconds, now + FUTURE_SLACK
+    key = (store.path(), device_id, seconds, points)
+    if cached:
+        with _HISTORY_LOCK:
+            hit = _HISTORY_CACHE.get(key)
+        if hit is not None and 0 <= time.monotonic() - hit[0] < HISTORY_CACHE_TTL:
+            return [list(p) for p in hit[1]]
     try:
         _ensure()
-        rows = store.query("SELECT t, offset, ok FROM own_device_samples WHERE id=? AND t >= ? ORDER BY t",
-                           (device_id, now - seconds))
+        count = store.query("SELECT count(*) FROM own_device_samples WHERE id=? AND t >= ? AND t <= ?",
+                            (device_id, start, end))[0][0]
+        if count <= points:
+            rows = store.query("SELECT t, offset, ok FROM own_device_samples WHERE id=? AND t >= ? AND t <= ? "
+                               "ORDER BY t", (device_id, start, end))
+            return [[round(t), off if ok and isinstance(off, (int, float)) else None] for t, off, ok in rows]
+        step = max(1.0, (end - start) / points)
+        rows = store.query(
+            "SELECT MAX(t), MIN(CASE WHEN ok THEN offset END), MAX(CASE WHEN ok THEN offset END) "
+            "FROM own_device_samples WHERE id=? AND t >= ? AND t <= ? "
+            "GROUP BY CAST((t - ?) / ? AS INTEGER) ORDER BY 1",
+            (device_id, start, end, start, step))
     except Exception:  # noqa: BLE001
         return []
-    data = [(t, off if ok and isinstance(off, (int, float)) else None) for t, off, ok in rows]
-    if len(data) <= points:
-        return [[round(t), v] for t, v in data]
-    step = len(data) / points
     out = []
-    for n in range(points):
-        chunk = data[int(n * step):int((n + 1) * step)] or data[-1:]
-        values = [p for p in chunk if p[1] is not None]
-        pick = max(values, key=lambda p: abs(p[1])) if values else chunk[-1]
-        out.append([round(chunk[-1][0]), pick[1]])
-    return out
+    for t, low, high in rows:
+        values = [v for v in (low, high) if isinstance(v, (int, float))]
+        out.append([round(t), max(values, key=abs) if values else None])
+    if cached:   # nur der teure, verdichtete Fall – wenige Proben liest jede Abfrage frisch
+        with _HISTORY_LOCK:
+            if len(_HISTORY_CACHE) >= 4 * MAX_DEVICES:
+                _HISTORY_CACHE.clear()
+            _HISTORY_CACHE[key] = (time.monotonic(), out)
+    return [list(p) for p in out]
+
+
+def _forget_history(device_id: str) -> None:
+    with _HISTORY_LOCK:
+        for key in [k for k in _HISTORY_CACHE if k[1] == device_id]:
+            _HISTORY_CACHE.pop(key, None)
 
 
 # ---------------------------------------------------------------------------
@@ -672,8 +723,10 @@ class Poller:
                  wall: Callable[[], float] = time.time, resolver: Callable[[str], list] = _resolve,
                  ntp: Callable[..., dict] = check_ntp, chronyc: Callable[..., dict] = check_chrony,
                  own: Callable[[], frozenset] = own_addresses, emit: Callable[..., None] | None = None,
-                 save: Callable[..., None] = _store_sample) -> None:
+                 save: Callable[..., None] = _store_sample,
+                 pinned: Callable[[], bool] = lambda: bool(server_ip())) -> None:
         self.load, self.clock, self.wall = load, clock, wall
+        self.pinned = pinned
         self.resolver, self.ntp, self.chronyc, self.own = resolver, ntp, chronyc, own
         self.emit = emit if emit is not None else _emit
         self.save = save
@@ -723,17 +776,37 @@ class Poller:
                 table.pop(device_id, None)
 
     def close_all(self, why: str) -> None:
+        """Ausgeschaltet: Meldungen schließen und alle Ergebnisse verwerfen – nichts Altes bleibt als aktuell
+        stehen (Kacheln, /metrics). Eine gerade laufende Prüfung verwirft ihr Ergebnis (Generation)."""
         with self.lock:
             ids = list(self.alarms)
         for device_id in ids:
             self._close_alarms(device_id, why)
         with self.lock:
+            for device_id in set(self.results) | set(self.due) | set(self.generation):
+                self.generation[device_id] = self.generation.get(device_id, 0) + 1
             self.due.clear()
+            self.results.clear()
 
-    def status_of(self, device_id: str) -> dict:
+    def refollow(self) -> None:
+        """Adresse dieser Instanz geändert: „folgt ntp-gui“ bis zur nächsten Prüfung unbekannt."""
+        with self.lock:
+            for res in self.results.values():
+                res["follows"] = None
+            for alarm in self.alarms.values():
+                alarm.update(foreign_streak=0, follow_streak=0)
+
+    def status_of(self, device_id: str, interval: float | None = None) -> dict:
+        """Zustand eines Geräts. Mit interval: ein Ergebnis, das länger als STALE_ROUNDS Intervalle (mindestens
+        STALE_MIN s) zurückliegt, gilt als veraltet (state „stale“, ohne Messwerte)."""
         with self.lock:
             res = dict(self.results.get(device_id) or self._blank())
             alarm = dict(self.alarms.get(device_id) or self._blank_alarm())
+        last = res.get("last_attempt")
+        if interval is not None and isinstance(last, (int, float)) and res["state"] != "pending" \
+                and self.wall() - last > max(STALE_MIN, STALE_ROUNDS * float(interval)):
+            res.update(state="stale", offset_s=None, rtt_s=None, follows=None, sources=None, stratum=None,
+                       refid=None, refid_ip=None, leap=None, unsynced=False, error=None)
         res["alarms"] = {"down": alarm["down"], "off": alarm["off"], "foreign": alarm["foreign"]}
         return res
 
@@ -795,6 +868,11 @@ class Poller:
                 follows = follows_chrony(result.get("tracking") or {}, result.get("sources") or [], own)
             else:
                 follows = follows_ntp(result.get("refid_raw"), result.get("stratum"), own)
+            if follows is False and not self.pinned():
+                # Ohne eingetragene Adresse dieser Instanz kennt ntp-gui nur die eigenen Interfaces – im
+                # Docker-Bridge-Netz die Container-Adresse, die kein Gerät als Quelle sieht. „folgt“ lässt sich
+                # dann bestätigen, „folgt nicht“ nicht (sonst Fehlalarm für jedes richtig eingestellte Gerät).
+                follows = None
         events: list[tuple] = []
         with self.lock:
             if self.generation.get(device["id"], 0) != generation:
@@ -993,37 +1071,57 @@ DEVICE_PLACEHOLDER = "<IP-des-Geräts>"
 SERVER_PLACEHOLDER = "<IP-dieser-Instanz>"
 
 
-def snippet(device_address: str, own_ip: str) -> str:
-    """Zeilen für chrony.conf auf dem Gerät: Abfragen nur von dieser Instanz, nur lesend (chronyd erlaubt aus dem
-    Netz ohnehin keine Änderungen)."""
+def _snippet_parts(device_address: str, own_ip: str) -> tuple[str, str]:
     dev = netguard.parse(device_address)
-    bind = str(dev) if dev is not None else DEVICE_PLACEHOLDER
-    own = own_ip or SERVER_PLACEHOLDER
+    return (str(dev) if dev is not None else DEVICE_PLACEHOLDER), (own_ip or SERVER_PLACEHOLDER)
+
+
+def snippet(device_address: str, own_ip: str) -> str:
+    """Zeilen für chrony.conf auf dem Gerät – NUR Kommentare und chrony-Direktiven (der Block wird so in die Datei
+    kopiert; eine Shell-Zeile darin wäre für chronyd eine ungültige Direktive). Abfragen nur von dieser Instanz,
+    nur lesend (chronyd erlaubt aus dem Netz ohnehin keine Änderungen). bindcmdaddress ersetzt die IPv4-Bindung
+    an 127.0.0.1 (je Adressfamilie gilt eine Direktive)."""
+    bind, own = _snippet_parts(device_address, own_ip)
     return ("# /etc/chrony/chrony.conf (bzw. /etc/chrony.conf) auf dem Gerät\n"
-            "# Monitoring-Port UDP 323 nur auf der LAN-Adresse des Geräts öffnen …\n"
+            "# Monitoring-Port UDP 323 über IPv4 auf der LAN-Adresse des Geräts (statt 127.0.0.1) …\n"
             f"bindcmdaddress {bind}\n"
             "# … und nur diese ntp-gui-Instanz fragen lassen (nur lesende Abfragen)\n"
-            f"cmdallow {own}\n\n"
+            f"cmdallow {own}\n")
+
+
+def snippet_shell(device_address: str, own_ip: str) -> str:
+    """Befehle zum Snippet – getrennt von chrony.conf: Neustart auf dem Gerät, Test von dieser Instanz aus."""
+    bind, _own = _snippet_parts(device_address, own_ip)
+    return ("# auf dem Gerät: chronyd neu starten\n"
             "sudo systemctl restart chrony   # bzw. chronyd\n"
-            f"# Test von dieser Instanz aus: chronyc -h {bind} tracking")
+            "# Test von dieser Instanz aus\n"
+            f"chronyc -h {bind} tracking\n")
 
 
 def public(device: dict, status: dict | None = None, seconds: float = 86400) -> dict:
-    st = status if status is not None else poller().status_of(device["id"])
+    st = status if status is not None else _status(device)
     return {"id": device["id"], "alias": alias(device), "name": device["name"], "address": device["address"],
             "kind": device["kind"], "kind_label": LABEL.get(device["kind"], device["kind"]),
             "interval_s": device["interval_s"], "tolerance_ms": device["tolerance_ms"],
             "expect_follow": bool(device.get("expect_follow", True)), "status": st,
             "history": history_of(device["id"], seconds),
-            "snippet": snippet(device["address"], server_ip()) if device["kind"] == "chrony" else None}
+            "snippet": snippet(device["address"], server_ip()) if device["kind"] == "chrony" else None,
+            "snippet_shell": snippet_shell(device["address"], server_ip()) if device["kind"] == "chrony" else None}
+
+
+def _status(device: dict, on: bool | None = None) -> dict:
+    """Zustand für Kachel und /metrics: ausgeschaltet nie ein Messwert, alte Ergebnisse als veraltet."""
+    if not (enabled() if on is None else on):
+        st = Poller._blank()
+        st["alarms"] = {"down": False, "off": False, "foreign": False}
+        st["state"] = "off"
+        return st
+    return poller().status_of(device["id"], max(min_interval(device["kind"]), int(device.get("interval_s") or 0)))
 
 
 def api_payload(seconds: Any = 86400) -> dict:
-    try:
-        seconds = int(float(seconds))
-    except (TypeError, ValueError):
-        seconds = 86400
-    seconds = seconds if seconds in RANGES else 86400
+    text = str(seconds).strip() if isinstance(seconds, (int, str)) and not isinstance(seconds, bool) else ""
+    seconds = int(text) if text in {str(r) for r in RANGES} else 86400
     try:
         devices = list_raw()
     except Exception:  # noqa: BLE001
@@ -1037,13 +1135,15 @@ def api_payload(seconds: Any = 86400) -> dict:
 
 def metrics_info() -> list[dict]:
     """Für /metrics: je Gerät Pseudonym, Zustand, Abweichung, folgt ja/nein – keine Namen, keine Adressen."""
+    if not enabled():
+        return []   # ausgeschaltet: keine Zeilen – nichts Altes sieht in Prometheus gesund aus
     try:
         devices = list_raw()
     except Exception:  # noqa: BLE001
         return []
     out = []
     for dev in devices:
-        st = poller().status_of(dev["id"])
+        st = _status(dev, True)
         out.append({"alias": alias(dev), "state": st.get("state"), "offset_s": st.get("offset_s"),
                     "follows": st.get("follows")})
     return out
@@ -1056,7 +1156,7 @@ def diagnostics_info() -> dict:
     except Exception:  # noqa: BLE001
         return {"an": False, "anzahl": 0}
     return {"an": enabled(), "anzahl": len(devices), "laeuft": running(),
-            "geraete": [{"pseudonym": alias(d), "art": d["kind"], "zustand": poller().status_of(d["id"]).get("state")}
+            "geraete": [{"pseudonym": alias(d), "art": d["kind"], "zustand": _status(d).get("state")}
                         for d in devices]}
 
 

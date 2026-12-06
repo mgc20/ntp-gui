@@ -346,8 +346,10 @@ export const HELP_CLIENTS = {
       + "2 s, höchstens alle **64 s**. Ergebnis: Abweichung zu ntp-gui, Stratum, Referenz-ID und Erreichbarkeit. "
       + "**Linux mit chrony**: die lesenden Befehle `chronyc tracking` und `chronyc sources` an das Gerät, höchstens "
       + "alle **5 min**. Dafür muss chronyd auf dem Gerät Abfragen von ntp-gui annehmen – das Snippet in der Kachel "
-      + "zeigt die zwei Zeilen (`bindcmdaddress`, `cmdallow`). Aus dem Netz beantwortet chronyd nur Abfragen, "
-      + "Änderungen gehen so nicht.",
+      + "zeigt die zwei Zeilen (`bindcmdaddress`, `cmdallow`) für die chrony.conf und getrennt davon den Neustart als "
+      + "Shell-Befehl. `bindcmdaddress` **ersetzt** die IPv4-Bindung an 127.0.0.1 (je Adressfamilie eine Zeile): "
+      + "chronyc als root geht weiter über den Unix-Socket, ein lokales Monitoring über 127.0.0.1:323 muss danach "
+      + "::1 oder die LAN-Adresse fragen. Aus dem Netz beantwortet chronyd nur Abfragen, Änderungen gehen so nicht.",
   },
   own_devices_net: {
     title: "Nur Geräte im eigenen Netz",
@@ -370,9 +372,9 @@ export const HELP_CLIENTS = {
     text: "ntp-gui vergleicht die **Referenz-ID** der NTP-Antwort (bzw. bei chrony die ausgewählte Quelle) mit den "
       + "eigenen Adressen: den Netzwerkschnittstellen, der eingetragenen **Adresse dieser Instanz** und den "
       + "IP-Adressen der eigenen Instanzen im Verbund. Zeigt sie woanders hin, steht „folgt nicht ntp-gui“ da – mit "
-      + "„Soll ntp-gui folgen“ auch als Ereignis. Läuft ntp-gui im Docker-Bridge-Netz, kennen die Schnittstellen die "
-      + "LAN-Adresse des Hosts nicht: dann die Adresse dieser Instanz eintragen. Die Referenz-ID als Adresse siehst "
-      + "nur du im Dashboard.",
+      + "„Soll ntp-gui folgen“ auch als Ereignis. Im Docker-Bridge-Netz kennen die Schnittstellen die LAN-Adresse des "
+      + "Hosts nicht: Trag die **Adresse dieser Instanz** ein – ohne sie meldet ntp-gui nie „folgt nicht“, nur "
+      + "„folgt“, wenn eine eigene Schnittstelle passt. Die Referenz-ID als Adresse siehst nur du im Dashboard.",
   },
   notify_lan_addresses: {
     title: "LAN-Adressen in Nachrichten",

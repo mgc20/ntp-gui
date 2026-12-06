@@ -11,9 +11,12 @@ Du findest den Bereich auf der Seite **Clients → Eigene Geräte**.
 ## Einschalten
 
 1. **Gerät eintragen:** Name (nur für dich), Adresse (IP oder Name im eigenen Netz) und Art.
-2. **Adresse dieser Instanz** eintragen, wenn ntp-gui im Docker-Bridge-Netz läuft – also die LAN-Adresse des
-   Hosts, unter der die Geräte ntp-gui erreichen. Mit `network_mode: host` erkennt ntp-gui die eigenen Adressen
-   selbst; der Eintrag schadet aber nicht.
+2. **Adresse dieser Instanz** eintragen – die LAN-Adresse des Hosts (privat oder VPN), unter der die Geräte
+   ntp-gui erreichen. Ohne Eintrag kann ntp-gui „folgt ntp-gui“ nur bestätigen, wenn eine eigene
+   Netzwerkschnittstelle passt (`network_mode: host`), meldet aber nie „folgt nicht ntp-gui“: Im
+   Docker-Bridge-Netz kennt der Container nur seine interne Adresse, und jedes richtig eingestellte Gerät sähe
+   sonst falsch aus. Link-local-, Multicast- und Metadaten-Adressen lehnt das Feld ab, öffentliche Adressen nur
+   mit `OUTBOUND_TARGETS=public`, Loopback nur mit `OUTBOUND_TARGETS=loopback`.
 3. Schalter **Regelmäßig prüfen** einschalten.
 
 Standard ist **aus**. Solange der Schalter aus ist oder kein Gerät eingetragen ist, läuft kein Prüf-Thread,
@@ -44,7 +47,7 @@ auf – nur diese beiden lesenden Befehle, je Gerät höchstens alle **5 min**, 
 die geprüfte IP-Adresse, nie einen Namen.
 
 Damit chronyd auf dem Gerät antwortet, braucht seine `chrony.conf` zwei Zeilen (die Kachel zeigt sie mit den
-richtigen Adressen zum Kopieren):
+richtigen Adressen zum Kopieren – der Block „chrony.conf“ enthält nur Kommentare und diese Direktiven):
 
 ```
 # /etc/chrony/chrony.conf (bzw. /etc/chrony.conf) auf dem Gerät
@@ -52,11 +55,22 @@ bindcmdaddress <IP-des-Geräts>
 cmdallow <IP-dieser-Instanz>
 ```
 
-Danach `sudo systemctl restart chrony` (bzw. `chronyd`). Was das bedeutet:
+Danach in einem Terminal auf dem Gerät (nicht in die `chrony.conf` schreiben – chronyd startet mit einer
+unbekannten Zeile nicht):
 
-- Das Gerät öffnet seinen Monitoring-Port **UDP 323** zusätzlich auf seiner LAN-Adresse – Standard ist nur
-  `127.0.0.1`. `cmdallow` erlaubt Abfragen **nur von dieser einen Adresse**; alle anderen bekommen keine
-  Auskunft.
+```
+sudo systemctl restart chrony   # bzw. chronyd
+```
+
+Was das bedeutet:
+
+- `bindcmdaddress` **ersetzt** die IPv4-Bindung des Monitoring-Ports **UDP 323**: Je Adressfamilie (IPv4, IPv6)
+  gilt nur eine `bindcmdaddress`-Zeile. Statt auf `127.0.0.1` lauscht chronyd über IPv4 dann auf der
+  LAN-Adresse; `::1` bleibt, solange keine IPv6-Adresse eingetragen ist. `chronyc` als root nutzt weiter den
+  lokalen Unix-Socket. Ein lokales Monitoring über `127.0.0.1:323` (`chronyc` ohne root, Exporter wie
+  chrony_exporter oder Telegraf) erreicht chronyd danach nicht mehr – stell es auf `::1` oder die LAN-Adresse
+  um (dann auch die Adresse des Geräts selbst per `cmdallow` freigeben).
+- `cmdallow` erlaubt Abfragen **nur von dieser einen Adresse**; alle anderen bekommen keine Auskunft.
 - Aus dem Netz beantwortet chronyd ausschließlich **lesende** Abfragen (Zustand, Quellen, Statistik). Befehle,
   die etwas ändern, nimmt chronyd nur über den lokalen Unix-Socket an – auch mit `cmdallow` kann ntp-gui am
   Gerät nichts verstellen.
@@ -104,7 +118,9 @@ ntpgui_own_device_offset_seconds{device="d1"} 0.00042
 ntpgui_own_device_follows{device="d1"} 1
 ```
 
-Ohne eingetragenes Gerät fehlen die Zeilen.
+Ohne eingetragenes Gerät und bei ausgeschalteter Prüfung fehlen die Zeilen – nach dem Ausschalten bleiben keine
+alten Werte stehen. Liegt das letzte Ergebnis eines Geräts länger als drei Intervalle (mindestens 15 min) zurück,
+gilt es als **veraltet**: Die Kachel zeigt „veraltet“, und `/metrics` lässt die Zeilen des Geräts weg.
 
 ## Grenzen und Schutz
 
