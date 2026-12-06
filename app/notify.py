@@ -1727,6 +1727,8 @@ class _SMTPClient(smtplib.SMTP):
         super().__init__(local_hostname=EMAIL_HELO, timeout=TIMEOUT)
 
     def _get_socket(self, host, port, timeout):
+        # starttls() prüft gegen self._host; Python vor 3.13 setzt ihn nur im Konstruktor (hier leer).
+        self._host = host
         sock = self._deadline.connect((host, port))
         if self._implicit_tls:
             sock = self._context.wrap_socket(sock, server_hostname=host)
