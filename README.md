@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.15.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.16.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -2669,7 +2669,7 @@ Er liest ausschließlich `GET /api/v1/summary`; jeder andere Pfad antwortet mit 
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.15.0", "generated": 1790000000}
+#  "holdover": false, "version": "1.16.0", "generated": 1790000000}
 ```
 
 | Feld | Inhalt |
@@ -2881,6 +2881,31 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 - **Verlauf:** Ein vorhandenes `history.json.gz` (bis 1.2) wird beim ersten Start in
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
+
+### Von 1.15 auf 1.16
+
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Alles Neue – eigene Geräte prüfen, E-Mail-Kanal,
+Tageszusammenfassung, Prüf-Endpunkt, Sicherung abholen – bleibt aus, bis du es einrichtest. Am Verhalten ändert
+sich Folgendes:
+
+- **Sicherung per Schlüssel gedrosselt:** `GET /api/v1/backup` mit einem API-Schlüssel geht je Schlüssel höchstens
+  einmal pro Minute, auch mit Recht „lesen und verwalten“ und auch für gespeicherte Sicherungen (`?name=`); sonst
+  antwortet ntp-gui mit `429` und `Retry-After`. Jede Abholung per Schlüssel steht als Info im Ereignisprotokoll.
+  Skripte, die mehrere Sicherungen nacheinander holen, warten dazwischen `Retry-After` ab. Für die Abholung
+  genügt ab jetzt ein Schlüssel mit Recht **nur Sicherung abholen** (`backup`), siehe
+  [Sicherung abholen lassen](#sicherung-abholen-lassen). Mit der Anmeldung im Dashboard ändert sich nichts.
+- **Neue Ereignisart „Eigene Geräte“ (`device`):** Sie entsteht nur, wenn du unter Clients → Eigene Geräte
+  die Prüfung einschaltest und Geräte einträgst. Benachrichtigungskanäle ohne Auswahl der Ereignisarten bekommen
+  ihre Warnungen dann mit; wer das nicht möchte, schränkt die Arten des Kanals ein. Siehe
+  [Eigene Geräte prüfen](#eigene-geräte-prüfen-ab-116).
+- **Neue Schlüsselrechte `check` und `backup`:** Vorhandene Schlüssel behalten ihr Recht. Für dein Monitoring
+  legst du am besten einen eigenen Schlüssel mit Recht `check` an, siehe
+  [Prüf-Endpunkt fürs Monitoring](#prüf-endpunkt-fürs-monitoring).
+- **E-Mail-Passwort nicht in der Sicherung:** Wie Kanal-Tokens steht das Passwort eines E-Mail-Kanals nie in
+  einer Sicherung. Nach dem Einspielen trägst du es neu ein.
+- **Zurück auf 1.15:** Beim ersten Start von 1.16 legt ntp-gui eine Sicherung
+  `sicherungen/vor-update-1.15.0-<Zeit>/` an. Zurückspielen geht wie unter [Von 1.12 auf 1.13](#von-112-auf-113)
+  beschrieben, nur mit diesem Ordner und dem Image `:1.15.0`.
 
 ### Von 1.14 auf 1.15
 
@@ -3200,7 +3225,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.15.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.16.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository

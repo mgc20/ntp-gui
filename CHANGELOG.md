@@ -6,6 +6,163 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.16.0] – 2026-12-06
+
+Schwerpunkt: Im eigenen Netz. ntp-gui prüft auf Wunsch deine eigenen Geräte, erzeugt fertige Einstellungen für
+deine Clients und liest die Ausgabe von `w32tm`, `timedatectl`, `chronyc` oder `ntpq`, die du einfügst. Dein
+Monitoring fragt einen Prüf-Endpunkt im Stil eines Nagios-Plugins ab, Benachrichtigungen gehen auf Wunsch per
+E-Mail über dein eigenes Mail-Relay, und dein NAS oder Sicherungsprogramm holt die Sicherung mit einem eigenen,
+engen Schlüssel ab – alles ohne Software auf den Geräten und standardmäßig aus. Lies vor dem Update die
+Update-Hinweise „Von 1.15 auf 1.16“ in der [README](README.md#von-115-auf-116).
+
+### Achtung beim Update
+- **Sicherung per Schlüssel höchstens einmal pro Minute:** `GET /api/v1/backup` mit einem API-Schlüssel – auch
+  mit Recht „lesen und verwalten“ – geht je Schlüssel nur noch einmal pro Minute, sonst kommt `429` mit
+  `Retry-After`. Skripte, die mehrere gespeicherte Sicherungen nacheinander abholen, warten dazwischen
+  `Retry-After` ab. Für die Abholung reicht jetzt ein Schlüssel mit dem neuen Recht „nur Sicherung abholen“.
+
+### Hinzugefügt
+- **Eigene Geräte regelmäßig prüfen** (Clients → Eigene Geräte): bis zu 64 Geräte im eigenen Netz ohne Agent
+  prüfen – NTP-Server per NTP-Abfrage (ab 64 s), Linux mit chrony per `chronyc tracking`/`sources` (nur lesend,
+  ab 5 min). Ampel, Abweichung mit Toleranzband (Standard 10 ms), Verlauf über 24 h oder 7 Tage (in der Datenbank
+  verdichtet und kurz zwischengespeichert, damit die 7-Tage-Ansicht auch mit vielen Geräten schnell lädt). Standard
+  aus; ohne Schalter und Eintrag kein Thread und kein Paket. Nur private/VPN-Adressen, Namen nach der Auflösung
+  geprüft, gedrosselt; Eingaben werden streng geprüft.
+  - Für chrony-Geräte gibt es ein fertiges Snippet für die `chrony.conf` des Geräts (`bindcmdaddress`,
+    `cmdallow`) und getrennt davon einen Shell-Block für Neustart und Testabfrage, jeweils mit Kopieren-Knopf.
+    Snippet, Hilfe und Doku erklären, dass `bindcmdaddress` die IPv4-Bindung des Monitoring-Ports an 127.0.0.1
+    ersetzt. Das aufgeklappte Snippet bleibt bei der regelmäßigen Aktualisierung offen.
+  - „Folgt ntp-gui“ wird immer erkannt; „folgt nicht ntp-gui“ meldet ntp-gui nur, wenn die „Adresse dieser
+    Instanz“ eingetragen ist (im Docker-Bridge-Netz kennt der Container seine LAN-Adresse nicht). Diese Adresse
+    nimmt nur Adressen im eigenen Netz an; der Konfigurator „Clients einrichten“ und die Schnipsel der
+    Clients-Seite übernehmen sie, sodass du sie nur einmal einträgst.
+  - Zustand „veraltet“: Liegt das letzte Ergebnis eines Geräts länger als drei Intervalle (mindestens 15 min)
+    zurück – etwa nach dem Ausschalten –, zeigt die Kachel keine Messwerte mehr und /metrics lässt das Gerät weg.
+    Messpunkte mit Zeitstempel in der Zukunft (Uhrsprung) erscheinen nicht im Verlauf und werden aufgeräumt.
+  - Ereignisart „Eigene Geräte“: nicht erreichbar, Abweichung über Toleranz bzw. keine gültige Zeit, folgt nicht
+    ntp-gui – nach zwei Prüfungen in Folge, jeweils mit „behoben“; nur mit Pseudonym `d1` … `d64`.
+  - Metriken `ntpgui_own_device_up`, `ntpgui_own_device_offset_seconds`, `ntpgui_own_device_follows` (Label nur
+    Pseudonym).
+  - API `GET /api/v1/owndevices` (read), `POST /api/v1/owndevices`, `/owndevices/delete`, `/owndevices/config`
+    (admin); Anleitung `docs/integrationen/eigene-geraete.md`.
+- **Clients einrichten – Konfigurator** (Clients → Konfigurator öffnen, `#/clients/einrichten`): Fertige
+  Einstellungen für deine Geräte, zum Kopieren oder Herunterladen und jeweils mit Prüfzeile. Formate: chrony
+  (`/etc/chrony/sources.d/ntp-gui.sources`, `chronyc reload sources`), systemd-timesyncd
+  (`/etc/systemd/timesyncd.conf.d/ntp-gui.conf`), Windows (w32tm-Befehle, `.reg`-Datei, Pfad der
+  Gruppenrichtlinie), cloud-init (`ntp:`-Block), Ansible (chrony-Drop-in mit Handler) und DHCP (dnsmasq Option 42
+  bzw. DHCPv6 Option 56, ISC dhcpd, Kea). Als Server wählst du diese Instanz, weitere eigene Instanzen aus dem
+  Verbund (der Konfigurator bekommt von ihnen nur Name und Adresse) oder frei eingetragene Namen und IPs. Dazu
+  kommen optional eine gemeinsame Adresse, NTS (nur wenn NTS hier aktiv ist), das Poll-Intervall und eine
+  Notfall-Quelle. ntp-gui erzeugt dabei nur Text: Es baut keine Verbindung zu den Geräten auf, und auf den Geräten
+  wird keine Software installiert.
+  - Die Notfall-Quelle steht unter Windows mit dem Flag `0x2` (nur als Ausweich), bei systemd-timesyncd als
+    letzter Eintrag in `NTP=` mit Hinweis auf den fehlenden festen Vorrang (`FallbackNTP=` greift neben `NTP=`
+    nicht).
+  - Die DHCP-Prüfzeilen folgen den erzeugten Blöcken (IPv4 und/oder IPv6, also auch `dhcpd -6 -t` und
+    `kea-dhcp6 -t`); jeder Befehl steht in einer eigenen Zeile. cloud-init (ohne NTS) und DHCP weisen darauf hin,
+    wenn ntp-gui nicht auf Port 123 lauscht.
+  - „Hat es geklappt?“: Die Seite erkennt passiv (auch aus der passiven Messung), ob ein eingerichtetes Gerät
+    schon nach der Zeit fragt, rechnet das Alter mit der Serverzeit und zeigt Geräte, die seit dem Öffnen der
+    Seite neu fragen.
+  - API `GET /api/v1/clients/config` (Recht `read`); Anleitung `docs/integrationen/clients-einrichten.md`.
+- **Ausgabe vom Gerät prüfen** (Clients-Seite, `#/clients?s=ausgabe`): Füge die Ausgabe von
+  `w32tm /query /status` (auch `/verbose`) oder `w32tm /query /peers` (englisch und deutsch) ein, ebenso von
+  `timedatectl timesync-status`, `timedatectl status`, `chronyc -n tracking`, `chronyc -n sources` oder
+  `ntpq -pn`. ntp-gui erkennt den Befehl und nennt genau einen Befund mit nächstem Schritt, z. B. „fragt
+  time.windows.com statt ntp-gui“, „Quelle: Local CMOS Clock – Windows synchronisiert nicht“, „letzte
+  Synchronisierung vor 9 Tagen“, „Gerätezeit liegt in der Zukunft“, „NTP aus“, „eigene Referenzuhr, keine
+  Netzquelle“ oder „folgt ntp-gui, Abweichung +0,3 ms“. Abgeglichen wird mit Adressen und Namen dieser Instanz und
+  des Verbunds, ohne Namensauflösung; bei `w32tm /query /status` zählt auch die Quell-IP (ReferenceId), bei
+  `chronyc tracking` die Refid. Ein Kurzname der Instanz macht öffentliche Zeitdienste nicht zu ntp-gui, und
+  fritz.box gilt als Router. Auf dem Gerät ist keine Software nötig. Der Text (höchstens 32 KB) wird nur
+  geprüft, nicht gespeichert und nicht ausgeführt.
+  - API `POST /api/v1/clients/outputcheck` (Recht `read`, auch bei `WEB_READONLY`) mit den Fehlercodes
+    `OUTPUT_EMPTY`, `OUTPUT_BINARY`, `OUTPUT_UNKNOWN` und `TOO_LARGE`; das Feld `follows` ist ohne gültige Antwort
+    bei allen Befehlen `false`.
+  - Doku `docs/integrationen/ausgabe-pruefen.md`, UI-Rundgang `tests/ui/ausgabe.sh`.
+- **Prüf-Endpunkt fürs Monitoring** `GET /api/v1/check`: eine Zeile im Stil eines Nagios-Plugins
+  (`OK`/`WARNING`/`CRITICAL`/`UNKNOWN – Kurztext | offset=…s;warn;crit error_bound=…s;warn;crit stratum=…
+  hints=…`), mit `?format=json` als Objekt mit `status` 0–3. Das Urteil ist dasselbe wie die Ampel der Übersicht
+  und `/api/v1/summary`; sind die Hinweise nicht ermittelbar, kommt `UNKNOWN`. Die Schwellen der Leistungsdaten
+  folgen der Fehlergrenze für `/readyz`, auch bei Werten ab 1 s. Keine Adressen, keine Namen von Quellen, keine
+  Position.
+  - Neues enges Schlüsselrecht „nur Prüf-Endpunkt (Monitoring)“ (`check`): Es darf allein `GET /api/v1/check`
+    lesen und sonst nichts. Lese- und Verwaltungsschlüssel und die Anmeldung dürfen den Endpunkt auch, ein
+    Kurzzustand-Schlüssel nicht. Der Schlüssel-Dialog erklärt das Recht.
+  - Vorlagen für Zabbix (HTTP-Agent-Item), Checkmk (aktiver Check), Icinga und Nagios (`check_curl` oder ein
+    kleines Prüfskript, das den Schlüssel über die Standardeingabe an curl gibt und einen abgelehnten Schlüssel
+    als eigenen UNKNOWN-Text meldet) und Uptime Kuma (Keyword oder Json Query) in
+    `docs/integrationen/monitoring.md`.
+- **Uhren im Haus:** Prometheus-Regeln (`docs/prometheus/uhren-im-haus.yml`) und ein Grafana-Board
+  (`docs/grafana/uhren-im-haus.json`) für die eigenen Rechner über node_exporter (`node_timex_*`) und
+  windows_exporter (`windows_time_*`), mit `file_sd`-Beispiel. Die Regel `UhrLinuxGeschaetzterFehler` und das
+  Feld „Größter geschätzter Fehler (Linux)“ decken auch Linux-Rechner mit chrony ab, bei denen
+  `node_timex_offset_seconds` immer 0 bleibt; die Doku erklärt, welche timex-Werte chrony, systemd-timesyncd und
+  ntpd liefern. Die Windows-Regeln nennen die Kerberos-Toleranz der Domäne (5 Minuten). Ereignisse von ntp-gui
+  lassen sich über die Infinity- oder JSON-API-Datenquelle als Grafana-Anmerkungen einblenden (standardmäßig aus,
+  ohne Client-Ereignisse); der Datenschutzhinweis nennt, was der Lese-Schlüssel dort insgesamt freigibt.
+- Grafana-Board „ntp-gui Verbund“ (`docs/grafana/ntp-gui-verbund.json`) für alle eigenen Instanzen: chronyd
+  antwortet, Synchronisierung, Spreizung der Abweichung, Fehlerschranke und Gegenmessung. Feld „Nicht abfragbar“
+  (aus `up` des Scrape-Jobs), Variable „Scrape-Job“ und Spalte „Abfragbar“ – eine ausgefallene Instanz
+  verschwindet nicht still aus dem Board.
+- **Benachrichtigungen per E-Mail** über das eigene Mail-Relay: neue Kanal-Art „E-Mail“ mit SMTPS (465) oder
+  STARTTLS (587). Zertifikat und Hostname werden immer geprüft, eine eigene CA-Datei aus dem Datenverzeichnis ist
+  möglich. Unverschlüsselt (25) geht es nur an Mailserver im eigenen Netz; Editor, Hilfe und Doku weisen dann
+  darauf hin, dass eine Anmeldung das Passwort im Klartext durchs eigene Netz schickt. Bis zu 5 Empfänger,
+  Anmeldung optional. Es sind reine Text-Mails durch denselben Datenschutzfilter; Filter, Entprellen, „behoben“,
+  Ratenlimit und Testknopf wirken wie bei den anderen Kanälen.
+  - Das Passwort wird wie ein Kanal-Token behandelt: nie angezeigt, nicht in Sicherungen, im Diagnosepaket nicht
+    enthalten; nach dem Einspielen einer Sicherung nennt die Vorschau es als neu einzugeben. Leerzeichen am
+    Anfang oder Ende bleiben erhalten.
+  - E-Mails enthalten weder den Rechnernamen (EHLO, Message-ID) noch die Zeitzone: Der Date-Kopf steht in UTC,
+    die Uhrzeiten im Text wie bei den anderen Kanälen in Ortszeit des Servers. Betreff und Kopfzeilen enthalten
+    keine Zeilenumbrüche.
+  - Hat der Mailserver die Mail angenommen, gilt sie als zugestellt, auch wenn die Abmeldung danach hängt – keine
+    doppelten Mails. Werden nur einzelne Empfänger abgelehnt, steht das im Kanalstatus und beim Testknopf („1 von
+    2 Empfängern abgelehnt“, ohne Adressen), ohne Wiederholung.
+  - Optionale Tageszusammenfassung je E-Mail-Kanal (Standard aus): jeden Morgen ab 6 Uhr die Ereignisse des
+    Vortags nach den Filtern des Kanals. Die Zahlen je Stufe gelten für den ganzen Vortag, auch bei mehr als 500
+    Ereignissen; die Zeilen zeigen die ersten Ereignisse des Tages, Meldungen über die Benachrichtigungen selbst
+    verdrängen keine Ereignisse. Ging die Uhr zeitweise vor, kommt die Zusammenfassung nach der Korrektur wieder
+    ab dem nächsten Morgen.
+  - Per API genügt für ein Teil-Update ein Teil des Objekts `email` (z. B. nur `{"digest": true}`); Anleitung
+    `docs/integrationen/e-mail.md`.
+- **Sicherung abholen lassen:** neues API-Schlüsselrecht „nur Sicherung abholen“ (`backup`). Es darf
+  ausschließlich `GET /api/v1/backup` (neue oder mit `?name=` eine gespeicherte Sicherung) und
+  `GET /api/v1/backup/list` – nichts zurückspielen, nichts ändern, nichts anderes lesen. Je Schlüssel geht
+  höchstens eine Abholung pro Minute (sonst `429` mit `Retry-After`). Jede Abholung steht als Info im
+  Ereignisprotokoll, mit der Kennung des Schlüssels als „(Kennung …)“ wie die übrigen Schlüssel-Ereignisse, ohne
+  Geheimnis und ohne Benachrichtigung.
+  - Der Schlüssel-Dialog erklärt das Recht: Die Sicherung enthält keine Passwörter, Tokens oder Schlüssel, ist
+    aber vertraulich (u. a. Client-Adressen, Notizen und Ereignisse); den Schlüssel nur über HTTPS oder im eigenen
+    Netz verwenden.
+  - Anleitung `docs/integrationen/sicherung-abholen.md`: Kopfzeilen-Datei, deren Schlüssel ohne Anzeige
+    eingelesen wird, systemd-Timer mit eigenem Abholkonto, restic (Standardeingabe), rclone (bricht bei Fehlern
+    ab, behält die neuesten 7 Archive), Synology (Aufgabenplaner und Hyper Backup), ein kleines Prüfprogramm für
+    die Prüfsummen im Archiv sowie Prüfsumme und Rotation beim Ziel (`sha256sum -c --ignore-missing`).
+- Ein Test prüft die engen Schlüsselrechte (`clock`, `summary`, `check`, `backup`) gegen alle Routen der API. Der
+  UI-Rundgang prüft auch die Seite „Clients einrichten“ (Routen, mehr Kontrast, Kontrastmodus); die Rundgänge für
+  Konfigurator, Ausgabe prüfen, E-Mail-Kanal, Sicherung abholen und Eigene Geräte laufen zusätzlich im
+  Dunkelmodus und melden helle Flächen.
+
+### Geändert
+- `GET /api/v1/backup` und `/api/v1/backup/list` führen in `GET /api/v1` jetzt das Recht `backup`. Anmeldung
+  und Schlüssel mit Recht `admin` dürfen sie weiterhin, Schlüssel mit Recht `read` wie bisher nicht. Abholungen
+  per Schlüssel mit Recht `admin` sind ebenfalls auf eine pro Minute und Schlüssel gedrosselt und stehen im
+  Ereignisprotokoll.
+- Antwortet `GET /api/v1/backup` mit `429`, weil gerade eine andere Sicherung erstellt oder heruntergeladen wird,
+  kommen jetzt ebenfalls `Retry-After` (15 s) und `retry_after` mit.
+- Die engen Schlüsselrechte (`clock`, `summary`, `check`, `backup`) prüft der Server über eine gemeinsame
+  Tabelle; das Verhalten von `clock` und `summary` bleibt unverändert.
+- Die Clients-Seite verlinkt bei den DHCP-Beispielen auf den Konfigurator; ihre Schnipsel übernehmen die unter
+  „Eigene Geräte“ gespeicherte Adresse dieser Instanz, mit Verweis dorthin, wo sie dauerhaft geändert wird.
+- Die Fehlersuche „Mein Gerät bekommt keine Zeit“ verweist auf die Prüfung der Geräteausgabe; der Befund dort
+  verlinkt auf „Clients einrichten“ mit dem passenden Format.
+- Das Diagnosepaket nennt zu eigenen Geräten nur Schalter, Anzahl, Pseudonym, Art und Zustand; Gerätenamen und
+  Hostnamen werden ersetzt.
+- Messblatt: Für die Sicherung genügt das Recht „nur Sicherung abholen“; ein `429` kann auch von der Drossel je
+  Schlüssel kommen.
+
 ## [1.15.0] – 2026-12-04
 
 Schwerpunkt: Betrieb und Anbindung. ntp-gui meldet jetzt, was ptp4l tut: Synchronverlust, Grandmaster-Wechsel,
@@ -2631,6 +2788,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.16.0]: https://github.com/mgc20/ntp-gui/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/mgc20/ntp-gui/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/mgc20/ntp-gui/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/mgc20/ntp-gui/compare/v1.12.1...v1.13.0
