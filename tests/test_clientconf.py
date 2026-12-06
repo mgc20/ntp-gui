@@ -328,6 +328,10 @@ class GoldenTest(unittest.TestCase):
                                     check=False)
         finally:
             os.unlink(fh.name)
+        if result.returncode and "Permission denied" in result.stderr:
+            # AppArmor-Profil des Hosts (z. B. GitHub-Runner) erlaubt chronyd kein /tmp –
+            # der Container-Test prüft die erzeugte Konfiguration dann im Image.
+            self.skipTest("chronyd darf die Testdatei nicht lesen (AppArmor)")
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
