@@ -1580,3 +1580,23 @@ input.link-output { max-width: none; }
   .bericht-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .bericht-stats .stat { padding: 6px 8px; }
 }
+
+/* Client-Konfigurator (1.16) */
+.clientconf-open { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 12px; }
+.clientconf-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 10px; }
+.clientconf-servers, .clientconf-options { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.clientconf-field input, .clientconf-field select { min-width: 0; width: 100%; }
+.clientconf-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.clientconf-own input[type="text"] { flex: 1 1 180px; min-width: 0; }
+.clientconf-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.clientconf-peers { display: grid; gap: 4px; }
+.clientconf-formats { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
+.clientconf-result { min-width: 0; }
+.clientconf-output { display: grid; gap: 10px; min-width: 0; }
+.clientconf-actions { display: inline-flex; gap: 6px; }
+.clientconf-notes { margin: 0; padding-left: 20px; color: var(--ink-muted); font-size: 13px; display: grid; gap: 4px; }
+.clientconf-seen { margin: 8px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.clientconf-new { margin-top: 8px; }
+.clientconf-output .snippet-head { flex-wrap: wrap; gap: 6px; }
+.clientconf-output .snippets { grid-template-columns: minmax(0, 1fr); }
+.clientconf-servers .field-head { display: flex; align-items: center; gap: 5px; justify-content: flex-start; }

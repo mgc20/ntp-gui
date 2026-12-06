@@ -233,6 +233,15 @@ unerreichbares Gerät rot, das Snippet mit `bindcmdaddress`/`cmdallow`, nach der
 mit Pseudonymen, keine Konsolenfehler oder Überbreite bei 390 und 1440 px. `TOUR_SHOTS=<Ordner>` legt die
 Bildschirmfotos ab.
 
+## Client-Konfigurator (konfigurator.sh)
+
+`tests/ui/konfigurator.sh [Port]` (Standard 20310) startet einen Testserver mit erfundenem chronyc (Clients
+192.0.2.10 und 192.0.2.20). `konfigurator.js` öffnet **Clients → Konfigurator öffnen** (`#/clients/einrichten`),
+füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeile, lädt die `.reg`-Datei herunter
+(Kopfzeile, CRLF), prüft die Ablehnung eingeschleuster Zeichen, die passive Erkennung „fragt diesen Server“, dass
+NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
+Überbreite gibt. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
 ## Quellen-Zeugnis (zeugnis.sh)
 
 `tests/ui/zeugnis.sh [Port mit Verlauf] [Port ohne Verlauf]` (Standard 19930 19931) legt mit `seed_zeugnis.py` sieben

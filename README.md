@@ -453,6 +453,29 @@ oder die Clients direkt konfigurieren.
 Für IPv6 ist Option 42 nicht zuständig – dort verteilt man NTP über DHCPv6 Option 56
 (`OPTION_NTP_SERVER`) bzw. über den Router Advertisement Daemon.
 
+### Clients einrichten – Konfigurator (ab 1.16)
+
+Unter **Clients → Konfigurator öffnen** (`#/clients/einrichten`) baut ntp-gui fertige Einstellungen für deine
+Geräte – zum Kopieren oder Herunterladen, jeweils mit einer **Prüfzeile**:
+
+| Format | Ausgabe | Prüfen |
+|---|---|---|
+| chrony | `/etc/chrony/sources.d/ntp-gui.sources`, danach `chronyc reload sources` | `chronyc sources` |
+| systemd-timesyncd | `/etc/systemd/timesyncd.conf.d/ntp-gui.conf` | `timedatectl timesync-status` |
+| Windows | `w32tm`-Befehle für Einzelrechner, `.reg`-Datei, Pfad der Gruppenrichtlinie | `w32tm /query /status` |
+| cloud-init | `ntp:`-Block (mit NTS: chrony-Drop-in per `write_files`) | `cloud-init status --long` |
+| Ansible | Task mit dem chrony-Drop-in und Handler `chronyc reload sources` | `chronyc sources` |
+| DHCP | dnsmasq (Option 42, DHCPv6 Option 56), ISC dhcpd, Kea (JSON) | `dnsmasq --test`, `dhcpd -t`, `kea-dhcp4 -t` |
+
+Eingaben: diese Instanz, weitere eigene Instanzen aus dem Verbund, frei eingetragene Server, optional eine
+gemeinsame Adresse (Name oder virtuelle IP für mehrere Instanzen), NTS (nur angeboten, wenn diese Instanz NTS
+anbietet), Poll-Intervall und eine Notfall-Quelle. Angenommen werden nur IP-Adressen und Hostnamen nach RFC 1123 –
+Zeilenumbrüche, Anführungszeichen, Leerzeichen, `;` oder `$()` lehnt ntp-gui ab. ntp-gui baut nur Text: keine
+Verbindung zu den Geräten, keine Software auf den Geräten, keine Befehle für Router oder Switches. Danach zeigt der
+Bereich **„Hat es geklappt?“**, ob das Gerät schon fragt – passiv aus der Client-Liste. Ausführlich:
+[docs/integrationen/clients-einrichten.md](docs/integrationen/clients-einrichten.md). API:
+`GET /api/v1/clients/config?servers=192.168.1.10&poll=6` (Recht `read`).
+
 ## Zeitserver erzwingen
 
 Option 42 ist nur ein Angebot. Viele Geräte ignorieren es und fragen fest eingebaute
@@ -2716,6 +2739,7 @@ Fertig zum Importieren bzw. Abschreiben:
 - **MQTT an den eigenen Broker (Mosquitto, Home-Assistant-Discovery):** [`docs/integrationen/mqtt.md`](docs/integrationen/mqtt.md).
 - **Studiouhr als Browserquelle (OBS, vMix, CasparCG) und Pi-Kiosk:** [`docs/integrationen/studiouhr.md`](docs/integrationen/studiouhr.md).
 - **Eigene Geräte regelmäßig prüfen (NTP-Server, Linux mit chrony, ohne Agent):** [`docs/integrationen/eigene-geraete.md`](docs/integrationen/eigene-geraete.md).
+- **Clients einrichten (chrony, timesyncd, Windows, cloud-init, Ansible, DHCP):** [`docs/integrationen/clients-einrichten.md`](docs/integrationen/clients-einrichten.md).
 
 Der API-Schlüssel reist über HTTP im Klartext. Nutze `https://` über einen Reverse Proxy oder
 ein vertrauenswürdiges Netz und gib jeder Integration einen eigenen Lese-Schlüssel.

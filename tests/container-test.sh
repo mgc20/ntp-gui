@@ -100,6 +100,12 @@ else ok "Öffentlich: kein Inselbetrieb"; fi
 contains "Öffentlich: Hinweis im Log" "$LOGS" "antwortet auch öffentlichen Adressen"
 check "Schaltsekunden-Liste im Image" 0 "$(docker exec "${PREFIX}-a" sh -c 'grep -q "^[0-9]" /usr/share/zoneinfo/leap-seconds.list; echo $?')"
 check "chronyd akzeptiert die Konfiguration" 0 "$(docker exec "${PREFIX}-a" sh -c 'chronyd -p -f /etc/chrony/chrony.conf >/dev/null 2>&1; echo $?')"
+# 1.16: Ausgabe des Client-Konfigurators (chrony-Drop-in, mit pool, prefer, NTS, ntsport) nimmt chronyd an.
+check "chronyd akzeptiert die Ausgabe des Client-Konfigurators" 0 "$(docker exec "${PREFIX}-a" sh -c 'python3 -c "
+import sys; sys.path.insert(0, \"/app\"); import clientconf
+p = clientconf.parse_params({\"servers\": \"192.168.1.10,zeit2.heim.lan,fd00::10\", \"shared\": \"zeit.heim.lan\",
+    \"fallback\": \"pool.ntp.org\", \"poll\": \"6\", \"nts\": \"1\"}, True)
+print(clientconf.chrony_conf(p, 1123, 4461)[\"blocks\"][0][\"code\"])" > /tmp/clientconf.conf && chronyd -p -f /tmp/clientconf.conf >/dev/null 2>&1; echo $?; rm -f /tmp/clientconf.conf')"
 CHK=$(docker exec "${PREFIX}-a" python3 -c '
 import sys; sys.path.insert(0, "/app"); import confgen
 good = open("/etc/chrony/chrony.conf").read()

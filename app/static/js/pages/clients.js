@@ -7,6 +7,10 @@ import { renderDetail, fmtOffset, offsetTone, fmtInterval, clientHref, STATE_TON
 import { renderPass } from "./clientpass.js";
 import { troubleshootCard } from "./troubleshoot.js";
 import { ownDevicesCard } from "./owndevices.js";
+import { renderConfigurator } from "./clientconf.js";
+
+// Unterseite des Konfigurators (1.16) – Client-Adressen sind IPs, das Wort kollidiert mit keiner.
+export const CONFIGURATOR_PATH = "einrichten";
 
 // Platzhalter, wenn die LAN-Adresse nicht bekannt ist – in den Beispielen gut sichtbar.
 export const IP_PLACEHOLDER = "<IP-des-Servers>";
@@ -578,6 +582,7 @@ export function render(ctx) {
     const known = serverAddress(ctx.status);
     return renderPass(ctx, ctx.subpath.slice(0, -5), known && isIp(known) ? known : null);
   }
+  if (ctx.subpath === CONFIGURATOR_PATH) return renderConfigurator(ctx, serverAddress(ctx.status));
   if (ctx.subpath) return renderDetail(ctx, ctx.subpath);
   const { status, history } = ctx;
   const clients = status.clients || [];
@@ -667,6 +672,9 @@ export function render(ctx) {
     sub: `Adresse dieses Servers: ${knownIp ? `**${knownIp}**` : "**unbekannt** – setze die IP des Hosts ein"}. Am bequemsten per DHCP Option 42 – dann übernehmen viele Geräte den Server automatisch. `
       + "Die FRITZ!Box verteilt Option 42 nicht frei – dort Geräte direkt einstellen oder einen anderen DHCP-Server (z. B. Pi-hole) nutzen. "
       + "Für Geräte mit fest eingebautem Server hilft **Zeitserver erzwingen** weiter unten." },
+    el("p", { class: "clientconf-open" },
+      el("a", { class: "button primary", href: `#/clients/${CONFIGURATOR_PATH}`, text: tr("pages.clientconf.open") }),
+      el("span", { class: "field-help", text: ` ${tr("pages.clientconf.open_note")}` })),
     el("div", { class: "snippets" },
       snippet("dnsmasq / Pi-hole", `dhcp-option=42,${ip}`),
       snippet("ISC dhcpd", `option ntp-servers ${ip};`),

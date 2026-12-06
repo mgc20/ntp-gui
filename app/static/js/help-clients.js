@@ -496,6 +496,61 @@ export const HELP_CLIENTS = {
       + "eine Schleife bauen. Unabhängig von dieser Prüfung beobachtet ntp-gui seine Quellen laufend "
       + "und schreibt bei einer Schleife ein Ereignis „Zeitquelle“ (kritisch).",
   },
+  // --- Client-Konfigurator (1.16) ---------------------------------------------
+  client_config: {
+    title: "Clients einrichten – Konfigurator",
+    text: "Baut fertige Einstellungen für Geräte, die ntp-gui als Zeitserver nutzen sollen: **chrony** "
+      + "(Drop-in unter /etc/chrony/sources.d, danach `chronyc reload sources`), **systemd-timesyncd** "
+      + "(/etc/systemd/timesyncd.conf.d/ntp-gui.conf), **Windows** (w32tm-Befehle, .reg-Datei, Pfad der "
+      + "Gruppenrichtlinie), **cloud-init** (ntp:-Block), **Ansible** (Task mit Handler) und **DHCP** "
+      + "(dnsmasq, ISC dhcpd, Kea; Option 42 und DHCPv6). Zu jedem Format gibt es eine **Prüfzeile** "
+      + "(z. B. `chronyc sources`, `timedatectl timesync-status`, `w32tm /query /status`). ntp-gui baut nur "
+      + "Text – es verbindet sich mit keinem Gerät, und auf den Geräten läuft keine zusätzliche Software. "
+      + "Befehle für Router und Switches gibt es bewusst nicht.",
+  },
+  client_config_servers: {
+    title: "Server",
+    text: "Welche Zeitserver das Gerät fragen soll: **diese Instanz** (ihre Adresse aus Sicht der Geräte), "
+      + "weitere **eigene Instanzen aus dem Verbund** (System → Instanzen) und frei eingetragene Server. "
+      + "Erlaubt sind nur IPv4-/IPv6-Adressen und Hostnamen (Buchstaben, Ziffern, Bindestrich, Punkt), "
+      + "höchstens 8. Zeilenumbrüche, Anführungszeichen, Leerzeichen oder Zeichen wie `;` und `$` lehnt "
+      + "ntp-gui ab – so kann kein Eintrag eine zusätzliche Zeile in eine Datei, die Registry oder YAML "
+      + "schmuggeln. DHCP verteilt nur Adressen: Namen fehlen dort.",
+  },
+  client_config_shared: {
+    title: "Gemeinsame Adresse",
+    text: "Ein Name oder eine virtuelle IP, hinter der mehrere Instanzen stehen (z. B. ein DNS-Name mit "
+      + "mehreren A-Einträgen oder eine Adresse von keepalived). chrony fragt einen Namen als **pool** und "
+      + "nimmt dann mehrere Adressen dahinter; die übrigen Formate setzen sie an die erste Stelle.",
+  },
+  client_config_nts: {
+    title: "NTS im Konfigurator",
+    text: "Nur wählbar, wenn diese Instanz selbst NTS anbietet (System → Einstellungen → Quellen, Abschnitt NTS, mit Zertifikat). "
+      + "Dann bekommen die chrony-Zeilen (auch in cloud-init und Ansible) die Option `nts`. NTS prüft das "
+      + "Zertifikat gegen den Namen – trag deshalb den Namen aus dem Zertifikat ein, nicht die IP. Ist das "
+      + "Zertifikat selbst signiert, braucht der Client es per `ntstrustedcerts`. Windows und "
+      + "systemd-timesyncd können kein NTS; ihre Ausgaben bleiben ohne.",
+  },
+  client_config_poll: {
+    title: "Poll-Intervall",
+    text: "Wie oft das Gerät fragt, als Zweierpotenz: 6 heißt alle 64 s, 10 alle 1024 s (gut 17 min). "
+      + "**Standard des Geräts** lässt die Einstellung weg – chrony regelt dann selbst zwischen 64 s und "
+      + "17 min. Im LAN sind kürzere Abstände unbedenklich; für hunderte Geräte lieber den Standard. "
+      + "chrony: minpoll/maxpoll, timesyncd: PollIntervalMinSec/MaxSec, Windows: SpecialPollInterval.",
+  },
+  client_config_fallback: {
+    title: "Notfall-Quelle",
+    text: "Ein Server, der nur gilt, wenn keine Instanz erreichbar ist – z. B. pool.ntp.org. chrony: die "
+      + "eigenen Server bekommen `prefer`; timesyncd: FallbackNTP; Windows: Flag 0x4 (nur als Ausweich). "
+      + "cloud-init und DHCP kennen keinen Vorrang – dort fehlt sie absichtlich.",
+  },
+  client_config_seen: {
+    title: "Hat es geklappt?",
+    text: "ntp-gui erkennt ein eingerichtetes Gerät **passiv**: Es taucht in der Client-Liste auf, sobald "
+      + "es diesen Server fragt. Dafür sendet ntp-gui nichts. Unter „Neu seit dem Öffnen“ stehen Adressen, "
+      + "die erst nach dem Öffnen der Seite zum ersten Mal fragen. Hinter NAT oder einem Proxy erscheint "
+      + "dessen Adresse statt der des Geräts.",
+  },
   enforce_selftest: {
     title: "Selbsttest auf einem Gerät",
     text: "Auf einem Gerät im LAN einen **öffentlichen** Zeitserver abfragen und Stratum und "
@@ -522,6 +577,8 @@ export const HELP_GROUP_CLIENTS = {
     "client_nts", "client_pass", "client_pass_share", "client_pass_values", "clients_new_device", "notify_lan_addresses",
     "own_devices", "own_devices_kind", "own_devices_net", "own_devices_offset", "own_devices_follow",
     "troubleshoot", "troubleshoot_verdict",
+    "client_config", "client_config_servers", "client_config_shared", "client_config_nts", "client_config_poll",
+    "client_config_fallback", "client_config_seen",
     "enforce", "enforce_dns", "enforce_nat", "enforce_hairpin", "enforce_nts", "enforce_not_ntp",
     "enforce_hostnames", "enforce_check", "enforce_verdict", "enforce_upstream", "enforce_selftest",
   ],

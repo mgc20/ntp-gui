@@ -85,6 +85,7 @@ import leap
 import notify
 import opsmetrics
 import owndevices
+import clientconf
 import peers
 import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
@@ -265,6 +266,15 @@ apiv1.endpoint("GET", "/clients/troubleshoot", "/api/clients/troubleshoot", "rea
                "genau ein Befund mit nächstem Schritt. Rein lesend, keine Namensauflösung, keine Messung.",
                ["address", "lan", "known", "probe_allowed", "checks", "verdict"],
                {"ip": "IPv4- oder IPv6-Adresse des Geräts (Pflicht, kein Name)"})
+apiv1.endpoint("GET", "/clients/config", "/api/clients/config", "read",
+               "Client-Konfigurator: fertige Einstellungen für chrony (sources.d), systemd-timesyncd, Windows (w32tm, "
+               ".reg, Gruppenrichtlinie), cloud-init, Ansible und DHCP (dnsmasq, ISC dhcpd, Kea) mit Prüfzeile. Reine "
+               "Textausgabe ohne Netzverbindung; nur IP-Adressen und Hostnamen nach RFC 1123 werden angenommen.",
+               ["params", "formats", "format_ids", "peers", "nts", "ntp_port", "limits"],
+               {"servers": "Server, mit Komma getrennt (höchstens 8)", "shared": "gemeinsame Adresse (optional)",
+                "fallback": "Notfall-Quelle (optional)", "nts": "1 = NTS (nur, wenn NTS hier aktiv ist)",
+                "poll": "Poll-Intervall als Zweierpotenz 4–10 (leer = Standard des Clients)",
+                "format": "chrony, timesyncd, windows, cloudinit, ansible, dhcp oder all"})
 apiv1.endpoint("GET", "/clients/groups", "/api/clients/groups", "read",
                "Clients 3: Geräte nach Gruppe (eigene Netze, spezifischstes Netz gewinnt), VLAN oder Software – je "
                "Gruppe Anzahl, aktive, messbare, Median-Abweichung, Anteil „gut“ (< 10 ms), Hinweis bei leerer Gruppe; "
@@ -3379,6 +3389,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 result = troubleshoot_view(query.get("ip"))
             except troubleshoot.InputError as exc:
+                self._error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            self._send_json(result)
+        elif path == "/api/clients/config":
+            try:
+                result = clientconf.api_payload(query, settings.values(), peers.list_raw())
+            except clientconf.ConfigError as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
                 return
             self._send_json(result)
