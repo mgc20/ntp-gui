@@ -590,7 +590,11 @@ def validate(data: dict, existing: dict | None = None) -> dict:
     out["url"] = url
     out["topic"] = topic
     if "secret" in data and data["secret"] is not None:
-        secret = str(data["secret"]).strip()
+        secret = str(data["secret"])
+        if kind != "email" or not secret.strip():
+            # Mailpasswörter bleiben, wie eingegeben (Leerzeichen am Rand sind dort erlaubt);
+            # nur eine leere bzw. reine Leerzeichen-Eingabe zählt als leer.
+            secret = secret.strip()
     else:
         secret = str(base.get("secret") or "")
         if secret and (kind != base.get("type") or _origin(url) != _origin(str(base.get("url") or ""))):
@@ -1202,6 +1206,10 @@ class DeliveryError(Exception):
     """Zustellung gescheitert – Text ist kurz, deutsch und enthält weder Adresse noch Token."""
 
 
+class PartialDelivery(DeliveryError):
+    """Teilweise zugestellt (z. B. einzelne Empfänger abgelehnt) – als Fehler sichtbar, aber ohne Wiederholung."""
+
+
 class TargetBlocked(OSError):
     """Die aufgelöste Adresse ist als Ziel gesperrt (netguard) – nach außen wie „nicht erreichbar“."""
 
@@ -1594,8 +1602,11 @@ def email_validate(data: dict, base: dict) -> tuple[str, str]:
             raise NotifyError("Mailserver fehlt")
         raw["security"], raw["host"], raw["port"] = email_target(url)
     elif not raw.get("host") and url:
+        # Teil-Update per API (z. B. nur {"digest": true}): Mailserver aus der gespeicherten Adresse, übrige
+        # Angaben aus den gespeicherten, überschrieben nur von dem, was mitkommt.
         security, host, port = email_target(url)
-        raw = {"security": security, "host": host, "port": port, **{k: v for k, v in raw.items() if v not in (None, "")}}
+        raw = {**previous, "security": security, "host": host, "port": port,
+               **{k: v for k, v in raw.items() if v not in (None, "")}}
     security = str(raw.get("security") or "starttls").strip()
     if security not in EMAIL_SECURITY:
         raise NotifyError("Verschlüsselung: tls (SMTPS, 465), starttls (587) oder plain (25, nur im eigenen Netz)")
@@ -1771,6 +1782,8 @@ def deliver_email(channel: dict, clean: dict) -> None:
                          plain_text="Unverschlüsselt nur an Mailserver im eigenen Netz – dieser Name zeigt nicht "
                                     "ins eigene Netz. Bitte SMTPS oder STARTTLS verwenden.")
     client = None
+    delivered = False
+    refused: dict = {}
     try:
         client = _SMTPClient(deadline, context, implicit_tls=security == "tls")
         client.connect(host, port)
@@ -1782,17 +1795,19 @@ def deliver_email(channel: dict, clean: dict) -> None:
             client.ehlo()
         if opts["user"]:
             client.login(opts["user"], str(channel.get("secret") or ""))
-        client.send_message(message, from_addr=opts["from"], to_addrs=list(opts["to"]))
+        refused = client.send_message(message, from_addr=opts["from"], to_addrs=list(opts["to"]))
+        # Ab hier hat der Mailserver die Mail angenommen: Ein hängendes QUIT oder eine abgelaufene Frist
+        # beim Abmelden ist kein Fehler mehr (sonst ginge dieselbe Mail bei der Wiederholung noch einmal hinaus).
+        delivered = True
         try:
             client.quit()
         except (smtplib.SMTPException, OSError):
             pass
-        if deadline.fired:
-            raise DeliveryError(_timeout_text())
     except DeliveryError:
         raise
     except Exception as exc:  # noqa: BLE001 – alles wird zu einer kurzen Meldung
-        raise DeliveryError(_timeout_text() if deadline.fired else _describe_smtp(exc)) from None
+        if not delivered:
+            raise DeliveryError(_timeout_text() if deadline.fired else _describe_smtp(exc)) from None
     finally:
         deadline.close()
         if client is not None:
@@ -1800,6 +1815,10 @@ def deliver_email(channel: dict, clean: dict) -> None:
                 client.close()
             except OSError:
                 pass
+    if refused:
+        # Teilweise abgelehnt: Die übrigen haben die Mail – keine Wiederholung, aber sichtbar im Zustellstand.
+        # Ohne Adressen und ohne Antworttext des Servers.
+        raise PartialDelivery(f"{len(refused)} von {len(opts['to'])} Empfängern abgelehnt – Adressen prüfen")
 
 
 def digest_window(now: float) -> tuple[str, float, float] | None:
@@ -1815,10 +1834,13 @@ def digest_window(now: float) -> tuple[str, float, float] | None:
 
 def build_digest(channel: dict, day: str, start: float, end: float) -> dict:
     """Tageszusammenfassung eines Kanals: Ereignisse des Vortags nach Filter (Stufe, Arten) des Kanals."""
-    rows = events.query(since=start, until=end - 0.001, kinds=channel.get("kinds") or None,
-                        level=channel.get("min_level") or "warn", limit=500)
-    rows = sorted((r for r in rows if r.get("kind") != "notify"), key=lambda r: (r.get("t") or 0, r.get("id") or 0))
-    counts = {lv: sum(1 for r in rows if r.get("level") == lv) for lv in LEVELS}
+    window = {"since": start, "until": end - 0.001, "kinds": channel.get("kinds") or None,
+              "level": channel.get("min_level") or "warn", "exclude_kinds": ["notify"]}
+    # Zahlen über den ganzen Tag (ohne Obergrenze), Zeilen getrennt: die ersten des Tages, aufsteigend.
+    found = events.level_counts(**window)
+    counts = {lv: int(found.get(lv, 0)) for lv in LEVELS}
+    total = sum(counts.values())
+    rows = events.query(**window, limit=DIGEST_MAX_ITEMS, ascending=True)
     items = []
     for row in rows[:DIGEST_MAX_ITEMS]:
         item = {"title": row.get("title") or "", "level": row.get("level") or "info", "kind": row.get("kind") or "other",
@@ -1829,8 +1851,8 @@ def build_digest(channel: dict, day: str, start: float, end: float) -> dict:
         items.append(item)
     label = time.strftime("%d.%m.%Y", time.localtime(start + 12 * 3600))
     return {"title": f"Tageszusammenfassung für {label}", "level": "info", "kind": "notify", "time": end,
-            "digest": {"day": day, "total": len(rows), "counts": counts, "items": items,
-                       "more": max(0, len(rows) - len(items))}}
+            "digest": {"day": day, "total": total, "counts": counts, "items": items,
+                       "more": max(0, total - len(items))}}
 
 
 def _digest_text(digest: dict) -> str:
@@ -1953,6 +1975,9 @@ class _Sender:
                 self._times(msg)[0].append(time.monotonic())
             try:
                 self.notifier.deliver(channel, clean)
+            except PartialDelivery as exc:
+                _record(channel["id"], False, str(exc), kind=channel.get("type"))
+                continue
             except DeliveryError as exc:
                 _record(channel["id"], False, str(exc), kind=channel.get("type"))
                 attempt = int(msg.get("attempt", 0))
@@ -2199,7 +2224,13 @@ class Notifier:
                 continue
             key = DIGEST_PREFIX + cid
             last = meta_get(key)
-            if last is not None and last >= day:
+            if last is not None and last > day:
+                # Gemerkter Tag liegt in der Zukunft (Uhr ging zeitweise vor, z. B. GPS-Wochenüberlauf oder
+                # falsche RTC): ungültig – wie beim ersten Mal nur den aktuellen Tag merken, sonst bliebe die
+                # Zusammenfassung bis zu diesem Datum aus.
+                meta_set(key, day)
+                continue
+            if last == day:
                 continue
             if not meta_set(key, day) or last is None:
                 continue

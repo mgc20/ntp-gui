@@ -35,10 +35,12 @@ Abwesenheitsnotizen nicht antworten.
 ## Tageszusammenfassung
 
 Eingeschaltet kommt jeden Morgen ab 6 Uhr (Ortszeit des Servers) eine Mail mit den Ereignissen des Vortags,
-nach Stufe und Arten des Kanals gefiltert: oben die Zahlen je Stufe, darunter höchstens 40 Zeilen mit Uhrzeit,
-Stufe, Art und Titel – jede Zeile einzeln durch den Datenschutzfilter. Auch ein ruhiger Tag kommt als kurze
+nach Stufe und Arten des Kanals gefiltert: oben die Zahlen je Stufe (über den ganzen Tag), darunter die ersten
+höchstens 40 Ereignisse des Tages mit Uhrzeit, Stufe, Art und Titel – jede Zeile einzeln durch den
+Datenschutzfilter. Meldungen über die Benachrichtigungen selbst zählen nicht mit. Auch ein ruhiger Tag kommt als kurze
 Mail („Keine Ereignisse“). Die erste Zusammenfassung kommt am Morgen nach dem Einschalten; alte Tage werden
-nicht nachgeholt.
+nicht nachgeholt. Ging die Uhr des Servers zeitweise vor (falsche RTC, GPS-Wochenüberlauf), kommt nach der
+Korrektur ab dem nächsten Morgen wieder die normale Zusammenfassung.
 
 ## Sicherheit
 
@@ -46,11 +48,20 @@ nicht nachgeholt.
   als Datei im Datenverzeichnis angenommen (höchstens 64 KiB, kein Pfad).
 - Unverschlüsselt nur an Adressen im eigenen Netz (private Adressen, Namen wie `mail.lan`). Entscheidend ist
   die Adresse nach der Namensauflösung: Zeigt der Name ins Internet, geht nichts hinaus.
+  Mit Benutzer und Passwort geht bei „unverschlüsselt“ auch das Passwort im Klartext durchs eigene Netz
+  (die Anmeldung ist nur Base64-kodiert) – oft ist das das Passwort des Postfachs. Wenn der Mailserver es
+  anbietet, STARTTLS oder SMTPS wählen; sonst ein eigenes Konto nur für den Versand verwenden.
 - Ziele werden nach der Namensauflösung wie alle Benachrichtigungen geprüft (`OUTBOUND_TARGETS`; link-local,
   Metadaten-Dienste und standardmäßig Loopback sind gesperrt).
 - Gesamtfrist 10 s je Mail; ein hängender Mailserver hält weder andere Kanäle noch die Messung auf.
 - Das Passwort wird nie angezeigt, steht nicht in Sicherungen und nicht im Diagnosepaket. Ändern sich
   Mailserver, Port oder Verschlüsselung, muss es neu eingegeben werden – ein gespeichertes Passwort geht nie
   an ein neues Ziel. Fehlermeldungen geben keine Antworttexte des Mailservers wieder.
+- Lehnt der Mailserver nur einzelne Empfänger ab, steht im Kanalstatus bzw. beim Testknopf z. B.
+  „1 von 2 Empfängern abgelehnt“ (ohne Adressen); die übrigen haben die Mail, sie wird nicht wiederholt.
+  Hat der Mailserver die Mail angenommen, gilt sie als zugestellt, auch wenn die Abmeldung danach hängt.
+- Das Passwort wird genau so gespeichert, wie es eingegeben wurde – auch mit Leerzeichen am Anfang oder Ende.
+- Per API genügt zum Ändern einzelner Angaben ein Teil des Objekts `email` (z. B. nur `{"digest": true}`);
+  die übrigen bleiben, wie gespeichert.
 - Absender, Empfänger und Benutzer stehen in der Sicherung (ohne Passwort); der Kanal kommt nach dem
   Einspielen ausgeschaltet, wenn er hier noch nicht existiert.

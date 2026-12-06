@@ -988,7 +988,7 @@
       "host_placeholder": "e.g. mail.lan or smtp.example.org",
       "host_hint": "Host name or IP address, without smtp:// in front.",
       "security": "Encryption",
-      "plain_hint": "Unencrypted only to a mail server in your own network.",
+      "plain_hint": "Unencrypted only to a mail server in your own network. With user and password, the password also crosses the network in plain text – choose STARTTLS or SMTPS where possible.",
       "port": "Port",
       "port_hint": "Empty = default for this encryption ({port}).",
       "from": "Sender",

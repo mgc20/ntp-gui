@@ -988,7 +988,7 @@
       "host_placeholder": "z. B. mail.lan oder smtp.example.org",
       "host_hint": "Hostname oder IP-Adresse, ohne smtp:// davor.",
       "security": "Verschlüsselung",
-      "plain_hint": "Unverschlüsselt geht nur an einen Mailserver im eigenen Netz.",
+      "plain_hint": "Unverschlüsselt geht nur an einen Mailserver im eigenen Netz. Mit Benutzer und Passwort geht auch das Passwort im Klartext durchs Netz – wenn möglich STARTTLS oder SMTPS wählen.",
       "port": "Port",
       "port_hint": "Leer = Standard für diese Verschlüsselung ({port}).",
       "from": "Absender",

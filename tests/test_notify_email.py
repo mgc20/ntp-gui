@@ -147,6 +147,25 @@ class ValidateTest(EmailBase):
         ok = notify.validate(self.email_data(email={"user": USER}, secret=PASSWORD + " mit Leerzeichen"))
         self.assertEqual(ok["secret"], PASSWORD + " mit Leerzeichen")
 
+    def test_password_keeps_spaces_at_the_edges(self):
+        spaced = "  " + PASSWORD + " "
+        ok = notify.validate(self.email_data(email={"user": USER}, secret=spaced))
+        self.assertEqual(ok["secret"], spaced)
+        with self.assertRaisesRegex(notify.NotifyError, "Passwort ohne Benutzer|Benutzer ohne Passwort"):
+            notify.validate(self.email_data(email={"user": USER}, secret="   "))  # nur Leerzeichen = leer
+
+    def test_partial_api_update_keeps_stored_fields(self):
+        ch = self.save(email={"user": USER, "security": "starttls", "host": "mail.lan"}, secret=PASSWORD)
+        saved = notify.save_channel({"id": ch["id"], "email": {"digest": True}})
+        self.assertTrue(saved["email"]["digest"])
+        stored = self.stored(ch["id"])
+        opts = notify.email_options(stored)
+        self.assertEqual((opts["from"], opts["to"], opts["user"], opts["digest"]), (SENDER, [RCPT], USER, True))
+        self.assertEqual(notify.email_target(stored["url"]), ("starttls", "mail.lan", 587))
+        self.assertEqual(stored["secret"], PASSWORD)
+        notify.save_channel({"id": ch["id"], "email": {"to": "zweiter@example.org"}})
+        self.assertEqual(notify.email_options(self.stored(ch["id"]))["to"], ["zweiter@example.org"])
+
     def test_password_kept_only_for_same_target(self):
         ch = self.save(email={"user": USER, "security": "starttls", "host": "mail.lan"}, secret=PASSWORD)
         update = {"id": ch["id"], "email": dict(ch["email"])}
@@ -339,6 +358,59 @@ class DeliveryTest(EmailBase):
             with self.assertRaisesRegex(notify.DeliveryError, "Empfänger abgelehnt"):
                 notify.deliver(ch, {"title": "x", "text": "y", "level": "warn"})
 
+    def test_some_recipients_refused_is_reported_without_addresses(self):
+        other = "zweiter@example.org"
+        with TestSMTP(reject_rcpt=(RCPT,)) as server:
+            ch = self.stored(self.save(server, email={"to": [RCPT, other]})["id"])
+            with self.assertRaises(notify.PartialDelivery) as ctx:
+                notify.deliver(ch, {"title": "x", "text": "y", "level": "warn"})
+            self.assertEqual(len(server.messages), 1)
+            self.assertEqual(server.messages[0]["to"], [other])
+        text = str(ctx.exception)
+        self.assertIn("1 von 2 Empfängern abgelehnt", text)
+        self.assertNotIn("@", text)
+        self.assertNotIn("unbekannt", text)       # kein Antworttext des Servers
+
+    def test_partial_delivery_is_not_retried(self):
+        calls = []
+
+        class FakeNotifier:
+            def deliver(self, channel, clean):
+                calls.append(clean)
+                raise notify.PartialDelivery("1 von 2 Empfängern abgelehnt – Adressen prüfen")
+
+        ch = self.stored(self.save()["id"])
+        with mock.patch.object(notify, "RETRY_DELAYS", (0.01, 0.01, 0.01)):
+            sender = notify._Sender(FakeNotifier(), dict(ch))
+            sender.put({"title": "x", "text": "y", "level": "warn", "kind": "gps", "time": time.time()})
+            end = time.monotonic() + 5
+            while time.monotonic() < end and not self.stored(ch["id"]).get("last_error"):
+                time.sleep(0.02)
+            time.sleep(0.2)
+            sender.stop()
+            sender.thread.join(2)
+        self.assertEqual(len(calls), 1)
+        stored = self.stored(ch["id"])
+        self.assertIn("Empfängern abgelehnt", stored["last_error"])
+        self.assertEqual(stored["dropped"], 0)
+
+    def test_hanging_quit_after_accepted_mail_counts_as_delivered(self):
+        with TestSMTP(hang_quit=True) as server, mock.patch.object(notify, "TIMEOUT", 1.0):
+            ch = self.stored(self.save(server)["id"])
+            start = time.monotonic()
+            notify.deliver(ch, {"title": "x", "text": "y", "level": "warn"})  # kein DeliveryError
+            self.assertLess(time.monotonic() - start, 5.0)
+            self.assertEqual(len(server.messages), 1)
+
+    def test_login_over_plain_works_only_in_own_network_and_is_documented(self):
+        ok = notify.validate(self.email_data(email={"user": USER, "host": "mail.lan"}, secret=PASSWORD))
+        self.assertTrue(ok["url"].startswith("smtp+plain://"))
+        root = Path(__file__).resolve().parents[1]
+        for lang, word in (("de", "Klartext"), ("en", "plain text")):
+            hints = json.loads((root / "app/static/i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+            self.assertIn(word, hints["pages"]["notify_email"]["plain_hint"])
+        self.assertIn("Klartext", (root / "docs/integrationen/e-mail.md").read_text(encoding="utf-8"))
+
     def test_starttls_required_when_chosen(self):
         with TestSMTP(starttls=False) as server:
             ch = self.stored(self.save(server, email={"security": "starttls"})["id"])
@@ -432,6 +504,42 @@ class DigestTest(EmailBase):
         self.assertIn("GPS-Fix verloren", body)
         self.assertNotIn("Vorvortag", body)
         self.assertNotIn("51.50, 7.47", body)
+
+    def test_digest_counts_whole_day_and_lists_first_lines(self):
+        ch = self.save(email={"digest": True}, min_level="info")
+        channel = self.stored(ch["id"])
+        noon = time.mktime((2026, 3, 29, 12, 0, 0, 0, 0, -1))
+        day, start, end = notify.digest_window(noon)
+        with store.transaction() as conn:
+            events._ensure()
+            for i in range(700):
+                conn.execute("INSERT INTO events(t, kind, level, title, data, source) VALUES(?, ?, ?, ?, ?, ?)",
+                             (start + 60 + i * 100, "gps", "warn" if i % 7 == 0 else "info", f"E{i}", None, "web"))
+            for i in range(600):  # eigene Meldungen zählen nicht und verdrängen nichts
+                conn.execute("INSERT INTO events(t, kind, level, title, data, source) VALUES(?, ?, ?, ?, ?, ?)",
+                             (start + 30 + i * 100, "notify", "warn", f"N{i}", None, "web"))
+        digest = notify.build_digest(channel, day, start, end)["digest"]
+        self.assertEqual(digest["total"], 700)
+        self.assertEqual(digest["counts"], {"info": 600, "warn": 100, "crit": 0})
+        titles = [item["title"] for item in digest["items"]]
+        self.assertEqual(titles, [f"E{i}" for i in range(notify.DIGEST_MAX_ITEMS)])
+        self.assertEqual(digest["more"], 700 - notify.DIGEST_MAX_ITEMS)
+        self.assertIn("700 Ereignisse · 0 kritisch · 100 Warnungen · 600 Info", notify._digest_text(digest))
+
+    def test_digest_recovers_after_clock_was_ahead(self):
+        with TestSMTP() as server:
+            ch = self.save(server, email={"digest": True}, min_level="info")
+            notify.NOTIFIER._sync_channels()
+            key = notify.DIGEST_PREFIX + ch["id"]
+            future = time.mktime((2045, 6, 1, 12, 0, 0, 0, 0, -1))
+            self.assertEqual(notify.NOTIFIER.digests(future, force=True), 0)
+            self.assertEqual(notify.meta_get(key), "2045-05-31")
+            day0 = time.mktime((2026, 12, 7, 12, 0, 0, 0, 0, -1))
+            self.assertEqual(notify.NOTIFIER.digests(day0, force=True), 0)  # Zukunftstag verworfen, nur merken
+            self.assertEqual(notify.meta_get(key), notify.digest_window(day0)[0])
+            sent = [notify.NOTIFIER.digests(day0 + d * 86400, force=True) for d in (1, 2)]
+            self.assertEqual(sent, [1, 1])
+            self.assertTrue(server.wait(2))
 
     def test_no_digest_when_off_or_other_type(self):
         with TestSMTP() as server:

@@ -1637,7 +1637,8 @@ und API nur gekürzt. Jede Nachricht läuft durch den Datenschutzfilter: keine K
 **E-Mail:** reine Text-Mail (UTF-8) über dein eigenes Mail-Relay, ohne Zusatz-Container. Zertifikat und
 Hostname werden immer geprüft; für ein Relay mit eigener CA legst du die CA-Datei ins Datenverzeichnis und
 trägst nur ihren Namen ein (wie bei MQTT). Unverschlüsselt (Port 25) geht nur an Adressen im eigenen Netz,
-geprüft beim Speichern und nach der Namensauflösung. Betreff und Kopfzeilen enthalten keine Zeilenumbrüche,
+geprüft beim Speichern und nach der Namensauflösung; mit Anmeldung geht das Passwort dann im Klartext durchs
+eigene Netz (wenn möglich STARTTLS oder SMTPS wählen). Betreff und Kopfzeilen enthalten keine Zeilenumbrüche,
 das Datum steht in UTC, EHLO und Message-ID nennen nie den Namen des Rechners. Das Passwort wird nie angezeigt,
 steht nicht in Sicherungen (nach dem Einspielen neu eingeben) und im Diagnosepaket nicht. Optional (Standard
 aus) kommt jeden Morgen ab 6 Uhr eine **Tageszusammenfassung** mit den Ereignissen des Vortags. Details:

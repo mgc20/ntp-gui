@@ -34,14 +34,15 @@ export const HELP_NOTIFY = {
       + "falls eingetragen – dem Link zum Dashboard. **Verschlüsselung:** SMTPS (Port 465, TLS ab Verbindungsbeginn) oder "
       + "STARTTLS (Port 587). Zertifikat und Hostname werden immer geprüft; für ein Relay mit eigener CA legst du die CA-Datei "
       + "ins Datenverzeichnis und trägst nur ihren Namen ein (wie bei MQTT). **Unverschlüsselt** (Port 25) geht nur an einen "
-      + "Mailserver im eigenen Netz – geprüft beim Speichern und nach der Namensauflösung. **Absender und Empfänger:** je eine "
+      + "Mailserver im eigenen Netz – geprüft beim Speichern und nach der Namensauflösung; mit Anmeldung geht dann auch das "
+      + "Passwort im Klartext durchs Netz, also wenn möglich STARTTLS oder SMTPS wählen. **Absender und Empfänger:** je eine "
       + "Adresse ohne Namen (`zeitserver@example.org`), höchstens 5 Empfänger. **Anmeldung:** Benutzer und Passwort sind "
       + "optional, gehören aber zusammen. Das Passwort wird nie angezeigt, steht nicht in Sicherungen (nach dem Einspielen neu "
       + "eingeben) und im Diagnosepaket höchstens als „gesetzt“. **Datenschutz:** Betreff und Text laufen durch denselben "
       + "Filter wie alle Benachrichtigungen; Kopfzeilen enthalten keine Zeilenumbrüche, das Datum steht in UTC, und weder die "
       + "Begrüßung am Mailserver (EHLO) noch die Message-ID nennen den Namen dieses Rechners. Nach 10 s bricht der Versand ab. "
       + "**Tageszusammenfassung** (Standard aus): einmal am Morgen (ab 6 Uhr) eine Mail mit den Ereignissen des Vortags nach den "
-      + "Filtern des Kanals – jede Zeile einzeln gefiltert, höchstens 40 Zeilen; auch ein ruhiger Tag kommt als kurze Mail.",
+      + "Filtern des Kanals – oben die Zahlen des ganzen Tages, darunter die ersten höchstens 40 Ereignisse, jede Zeile einzeln gefiltert; auch ein ruhiger Tag kommt als kurze Mail.",
   },
   notify_target: {
     title: "Adresse",

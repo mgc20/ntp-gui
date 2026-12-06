@@ -1,8 +1,8 @@
 """Kleiner SMTP-Server für Tests (nur Standardbibliothek, ohne das Modul smtpd).
 
 Spricht so viel SMTP, wie smtplib braucht: EHLO/HELO, STARTTLS, AUTH PLAIN und LOGIN, MAIL, RCPT, DATA,
-RSET, NOOP, QUIT. Wahlweise TLS ab Verbindungsbeginn (SMTPS) oder ein Ziel, das nach der Verbindung
-schweigt (Zeitlimit-Test). Merkt sich empfangene Mails und die Befehle (AUTH-Daten ohne Inhalt).
+RSET, NOOP, QUIT. Wahlweise TLS ab Verbindungsbeginn (SMTPS), ein Ziel, das nach der Verbindung
+schweigt (Zeitlimit-Test), oder eines, das QUIT nicht beantwortet. Merkt sich empfangene Mails und die Befehle (AUTH-Daten ohne Inhalt).
 """
 
 from __future__ import annotations
@@ -19,12 +19,14 @@ from pathlib import Path
 
 class TestSMTP:
     def __init__(self, tls: ssl.SSLContext | None = None, implicit_tls: bool = False, starttls: bool = True,
-                 auth: tuple[str, str] | None = None, stall: bool = False, reject_rcpt: tuple = ()) -> None:
+                 auth: tuple[str, str] | None = None, stall: bool = False, reject_rcpt: tuple = (),
+                 hang_quit: bool = False) -> None:
         self.tls = tls
         self.implicit_tls = implicit_tls
         self.starttls = starttls
         self.auth = auth
         self.stall = stall
+        self.hang_quit = hang_quit
         self.reject_rcpt = tuple(r.lower() for r in reject_rcpt)
         self.messages: list[dict] = []
         self.commands: list[str] = []
@@ -182,6 +184,9 @@ class Session:
             elif verb in ("RSET", "NOOP"):
                 self.send("250 ok")
             elif verb == "QUIT":
+                if self.server.hang_quit:          # Mail angenommen, Abmeldung bleibt unbeantwortet
+                    self.server._stop.wait(5)
+                    return
                 self.send("221 bye")
                 return
             else:
