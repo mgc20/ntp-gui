@@ -253,14 +253,20 @@ def chrony_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = 
 
 
 def timesyncd_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
-    lines = ["# ntp-gui als Zeitquelle (Client-Konfigurator)", "[Time]", "NTP=" + " ".join(_ours(params))]
-    if params.get("fallback"):
-        lines.append(f"FallbackNTP={params['fallback']}")
+    # Die Notfall-Quelle steht als letzter Eintrag in NTP=: FallbackNTP= nutzt timesyncd nur, wenn gar kein
+    # anderer Server bekannt ist – neben NTP= griffe sie also nie. Antwortet ein Server nicht, nimmt timesyncd
+    # den nächsten der Liste.
+    hosts = _ours(params) + ([params["fallback"]] if params.get("fallback") else [])
+    lines = ["# ntp-gui als Zeitquelle (Client-Konfigurator)", "[Time]", "NTP=" + " ".join(hosts)]
     if params.get("poll") is not None:
         seconds = 2 ** params["poll"]
         lines += [f"PollIntervalMinSec={seconds}", f"PollIntervalMaxSec={seconds}"]
     code = "\n".join(lines) + "\n"
     notes = ["Das Verzeichnis gibt es eventuell noch nicht: „sudo mkdir -p /etc/systemd/timesyncd.conf.d“."]
+    if params.get("fallback"):
+        notes.append("Die Notfall-Quelle steht als letzter Eintrag in NTP=: timesyncd fragt die Server der Reihe "
+                     "nach und wechselt zum nächsten, wenn einer nicht antwortet. Einen festen Vorrang kennt "
+                     "timesyncd nicht – FallbackNTP= greift nur, wenn gar kein Server eingetragen ist.")
     if params.get("nts"):
         notes.append("systemd-timesyncd kann kein NTS – die Zeilen gelten ohne NTS. Für NTS chrony nutzen.")
     if ntp_port != NTP_DEFAULT_PORT:
@@ -271,11 +277,12 @@ def timesyncd_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
 
 
 def _w32_peers(params: dict) -> str:
-    # Flags: 0x8 = Client-Modus, 0x1 = SpecialPollInterval, 0x4 = nur als Notfall (UseAsFallbackOnly).
+    # Flags: 0x8 = Client-Modus, 0x1 = SpecialPollInterval, 0x2 = nur als Ausweich (UseAsFallbackOnly).
+    # 0x4 (SymmetricActive) bleibt aus: Client-Modus für alle Einträge.
     special = 0x1 if params.get("poll") is not None else 0
     peers = [f"{host},{hex(0x8 | special)}" for host in _ours(params)]
     if params.get("fallback"):
-        peers.append(f"{params['fallback']},{hex(0x8 | 0x4 | special)}")
+        peers.append(f"{params['fallback']},{hex(0x8 | 0x2 | special)}")
     return " ".join(peers)
 
 
@@ -334,6 +341,9 @@ def cloudinit_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int
     if params.get("fallback") and not params.get("nts"):
         notes.append("Die Notfall-Quelle fehlt hier absichtlich: der ntp:-Block kennt keinen Vorrang. Nach dem "
                      "Start das chrony-Drop-in nutzen, wenn eine gebraucht wird.")
+    if ntp_port != NTP_DEFAULT_PORT and not params.get("nts"):
+        notes.append(f"Der ntp:-Block kennt keinen Port – die Geräte fragen Port 123, ntp-gui lauscht auf "
+                     f"{ntp_port}. Dafür das chrony-Drop-in nutzen.")
     if params.get("poll") is not None and not params.get("nts"):
         notes.append("Das Poll-Intervall kann der ntp:-Block nicht setzen – dafür das chrony-Drop-in nutzen.")
     return _entry("cloudinit", "cloud-init",
@@ -361,7 +371,7 @@ def ansible_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int =
                   notes)
 
 
-def dhcp_conf(params: dict) -> dict:
+def dhcp_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
     hosts = _ours(params)
     v4 = [h for h in hosts if is_ip(h) and ipaddress.ip_address(h).version == 4]
     v6 = [h for h in hosts if is_ip(h) and ipaddress.ip_address(h).version == 6]
@@ -372,6 +382,8 @@ def dhcp_conf(params: dict) -> dict:
         notes.append("Ohne Namen: " + ", ".join(names) + " – DHCP-Optionen für NTP tragen nur IP-Adressen.")
     if params.get("fallback"):
         notes.append("Die Notfall-Quelle steht nicht im DHCP – die Liste gilt für alle Geräte gleich.")
+    if ntp_port != NTP_DEFAULT_PORT:
+        notes.append(f"DHCP verteilt keinen Port – die Geräte fragen Port 123, ntp-gui lauscht auf {ntp_port}.")
     blocks = []
     if not v4 and not v6:
         notes.insert(0, "Keine IP-Adresse unter den Servern – für DHCP mindestens eine IP eintragen.")
@@ -401,7 +413,18 @@ def dhcp_conf(params: dict) -> dict:
                      "(ntp-server mit der Unteroption ntp-server-address) – siehe Kea-Handbuch.")
     notes.append("Kea: die option-data-Liste in den vorhandenen Abschnitt Dhcp4/Dhcp6 (oder ein Subnetz) "
                  "übernehmen, nicht die Datei ersetzen.")
-    check = "dnsmasq --test  ·  dhcpd -t -cf /etc/dhcp/dhcpd.conf  ·  kea-dhcp4 -t /etc/kea/kea-dhcp4.conf"
+    # Eine Zeile je erzeugtem Block – jede für sich ausführbar; nur die des genutzten DHCP-Servers zählt.
+    check_lines = ["dnsmasq --test"]
+    if v4:
+        check_lines.append("dhcpd -t -cf /etc/dhcp/dhcpd.conf")
+    if v6:
+        check_lines.append("dhcpd -6 -t -cf /etc/dhcp/dhcpd6.conf")
+    if v4:
+        check_lines.append("kea-dhcp4 -t /etc/kea/kea-dhcp4.conf")
+    if v6:
+        check_lines.append("kea-dhcp6 -t /etc/kea/kea-dhcp6.conf")
+    check = "\n".join(check_lines)
+    notes.append("Prüfen: nur die Zeile des DHCP-Servers ausführen, der hier läuft.")
     return _entry("dhcp", "DHCP", blocks, None, check, notes)
 
 
@@ -416,7 +439,7 @@ def generate(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS
         "windows": lambda: windows_conf(params, ntp_port),
         "cloudinit": lambda: cloudinit_conf(params, ntp_port, nts_port),
         "ansible": lambda: ansible_conf(params, ntp_port, nts_port),
-        "dhcp": lambda: dhcp_conf(params),
+        "dhcp": lambda: dhcp_conf(params, ntp_port),
     }
     return [makers[fid]() for fid in FORMATS if only in (None, "", "all", fid)]
 

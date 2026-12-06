@@ -268,6 +268,11 @@ def list_raw() -> list[dict]:
     return [dict(zip(_COLUMNS, row)) for row in rows]
 
 
+def list_addresses() -> list[dict]:
+    """Nur Name und Adresse je Eintrag (ohne Schlüssel) – für Lese-Endpunkte wie den Client-Konfigurator."""
+    return [{"name": p["name"], "url": p["url"]} for p in list_raw()]
+
+
 def count() -> int:
     try:
         return len(list_raw())

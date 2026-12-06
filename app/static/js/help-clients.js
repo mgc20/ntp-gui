@@ -541,14 +541,17 @@ export const HELP_CLIENTS = {
   client_config_fallback: {
     title: "Notfall-Quelle",
     text: "Ein Server, der nur gilt, wenn keine Instanz erreichbar ist – z. B. pool.ntp.org. chrony: die "
-      + "eigenen Server bekommen `prefer`; timesyncd: FallbackNTP; Windows: Flag 0x4 (nur als Ausweich). "
+      + "eigenen Server bekommen `prefer`; Windows: Flag 0x2 (nur als Ausweich). timesyncd kennt keinen "
+      + "Vorrang: Die Notfall-Quelle steht als letzter Eintrag in NTP=, timesyncd wechselt zu ihr, wenn die "
+      + "Server davor nicht antworten (FallbackNTP= griffe neben NTP= nie). "
       + "cloud-init und DHCP kennen keinen Vorrang – dort fehlt sie absichtlich.",
   },
   client_config_seen: {
     title: "Hat es geklappt?",
     text: "ntp-gui erkennt ein eingerichtetes Gerät **passiv**: Es taucht in der Client-Liste auf, sobald "
-      + "es diesen Server fragt. Dafür sendet ntp-gui nichts. Unter „Neu seit dem Öffnen“ stehen Adressen, "
-      + "die erst nach dem Öffnen der Seite zum ersten Mal fragen. Hinter NAT oder einem Proxy erscheint "
+      + "es diesen Server fragt oder die passive Messung es sieht. Dafür sendet ntp-gui nichts. Unter „Neu "
+      + "seit dem Öffnen“ stehen Adressen, die erst nach dem Öffnen der Seite zum ersten Mal fragen – wer die "
+      + "Seite verlässt und wieder öffnet, beginnt von vorn. Hinter NAT oder einem Proxy erscheint "
       + "dessen Adresse statt der des Geräts.",
   },
   enforce_selftest: {

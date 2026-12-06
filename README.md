@@ -465,7 +465,7 @@ Geräte – zum Kopieren oder Herunterladen, jeweils mit einer **Prüfzeile**:
 | Windows | `w32tm`-Befehle für Einzelrechner, `.reg`-Datei, Pfad der Gruppenrichtlinie | `w32tm /query /status` |
 | cloud-init | `ntp:`-Block (mit NTS: chrony-Drop-in per `write_files`) | `cloud-init status --long` |
 | Ansible | Task mit dem chrony-Drop-in und Handler `chronyc reload sources` | `chronyc sources` |
-| DHCP | dnsmasq (Option 42, DHCPv6 Option 56), ISC dhcpd, Kea (JSON) | `dnsmasq --test`, `dhcpd -t`, `kea-dhcp4 -t` |
+| DHCP | dnsmasq (Option 42, DHCPv6 Option 56), ISC dhcpd, Kea (JSON) | `dnsmasq --test`, `dhcpd -t` bzw. `dhcpd -6 -t`, `kea-dhcp4 -t` bzw. `kea-dhcp6 -t` (je nach erzeugtem Block) |
 
 Eingaben: diese Instanz, weitere eigene Instanzen aus dem Verbund, frei eingetragene Server, optional eine
 gemeinsame Adresse (Name oder virtuelle IP für mehrere Instanzen), NTS (nur angeboten, wenn diese Instanz NTS

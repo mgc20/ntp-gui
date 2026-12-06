@@ -136,14 +136,16 @@ class GoldenTest(unittest.TestCase):
         out = fmt(clientconf.generate(params(fallback="pool.ntp.org", poll="7")), "timesyncd")
         code = out["blocks"][0]["code"]
         self.assertEqual(code, "# ntp-gui als Zeitquelle (Client-Konfigurator)\n[Time]\n"
-                               "NTP=192.168.1.10 zeit2.heim.lan\nFallbackNTP=pool.ntp.org\n"
+                               "NTP=192.168.1.10 zeit2.heim.lan pool.ntp.org\n"
                                "PollIntervalMinSec=128\nPollIntervalMaxSec=128\n")
         parser = configparser.ConfigParser(interpolation=None)
         parser.optionxform = str
         parser.read_string(code)
         self.assertEqual(parser.sections(), ["Time"])
-        self.assertEqual(parser["Time"]["NTP"].split(), ["192.168.1.10", "zeit2.heim.lan"])
-        self.assertEqual(parser["Time"]["FallbackNTP"], "pool.ntp.org")
+        # Notfall-Quelle zuletzt in NTP= – FallbackNTP= griffe neben NTP= nie.
+        self.assertEqual(parser["Time"]["NTP"].split(), ["192.168.1.10", "zeit2.heim.lan", "pool.ntp.org"])
+        self.assertNotIn("FallbackNTP", parser["Time"])
+        self.assertTrue(any("letzter Eintrag in NTP=" in n for n in out["notes"]))
         self.assertEqual(out["blocks"][0]["path"], "/etc/systemd/timesyncd.conf.d/ntp-gui.conf")
         self.assertEqual(out["check"], "timedatectl timesync-status")
 
@@ -153,14 +155,14 @@ class GoldenTest(unittest.TestCase):
         self.assertEqual(cmds["code"],
                          "reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\TimeProviders\\NtpClient "
                          "/v SpecialPollInterval /t REG_DWORD /d 64 /f\n"
-                         'w32tm /config /manualpeerlist:"192.168.1.10,0x9 zeit2.heim.lan,0x9 pool.ntp.org,0xd" '
+                         'w32tm /config /manualpeerlist:"192.168.1.10,0x9 zeit2.heim.lan,0x9 pool.ntp.org,0xb" '
                          "/syncfromflags:manual /update\n"
                          "w32tm /resync /force\n")
         self.assertEqual(reg["code"],
                          "Windows Registry Editor Version 5.00\n\n"
                          "[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\Parameters]\n"
                          '"Type"="NTP"\n'
-                         '"NtpServer"="192.168.1.10,0x9 zeit2.heim.lan,0x9 pool.ntp.org,0xd"\n\n'
+                         '"NtpServer"="192.168.1.10,0x9 zeit2.heim.lan,0x9 pool.ntp.org,0xb"\n\n'
                          "[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\TimeProviders\\"
                          "NtpClient]\n"
                          '"SpecialPollInterval"=dword:00000040\n')
@@ -168,6 +170,18 @@ class GoldenTest(unittest.TestCase):
         self.assertEqual(reg["filename"], "ntp-gui.reg")
         self.assertEqual(out["check"], "w32tm /query /status && w32tm /query /peers")
         self.assertTrue(any("Gruppenrichtlinie" in n and "Windows-Zeitdienst" in n for n in out["notes"]))
+
+    def test_windows_flags(self):
+        # 0x8 Client-Modus für alle, 0x2 (UseAsFallbackOnly) nur für die Notfall-Quelle, nie 0x4 (SymmetricActive).
+        for poll in ("", "6"):
+            peers = clientconf._w32_peers(params(fallback="pool.ntp.org", poll=poll)).split()
+            flags = {entry.split(",")[0]: int(entry.split(",")[1], 16) for entry in peers}
+            for host, flag in flags.items():
+                self.assertFalse(flag & 0x4, host)
+                self.assertTrue(flag & 0x8, host)
+            self.assertTrue(flags["pool.ntp.org"] & 0x2)
+            self.assertFalse(flags["192.168.1.10"] & 0x2)
+        self.assertIn("pool.ntp.org,0xa", clientconf._w32_peers(params(fallback="pool.ntp.org")))
 
     def test_windows_without_poll(self):
         out = fmt(clientconf.generate(params()), "windows")
@@ -252,7 +266,41 @@ class GoldenTest(unittest.TestCase):
         self.assertEqual(json.loads(blocks["Kea DHCPv6"]),
                          {"Dhcp6": {"option-data": [{"name": "sntp-servers", "data": "fd00::10"}]}})
         self.assertTrue(any("zeit.heim.lan" in n for n in out["notes"]))
-        self.assertIn("dnsmasq --test", out["check"])
+        self.assertEqual(out["check"].split("\n"),
+                         ["dnsmasq --test", "dhcpd -t -cf /etc/dhcp/dhcpd.conf",
+                          "dhcpd -6 -t -cf /etc/dhcp/dhcpd6.conf", "kea-dhcp4 -t /etc/kea/kea-dhcp4.conf",
+                          "kea-dhcp6 -t /etc/kea/kea-dhcp6.conf"])
+
+    def test_dhcp_check_only_ipv6(self):
+        out = fmt(clientconf.generate(params(servers="zeit.lan", shared="fd00::1")), "dhcp")
+        self.assertEqual([b["title"] for b in out["blocks"]], ["dnsmasq / Pi-hole", "ISC dhcpd", "Kea DHCPv6"])
+        lines = out["check"].split("\n")
+        self.assertEqual(lines, ["dnsmasq --test", "dhcpd -6 -t -cf /etc/dhcp/dhcpd6.conf",
+                                 "kea-dhcp6 -t /etc/kea/kea-dhcp6.conf"])
+        self.assertNotIn("dhcpd.conf", out["check"])
+        self.assertNotIn("kea-dhcp4", out["check"])
+        self.assertNotIn("·", out["check"])
+        # Jede Zeile ist für sich ein Befehl ohne Trennzeichen dazwischen.
+        for line in lines:
+            self.assertRegex(line, r"^[a-z0-9-]+( --?[0-9A-Za-z]+| /[\w./-]+)*$")
+
+    def test_dhcp_check_only_ipv4(self):
+        out = fmt(clientconf.generate(params(servers="192.168.1.10")), "dhcp")
+        self.assertNotIn("dhcpd6", out["check"])
+        self.assertNotIn("kea-dhcp6", out["check"])
+
+    def test_port_note_everywhere_ntp_is_written(self):
+        p = params(servers="192.168.1.10")
+        entries = {e["id"]: e for e in clientconf.generate(p, ntp_port=1123)}
+        for fid in ("timesyncd", "windows", "cloudinit", "dhcp"):
+            self.assertTrue(any("1123" in n for n in entries[fid]["notes"]), fid)
+        self.assertIn("port 1123", entries["chrony"]["blocks"][0]["code"])
+        for fid, entry in {e["id"]: e for e in clientconf.generate(p)}.items():
+            self.assertFalse(any("lauscht auf" in n for n in entry["notes"]), fid)
+        # Mit NTS legt cloud-init das chrony-Drop-in ab – der Port steht dort, ein Hinweis entfällt.
+        nts = fmt(clientconf.generate(params(servers="192.168.1.10", nts="1"), ntp_port=1123), "cloudinit")
+        self.assertIn("port 1123", nts["blocks"][0]["code"])
+        self.assertFalse(any("lauscht auf" in n for n in nts["notes"]))
 
     def test_dhcp_without_ip(self):
         out = fmt(clientconf.generate(params(servers="zeit.heim.lan")), "dhcp")
@@ -404,6 +452,19 @@ class RouteTest(unittest.TestCase):
             self.assertEqual(data["code"], "VALIDATION")
             self.assertNotIn("\n", data["error"])
 
+    def test_no_peer_key_in_response(self):
+        secret = "ntpg_" + "k" * 32
+        rows = [{"id": "a1", "name": "Keller", "url": "https://zeit2.heim.lan/", "key": secret,
+                 "created": 1.0, "updated": 1.0, "tolerance_ms": None, "slot": 1}]
+        with mock.patch.object(server.peers, "list_raw", return_value=rows), \
+                mock.patch.object(clientconf, "api_payload", wraps=clientconf.api_payload) as spy:
+            status, data = self.get("/api/v1/clients/config?" + urlencode({"servers": "192.168.1.10"}), self.auth())
+        self.assertEqual(status, 200)
+        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan"}])
+        self.assertNotIn(secret, json.dumps(data))
+        # Der Schlüssel erreicht den Konfigurator gar nicht erst.
+        self.assertNotIn(secret, json.dumps(spy.call_args.args[2]))
+
     def test_nts_off_400(self):
         status, _ = self.get("/api/v1/clients/config?" + urlencode({"servers": "zeit.lan", "nts": "1"}), self.auth())
         self.assertEqual(status, 400)
@@ -444,6 +505,16 @@ console.log(JSON.stringify({{
   seen: cc.deviceSeen("192.168.1.50", [{{ address: "192.168.1.50", ntp_last_rx: 12 }}], {{}}, 1000),
   seenMon: cc.deviceSeen("192.168.1.51", [], {{ "192.168.1.51": {{ last_seen: 990 }} }}, 1000),
   unseen: cc.deviceSeen("192.168.1.52", [], {{}}, 1000),
+  monNoClock: cc.deviceSeen("192.168.1.51", [], {{ "192.168.1.51": {{ last_seen: 990 }} }}, null),
+  snap: (() => {{
+    const ui = {{ visit: 1 }};
+    const first = cc.snapshotFor(ui, ["192.168.1.1"], false);   // Messung lädt noch: keine Momentaufnahme
+    const a = cc.snapshotFor(ui, ["192.168.1.1"], true);
+    const again = cc.snapshotFor(ui, ["192.168.1.1", "192.168.1.2"], true);   // Neuzeichnen: bleibt
+    ui.visit = 2;   // Seite verlassen und wieder betreten
+    const b = cc.snapshotFor(ui, ["192.168.1.1", "192.168.1.2"], true);
+    return {{ first, a, again, b }};
+  }})(),
   fresh: cc.newSince(["192.168.1.1"], ["192.168.1.1", "192.168.1.2", "192.168.1.2"]),
 }}));
 """)
@@ -456,6 +527,9 @@ console.log(JSON.stringify({{
         self.assertEqual(out["seen"], {"seen": True, "age": 12})
         self.assertEqual(out["seenMon"], {"seen": True, "age": 10})
         self.assertEqual(out["unseen"], {"seen": False})
+        self.assertEqual(out["monNoClock"], {"seen": True, "age": None})
+        self.assertEqual(out["snap"], {"first": None, "a": ["192.168.1.1"], "again": ["192.168.1.1"],
+                                       "b": ["192.168.1.1", "192.168.1.2"]})
         self.assertEqual(out["fresh"], ["192.168.1.2"])
 
     def test_page_renders_formats_errors_and_nts_offer(self):
@@ -490,6 +564,36 @@ console.log(JSON.stringify({{ ok: text(ok), win: text(win), bad: text(bad),
         self.assertIn("w32tm /query /status", out["win"])
         self.assertIn("fragt diesen Server", out["win"])
         self.assertIn("Server: ungültig", out["bad"])
+
+    def test_page_uses_passive_measurement(self):
+        # Ein Gerät, das nur die passive Messung kennt (nicht in status.clients): „fragt schon“ und „neu“.
+        payload = clientconf.api_payload({"servers": "192.168.1.10"}, {"ntp_port": 123}, [])
+        out = self.run_js(f"""
+const clients = await import({_mod("pages/clients.js")});
+const i18n = await import({_mod("i18n.js")});
+i18n._setCatalogs({{ de: {json.dumps(json.loads((JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")))}, en: {{}} }}, "de");
+const P = {json.dumps(payload)};
+let mon = {{ available: true, clients: {{ "192.168.1.60": {{ last_seen: 1782999970 }} }} }};
+const asked = [];
+const data = (key, url) => {{ asked.push(key); return key === "clientoffsets" ? mon : P; }};
+const status = {{ system: {{ time: 1783000000, addresses: ["192.168.1.10"] }}, serverstats: {{}}, clients: [] }};
+const conf = {{ own: true, ownAddr: "192.168.1.10", peers: {{}}, extra: "", shared: "", nts: false, poll: "",
+  fallback: "", format: "chrony", device: "192.168.1.60" }};
+const uiState = {{ clientconf: conf, visit: 3 }};
+const first = clients.render(ctx({{ status, subpath: "einrichten", uiState, data }}));
+mon = {{ available: true, clients: {{ ...mon.clients, "192.168.1.61": {{ last_seen: 1782999990 }} }} }};
+const second = clients.render(ctx({{ status, subpath: "einrichten", uiState, data }}));
+const seen = (root) => text(root).split("Neu seit")[0];
+const fresh = (root) => text(root).split("Neu seit")[1];
+console.log(JSON.stringify({{ seen: seen(first), firstNew: fresh(first), secondNew: fresh(second),
+  asked: asked.includes("clientoffsets") }}));
+""")
+        self.assertTrue(out["asked"])
+        self.assertIn("fragt diesen Server", out["seen"])
+        self.assertIn("30", out["seen"])
+        self.assertNotIn("192.168.1.60", out["firstNew"])
+        self.assertIn("192.168.1.61", out["secondNew"])
+        self.assertNotIn("192.168.1.60", out["secondNew"])
 
 
 if __name__ == "__main__":

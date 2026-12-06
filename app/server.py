@@ -3394,7 +3394,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(result)
         elif path == "/api/clients/config":
             try:
-                result = clientconf.api_payload(query, settings.values(), peers.list_raw())
+                result = clientconf.api_payload(query, settings.values(), peers.list_addresses())
             except clientconf.ConfigError as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
                 return

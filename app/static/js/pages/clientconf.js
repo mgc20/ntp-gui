@@ -2,7 +2,8 @@
 // Eingaben: diese Instanz, weitere eigene Instanzen aus dem Verbund, frei eingetragene Server, gemeinsame Adresse,
 // NTS (nur wenn hier aktiv), Poll-Intervall, Notfall-Quelle. Den Text baut der Server (GET /api/clients/config,
 // reine Funktion ohne Netzverbindung); hier nur Anzeige, Kopieren und Herunterladen (Blob im Browser).
-// Danach erkennt die Seite passiv, ob ein Gerät nach der Zeit fragt – aus der vorhandenen Client-Liste.
+// Danach erkennt die Seite passiv, ob ein Gerät nach der Zeit fragt – aus der Client-Liste und der passiven
+// Messung (GET /api/clients/offsets, wie die Liste unter Clients).
 // Alles vom Server landet nur per textContent im DOM.
 import { el, fmtDuration, isNum } from "../util.js";
 import { card, infoButton, badge, toast, copyButton, emptyState } from "../ui.js";
@@ -120,15 +121,18 @@ function formatPicker(state, rerender) {
       onclick: () => { state.format = fid; rerender(); } })));
 }
 
-/** Passiv: Fragt die Adresse schon nach der Zeit? Aus status.clients und der passiven Messung. */
+/** Passiv: Fragt die Adresse schon nach der Zeit? Aus status.clients und der passiven Messung.
+ * nowSeconds ist die Serverzeit (status.system.time) – last_seen stammt von der Serveruhr. */
 export function deviceSeen(address, clients, offsets, nowSeconds) {
   const ip = String(address || "").trim().toLowerCase();
   if (!ip) return null;
   const hit = (clients || []).find((c) => String(c.address || "").toLowerCase() === ip);
   if (hit && isNum(hit.ntp_last_rx)) return { seen: true, age: hit.ntp_last_rx };
   const mon = Object.entries(offsets || {}).find(([addr]) => addr.toLowerCase() === ip);
-  if (mon && isNum(mon[1]?.last_seen)) return { seen: true, age: Math.max(0, nowSeconds - mon[1].last_seen) };
-  if (hit) return { seen: true, age: null };
+  if (mon && isNum(mon[1]?.last_seen) && isNum(nowSeconds)) {
+    return { seen: true, age: Math.max(0, nowSeconds - mon[1].last_seen) };
+  }
+  if (hit || mon) return { seen: true, age: null };
   return { seen: false };
 }
 
@@ -138,16 +142,39 @@ export function newSince(snapshot, addresses) {
   return [...new Set(addresses)].filter((a) => a && !known.has(a));
 }
 
+/** Passive Messung wie in der Client-Liste: aus /api/status, sonst eigener Endpunkt (undefined = lädt noch). */
+function offsetData(ctx) {
+  if (ctx.status.clientmon) return ctx.status.clientmon;
+  return ctx.data("clientoffsets", "/api/clients/offsets", 10);
+}
+
+/** Momentaufnahme der bekannten Adressen – neu bei jedem Betreten der Seite (visit zählt app.js bei jedem
+ * Seitenwechsel hoch), nicht beim Neuzeichnen. Ohne geladene Messung wartet sie, damit deren Geräte nicht
+ * später als „neu“ erscheinen. */
+export function snapshotFor(ui, addresses, ready) {
+  const visit = ui.visit || 0;
+  if (ui.clientconfVisit !== visit) {
+    ui.clientconfVisit = visit;
+    ui.clientconfSnapshot = null;
+  }
+  if (!Array.isArray(ui.clientconfSnapshot) && ready) ui.clientconfSnapshot = [...new Set(addresses)];
+  return ui.clientconfSnapshot;
+}
+
 function seenCard(ctx, state) {
   const clients = ctx.status.clients || [];
-  const offsets = ctx.status.clientmon?.clients || {};
+  const mon = offsetData(ctx);
+  const offsets = mon?.clients || {};
   const addresses = clients.map((c) => c.address).concat(Object.keys(offsets));
   const ui = ctx.uiState;
-  if (!Array.isArray(ui.clientconfSnapshot)) ui.clientconfSnapshot = [...new Set(addresses)];
-  const fresh = newSince(ui.clientconfSnapshot, addresses);
+  const monFailed = mon === undefined && !ctx.status.clientmon
+    && Boolean(ctx.dataError?.("clientoffsets", "/api/clients/offsets"));
+  const snapshot = snapshotFor(ui, addresses, mon !== undefined || monFailed);
+  const now = isNum(ctx.status.system?.time) ? ctx.status.system.time : null;
+  const fresh = snapshot ? newSince(snapshot, addresses) : [];
   const result = el("p", { class: "clientconf-seen", "aria-live": "polite" });
   const show = () => {
-    const seen = deviceSeen(state.device, clients, offsets, Date.now() / 1000);
+    const seen = deviceSeen(state.device, clients, offsets, now);
     if (!seen) {
       result.replaceChildren(el("span", { class: "field-help", text: t("pages.clientconf.seen_hint") }));
     } else if (seen.seen) {
