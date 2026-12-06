@@ -1820,7 +1820,10 @@ def check_payload(now: float | None = None) -> dict:
     except Exception:
         state = None
     out = monitorcheck.build(state, ready_limit_ms())
-    if egress.check_no_leaks(out):   # Schlussprüfung wie bei jedem Export
+    # Schlussprüfung wie bei jedem Export – nur die Textfelder: Die Zahlenfelder sind in monitorcheck.build
+    # typgeprüft (endliche Zahlen, Stratum, Anzahl), und ein Paar aus Abweichung und Fehlerschranke um 1 s sähe
+    # für die Koordinatenerkennung wie eine Position aus – gerade dann, wenn die Uhr danebenliegt.
+    if egress.check_no_leaks({key: out[key] for key in monitorcheck.TEXT_FIELDS}):
         out = monitorcheck.build(None, ready_limit_ms())
     return out
 

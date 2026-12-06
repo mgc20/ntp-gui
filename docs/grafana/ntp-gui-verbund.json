@@ -1,7 +1,7 @@
 {
   "title": "ntp-gui Verbund",
   "uid": "ntp-gui-verbund",
-  "description": "Alle eigenen ntp-gui-Instanzen auf einen Blick: Erreichbarkeit, Synchronisierung, Abweichung, Fehlerschranke und die Gegenmessung im Verbund. Anleitung: docs/integrationen/uhren-im-haus.md.",
+  "description": "Alle eigenen ntp-gui-Instanzen auf einen Blick: Abfragbarkeit, Synchronisierung, Abweichung, Fehlerschranke und die Gegenmessung im Verbund. Anleitung: docs/integrationen/uhren-im-haus.md.",
   "tags": [
     "ntp-gui",
     "zeit",
@@ -36,6 +36,25 @@
         "options": []
       },
       {
+        "name": "job",
+        "label": "Scrape-Job",
+        "type": "textbox",
+        "query": "ntp-gui",
+        "current": {
+          "text": "ntp-gui",
+          "value": "ntp-gui"
+        },
+        "hide": 0,
+        "options": [
+          {
+            "selected": true,
+            "text": "ntp-gui",
+            "value": "ntp-gui"
+          }
+        ],
+        "description": "Name des Scrape-Jobs, unter dem Prometheus die ntp-gui-Instanzen abfragt (job_name)."
+      },
+      {
         "name": "instance",
         "label": "Instanz",
         "type": "query",
@@ -44,10 +63,10 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(ntpgui_up, instance)",
+          "query": "label_values(up{job=~\"$job\"}, instance)",
           "refId": "Instanz"
         },
-        "definition": "label_values(ntpgui_up, instance)",
+        "definition": "label_values(up{job=~\"$job\"}, instance)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
@@ -75,18 +94,80 @@
       "panels": []
     },
     {
-      "id": 2,
+      "id": 13,
       "type": "stat",
-      "title": "Instanzen erreichbar",
-      "description": "Instanzen, bei denen chronyd antwortet (ntpgui_up == 1).",
+      "title": "Nicht abfragbar",
+      "description": "Instanzen im Scrape-Job, die Prometheus zuletzt nicht abfragen konnte (up == 0) – Instanz aus, Netz weg oder falsche Adresse. Sie fehlen dann in allen anderen Feldern.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 3,
         "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "count(up{job=~\"$job\", instance=~\"$instance\"} == 0) or vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "chronyd antwortet",
+      "description": "Abfragbare Instanzen, bei denen chronyd antwortet (ntpgui_up == 1). Instanzen, die Prometheus gar nicht erreicht, zählt das Feld „Nicht abfragbar“.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 3,
         "y": 1
       },
       "targets": [
@@ -143,8 +224,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 4,
+        "w": 3,
+        "x": 6,
         "y": 1
       },
       "targets": [
@@ -201,8 +282,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 8,
+        "w": 3,
+        "x": 9,
         "y": 1
       },
       "targets": [
@@ -450,7 +531,7 @@
       "id": 8,
       "type": "table",
       "title": "Instanzen",
-      "description": "Je Instanz der letzte Stand: chronyd antwortet, synchron, Stratum, Abweichung, Fehlerschranke und nutzbare Quellen.",
+      "description": "Je Instanz der letzte Stand: abfragbar (up), chronyd antwortet, synchron, Stratum, Abweichung, Fehlerschranke und nutzbare Quellen. Nicht abfragbare Instanzen stehen mit Abfragbar 0 und leeren Werten darin.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -462,6 +543,18 @@
         "y": 5
       },
       "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "up{job=~\"$job\", instance=~\"$instance\"}",
+          "legendFormat": "",
+          "refId": "G",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
         {
           "datasource": {
             "type": "prometheus",
@@ -555,16 +648,18 @@
               "Value #D": "Abweichung",
               "Value #E": "Fehlerschranke",
               "Value #F": "Nutzbare Quellen",
-              "instance": "Instanz"
+              "instance": "Instanz",
+              "Value #G": "Abfragbar"
             },
             "indexByName": {
               "instance": 0,
-              "Value #A": 1,
-              "Value #B": 2,
-              "Value #C": 3,
-              "Value #D": 4,
-              "Value #E": 5,
-              "Value #F": 6
+              "Value #G": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6,
+              "Value #F": 7
             }
           }
         }
@@ -578,6 +673,18 @@
           "unit": "none"
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Abfragbar"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",

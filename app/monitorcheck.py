@@ -31,6 +31,8 @@ STATUS_OF_VERDICT = {"good": 0, "warn": 1, "crit": 2}
 FORMATS = ("text", "json")
 FIELDS = ("status", "label", "text", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s",
           "reference", "thresholds", "generated")
+# Freitextfelder – nur sie prüft die Schlussprüfung im egress-Filter; alle übrigen sind Zahlen oder None.
+TEXT_FIELDS = ("label", "text", "verdict", "state", "reference")
 CRIT_FACTOR = 10.0
 # Kategorien wie im Kurzzustand – nie Quellennamen, Refids oder Adressen.
 _REFERENCES = ("GPS", "PPS", "PTP", "NTP", "DCF77", "REFCLOCK", "LOCAL")

@@ -228,6 +228,33 @@ class ServerPayloadTest(unittest.TestCase):
         self.assertEqual((out["status"], out["state"]), (2, "down"))
         self.assertIsNone(out["offset_s"])
 
+    def test_large_offset_keeps_verdict_and_values(self):
+        """Abweichung oder Fehlerschranke ab 1 s: das Urteil bleibt CRITICAL/WARNING mit Werten, nicht UNKNOWN."""
+        # Werte zur Laufzeit gebildet: Zahlenpaare mit vielen Nachkommastellen (wie eine verstellte Uhr sie liefert)
+        cases = (("crit", "crit", 15585014 / 1e7, 15591645 / 1e7, 2), ("warn", "syncing", 123 / 1e7, 123456789 / 1e7, 1),
+                 ("warn", "syncing", 12345 / 1e7, 123456789 / 1e7, 1), ("crit", "crit", -123456789 / 1e7, 123462 / 1e4, 2))
+        for verdict, state, offset, bound, status in cases:
+            with self.subTest(offset=offset, bound=bound):
+                state_dict = summary_of(verdict=verdict, state=state, hints=1, stratum=2, reference="NTP",
+                                        offset_s=offset, error_bound_s=bound)
+                with mock.patch.object(server, "summary_payload", return_value=state_dict), \
+                        mock.patch.object(server.settings, "values", return_value=CFG):
+                    out = server.check_payload()
+                self.assertEqual(out["status"], status)
+                self.assertEqual((out["offset_s"], out["error_bound_s"]), (offset, bound))
+                line = monitorcheck.text_line(out)
+                self.assertTrue(line.startswith(monitorcheck.LABELS[status] + " – "), line)
+                self.assertNotIn("=U", line.split("|")[1].split("stratum")[0])
+
+    def test_text_fields_still_checked(self):
+        with mock.patch.object(server, "summary_payload", return_value=summary_of()), \
+                mock.patch.object(server.settings, "values", return_value=CFG), \
+                mock.patch.object(server.monitorcheck, "short_text", return_value="Standort 48.137154, 11.576124"):
+            out = server.check_payload()
+        self.assertEqual((out["status"], out["text"]), (3, "Zustand nicht ermittelbar"))
+        self.assertEqual(set(monitorcheck.TEXT_FIELDS) | {"status", "hints", "stratum", "offset_s", "error_bound_s",
+                                                         "thresholds", "generated"}, set(monitorcheck.FIELDS))
+
     def test_thresholds_follow_setting(self):
         out = self.run_payload(cfg=dict(CFG, ready_max_error_ms=5.0))
         self.assertEqual(out["thresholds"], {"warn_s": 0.005, "crit_s": 0.05})

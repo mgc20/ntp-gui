@@ -129,8 +129,18 @@ Zeitserver), das die erste Zeile weiterreicht und den Status als Rückgabewert s
 #!/bin/sh
 # /usr/lib/nagios/plugins/check_ntp_gui  <Dashboard-Adresse> <Datei mit dem Schlüssel>
 url="$1"; keyfile="$2"
-out=$(curl -fsS -m 10 -H "Authorization: Bearer $(cat "$keyfile")" "$url/api/v1/check") \
+key=$(cat "$keyfile") || { echo "UNKNOWN – Schlüsseldatei nicht lesbar"; exit 3; }
+# Den Schlüssel über stdin an curl geben (-K -), nicht als Argument – sonst stünde er in der Prozessliste.
+resp=$(printf 'header = "Authorization: Bearer %s"\n' "$key" \
+  | curl -sS -m 10 -K - -w '\n%{http_code}' "$url/api/v1/check") \
   || { echo "UNKNOWN – ntp-gui nicht erreichbar"; exit 3; }
+code=$(printf '%s\n' "$resp" | tail -n 1)
+case "$code" in
+  200) ;;
+  401|403) echo "UNKNOWN – Schlüssel abgelehnt (HTTP $code)"; exit 3 ;;
+  *) echo "UNKNOWN – unerwartete Antwort (HTTP $code)"; exit 3 ;;
+esac
+out=$(printf '%s\n' "$resp" | head -n 1)
 echo "$out"
 case "$out" in
   "OK "*) exit 0 ;;
@@ -141,6 +151,10 @@ esac
 ```
 
 Die Schlüsseldatei enthält nur `ntpg_…` und ist nur für den Benutzer des Monitorings lesbar (`chmod 600`).
+Das Skript reicht den Schlüssel über die Standardeingabe an curl weiter (`-K -`); so steht er nicht in der
+Kommandozeile, die andere lokale Benutzer mit `ps` sehen könnten. Beim `check_curl`-Beispiel oben steht der
+Schlüssel dagegen in der Befehlszeile – setze es nur auf einem Monitoring-Server ein, auf dem keine anderen
+Benutzer arbeiten.
 
 Icinga 2:
 

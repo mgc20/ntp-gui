@@ -20,14 +20,21 @@ Prüf-Endpunkt in [monitoring.md](monitoring.md).
 ## Welche Werte die Exporter liefern
 
 **Linux – node_exporter**, Collector `timex` (standardmäßig an). Er liest den Zustand der Kernel-Uhr über
-`adjtimex` und funktioniert deshalb mit chrony, systemd-timesyncd und ntpd gleichermaßen:
+`adjtimex`. Was dort steht, hängt vom Zeitdienst ab:
 
-| Metrik | Bedeutung |
-|---|---|
-| `node_timex_sync_status` | 1 = der Kernel hält die Uhr für synchronisiert |
-| `node_timex_offset_seconds` | Abstand zur Zeitquelle, den der Zeitdienst dem Kernel zuletzt gemeldet hat |
-| `node_timex_maxerror_seconds` | größter möglicher Fehler; wächst ohne Synchronisierung stetig bis 16 s |
-| `node_timex_estimated_error_seconds` | geschätzter Fehler |
+| Metrik | Bedeutung | chrony | systemd-timesyncd, ntpd |
+|---|---|---|---|
+| `node_timex_sync_status` | 1 = der Kernel hält die Uhr für synchronisiert | ja | ja |
+| `node_timex_offset_seconds` | Abstand zur Zeitquelle, den der Zeitdienst der Kernel-PLL zuletzt gemeldet hat | **bleibt 0** | ja |
+| `node_timex_maxerror_seconds` | größter möglicher Fehler; wächst ohne Synchronisierung stetig bis 16 s | ja | ja |
+| `node_timex_estimated_error_seconds` | geschätzter Fehler | ja | ja |
+
+chrony führt die Kernel-Uhr über die Frequenz nach und nutzt die Kernel-PLL nicht – deshalb meldet
+`node_timex_offset_seconds` dort immer 0, auch wenn die Uhr danebenliegt. Für chrony-Rechner sind Synchron-Status,
+Fehlerschranke und geschätzter Fehler das Maß; die Regel `UhrLinuxGeschaetzterFehler` und das Feld
+„Größter geschätzter Fehler“ im Board decken sie ab. Wer die genaue Abweichung von chrony sehen will, braucht
+einen Exporter, der `chronyc` abfragt (etwa chrony_exporter) – das ist zusätzliche Software auf dem Gerät und
+für diese Vorlagen nicht nötig.
 
 **Windows – windows_exporter**, Collector `time`. Er ist nicht in jeder Version standardmäßig an; dann den
 Dienst mit `--collectors.enabled "[defaults],time"` starten (oder `time` in die Liste der Collectors der
@@ -85,10 +92,11 @@ Die Alarmregeln prüfen:
 | Regel | Bedingung | Stufe |
 |---|---|---|
 | `UhrLinuxNichtSynchron` | `node_timex_sync_status == 0` seit 30 min | warning |
-| `UhrLinuxAbweichung` | Betrag von `node_timex_offset_seconds` über 50 ms seit 15 min | warning |
+| `UhrLinuxAbweichung` | Betrag von `node_timex_offset_seconds` über 50 ms seit 15 min (nur systemd-timesyncd, ntpd) | warning |
+| `UhrLinuxGeschaetzterFehler` | `node_timex_estimated_error_seconds` über 50 ms seit 15 min (auch chrony) | warning |
 | `UhrLinuxFehlerschrankeGross` | `node_timex_maxerror_seconds` über 1 s seit 30 min | warning |
 | `UhrWindowsAbweichung` | `windows_time_computed_time_offset_seconds` über 100 ms seit 30 min | warning |
-| `UhrWindowsAbweichungKritisch` | über 2 s seit 15 min (Kerberos-Anmeldungen scheitern ab einigen Sekunden) | critical |
+| `UhrWindowsAbweichungKritisch` | über 2 s seit 15 min (w32time führt nicht mehr nach; ab 5 Minuten, dem Standard der Domäne, scheitern Kerberos-Anmeldungen) | critical |
 | `UhrWindowsOhneZeitquelle` | `windows_time_ntp_client_time_sources == 0` seit 1 h | warning |
 | `UhrExporterWeg` | Exporter antwortet seit 15 min nicht | info |
 
@@ -104,15 +112,21 @@ im LAN.
 - **Ereignisse (Infinity)** – optional, siehe Abschnitt 4.
 
 Das Board zeigt je Betriebssystem, wie viele Rechner synchron sind, die größte Abweichung, Verläufe je Rechner
-und eine Tabelle mit dem letzten Stand. Unten liegt zum Vergleich der Verlauf der ntp-gui-Zeitserver.
+und eine Tabelle mit dem letzten Stand. Bei Linux zeigen Abweichungsfeld und -verlauf nur Rechner mit
+systemd-timesyncd oder ntpd sinnvoll an (bei chrony steht dort 0); für chrony-Rechner gilt das Feld
+„Größter geschätzter Fehler“. Unten liegt zum Vergleich der Verlauf der ntp-gui-Zeitserver.
 
 ## 3. Grafana: Board „ntp-gui Verbund“
 
 Betreibst du mehrere ntp-gui-Instanzen, trägst du sie alle in den Scrape-Job von ntp-gui ein (siehe
 [grafana-prometheus.md](grafana-prometheus.md)) und importierst `ntp-gui-verbund.json`. Es zeigt alle Instanzen
-nebeneinander: wie viele erreichbar und synchron sind, die Spreizung der Abweichung (größte minus kleinste),
+nebeneinander: wie viele Prometheus nicht abfragen kann (`up == 0`), bei wie vielen chronyd antwortet und wie
+viele synchron sind, die Spreizung der Abweichung (größte minus kleinste),
 die größte Fehlerschranke, eine Tabelle je Instanz und die Gegenmessung aus **System → Instanzen**
 (`ntpgui_federation_peer_offset_seconds`; die Gegenstelle steht dort nur als Pseudonym `p1` … `p16`).
+Oben im Board steht unter **Scrape-Job** der `job_name` deines ntp-gui-Scrape-Jobs (Vorgabe `ntp-gui`) – aus
+ihm kommen die Liste der Instanzen und das Feld „Nicht abfragbar“, damit eine ausgefallene Instanz nicht
+still aus dem Board verschwindet.
 
 Das Board liest nur, was Prometheus ohnehin von `/metrics` holt – es gibt keinen zentralen Dienst, und keine
 Instanz meldet sich irgendwo an.
@@ -150,6 +164,10 @@ den Feldern `$.events[*].t` (Zeit, Unix-Sekunden), `$.events[*].title` (Text) un
 **Datenschutz:** Die Ereignisse bleiben in deinem Grafana. Trotzdem wählt die Vorlage bewusst nur Arten ohne
 Bezug zu einzelnen Geräten (`kinds=…`) und nur Warnungen und Störungen (`level=warn`): Client-Alarme (Art
 `clients`) nennen im Titel die Adresse des Geräts und gehören nicht in Anmerkungen, die vielleicht mehrere
-Menschen sehen. Der Schlüssel geht bei jeder Abfrage mit – über `http://` im Klartext. Darum einen eigenen
+Menschen sehen. Dieser Filter steht aber nur in der Abfrage des Boards. Der in der Datenquelle hinterlegte
+Lese-Schlüssel erlaubt alles, was ein Lese-Schlüssel darf – auch Client-Adressen (etwa im Gesamtzustand
+`/api/v1/status` oder in Ereignissen der Art `clients`). Jeder Grafana-Nutzer, der die Datenquelle in Explore nutzen oder bearbeiten darf,
+kommt damit an diese Daten. Beschränke die Datenquelle darum über die Berechtigungen in Grafana auf
+Administratoren oder setze sie nur in einem Grafana ein, das du allein nutzt. Der Schlüssel geht bei jeder Abfrage mit – über `http://` im Klartext. Darum einen eigenen
 Lese-Schlüssel nur für Grafana anlegen und über `https://` (Reverse-Proxy) oder nur im vertrauenswürdigen
 Netz abfragen.

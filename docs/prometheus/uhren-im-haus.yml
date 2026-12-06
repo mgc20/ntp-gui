@@ -2,7 +2,10 @@
 #
 # Grundlage sind Exporter, die du wahrscheinlich ohnehin betreibst – nichts Zusätzliches auf den Geräten:
 #   - node_exporter (Linux): Collector „timex“, standardmäßig an. Er liest den Zustand der Kernel-Uhr
-#     (adjtimex) – egal, ob chrony, systemd-timesyncd oder ntpd sie regelt.
+#     (adjtimex). Synchron-Status, Fehlerschranke und geschätzter Fehler pflegen chrony, systemd-timesyncd
+#     und ntpd. Die Abweichung (node_timex_offset_seconds) melden nur Dienste, die die Kernel-PLL nutzen
+#     (systemd-timesyncd, ntpd); chrony führt die Uhr über die Frequenz nach, dort bleibt sie 0. Für
+#     chrony-Rechner prüft deshalb UhrLinuxGeschaetzterFehler den geschätzten Fehler.
 #   - windows_exporter (Windows): Collector „time“ – nicht in jeder Version standardmäßig an, dann z. B.
 #     mit --collectors.enabled "[defaults],time" einschalten.
 #
@@ -35,7 +38,16 @@ groups:
           severity: warning
         annotations:
           summary: "Linux-Uhr weicht ab ({{ $labels.instance }}: {{ $value | humanizeDuration }})"
-          description: "Die Kernel-Uhr liegt seit 15 Minuten mehr als 50 ms neben ihrer Zeitquelle. Meist fragt der Rechner eine ferne Quelle statt ntp-gui oder die Verbindung ist stark belastet."
+          description: "Die Kernel-Uhr liegt seit 15 Minuten mehr als 50 ms neben ihrer Zeitquelle. Meist fragt der Rechner eine ferne Quelle statt ntp-gui oder die Verbindung ist stark belastet. Gilt nur für systemd-timesyncd und ntpd – bei chrony bleibt der Wert 0, dort greift UhrLinuxGeschaetzterFehler."
+
+      - alert: UhrLinuxGeschaetzterFehler
+        expr: node_timex_estimated_error_seconds > 0.05 and node_timex_sync_status == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Linux-Uhr: geschätzter Fehler über 50 ms ({{ $labels.instance }}: {{ $value | humanizeDuration }})"
+          description: "Der Zeitdienst schätzt den Fehler der Uhr seit 15 Minuten auf über 50 ms. Das ist bei chrony das Maß an Stelle der Abweichung (node_timex_offset_seconds bleibt dort 0). Meist fragt der Rechner eine ferne oder stark schwankende Quelle statt ntp-gui. Auf dem Gerät: chronyc tracking."
 
       - alert: UhrLinuxFehlerschrankeGross
         expr: node_timex_maxerror_seconds > 1
@@ -62,7 +74,7 @@ groups:
           severity: critical
         annotations:
           summary: "Windows-Uhr weicht über 2 s ab ({{ $labels.instance }})"
-          description: "Ab einigen Sekunden scheitern Anmeldungen per Kerberos (Domäne, Freigaben). w32time neu einrichten: Clients → Konfigurator öffnen erzeugt die passenden w32tm-Befehle."
+          description: "Mehrere Sekunden Abweichung zeigen, dass w32time die Uhr nicht mehr nachführt; ab 5 Minuten (Standard der Domäne) scheitern Anmeldungen per Kerberos. w32time neu einrichten: Clients → Konfigurator öffnen erzeugt die passenden w32tm-Befehle."
 
       - alert: UhrWindowsOhneZeitquelle
         expr: windows_time_ntp_client_time_sources == 0

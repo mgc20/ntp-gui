@@ -6,14 +6,21 @@
 * Alarmregeln: Struktur ohne PyYAML (Regex) und – falls installiert – mit PyYAML; promtool, falls vorhanden.
 * Ereignis-Anmerkung: nur /api/v1/events, standardmäßig aus, ohne Client-Ereignisse.
 * Doku nennt nur vorhandene Endpunkte und keine echten Schlüssel.
+* Board „ntp-gui Verbund“ zeigt nicht abfragbare Instanzen (up{job}); Regeln und Board sagen, dass die
+  Kernel-Abweichung bei chrony 0 bleibt, und prüfen dort den geschätzten Fehler.
+* Prüfskript aus monitoring.md: Schlüssel über stdin an curl, Zustände 0–3, abgelehnter Schlüssel → UNKNOWN.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 
 import apiv1  # noqa: E402
+from _support import JoiningHTTPServer, stop_http_server  # noqa: E402
 import test_integrations  # noqa: E402 – full_metrics(): /metrics mit allen optionalen Metriken
 
 UHREN = ROOT / "docs" / "grafana" / "uhren-im-haus.json"
@@ -224,6 +232,129 @@ class FileSdAndDocsTest(unittest.TestCase):
         for word in ("file_sd_configs", "node_timex_offset_seconds", "windows_time_computed_time_offset_seconds",
                      "Infinity", "JSON API", "/api/v1/events"):
             self.assertIn(word, uhren)
+
+
+class ChronyAndReachabilityTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.uhren = json.loads(UHREN.read_text(encoding="utf-8"))
+        cls.verbund = json.loads(VERBUND.read_text(encoding="utf-8"))
+
+    def test_verbund_shows_unreachable_instances(self):
+        variables = {v["name"]: v for v in self.verbund["templating"]["list"]}
+        self.assertEqual(variables["job"]["type"], "textbox")
+        self.assertEqual(variables["job"]["query"], "ntp-gui")
+        self.assertIn('up{job=~"$job"}', variables["instance"]["query"]["query"])
+        panels = {p["title"]: p for p in self.verbund["panels"]}
+        self.assertNotIn("Instanzen erreichbar", panels)
+        down = panels["Nicht abfragbar"]["targets"][0]["expr"]
+        self.assertIn('up{job=~"$job", instance=~"$instance"} == 0', down)
+        self.assertIn("ntpgui_up", panels["chronyd antwortet"]["targets"][0]["expr"])
+        table = [t["expr"] for t in panels["Instanzen"]["targets"]]
+        self.assertTrue(any(e.startswith("up{") for e in table))
+        stats = [p for p in self.verbund["panels"] if p["type"] == "stat"]
+        self.assertEqual(sum(p["gridPos"]["w"] for p in stats), 24)
+        self.assertNotIn("wie viele erreichbar", (DOCS / "uhren-im-haus.md").read_text(encoding="utf-8"))
+
+    def test_chrony_offset_caveat(self):
+        rules = {b["alert"]: b for b in rule_blocks()}
+        est = rules["UhrLinuxGeschaetzterFehler"]
+        self.assertIn("node_timex_estimated_error_seconds", est["expr"])
+        self.assertIn("chrony", est["description"])
+        self.assertIn("chrony", rules["UhrLinuxAbweichung"]["description"])
+        text = RULES.read_text(encoding="utf-8") + (DOCS / "uhren-im-haus.md").read_text(encoding="utf-8")
+        self.assertNotIn("gleichermaßen", text)
+        self.assertNotIn("egal, ob chrony", text)
+        panels = {p["title"]: p for p in self.uhren["panels"]}
+        self.assertIn("node_timex_estimated_error_seconds",
+                      panels["Größter geschätzter Fehler (Linux)"]["targets"][0]["expr"])
+        for panel in self.uhren["panels"]:
+            exprs_ = " ".join(t["expr"] for t in panel.get("targets", []))
+            if panel["type"] != "table" and "node_timex_offset_seconds" in exprs_:
+                with self.subTest(panel=panel["title"]):
+                    self.assertIn("chrony", panel["description"])
+        row = [p for p in self.uhren["panels"] if p["type"] == "stat" and p["gridPos"]["y"] == 1]
+        self.assertLessEqual(max(p["gridPos"]["x"] + p["gridPos"]["w"] for p in row), 24)
+
+    def test_kerberos_tolerance_correct(self):
+        text = RULES.read_text(encoding="utf-8") + (DOCS / "uhren-im-haus.md").read_text(encoding="utf-8")
+        self.assertNotIn("einigen Sekunden scheitern", text)
+        self.assertNotIn("scheitern ab einigen Sekunden", text)
+        self.assertIn("5 Minuten", text)
+
+    def test_annotation_privacy_names_key_scope(self):
+        text = " ".join((DOCS / "uhren-im-haus.md").read_text(encoding="utf-8").split())
+        self.assertIn("Explore", text)
+        self.assertIn("auch Client-Adressen", text)
+
+
+def check_script() -> str:
+    text = (DOCS / "monitoring.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```sh\n(#!/bin/sh\n# /usr/lib/nagios/plugins/check_ntp_gui.*?)```", text, re.S)
+    assert len(blocks) == 1
+    return blocks[0]
+
+
+class CheckScriptTest(unittest.TestCase):
+    """Das Prüfskript aus monitoring.md gegen einen kleinen Testserver (curl nötig)."""
+
+    def test_key_not_in_command_line(self):
+        script = check_script()
+        self.assertIn("-K -", script)
+        self.assertNotIn("Bearer $(", script)
+        self.assertNotRegex(script, r"curl[^\n]*-H ")
+
+    def test_states_and_rejected_key(self):
+        if not shutil.which("curl") or not shutil.which("sh"):
+            self.skipTest("curl oder sh fehlt")
+        key = "ntpg_" + "t" * 32
+        answers = {"ok": "OK – synchron | offset=0s", "warn": "WARNING – noch nicht synchron | x=1",
+                   "crit": "CRITICAL – Störung | x=1", "unk": "UNKNOWN – Zustand nicht ermittelbar | x=U"}
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                seen.append(self.headers.get("Authorization"))
+                mode = self.path.strip("/").split("/")[0]
+                if self.headers.get("Authorization") != "Bearer " + key:
+                    code, body = 401, "{}"
+                else:
+                    code, body = 200, answers[mode] + "\n"
+                data = body.encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *_args):
+                pass
+
+        httpd = JoiningHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(stop_http_server, httpd)
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        script = tmp / "check_ntp_gui"
+        script.write_text(check_script(), encoding="utf-8")
+        keyfile = tmp / "key"
+        keyfile.write_text(key + "\n", encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()}
+        env["NO_PROXY"] = "*"
+
+        def run(mode, keypath=keyfile):
+            result = subprocess.run(["sh", str(script), f"{base}/{mode}", str(keypath)], capture_output=True,
+                                    text=True, timeout=30, env=env, check=False)
+            return result.returncode, result.stdout.strip()
+
+        for mode, code in (("ok", 0), ("warn", 1), ("crit", 2), ("unk", 3)):
+            with self.subTest(mode=mode):
+                self.assertEqual(run(mode), (code, answers[mode]))
+        self.assertEqual(seen[0], "Bearer " + key)
+        bad = tmp / "bad"
+        bad.write_text("ntpg_" + "x" * 32, encoding="utf-8")
+        self.assertEqual(run("ok", bad), (3, "UNKNOWN – Schlüssel abgelehnt (HTTP 401)"))
+        self.assertEqual(run("ok", tmp / "fehlt")[0], 3)
 
 
 if __name__ == "__main__":

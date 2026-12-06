@@ -317,8 +317,8 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Größte Abweichung (Linux)",
-      "description": "Größter Betrag von node_timex_offset_seconds über alle gewählten Linux-Rechner.",
+      "title": "Größte Abweichung (Linux, ohne chrony)",
+      "description": "Größter Betrag von node_timex_offset_seconds über alle gewählten Linux-Rechner. Nur bei Diensten, die die Kernel-PLL nutzen (systemd-timesyncd, ntpd), aussagekräftig – chrony führt die Uhr über die Frequenz nach, dort bleibt der Wert 0; für chrony-Rechner zählen Synchron, Fehlerschranke und geschätzter Fehler.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -447,10 +447,76 @@
       }
     },
     {
+      "id": 18,
+      "type": "stat",
+      "title": "Größter geschätzter Fehler (Linux)",
+      "description": "Größter Wert von node_timex_estimated_error_seconds – der Fehler, den der Zeitdienst dem Kernel meldet. Auch chrony pflegt ihn; für chrony-Rechner das Maß an Stelle der Abweichung.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(node_timex_estimated_error_seconds{instance=~\"$linux\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.05
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
       "id": 6,
       "type": "timeseries",
-      "title": "Abweichung je Linux-Rechner",
-      "description": "node_timex_offset_seconds: Abstand der Kernel-Uhr zu ihrer Zeitquelle, wie chrony, timesyncd oder ntpd ihn dem Kernel melden.",
+      "title": "Abweichung je Linux-Rechner (timesyncd, ntpd)",
+      "description": "node_timex_offset_seconds: Abstand der Kernel-Uhr zu ihrer Zeitquelle, wie systemd-timesyncd oder ntpd ihn der Kernel-PLL melden. Nur bei Diensten, die die Kernel-PLL nutzen (systemd-timesyncd, ntpd), aussagekräftig – chrony führt die Uhr über die Frequenz nach, dort bleibt der Wert 0; für chrony-Rechner zählen Synchron, Fehlerschranke und geschätzter Fehler.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -564,7 +630,7 @@
       "id": 8,
       "type": "table",
       "title": "Linux-Rechner",
-      "description": "Je Rechner der letzte Stand: synchron (1/0), Abweichung, Fehlerschranke und geschätzter Fehler.",
+      "description": "Je Rechner der letzte Stand: synchron (1/0), Abweichung (bei chrony immer 0), Fehlerschranke und geschätzter Fehler.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
