@@ -761,8 +761,10 @@ ntp-gui erkennt den Befehl und nennt **genau einen Befund** mit dem nächsten Sc
 „letzte Synchronisierung vor 9 Tagen“, „NTP aus“ oder „folgt ntp-gui, Abweichung +0,3 ms“. Verglichen wird
 mit den Adressen dieser Instanz (Netzwerkschnittstellen, die unter „Eigene Geräte“ eingetragene Adresse), ihren
 Namen (Rechnername, NTS-Name, Name in der Adresszeile des Browsers) und den eigenen Instanzen im Verbund – ohne
-Namensauflösung. Läuft ntp-gui im Bridge-Netz, trage unter „Eigene Geräte“ die Adresse des Docker-Hosts ein,
-sonst erkennt die Prüfung diese Instanz nicht. Der Befund verlinkt auf **Clients einrichten** mit dem passenden
+Namensauflösung; bei Windows zählt auch die Quell-IP aus `w32tm /query /status`. Ein Kurzname der Instanz wie
+„time“ macht time.windows.com nicht zu ntp-gui. Läuft ntp-gui im Bridge-Netz, trage unter „Eigene Geräte“ die
+Adresse des Docker-Hosts ein, sonst erkennt die Prüfung diese Instanz nicht. Eine eigene GPS-/PPS-Referenzuhr
+meldet die Prüfung als „eigene Referenzuhr, keine Netzquelle“. Der Befund verlinkt auf **Clients einrichten** mit dem passenden
 Format und auf die Fehlersuche.
 
 Der Text bleibt bei der Prüfung: höchstens 32 KB, zeilenweise gelesen, nichts wird ausgeführt, gespeichert,

@@ -496,9 +496,12 @@ export const HELP_CLIENTS = {
       + "**fragt time.windows.com statt ntp-gui**, **Quelle: Local CMOS Clock – Windows synchronisiert nicht**, "
       + "**letzte Synchronisierung vor 9 Tagen** oder **NTP aus**. „timedatectl status“ zeigt nicht, welchen "
       + "Server das Gerät fragt – dafür `timedatectl timesync-status` oder `chronyc -n sources` einfügen. "
-      + "Erkennt die Prüfung diese Instanz nicht, obwohl das Gerät sie fragt (z. B. über einen Namen im "
-      + "eigenen DNS oder die Adresse des Docker-Hosts), trage unter „Eigene Geräte“ die Adresse dieser "
-      + "Instanz ein. Passende Einstellungen erzeugt **Clients einrichten**.",
+      + "Erkennt die Prüfung diese Instanz nicht, obwohl das Gerät sie fragt: Über die Adresse des "
+      + "Docker-Hosts trägst du diese Adresse unter „Eigene Geräte“ als Adresse dieser Instanz ein (nur "
+      + "IP-Adressen). Über einen weiteren Namen aus deinem DNS füge eine Ausgabe ein, die die Adresse zeigt "
+      + "(`w32tm /query /status` nennt die Quell-IP), oder öffne das Dashboard über diesen Namen. Eine "
+      + "eigene GPS-/PPS-Uhr erscheint als **eigene Referenzuhr, keine Netzquelle**. Passende Einstellungen "
+      + "erzeugt **Clients einrichten**.",
   },
   enforce_verdict: {
     title: "Ergebnis der Prüfung",

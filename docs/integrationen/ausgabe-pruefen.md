@@ -9,7 +9,7 @@ und nennt **genau einen Befund** mit dem nächsten Schritt.
 
 | System | Befehl | Was die Prüfung daraus liest |
 |---|---|---|
-| Windows | `w32tm /query /status /verbose` | Quelle, Leap Indicator, letzte Synchronisierung, Phasendifferenz, letzter Fehler |
+| Windows | `w32tm /query /status /verbose` | Quelle und Quell-IP (ReferenceId), Leap Indicator, letzte Synchronisierung, Phasendifferenz, letzter Fehler |
 | Windows | `w32tm /query /status` | wie oben, ohne Abweichung; das Datum der letzten Synchronisierung hat keine Zeitzone |
 | Windows | `w32tm /query /peers` | eingetragene Server, Zustand (Active/Pending bzw. Aktiv/Ausstehend), Stratum |
 | systemd | `timedatectl timesync-status` | Server (Adresse und Name), Stratum, Offset, Paketzähler, Leap |
@@ -35,6 +35,9 @@ Einige Beispiele:
 | ntp-gui eingetragen, aber nicht erreichbar | Reach 0 bzw. Pending/Stratum 0 | Fehlersuche „Mein Gerät bekommt keine Zeit“ (Firewall, erlaubte Netze) |
 | NTP aus | `timedatectl` meldet den NTP-Dienst als inaktiv | `sudo timedatectl set-ntp true` |
 | NTP an und synchronisiert | Uhr wird gestellt, der Server ist aus dieser Ausgabe nicht erkennbar | `timedatectl timesync-status` oder `chronyc -n sources` einfügen |
+| Gerätezeit liegt in der Zukunft | Die letzte Synchronisierung (Windows) liegt mehr als einen Tag nach der Uhrzeit dieser Instanz | `w32tm /resync /force`, mit `/verbose` die Abweichung prüfen |
+| eigene Referenzuhr, keine Netzquelle | chrony bzw. ntpd folgt einer eigenen GPS-/PPS-Uhr (z. B. `PPS`, `#* PPS0`, `127.127.22.0`) | nichts, wenn gewollt; sonst Zeitserver eintragen |
+| fragt fritz.box statt ntp-gui | Das Gerät fragt den eigenen Router, keinen öffentlichen Server | Zeitserver eintragen |
 
 Der Befund verlinkt auf **Clients einrichten** mit dem passenden Format (Windows, systemd-timesyncd, chrony) und
 bei Problemen auf die Fehlersuche.
@@ -48,9 +51,18 @@ Verglichen wird ohne Namensauflösung mit:
 - dem Rechnernamen, dem NTS-Namen und dem Namen in der Adresszeile des Browsers,
 - den Adressen und Namen der eigenen Instanzen im Verbund.
 
-Kurzname und vollständiger Name gelten als gleich (`zeit` und `zeit.home.arpa`). Läuft ntp-gui im Bridge-Netz,
-kennt der Container die Adresse des Docker-Hosts nicht – trage sie unter **Eigene Geräte** als Adresse dieser
-Instanz ein. Fragt das Gerät einen Namen aus deinem eigenen DNS, der auf ntp-gui zeigt, gilt dasselbe.
+Fragt das Gerät einen Kurznamen (`zeit`), passt er zum vollständigen Namen dieser Instanz (`zeit.home.arpa`).
+Umgekehrt passt ein vollständiger Name nur, wenn auch die Domäne zu einem eigenen Namen gehört: Heißt der
+Rechner `time` oder `ntp`, gilt `time.windows.com` deshalb nicht als ntp-gui. Bekannte öffentliche Zeitdienste
+und der eigene Router (`fritz.box`) sind nie ntp-gui.
+
+Läuft ntp-gui im Bridge-Netz, kennt der Container die Adresse des Docker-Hosts nicht – trage sie unter
+**Eigene Geräte** als Adresse dieser Instanz ein (dort nur IP-Adressen). Fragt das Gerät einen weiteren Namen aus
+deinem eigenen DNS, der auf ntp-gui zeigt, hilft die Adresse in der Ausgabe: `w32tm /query /status` nennt die
+Quell-IP (ReferenceId bzw. Referenz-ID), `chronyc tracking` die Refid, `timedatectl timesync-status`,
+`chronyc -n sources` und `ntpq -pn` die Adresse. Passt sie, gilt die Quelle als ntp-gui. Zeigt die Ausgabe nur den
+Namen (`w32tm /query /peers`), öffne das Dashboard über diesen Namen – der Name in der Adresszeile gilt als Name
+dieser Instanz.
 
 ## Datenschutz und Sicherheit
 

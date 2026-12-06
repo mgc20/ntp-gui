@@ -60,8 +60,17 @@ COMMANDS = ["w32tm /query /status /verbose", "w32tm /query /peers", "timedatectl
 
 THIS = "ntp-gui"
 GEN_HINT = "Passende Einstellungen erzeugt „Clients einrichten“."
-NOT_OURS_HINT = ("Ist das doch diese Instanz (z. B. über eine andere Adresse oder einen Namen im DNS), trage unter "
-                 "„Eigene Geräte“ die Adresse dieser Instanz ein – dann erkennt die Prüfung sie.")
+NOT_OURS_HINT = ("Ist das doch diese Instanz (z. B. über die Adresse des Docker-Hosts), trage diese Adresse unter "
+                 "„Eigene Geräte“ als Adresse dieser Instanz ein – dann erkennt die Prüfung sie.")
+NOT_OURS_NAME_HINT = ("Ist das doch diese Instanz (über einen weiteren Namen aus deinem DNS): Öffne das Dashboard über "
+                      "diesen Namen und prüfe erneut – der Name in der Adresszeile gilt als Name dieser Instanz. Oder "
+                      "füge eine Ausgabe ein, die die Adresse zeigt (z. B. „w32tm /query /status“, „chronyc -n "
+                      "sources“ oder „ntpq -pn“); „Eigene Geräte“ nimmt nur IP-Adressen.")
+# Lokale Namen aus der Liste der Werkseinstellungen (egress.PUBLIC_TIME_HOSTS): der eigene Router, kein öffentlicher
+# Zeitdienst.
+ROUTER_NAMES = frozenset({"fritz.box"})
+# Ab so weit in der Zukunft gilt die letzte Synchronisierung (Gerätezeit, ohne Zeitzone) als Zeichen einer falschen Uhr.
+FUTURE_SECONDS = 86400
 
 
 class OutputError(ValueError):
@@ -111,13 +120,20 @@ def own_targets(addresses: Iterable[Any] = (), names: Iterable[Any] = ()) -> dic
 
 
 def public_name(name: str) -> bool:
-    """Bekannter öffentlicher Zeitdienst (time.windows.com, *.pool.ntp.org …)?"""
+    """Bekannter öffentlicher Zeitdienst (time.windows.com, *.pool.ntp.org …)? Der eigene Router (fritz.box) nicht."""
     n = _norm_name(name)
+    if n in ROUTER_NAMES:
+        return False
     return n in egress.PUBLIC_TIME_HOSTS or n.endswith(egress.PUBLIC_TIME_SUFFIXES)
 
 
 def classify(host: str, own: dict) -> str:
-    """ours | public | ip | name | none – wem gehört diese Quelle?"""
+    """ours | public | router | ip | name | none – wem gehört diese Quelle?
+
+    Kurznamen: Ein Kurzname als Quelle („zeit“) passt zum FQDN dieser Instanz („zeit.home.arpa“). Ein FQDN als
+    Quelle passt zu einem Kurznamen dieser Instanz nur, wenn auch die Domäne zu einem eigenen FQDN gehört – sonst
+    gälte bei einem Rechnernamen „time“ jeder Server „time.…“ als ntp-gui. Bekannte öffentliche Zeitdienste und
+    der Router sind nie ntp-gui."""
     text = _norm_name(host)
     if not text:
         return "none"
@@ -127,13 +143,17 @@ def classify(host: str, own: dict) -> str:
     names = own.get("names", ())
     if text in names:
         return "ours"
-    first = text.split(".", 1)[0]
-    for name in names:
-        # Kurzname gegen FQDN: „zeit“ fragt „zeit.home.arpa“ und umgekehrt.
-        if ("." not in text and name.split(".", 1)[0] == text) or ("." not in name and first == name):
-            return "ours"
+    if text in ROUTER_NAMES:
+        return "router"
     if public_name(text):
         return "public"
+    if "." not in text:
+        if any(name.split(".", 1)[0] == text for name in names):
+            return "ours"
+        return "name"
+    first, _, domain = text.partition(".")
+    if first in names and domain in {name.partition(".")[2] for name in names if "." in name}:
+        return "ours"
     return "name"
 
 
@@ -153,8 +173,8 @@ def prepare(text: Any) -> list[str]:
         raise OutputError("VALIDATION", "Feld „text“ fehlt (die eingefügte Ausgabe als Text).")
     size = len(text.encode("utf-8", "surrogatepass"))
     if size > MAX_TEXT:
-        raise OutputError("TOO_LARGE", f"Der Text ist zu groß ({size // 1024} KB) – höchstens 32 KB. Füge nur die "
-                                       "Ausgabe eines einzelnen Befehls ein.", 413)
+        raise OutputError("TOO_LARGE", f"Der Text ist zu groß ({math.ceil(size / 1024)} KB) – höchstens 32 KB. "
+                                       "Füge nur die Ausgabe eines einzelnen Befehls ein.", 413)
     text = text.lstrip("﻿")
     if not text.strip():
         raise OutputError("OUTPUT_EMPTY", "Der Text ist leer – füge die Ausgabe eines der Befehle ein.")
@@ -293,6 +313,14 @@ def age_from_date(text: Any, now: float) -> float | None:
     return max(0.0, min(ages)) if ages else None
 
 
+def future_from_date(text: Any, now: float) -> float | None:
+    """Wie weit eine Datumsangabe in der Zukunft liegt – nur wenn jede Lesart mehr als FUTURE_SECONDS voraus ist."""
+    if now <= 0:
+        return None
+    ahead = [stamp - now for stamp in date_candidates(text)]
+    return min(ahead) if ahead and min(ahead) > FUTURE_SECONDS else None
+
+
 def chrony_time(text: Any) -> float | None:
     """„Sun Dec 06 10:15:32 2026“ (UTC, chronyc tracking) → Unix-Zeit."""
     parts = str(text or "").split()
@@ -342,6 +370,8 @@ def _who(host: str, kind: str) -> str:
     shown = _shown(host)
     if kind == "public":
         return f"den öffentlichen Server {shown}"
+    if kind == "router":
+        return f"den Router {shown}"
     return shown
 
 
@@ -350,8 +380,10 @@ def _foreign(host: str, kind: str, platform_next: str, facts: list, extra: str =
     shown = _shown(host)
     text = f"Das Gerät fragt {_who(host, kind)} statt {THIS}." + extra
     nxt = platform_next + " " + GEN_HINT
-    if kind in ("ip", "name"):
+    if kind == "ip":
         nxt += " " + NOT_OURS_HINT
+    elif kind == "name":
+        nxt += " " + NOT_OURS_NAME_HINT
     return _finding(WARN, f"fragt {shown} statt {THIS}", text, nxt, follows=False, facts=facts)
 
 
@@ -366,6 +398,16 @@ def _w32_host(value: str) -> str:
     """„time.windows.com,0x9“ → „time.windows.com“; „[2001:db8::1]“ → „2001:db8::1“."""
     first = str(value or "").strip().split()[0] if str(value or "").strip() else ""
     return first.split(",", 1)[0].strip("[]")
+
+
+def _w32_ref_ip(value: str) -> str:
+    """„0xC000020A (source IP:  192.0.2.10)“ bzw. „… (Quell-IP: …)“ → „192.0.2.10“ (sonst leer)."""
+    lower = str(value or "").lower()
+    for marker in ("source ip:", "quell-ip:"):
+        if marker in lower:
+            rest = str(value)[lower.index(marker) + len(marker):].strip()
+            return rest.split(")", 1)[0].strip() if _ip(rest.split(")", 1)[0]) is not None else ""
+    return ""
 
 
 def _w32_error(text_lines: list[str]) -> dict | None:
@@ -387,6 +429,7 @@ def _w32_error(text_lines: list[str]) -> dict | None:
 def check_w32tm_status(kv: dict, own: dict, now: float) -> dict:
     source_raw = _get(kv, "source", "quelle") or ""
     host = _w32_host(source_raw)
+    ref_ip = _w32_ref_ip(_get(kv, "referenceid", "referenz-id") or "")
     leap = integer(_get(kv, "leap indicator", "sprungindikator", prefix=("schaltsekunden",)))
     stratum = integer(_get(kv, "stratum"))
     since = number(_get(kv, "time since last good sync time", prefix=("zeit seit der letzten", "zeit seit letzter")))
@@ -414,6 +457,8 @@ def check_w32tm_status(kv: dict, own: dict, now: float) -> dict:
         return _finding(CRIT, title, "Der Windows-Zeitdienst meldet keine gültige Zeitquelle (Leap Indicator 3).",
                         W32_NEXT + " Danach den Befehl wiederholen. " + GEN_HINT, follows=False, facts=facts)
     kind = classify(host, own)
+    if kind != "ours" and ref_ip and classify(ref_ip, own) == "ours":
+        kind = "ours"  # Name aus dem eigenen DNS, die Quell-IP ist diese Instanz
     stale = age is not None and age - TZ_SLACK * (since is None) > STALE_SECONDS
     stale_text = f" Die letzte Synchronisierung war {fmt_age(age)}." if stale else ""
     if kind != "ours":
@@ -424,6 +469,15 @@ def check_w32tm_status(kv: dict, own: dict, now: float) -> dict:
                         "„w32tm /resync /force“ ausführen. Hilft das nicht: die Fehlersuche „Mein Gerät bekommt keine "
                         "Zeit“ mit der IP-Adresse des Geräts starten (Firewall, erlaubte Netze, UDP-Port 123).",
                         follows=False, facts=facts)
+    ahead = None if never else future_from_date(last_raw, now)
+    if ahead is not None:
+        days = int(ahead // 86400)
+        return _finding(WARN, "Gerätezeit liegt in der Zukunft",
+                        f"Die letzte Synchronisierung steht auf {_shown(last_raw)} – {days} "
+                        f"{'Tag' if days == 1 else 'Tage'} nach der Uhrzeit dieser Instanz. Die Uhr des Geräts geht "
+                        "offenbar falsch.",
+                        "„w32tm /resync /force“ ausführen und mit „w32tm /query /status /verbose“ die Abweichung "
+                        "prüfen.", follows=False, facts=facts)
     if error_code not in (None, 0):
         return _finding(WARN, f"{THIS} eingetragen, letzte Synchronisierung mit Fehler",
                         f"w32tm meldet einen Fehler bei der letzten Synchronisierung ({_shown(error)}).",
@@ -525,7 +579,7 @@ def check_timesync_status(kv: dict, own: dict) -> dict:
                 return _finding(CRIT, f"{THIS} eingetragen, aber keine Antwort",
                                 f"timesyncd kennt {_shown(name)}, hat aber noch keine Antwort bekommen.",
                                 "Die Fehlersuche mit der IP-Adresse des Geräts starten (Firewall, erlaubte Netze).",
-                                follows=True, facts=facts)
+                                follows=False, facts=facts)
             return _foreign(name, kind, TSD_NEXT, facts, " Eine Antwort hat das Gerät noch nicht bekommen.")
         return _finding(CRIT, "timesyncd hat keinen Server",
                         "systemd-timesyncd hat keinen Zeitserver erreicht oder keinen eingetragen.",
@@ -540,7 +594,7 @@ def check_timesync_status(kv: dict, own: dict) -> dict:
         return _finding(CRIT, f"{THIS} eingetragen, aber keine gültige Antwort",
                         "timesyncd fragt diese Instanz, hat aber noch keine gültige Zeit übernommen.",
                         "Die Fehlersuche mit der IP-Adresse des Geräts starten; ist der Server nicht synchron, "
-                        "die Seite Zeitquellen prüfen.", follows=True, facts=facts)
+                        "die Seite Zeitquellen prüfen.", follows=False, facts=facts)
     if offset is not None and abs(offset) >= OFFSET_WARN:
         return _finding(WARN, f"folgt {THIS}, aber Abweichung {fmt_offset(offset)}",
                         "timesyncd fragt diese Instanz, die Uhr liegt aber deutlich daneben.",
@@ -621,7 +675,12 @@ def check_chrony_tracking(kv: dict, own: dict, now: float) -> dict:
         return _finding(WARN, "Inselbetrieb (eigene Uhr)",
                         "chronyd liefert nur seine eigene Uhrzeit (local), weil keine Quelle erreichbar ist.",
                         CHRONY_NEXT + " " + GEN_HINT, follows=False, facts=facts)
+    if ref_name and _refclock_name(ref_name, refid):
+        return _refclock_finding(ref_name, "chronyd", CHRONY_NEXT, facts)
     kind = classify(ref_name, own) if ref_name else "none"
+    ref_ip = _refid_ipv4(refid)
+    if kind not in ("ours", "none") and ref_ip and classify(ref_ip, own) == "ours":
+        kind = "ours"  # chronyc ohne -n zeigt einen Namen, die Refid ist die Adresse dieser Instanz
     if kind == "none":
         return _finding(INFO, "Referenz ohne Adresse",
                         "Die Referenz ist eine lokale Quelle (z. B. GPS/PPS) oder chronyc lief ohne Namen.",
@@ -642,6 +701,40 @@ def check_chrony_tracking(kv: dict, own: dict, now: float) -> dict:
                     follows=True, facts=facts)
 
 
+def _refid_ascii(refid: str) -> str:
+    """Refid einer Referenzuhr als Text („50505300“ → „PPS“) oder leer."""
+    if len(refid) != 8:
+        return ""
+    try:
+        raw = bytes.fromhex(refid).rstrip(b"\0")
+    except ValueError:
+        return ""
+    return raw.decode("ascii") if raw and all(48 <= b <= 57 or 65 <= b <= 90 or 97 <= b <= 122 for b in raw) else ""
+
+
+def _refid_ipv4(refid: str) -> str:
+    if len(refid) != 8:
+        return ""
+    try:
+        return str(ipaddress.IPv4Address(int(refid, 16)))
+    except ValueError:
+        return ""
+
+
+def _refclock_name(name: str, refid: str) -> bool:
+    """Referenzuhr (PPS, GPS, NMEA, PHC …) statt Netzquelle: Name ohne Punkt, keine Adresse, gleich der Refid."""
+    text = name.strip()
+    return bool(text) and "." not in text and _ip(text) is None and text.upper() == _refid_ascii(refid).upper()
+
+
+def _refclock_finding(name: str, label: str, platform_next: str, facts: list) -> dict:
+    return _finding(INFO, "eigene Referenzuhr, keine Netzquelle",
+                    f"{label} folgt einer eigenen Referenzuhr ({_shown(name)}, z. B. GPS/PPS) – nicht einer "
+                    f"Netzquelle wie {THIS}.",
+                    "Nichts zu tun, wenn das so gewollt ist (etwa ein eigener Zeitserver mit GPS). Soll das Gerät "
+                    f"{THIS} folgen: " + platform_next + " " + GEN_HINT, follows=False, facts=facts)
+
+
 _CHRONY_LINE = re.compile(r"^([\^=#])([*+\-?x~ ]) ")
 CHRONY_STATE = {"*": "gewählt", "+": "kombiniert", "-": "nicht kombiniert", "?": "nicht erreichbar",
                 "x": "verworfen (falsche Zeit)", "~": "zu unruhig", " ": "unbekannt"}
@@ -659,6 +752,7 @@ def parse_chrony_sources(lines: list[str]) -> list[dict]:
         offset = float(sample.group(1)) * _UNITS[sample.group(2)] if sample else None
         reach = parts[3]
         out.append({"mode": line[0], "state": line[1], "host": parts[0], "stratum": integer(parts[1]),
+                    "refclock": line[0] == "#",
                     "reach": int(reach, 8) if reach.isdigit() and len(reach) <= 3 and "8" not in reach
                     and "9" not in reach else None, "offset": offset})
         if len(out) >= MAX_ITEMS:
@@ -668,7 +762,7 @@ def parse_chrony_sources(lines: list[str]) -> list[dict]:
 
 def _sources_finding(sources: list[dict], own: dict, platform_next: str, label: str, selected_marks: str) -> dict:
     for src in sources:
-        src["kind"] = classify(src["host"], own)
+        src["kind"] = "refclock" if src.get("refclock") else classify(src["host"], own)
     selected = next((s for s in sources if s["state"] in selected_marks), None)
     ours = [s for s in sources if s["kind"] == "ours"]
     facts = [("Quellen", len(sources)), ("Gewählt", selected["host"] if selected else "keine"),
@@ -696,6 +790,8 @@ def _sources_finding(sources: list[dict], own: dict, platform_next: str, label: 
                         f"{_shown(mine['host'])} antwortet, ist aber „{state}“{other}.",
                         f"Weitere Quellen entfernen oder {THIS} bevorzugen (Option prefer). " + GEN_HINT,
                         follows=False, facts=facts)
+    if selected and selected["kind"] == "refclock":
+        return _refclock_finding(selected["host"], label, platform_next, facts)
     if selected:
         return _foreign(selected["host"], selected["kind"], platform_next, facts)
     if sources:
@@ -736,7 +832,10 @@ def parse_ntpq(lines: list[str]) -> list[dict]:
             continue  # Platzhalter für pool-/server-Namen, keine Quelle
         offset_ms = number(parts[8])
         reach = parts[6]
-        out.append({"state": mark, "host": parts[0], "stratum": stratum, "why": NTPQ_STATE[mark],
+        host = parts[0]
+        # Referenzuhr: ntpd zeigt 127.127.t.u, ntpsec z. B. „SHM(0)“ bzw. „GPSD(0)“.
+        refclock = host.startswith("127.127.") or ("." not in host and host.endswith(")") and "(" in host)
+        out.append({"state": mark, "host": host, "stratum": stratum, "why": NTPQ_STATE[mark], "refclock": refclock,
                     "reach": int(reach, 8) if reach.isdigit() and len(reach) <= 3 and "8" not in reach
                     and "9" not in reach else None,
                     "offset": offset_ms / 1000.0 if offset_ms is not None else None})

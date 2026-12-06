@@ -219,6 +219,121 @@ class HelferTest(unittest.TestCase):
         self.assertLessEqual(len(result["title"]), 200)
 
 
+class AbgleichTest(unittest.TestCase):
+    """Wann eine Quelle als diese Instanz gilt – und wann ausdrücklich nicht."""
+
+    def test_kurzname_der_instanz_macht_fremde_server_nicht_zu_ntp_gui(self):
+        own = oc.own_targets(["192.168.1.10"], ["time", "ntp"])
+        for host in ("time.windows.com", "ntp.ubuntu.com", "time.cloudflare.com", "time.google.com"):
+            self.assertEqual(oc.classify(host, own), "public", host)
+        for host in ("ntp.example.net", "time.example.org"):
+            self.assertEqual(oc.classify(host, own), "name", host)
+        self.assertEqual(oc.classify("TIME", own), "ours")
+        text = fixture("w32tm_status_en.txt")
+        for name in ("time", "ntp"):
+            result = oc.analyze(text, oc.own_targets([], [name]), NOW)
+            self.assertEqual(result["title"], "fragt time.windows.com statt ntp-gui")
+            self.assertFalse(result["follows"])
+        verbose = fixture("w32tm_status_verbose_en.txt").replace("Source: 192.0.2.10,0x8",
+                                                                "Source: time.windows.com,0x9")
+        verbose = verbose.replace("(source IP:  192.0.2.10)", "(source IP:  203.0.113.80)")
+        result = oc.analyze(verbose, oc.own_targets([], ["time"]), NOW)
+        self.assertEqual((result["level"], result["follows"]), ("warn", False))
+
+    def test_kurzname_mit_passender_domaene(self):
+        own = oc.own_targets([], ["zeit", "nas.home.arpa"])
+        self.assertEqual(oc.classify("zeit.home.arpa", own), "ours")
+        self.assertEqual(oc.classify("zeit.example.net", own), "name")
+        self.assertEqual(oc.classify("zeit", oc.own_targets([], ["zeit.home.arpa"])), "ours")
+
+    def test_router_ist_nicht_oeffentlich(self):
+        self.assertEqual(oc.classify("fritz.box", OWN), "router")
+        self.assertFalse(oc.public_name("fritz.box"))
+        text = fixture("w32tm_status_en.txt").replace("time.windows.com", "fritz.box")
+        result = oc.analyze(text, OWN, NOW)
+        self.assertEqual(result["title"], "fragt fritz.box statt ntp-gui")
+        self.assertIn("den Router fritz.box", result["text"])
+        self.assertNotIn("öffentlich", result["text"])
+
+    def test_windows_name_aus_eigenem_dns_mit_quell_ip(self):
+        own = oc.own_targets(["192.0.2.10"], ["a1b2c3d4e5f6"])
+        text = fixture("w32tm_status_verbose_en.txt").replace("Source: 192.0.2.10,0x8", "Source: zeit.home.arpa,0x8")
+        result = oc.analyze(text, own, NOW)
+        self.assertEqual(result["title"], "folgt ntp-gui, Abweichung +0,3 ms")
+        self.assertTrue(result["follows"])
+        german = fixture("w32tm_status_verbose_de.txt")  # Referenz-ID … (Quell-IP: 192.0.2.10)
+        self.assertTrue(oc.analyze(german, oc.own_targets(["192.0.2.10"]), NOW)["follows"])
+        other = text.replace("(source IP:  192.0.2.10)", "(source IP:  192.0.2.11)")
+        result = oc.analyze(other, own, NOW)
+        self.assertEqual(result["title"], "fragt zeit.home.arpa statt ntp-gui")
+        self.assertIn("Dashboard über diesen Namen", result["next"])
+        self.assertIn("nur IP-Adressen", result["next"])
+        self.assertEqual(oc._w32_ref_ip("0xC000020A (source IP:  192.0.2.10)"), "192.0.2.10")
+        self.assertEqual(oc._w32_ref_ip("0x4C4F434C (Quell-IP: kaputt)"), "")
+        self.assertEqual(oc._w32_ref_ip(""), "")
+
+    def test_hinweis_fuer_fremde_adresse(self):
+        result = oc.analyze(fixture("ntpq_pn_foreign.txt"), OWN, NOW)
+        self.assertIn("„Eigene Geräte“ als Adresse dieser Instanz", result["next"])
+
+    def test_timesyncd_ohne_antwort_folgt_nicht(self):
+        nores = fixture("timesync_status_ours.txt").replace("Server: 192.0.2.10 (ntp-gui.home.arpa)",
+                                                           "Server: (null) (ntp-gui.home.arpa)")
+        result = oc.analyze(nores, OWN, NOW)
+        self.assertEqual((result["level"], result["follows"]), ("crit", False))
+        invalid = fixture("timesync_status_ours.txt").replace("Packet count: 112", "Packet count: 0")
+        result = oc.analyze(invalid, OWN, NOW)
+        self.assertEqual(result["title"], "ntp-gui eingetragen, aber keine gültige Antwort")
+        self.assertFalse(result["follows"])
+
+    def test_referenzuhr_chrony_tracking(self):
+        base = fixture("chronyc_tracking_ours.txt")
+        for refid, name in (("50505300", "PPS"), ("47505300", "GPS"), ("4E4D4541", "NMEA"), ("50484330", "PHC0")):
+            result = oc.analyze(base.replace("C000020A (192.0.2.10)", f"{refid} ({name})"), OWN, NOW)
+            self.assertEqual((result["level"], result["title"]), ("info", "eigene Referenzuhr, keine Netzquelle"))
+            self.assertFalse(result["follows"])
+            self.assertNotIn("Eigene Geräte", result["next"])
+        # Name passt nicht zur Refid: kein Referenzuhr-Befund.
+        result = oc.analyze(base.replace("C000020A (192.0.2.10)", "50505300 (zeitgeber)"), OWN, NOW)
+        self.assertEqual(result["level"], "warn")
+
+    def test_chrony_tracking_name_mit_eigener_refid(self):
+        text = fixture("chronyc_tracking_ours.txt").replace("C000020A (192.0.2.10)", "C000020A (zeit.home.arpa)")
+        self.assertTrue(oc.analyze(text, OWN, NOW)["follows"])
+        foreign = text.replace("C000020A", "C000020B")
+        self.assertEqual(oc.analyze(foreign, OWN, NOW)["title"], "fragt zeit.home.arpa statt ntp-gui")
+
+    def test_referenzuhr_chrony_sources_und_ntpq(self):
+        sources = fixture("chronyc_sources_ours.txt").replace("^* 192.0.2.10", "^? 192.0.2.99")
+        sources += "#* PPS0                          0   4   377    12   +120ns[ +150ns] +/-  200ns\n"
+        result = oc.analyze(sources, OWN, NOW)
+        self.assertEqual((result["level"], result["title"]), ("info", "eigene Referenzuhr, keine Netzquelle"))
+        self.assertIn("PPS0", result["text"])
+        ntpq = fixture("ntpq_pn_foreign.txt")
+        lines = [line for line in ntpq.splitlines() if not line.startswith("*")]
+        clock = "o127.127.22.0    .PPS.            0 l    3   16  377    0.000    0.002   0.001"
+        result = oc.analyze("\n".join(lines + [clock]) + "\n", OWN, NOW)
+        self.assertEqual(result["title"], "eigene Referenzuhr, keine Netzquelle")
+        sec = "*SHM(0)          .GPS.            0 l    3   16  377    0.000    0.002   0.001"
+        result = oc.analyze("\n".join(lines + [sec]) + "\n", OWN, NOW)
+        self.assertEqual(result["title"], "eigene Referenzuhr, keine Netzquelle")
+
+    def test_windows_geraetezeit_in_der_zukunft(self):
+        text = ("Leap Indicator: 0(no warning)\nSource: 192.0.2.10,0x9\nTime since Last Good Sync Time: -5s\n"
+                "Last Successful Sync Time: 12/31/2199 1:00:00 AM\n")
+        result = oc.analyze(text, OWN, NOW)
+        self.assertEqual((result["level"], result["title"]), ("warn", "Gerätezeit liegt in der Zukunft"))
+        self.assertFalse(result["follows"])
+        self.assertIn("/verbose", result["next"])
+        # Innerhalb eines Tages (Zeitzone) bleibt es beim normalen Befund.
+        soon = text.replace("12/31/2199 1:00:00 AM", "12/6/2026 8:00:00 PM")
+        self.assertEqual(oc.analyze(soon, OWN, NOW)["title"], "folgt ntp-gui")
+        self.assertIsNone(oc.future_from_date("12/31/2199 1:00:00 AM", 0.0))
+        # Mehrdeutig: 12. November (vorbei) oder 11. Dezember (voraus) – kein Befund.
+        self.assertIsNone(oc.future_from_date("11/12/2026", NOW))
+        self.assertGreater(oc.future_from_date("1/2/2027", NOW), 86400)  # 2. Januar oder 1. Februar: beides voraus
+
+
 class FehlerTest(unittest.TestCase):
     def assert_code(self, text, code, status=400):
         with self.assertRaises(oc.OutputError) as caught:
@@ -251,6 +366,9 @@ class FehlerTest(unittest.TestCase):
         text = fixture("w32tm_status_en.txt") + "x" * oc.MAX_TEXT
         error = self.assert_code(text, "TOO_LARGE", 413)
         self.assertIn("32 KB", str(error))
+        # Knapp über der Grenze wird aufgerundet – nie „zu groß (32 KB) – höchstens 32 KB“.
+        error = self.assert_code("a" * (oc.MAX_TEXT + 1), "TOO_LARGE", 413)
+        self.assertIn("(33 KB)", str(error))
         # Genau an der Grenze geht es noch (Umlaute zählen als zwei Bytes).
         ok = fixture("w32tm_status_de.txt")
         pad = oc.MAX_TEXT - len(ok.encode("utf-8"))
