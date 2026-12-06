@@ -328,6 +328,52 @@ export const HELP_CLIENTS = {
       + "5 Meldungen pro Stunde (der Rest kommt zusammengefasst). Die Meldung steht für sich – es gibt kein "
       + "„behoben“.",
   },
+  // --- Eigene Geräte (1.16) ----------------------------------------------------
+  own_devices: {
+    title: "Eigene Geräte regelmäßig prüfen",
+    text: "Trag Geräte aus deinem Netz ein (höchstens 64) – ntp-gui prüft sie in festen Abständen mit dem, was die "
+      + "Geräte ohnehin können: **ohne Agent, ohne Software auf dem Gerät**. Standard **aus**: Erst mit dem Schalter "
+      + "„Regelmäßig prüfen“ und mindestens einem Gerät läuft die Prüfung; vorher geht kein einziges Paket hinaus. "
+      + "Ampel: **grün** in Ordnung, **gelb** Abweichung über der Toleranz, keine gültige Zeit oder „folgt nicht "
+      + "ntp-gui“, **rot** nicht erreichbar. Ereignisse (Art **Eigene Geräte**) kommen nach zwei Prüfungen in Folge, "
+      + "danach genau ein „behoben“. Dort, in Benachrichtigungen und in /metrics steht nur das Pseudonym "
+      + "(**d1 … d64**), nie Name oder Adresse. Die Ergebnisse dienen nur der Anzeige – chrony nutzt sie nie als "
+      + "Zeitquelle. Die Geräteliste steht nicht in der Sicherung. Anleitung: docs/integrationen/eigene-geraete.md.",
+  },
+  own_devices_kind: {
+    title: "Art des Geräts",
+    text: "**NTP-Server** (Router, NAS, zweiter Zeitserver): eine NTP-Abfrage wie „Aktiv nachmessen“, Zeitlimit "
+      + "2 s, höchstens alle **64 s**. Ergebnis: Abweichung zu ntp-gui, Stratum, Referenz-ID und Erreichbarkeit. "
+      + "**Linux mit chrony**: die lesenden Befehle `chronyc tracking` und `chronyc sources` an das Gerät, höchstens "
+      + "alle **5 min**. Dafür muss chronyd auf dem Gerät Abfragen von ntp-gui annehmen – das Snippet in der Kachel "
+      + "zeigt die zwei Zeilen (`bindcmdaddress`, `cmdallow`). Aus dem Netz beantwortet chronyd nur Abfragen, "
+      + "Änderungen gehen so nicht.",
+  },
+  own_devices_net: {
+    title: "Nur Geräte im eigenen Netz",
+    text: "Geprüft werden nur private Adressen und VPN-Adressen (z. B. 192.168.x.x, 10.x.x.x, fd00::/8, "
+      + "Tailscale). **Öffentliche Adressen, Link-local (169.254.x.x) und Metadaten-Dienste** lehnt ntp-gui ab; "
+      + "den Rechner selbst (Loopback) nur mit `OUTBOUND_TARGETS=loopback`. Ein Name wird bei jeder Prüfung "
+      + "aufgelöst und die Adresse **danach** geprüft – zeigt er nach draußen, geht nichts hinaus. chronyc bekommt "
+      + "immer die geprüfte IP, nie den Namen.",
+  },
+  own_devices_offset: {
+    title: "Abweichung eines eigenen Geräts",
+    text: "**NTP-Server**: Wie weit die Uhr des Geräts von ntp-gui abweicht (positiv: das Gerät geht vor), "
+      + "gemessen mit einer Abfrage – die Laufzeit im LAN steckt mit drin. **chrony**: der Wert, den chronyd auf dem "
+      + "Gerät selbst meldet (Abstand zur eigenen Quelle, `chronyc tracking`). Über der **Toleranz** (Standard "
+      + "10 ms, je Gerät einstellbar) wird die Kachel gelb, nach zwei Prüfungen in Folge kommt ein Ereignis. "
+      + "Verlauf: 24 Stunden oder 7 Tage, gespeichert in der lokalen Datenbank.",
+  },
+  own_devices_follow: {
+    title: "Folgt das Gerät ntp-gui?",
+    text: "ntp-gui vergleicht die **Referenz-ID** der NTP-Antwort (bzw. bei chrony die ausgewählte Quelle) mit den "
+      + "eigenen Adressen: den Netzwerkschnittstellen, der eingetragenen **Adresse dieser Instanz** und den "
+      + "IP-Adressen der eigenen Instanzen im Verbund. Zeigt sie woanders hin, steht „folgt nicht ntp-gui“ da – mit "
+      + "„Soll ntp-gui folgen“ auch als Ereignis. Läuft ntp-gui im Docker-Bridge-Netz, kennen die Schnittstellen die "
+      + "LAN-Adresse des Hosts nicht: dann die Adresse dieser Instanz eintragen. Die Referenz-ID als Adresse siehst "
+      + "nur du im Dashboard.",
+  },
   notify_lan_addresses: {
     title: "LAN-Adressen in Nachrichten",
     text: "Benachrichtigungen über ein Gerät nennen seinen **eigenen Namen** (Clients → Gerät → Name), ohne "
@@ -472,6 +518,7 @@ export const HELP_GROUP_CLIENTS = {
     "client_rules", "client_rule_silent", "client_rule_offset", "client_rule_mute", "client_rule_expect",
     "client_group", "clients_groups", "clients_group_by", "clients_group_stats", "clients_group_suggest",
     "client_nts", "client_pass", "client_pass_share", "client_pass_values", "clients_new_device", "notify_lan_addresses",
+    "own_devices", "own_devices_kind", "own_devices_net", "own_devices_offset", "own_devices_follow",
     "troubleshoot", "troubleshoot_verdict",
     "enforce", "enforce_dns", "enforce_nat", "enforce_hairpin", "enforce_nts", "enforce_not_ntp",
     "enforce_hostnames", "enforce_check", "enforce_verdict", "enforce_upstream", "enforce_selftest",

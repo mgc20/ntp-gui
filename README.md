@@ -736,6 +736,36 @@ Alles bleibt auf deiner Instanz. Benachrichtigungen nennen den Namen, den du ein
 | `CLIENTS_NEW_DEVICE_ALARM` | `false` | Ereignis „Neues Gerät fragt nach der Zeit“ (nach 24 h Lernzeit, höchstens 5/h) |
 | `NOTIFY_LAN_ADDRESSES` | `false` | Private LAN-Adresse zusätzlich zum Gerätenamen in Benachrichtigungen |
 
+### Eigene Geräte prüfen (ab 1.16)
+
+Auf der Seite **Clients** gibt es den Bereich **Eigene Geräte**: Trag Router, NAS, Raspberry Pis oder einen
+zweiten Zeitserver ein, und ntp-gui prüft sie regelmäßig – **ohne Agent und ohne Software auf den Geräten**, nur
+mit dem, was sie ohnehin können:
+
+- **NTP-Server** (Router, NAS, Zeitserver): eine NTP-Abfrage wie „Aktiv nachmessen“ (Zeitlimit 2 s, höchstens alle
+  64 s). Ergebnis: Abweichung zu ntp-gui, Stratum, Referenz-ID, Erreichbarkeit.
+- **Linux mit chrony**: `chronyc tracking` und `chronyc sources` an das Gerät (nur lesend, höchstens alle 5 min).
+  Auf dem Gerät gehören dafür zwei Zeilen in die `chrony.conf` – die Kachel zeigt sie fertig zum Kopieren:
+  `bindcmdaddress <IP des Geräts>` und `cmdallow <IP dieser Instanz>`. Damit öffnet das Gerät den Monitoring-Port
+  UDP 323 nur für diese eine Adresse; aus dem Netz beantwortet chronyd ohnehin nur Abfragen, nie Änderungen.
+
+Je Gerät: Ampel, Abweichung mit Toleranzband (Standard 10 ms), Verlauf über 24 Stunden oder 7 Tage und der Hinweis
+**„folgt nicht ntp-gui“**, wenn die Referenz-ID bzw. die ausgewählte Quelle weder auf diese Instanz noch auf eine
+eigene Instanz im Verbund zeigt. Läuft ntp-gui im Docker-Bridge-Netz, trag die LAN-Adresse des Hosts als
+„Adresse dieser Instanz“ ein. Ereignisse (Art „Eigene Geräte“) gibt es nach zwei Prüfungen in Folge: nicht
+erreichbar, Abweichung über der Toleranz, folgt nicht ntp-gui – jeweils mit genau einem „behoben“.
+
+Grenzen: Standard **aus**; ohne Schalter und ohne Eintrag läuft kein Thread und geht kein Paket hinaus. Geprüft
+werden nur Adressen im eigenen Netz (privat oder VPN; Loopback nur mit `OUTBOUND_TARGETS=loopback`), Namen nach der
+Auflösung. Höchstens 64 Geräte, eine Prüfung je Sekunde. Ereignisse, Benachrichtigungen und `/metrics`
+(`ntpgui_own_device_up{device="d1"}`, `…_offset_seconds`, `…_follows`) nennen nur das Pseudonym `d1` … `d64`; das
+Diagnosepaket nur Anzahl, Art und Zustand. Die Geräteliste steht nicht in der Sicherung. Die Ergebnisse sind nur zur
+Anzeige – chrony nutzt sie nie als Zeitquelle, die eigene `chrony.conf` bleibt unverändert (`cmdport 0`).
+Ausführlich: [docs/integrationen/eigene-geraete.md](docs/integrationen/eigene-geraete.md).
+
+API: `GET /api/v1/owndevices` (Recht `read`), `POST /api/v1/owndevices`, `POST /api/v1/owndevices/delete` und
+`POST /api/v1/owndevices/config` (Recht `admin`).
+
 ## NTS – abgesicherte Zeit
 
 Klassisches NTP ist unverschlüsselt und unsigniert: Wer im Pfad sitzt, kann eine falsche
@@ -2444,7 +2474,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds` (ohne Labels), `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_ptp_gm_changes_total`, `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds` (ohne Labels), `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_own_device_up`, `…_offset_seconds` und `…_follows` (nur Pseudonym `d1` …), `ntpgui_ptp_gm_changes_total`, `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |
@@ -2681,6 +2711,7 @@ Fertig zum Importieren bzw. Abschreiben:
 - **Zeitwächter-Ping an Uptime Kuma oder Healthchecks:** [`docs/integrationen/zeitwaechter.md`](docs/integrationen/zeitwaechter.md).
 - **MQTT an den eigenen Broker (Mosquitto, Home-Assistant-Discovery):** [`docs/integrationen/mqtt.md`](docs/integrationen/mqtt.md).
 - **Studiouhr als Browserquelle (OBS, vMix, CasparCG) und Pi-Kiosk:** [`docs/integrationen/studiouhr.md`](docs/integrationen/studiouhr.md).
+- **Eigene Geräte regelmäßig prüfen (NTP-Server, Linux mit chrony, ohne Agent):** [`docs/integrationen/eigene-geraete.md`](docs/integrationen/eigene-geraete.md).
 
 Der API-Schlüssel reist über HTTP im Klartext. Nutze `https://` über einen Reverse Proxy oder
 ein vertrauenswürdiges Netz und gib jeder Integration einen eigenen Lese-Schlüssel.

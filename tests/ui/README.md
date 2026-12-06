@@ -222,6 +222,17 @@ Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Lin
 anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
 `/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## Eigene Geräte (geraete.sh)
+
+`tests/ui/geraete.sh [Port] [NTP-Port]` (Standard 20300 20301) startet einen Testserver mit erfundenem chronyc und
+`OUTBOUND_TARGETS=loopback` sowie einen Test-NTP-Server (+3 ms, Referenz-ID 192.168.1.10, über
+`NTPGUI_DEVICE_NTP_PORT`). `geraete.js` prüft unter **Clients → Eigene Geräte**: Leerzustand mit Schalter,
+`169.254.169.254` und eine öffentliche Adresse abgelehnt, NTP-Server und Linux mit chrony grün mit „folgt ntp-gui“, ein
+unerreichbares Gerät rot, das Snippet mit `bindcmdaddress`/`cmdallow`, nach der zweiten Prüfung genau ein Ereignis
+„Eigenes Gerät d3 nicht erreichbar“ (`TOUR_EVENT_WAIT=0` überspringt das Warten von gut einer Minute), `/metrics` nur
+mit Pseudonymen, keine Konsolenfehler oder Überbreite bei 390 und 1440 px. `TOUR_SHOTS=<Ordner>` legt die
+Bildschirmfotos ab.
+
 ## Quellen-Zeugnis (zeugnis.sh)
 
 `tests/ui/zeugnis.sh [Port mit Verlauf] [Port ohne Verlauf]` (Standard 19930 19931) legt mit `seed_zeugnis.py` sieben

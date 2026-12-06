@@ -7,7 +7,7 @@ mit HELP/TYPE ins Textformat. Die Bausteine sind rein (Eingaben werden übergebe
 Daten aus den Modulen und lässt einen fehlerhaften Teil einfach weg.
 
 Datenschutz: Labels tragen nur feste Werte (Güte-Stufe, Kanal-Art, Stufe, Phase …) und – nur wenn
-metrics_group_names eingeschaltet ist (Standard aus) – die selbst vergebenen Gruppennamen. Eigene Instanzen nur als Pseudonym p1 … p16. Nie Client-Adressen, Gerätenamen, Kanal-Namen
+metrics_group_names eingeschaltet ist (Standard aus) – die selbst vergebenen Gruppennamen. Eigene Instanzen nur als Pseudonym p1 … p16, eigene Geräte (1.16) nur als d1 … d64. Nie Client-Adressen, Gerätenamen, Kanal-Namen
 oder -Adressen, nie Dateinamen. /metrics liest nur Zwischenstände und rechnet nichts Teures neu.
 """
 
@@ -319,6 +319,32 @@ def federation_rows(entries: list[dict] | None) -> list[Row]:
     return up + offsets
 
 
+def own_device_rows(entries: list[dict] | None) -> list[Row]:
+    """Eigene Geräte (1.16): je Gerät erreichbar ja/nein, Abweichung und „folgt ntp-gui“. Label nur das Pseudonym
+    (d1 … d64) – nie Name, Adresse oder IP des Geräts."""
+    up: list[Row] = []
+    offsets: list[Row] = []
+    follows: list[Row] = []
+    for entry in entries or []:
+        alias = str((entry or {}).get("alias") or "")
+        if not alias.startswith("d") or not alias[1:].isdigit():
+            continue  # nur Pseudonyme – alles andere fällt weg
+        state = entry.get("state")
+        if state in ("ok", "error", "unsynced"):
+            up.append(("ntpgui_own_device_up", 0 if state == "error" else 1,
+                       "1 when the own device answered the last check", "gauge", _labels(device=alias)))
+        offset = _num(entry.get("offset_s"))
+        if state == "ok" and offset is not None:
+            offsets.append(("ntpgui_own_device_offset_seconds", offset,
+                            "Offset of the own device (NTP: relative to this server; chrony: as reported by the device)",
+                            "gauge", _labels(device=alias)))
+        if state == "ok" and isinstance(entry.get("follows"), bool):
+            follows.append(("ntpgui_own_device_follows", 1 if entry["follows"] else 0,
+                            "1 when the own device follows this server or an own peer instance", "gauge",
+                            _labels(device=alias)))
+    return up + offsets + follows
+
+
 # ---------------------------------------------------------------------------
 # Zusammentragen
 # ---------------------------------------------------------------------------
@@ -342,6 +368,7 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
     import holdover
     import mqtt
     import notify
+    import owndevices
     import peers
 
     rows: list[Row] = []
@@ -376,6 +403,7 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
     _part(rows, lambda: heartbeat_rows(heartbeat.status()))
     _part(rows, lambda: mqtt_rows(mqtt.status()))
     _part(rows, lambda: federation_rows(peers.metrics_info()))
+    _part(rows, lambda: own_device_rows(owndevices.metrics_info()))
     if cfg.get("ptp_enable") and state_watch is not None:
         _part(rows, lambda: ptp_rows(state_watch.ptp_metrics()))
     return rows

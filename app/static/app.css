@@ -1042,6 +1042,13 @@ details.enforce-names { margin-top: 10px; }
 .peer-offset-value { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
 .peer-spark .spark { height: 36px; }
 .peer-offset-foot { margin: 0; }
+/* 1.16 Eigene Geräte (Clients-Seite): Kacheln wie die eigenen Instanzen */
+.device-config { margin-bottom: 12px; }
+.inline-input { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.inline-input input { flex: 1 1 180px; min-width: 0; }
+.device-address { font-size: 13px; overflow-wrap: anywhere; }
+.device-snippet .snippet { margin-top: 6px; }
+.device-snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .spark-band { fill: var(--good); opacity: 0.14; }
 
 /* DNS für ntp-gui: Zustand über den Feldern (Einstellungen) */

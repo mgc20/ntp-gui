@@ -487,8 +487,14 @@ def _collect_settings(cfg: dict, options: dict) -> dict:
         own = peers.diagnostics_info()
     except Exception:
         own = {"anzahl": 0}
+    try:
+        import owndevices
+        devices = owndevices.diagnostics_info()
+    except Exception:
+        devices = {"anzahl": 0}
     # Eigene Instanzen im Verbund: nur Anzahl, Zustand und „gesetzt“ – nie Namen, Adressen oder Schlüssel.
-    return {"values": values, "herkunft": sources, "eigene_instanzen": own}
+    # Eigene Geräte (1.16): nur Schalter, Anzahl, Pseudonym, Art und Zustand – nie Namen oder Adressen.
+    return {"values": values, "herkunft": sources, "eigene_instanzen": own, "eigene_geraete": devices}
 
 
 def _stats(values: list[float]) -> dict | None:
@@ -795,6 +801,11 @@ def _client_names() -> list[str]:
     try:
         import clients3  # 1.5: eigene Gruppennamen („Kinderzimmer“) ebenso ersetzen
         names = sorted(set(names) | set(clients3.group_names()))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import owndevices  # 1.16: Namen und Hostnamen eigener Geräte ebenso ersetzen
+        names = sorted(set(names) | set(owndevices.export_names()))
     except Exception:  # noqa: BLE001
         pass
     return names

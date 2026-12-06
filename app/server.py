@@ -84,6 +84,7 @@ import instance
 import leap
 import notify
 import opsmetrics
+import owndevices
 import peers
 import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
@@ -334,6 +335,23 @@ apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
                "0,01 bis 10000, leer = 1). Höchstens 16 Einträge.", ["peer"])
 apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
                "Eigene Instanz entfernen. Body: {\"id\": …}.", ["ok"])
+apiv1.endpoint("GET", "/owndevices", "/api/owndevices", "read",
+               "Eigene Geräte (opt-in, Standard aus): eingetragene Geräte im eigenen Netz mit Name, Adresse, Art "
+               "(ntp oder chrony), Pseudonym (alias d1 … d64), letztem Prüfergebnis (Abweichung, Stratum, "
+               "Referenz-ID, folgt ntp-gui) und Verlauf; bei chrony-Geräten das Snippet für chrony.conf des Geräts.",
+               ["enabled", "server_ip", "devices", "limits", "running", "outbound_targets", "min_interval_s",
+                "tolerance_default_ms", "confirm", "range", "ranges", "kinds"],
+               {"range": "Verlauf in Sekunden: 86400 (Standard) oder 604800"})
+apiv1.endpoint("POST", "/owndevices", "/api/owndevices", "admin",
+               "Eigenes Gerät eintragen (ohne id) oder ändern (mit id). Body: name, address (IP oder Name im eigenen "
+               "Netz), kind (ntp oder chrony), interval_s (ntp ab 64 s, chrony ab 300 s), tolerance_ms (Standard 10), "
+               "expect_follow (soll ntp-gui folgen, Standard true). Höchstens 64 Einträge.", ["device"])
+apiv1.endpoint("POST", "/owndevices/delete", "/api/owndevices/delete", "admin",
+               "Eigenes Gerät entfernen. Body: {\"id\": …}.", ["ok"])
+apiv1.endpoint("POST", "/owndevices/config", "/api/owndevices/config", "admin",
+               "Prüfung ein- oder ausschalten und Adresse dieser Instanz aus Sicht der Geräte setzen. Body: "
+               "{\"enabled\": true, \"server_ip\": \"192.168.1.10\"} (Felder weglassen = unverändert).",
+               ["enabled", "server_ip"])
 apiv1.endpoint("GET", "/gps/autocal", "/api/gps/autocal", "read",
                "Automatische GPS-Kalibrierung: Modus, aktuelle Entscheidung, letzte Änderungen.",
                ["mode", "decision", "changes", "rollback"], {"fresh": "0 = letzte gespeicherte Entscheidung"})
@@ -3403,6 +3421,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(notify.api_status())
         elif path == "/api/peers":
             self._send_json(peers.api_payload())
+        elif path == "/api/owndevices":
+            self._send_json(owndevices.api_payload(self._query().get("range", 86400)))
         elif path == "/api/apikeys":
             self._send_json({"keys": apikeys.list(), "auth_enabled": auth_info()["enabled"]})
         elif path == "/api/v1/instance":
@@ -3839,6 +3859,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"peer": peers.save_peer(data)})
             except peers.PeerError as exc:
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path in ("/api/owndevices", "/api/owndevices/config"):
+            try:
+                if path == "/api/owndevices":
+                    self._send_json({"device": owndevices.save_device(data)})
+                else:
+                    self._send_json(owndevices.save_config(data))
+            except owndevices.DeviceError as exc:
+                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path == "/api/owndevices/delete":
+            if not owndevices.delete_device(data.get("id")):
+                self._error(HTTPStatus.NOT_FOUND, "Dieses Gerät gibt es nicht (mehr)")
+                return
+            self._send_json({"ok": True})
         elif path == "/api/peers/delete":
             if not peers.delete_peer(data.get("id")):
                 self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
@@ -4195,6 +4228,7 @@ def main() -> None:
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
     peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
+    owndevices.start()  # 1.16 Eigene Geräte: Thread nur eingeschaltet und mit Eintrag, sonst kein Paket
     mqtt.start(summary_payload, VERSION)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
     # Folgt clientmon_enable/ntp_port ohne Neustart.

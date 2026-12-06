@@ -35,7 +35,7 @@ import textsafe
 
 KINDS = ("service", "reload", "settings", "source", "gps", "pps", "calibration", "cert",
          "leap", "startup", "clients", "api", "notify", "dns", "update", "pi", "access", "heartbeat", "backup",
-         "peer", "ptp", "other")
+         "peer", "ptp", "device", "other")
 LEVELS = ("info", "warn", "crit")
 
 RETENTION_DAYS = 90
