@@ -1600,9 +1600,10 @@ input.link-output { max-width: none; }
 .clientconf-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 10px; }
 .clientconf-servers, .clientconf-options { display: grid; gap: 10px; align-content: start; min-width: 0; }
 .clientconf-field input, .clientconf-field select { min-width: 0; width: 100%; }
-.clientconf-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Haken und Feld zusammen so breit wie die übrigen Eingabefelder (globale Höchstbreite 460 px): gleiche rechte Kante. */
+.clientconf-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 460px; }
 .clientconf-own input[type="text"] { flex: 1 1 180px; min-width: 0; }
-.clientconf-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.clientconf-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; min-height: 24px; }   /* Tippfläche mit Beschriftung */
 .clientconf-peers { display: grid; gap: 4px; }
 .clientconf-formats { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
 .clientconf-result { min-width: 0; }

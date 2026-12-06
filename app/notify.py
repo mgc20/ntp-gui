@@ -57,7 +57,8 @@ Server, Port und Verschlüsselung stehen in der Adresse (smtps://, smtp://, smtp
 Empfänger (höchstens 5), Benutzer, eigene CA-Datei und die Tageszusammenfassung als JSON im Feld „topic“;
 das Passwort ist das Geheimnis des Kanals (secret) und wird wie ein Token behandelt. Betreff und
 Kopfzeilen enthalten keine Steuerzeichen (kein CR/LF), der Text kommt aus dem egress-Filter. Die EHLO-
-Kennung und die Message-ID nennen nie den eigenen Hostnamen, das Datum steht in UTC.
+Kennung und die Message-ID nennen nie den eigenen Hostnamen; der Date-Kopf steht in UTC, die Uhrzeiten im Text
+in Ortszeit des Servers wie bei den anderen Kanälen.
 """
 
 from __future__ import annotations
@@ -1707,7 +1708,9 @@ def build_email(channel: dict, clean: dict) -> EmailMessage:
     msg["Subject"] = subject
     msg["From"] = email_address(opts["from"])
     msg["To"] = ", ".join(email_address(a) for a in opts["to"])
-    msg["Date"] = formatdate(usegmt=True)            # UTC: keine Zeitzone, die auf den Standort deutet
+    # Date-Kopf in UTC. Die Uhrzeiten im Text stehen wie bei den anderen Kanälen in Ortszeit des Servers – aus
+    # beidem zusammen lässt sich die UTC-Abweichung ablesen (grob die Zeitzone, keine Position).
+    msg["Date"] = formatdate(usegmt=True)
     msg["Message-ID"] = make_msgid(domain=EMAIL_MSGID_DOMAIN)
     msg["Auto-Submitted"] = "auto-generated"
     msg.set_content(body, charset="utf-8", cte="quoted-printable")

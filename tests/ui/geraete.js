@@ -9,9 +9,11 @@
 //    bindcmdaddress/cmdallow,
 //  * nach der zweiten Prüfung (64 s) genau ein Ereignis „nicht erreichbar“ (Art device) nur mit Pseudonym,
 //  * /metrics nennt nur Pseudonyme, keine Namen,
-//  * kein Konsolen-/Seitenfehler, keine waagerechte Überbreite – bei 390 und 1440 px.
+//  * kein Konsolen-/Seitenfehler, keine waagerechte Überbreite – bei 390 und 1440 px; dieselbe Karte mit Kacheln,
+//    Snippet und Editor auch im Dunkelmodus ohne helle Flächen (dunkel.js).
 // Aufruf: node tests/ui/geraete.js <Basis>
 const { chromium } = require("playwright");
+const { MODES, openContext, darkFindings } = require("./dunkel");
 
 const BASE = process.argv[2];
 const SHOTS = process.env.TOUR_SHOTS || "";
@@ -128,6 +130,35 @@ async function main() {
       if (over > 1) found.push(`${width}: waagerechte Überbreite ${over} px`);
       await page.locator("#eigene-geraete").scrollIntoViewIfNeeded();
       await shot(page, `geraete_${width}`);
+    }
+
+    // Dunkelmodus: Kacheln (grün/rot), offenes Snippet und Editor ohne helle Flächen, ohne Überbreite.
+    for (const mode of MODES.filter((m) => m.theme === "dark")) {
+      const tag = `${mode.width} dunkel`;
+      const dctx = await openContext(browser, mode);
+      const dark = await dctx.newPage();
+      dark.on("pageerror", (e) => errors.push(`${tag}: ${e.message}`));
+      dark.on("console", (m) => { if (m.type() === "error") errors.push(`${tag}: ${m.text()}`); });
+      await dark.goto(`${BASE}/#/clients`, { waitUntil: "load" });
+      await dark.waitForSelector("#eigene-geraete .device-tile", { timeout: 20000 });
+      await dark.waitForTimeout(800);
+      const tones = await dark.$$eval("#eigene-geraete .device-tile", (els) => els.map((e) => e.dataset.tone));
+      if (tones.join(",") !== "good,good,crit") found.push(`${tag}: Ampeln ${tones.join(",")}`);
+      const snippetOpen = await dark.$eval("#eigene-geraete .device-snippet", (d) => d.open).catch(() => false);
+      if (!snippetOpen) await dark.click("#eigene-geraete .device-snippet summary");
+      await darkFindings(dark, mode, tag, found);
+      await dark.click("#eigene-geraete button:has-text('Gerät eintragen')");
+      await dark.waitForSelector("#device-editor", { timeout: 10000 });
+      await darkFindings(dark, mode, `${tag} Editor`, found, "#device-editor");
+      if (SHOTS) {
+        await dark.locator("#eigene-geraete").scrollIntoViewIfNeeded();
+        await dark.screenshot({ path: `${SHOTS}/geraete_${mode.width}_dunkel.png`, fullPage: true });
+      }
+      await dark.click("#device-editor button:has-text('Abbrechen')");
+      const over = await overflow(dark);
+      if (over > 1) found.push(`${tag}: waagerechte Überbreite ${over} px`);
+      lines.push(`${tag} geprüft`);
+      await dctx.close();
     }
 
     if (WAIT_EVENT) {

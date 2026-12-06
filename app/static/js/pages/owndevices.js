@@ -9,6 +9,21 @@ import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
 
 const RANGES = [86400, 7 * 86400];
+export const ANCHOR = "eigene-geraete";
+
+// Sprungziel #/clients?s=eigene-geraete (aus dem Konfigurator): einmal je Hash-Wechsel zur Karte rollen und das
+// Feld „Adresse dieser Instanz“ fokussieren – erst, wenn die Karte geladen ist.
+function jumpHere(ctx) {
+  const query = String(window.location?.hash || "").split("?")[1] || "";
+  if (new URLSearchParams(query).get("s") !== ANCHOR || ctx.uiState.scrolled) return;
+  ctx.uiState.scrolled = true;
+  ctx.afterRender(() => setTimeout(() => {
+    const node = document.getElementById(ANCHOR);
+    if (!node) return;
+    node.scrollIntoView({ block: "start" });
+    node.querySelector(".device-config input[type='text']")?.focus({ preventScroll: true });
+  }, 0));
+}
 
 /** Ampel einer Kachel: Fehler rot, ohne gültige Zeit/über Toleranz/folgt nicht gelb, sonst grün. */
 export function deviceTone(dev) {
@@ -240,6 +255,16 @@ function configRow(ctx, data, disabled, range, suggested) {
       t("pages.owndevices.server_ip_note")));
 }
 
+/** Unter „Eigene Geräte“ gespeicherte Adresse dieser Instanz („“ = keine oder noch nicht geladen). Dieselbe
+ * Abfrage wie die Karte (gleicher Schlüssel im Cache) – der Konfigurator und die Schnipsel der Clients-Seite
+ * nutzen sie, damit die Adresse nur an einer Stelle eingetragen wird. */
+export function storedServerIp(ctx) {
+  const range = RANGES.includes(ctx.uiState?.deviceRange) ? ctx.uiState.deviceRange : RANGES[0];
+  const data = ctx.data(`owndevices:${range}`, `/api/owndevices?range=${range}`, 15);
+  const ip = data && typeof data.server_ip === "string" ? data.server_ip.trim() : "";
+  return ip;
+}
+
 /** Karten „Eigene Geräte“ (und ggf. der Editor) für die Clients-Seite. suggested: Adresse dieser Instanz, wie der Browser sie kennt. */
 export function ownDevicesCard(ctx, suggested) {
   const ui = ctx.uiState;
@@ -254,6 +279,7 @@ export function ownDevicesCard(ctx, suggested) {
     return [card(title, { help: "own_devices" }, emptyState(t("pages.owndevices.loading")))];
   }
   if (!data || !Array.isArray(data.devices)) return [card(title, { help: "own_devices" }, emptyState(t("pages.owndevices.unavailable")))];
+  jumpHere(ctx);
   const list = data.devices;
   const full = list.length >= ((data.limits || {}).devices || 64);
   const add = ui.deviceDraft ? null : el("button", { type: "button", class: "button primary", text: t("pages.owndevices.add"),

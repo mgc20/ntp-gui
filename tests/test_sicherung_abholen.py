@@ -422,6 +422,15 @@ class UiAndDocsTest(unittest.TestCase):
                 self.assertNotIn("Bearer", line)
                 self.assertNotRegex(line, r"\s-u\s")
         self.assertNotRegex(text, r"ntpg_[A-Za-z0-9_-]{32}")
+        # Auch beim Anlegen der Kopfzeile steht der Schlüssel in keiner Befehlszeile (Shell-Verlauf, Prozessliste):
+        # er wird ohne Echo eingelesen.
+        header_lines = [line for line in text.splitlines() if line.startswith("sudo sh -c") and "Bearer" in line]
+        self.assertTrue(header_lines)
+        for line in header_lines:
+            self.assertIn("IFS= read -r k", line)
+            self.assertIn("stty -echo", line)
+            self.assertNotIn("DEIN_SCHLUESSEL", line)
+        self.assertIn("sudoedit /etc/ntp-gui/backup.header", text)
 
     def test_doc_recipes_hold(self):
         text = DOC.read_text(encoding="utf-8")

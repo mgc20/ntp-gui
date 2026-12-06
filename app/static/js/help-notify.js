@@ -39,7 +39,8 @@ export const HELP_NOTIFY = {
       + "Adresse ohne Namen (`zeitserver@example.org`), höchstens 5 Empfänger. **Anmeldung:** Benutzer und Passwort sind "
       + "optional, gehören aber zusammen. Das Passwort wird nie angezeigt, steht nicht in Sicherungen (nach dem Einspielen neu "
       + "eingeben) und im Diagnosepaket höchstens als „gesetzt“. **Datenschutz:** Betreff und Text laufen durch denselben "
-      + "Filter wie alle Benachrichtigungen; Kopfzeilen enthalten keine Zeilenumbrüche, das Datum steht in UTC, und weder die "
+      + "Filter wie alle Benachrichtigungen; Kopfzeilen enthalten keine Zeilenumbrüche, der Date-Kopf steht in UTC (Uhrzeiten im Text "
+      + "wie bei den anderen Kanälen in Ortszeit des Servers), und weder die "
       + "Begrüßung am Mailserver (EHLO) noch die Message-ID nennen den Namen dieses Rechners. Nach 10 s bricht der Versand ab. "
       + "**Tageszusammenfassung** (Standard aus): einmal am Morgen (ab 6 Uhr) eine Mail mit den Ereignissen des Vortags nach den "
       + "Filtern des Kanals – oben die Zahlen des ganzen Tages, darunter die ersten höchstens 40 Ereignisse, jede Zeile einzeln gefiltert; auch ein ruhiger Tag kommt als kurze Mail.",

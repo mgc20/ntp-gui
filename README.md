@@ -808,7 +808,8 @@ mit dem, was sie ohnehin können:
 Je Gerät: Ampel, Abweichung mit Toleranzband (Standard 10 ms), Verlauf über 24 Stunden oder 7 Tage und der Hinweis
 **„folgt nicht ntp-gui“**, wenn die Referenz-ID bzw. die ausgewählte Quelle weder auf diese Instanz noch auf eine
 eigene Instanz im Verbund zeigt. Trag dafür die LAN-Adresse des Hosts als „Adresse dieser Instanz“ ein – ohne sie
-meldet ntp-gui nie „folgt nicht“, weil der Container im Docker-Bridge-Netz seine LAN-Adresse nicht kennt.
+meldet ntp-gui nie „folgt nicht“, weil der Container im Docker-Bridge-Netz seine LAN-Adresse nicht kennt. Dieselbe
+Adresse füllt auch den Konfigurator „Clients einrichten“ und die Schnipsel der Clients-Seite vor.
 Ausgeschaltet zeigen Kacheln und `/metrics` keine alten Werte; ein Ergebnis älter als drei Intervalle gilt als
 veraltet. Ereignisse (Art „Eigene Geräte“) gibt es nach zwei Prüfungen in Folge: nicht
 erreichbar, Abweichung über der Toleranz, folgt nicht ntp-gui – jeweils mit genau einem „behoben“.
@@ -1639,7 +1640,8 @@ Hostname werden immer geprüft; für ein Relay mit eigener CA legst du die CA-Da
 trägst nur ihren Namen ein (wie bei MQTT). Unverschlüsselt (Port 25) geht nur an Adressen im eigenen Netz,
 geprüft beim Speichern und nach der Namensauflösung; mit Anmeldung geht das Passwort dann im Klartext durchs
 eigene Netz (wenn möglich STARTTLS oder SMTPS wählen). Betreff und Kopfzeilen enthalten keine Zeilenumbrüche,
-das Datum steht in UTC, EHLO und Message-ID nennen nie den Namen des Rechners. Das Passwort wird nie angezeigt,
+der Date-Kopf steht in UTC (Uhrzeiten im Text wie bei den anderen Kanälen in Ortszeit des Servers), EHLO und
+Message-ID nennen nie den Namen des Rechners. Das Passwort wird nie angezeigt,
 steht nicht in Sicherungen (nach dem Einspielen neu eingeben) und im Diagnosepaket nicht. Optional (Standard
 aus) kommt jeden Morgen ab 6 Uhr eine **Tageszusammenfassung** mit den Ereignissen des Vortags. Details:
 [docs/integrationen/e-mail.md](docs/integrationen/e-mail.md).

@@ -537,7 +537,8 @@ export const HELP_CLIENTS = {
   },
   client_config_servers: {
     title: "Server",
-    text: "Welche Zeitserver das Gerät fragen soll: **diese Instanz** (ihre Adresse aus Sicht der Geräte), "
+    text: "Welche Zeitserver das Gerät fragen soll: **diese Instanz** (ihre Adresse aus Sicht der Geräte – vorbelegt "
+      + "mit der unter „Eigene Geräte“ gespeicherten Adresse dieser Instanz, dauerhaft änderst du sie dort), "
       + "weitere **eigene Instanzen aus dem Verbund** (System → Instanzen) und frei eingetragene Server. "
       + "Erlaubt sind nur IPv4-/IPv6-Adressen und Hostnamen (Buchstaben, Ziffern, Bindestrich, Punkt), "
       + "höchstens 8. Zeilenumbrüche, Anführungszeichen, Leerzeichen oder Zeichen wie `;` und `$` lehnt "

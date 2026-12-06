@@ -54,12 +54,13 @@ du ihnen gegeben hast, und deine Notizen dazu. Darum:
 ## Grundrezept: curl mit Schlüssel aus einer Datei
 
 Die Rezepte holen mit einem eigenen Konto `sicherung` ab (nicht `root`). Einmal auf dem Ziel das Konto, den
-Zielordner und die Kopfzeile anlegen (Schlüssel aus dem Dashboard statt `DEIN_SCHLUESSEL`):
+Zielordner und die Kopfzeile anlegen. Die dritte Zeile fragt nach dem Schlüssel: den Schlüssel aus dem Dashboard
+einfügen (er wird nicht angezeigt) und Enter drücken.
 
 ```bash
 sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin sicherung   # falls es noch fehlt
 sudo install -d -m 700 -o sicherung -g sicherung /etc/ntp-gui /srv/sicherung/ntp-gui
-sudo sh -c 'umask 077; printf "Authorization: Bearer %s\n" "ntpg_DEIN_SCHLUESSEL" > /etc/ntp-gui/backup.header'
+sudo sh -c 'umask 077; printf "Schlüssel: " >&2; stty -echo; IFS= read -r k; stty echo; echo >&2; printf "Authorization: Bearer %s\n" "$k" > /etc/ntp-gui/backup.header'
 sudo chown sicherung:sicherung /etc/ntp-gui/backup.header
 ```
 
@@ -68,8 +69,10 @@ Ordner `root` mit Modus 700, scheitert curl trotz lesbarer Datei („error encou
 Zielordner `/srv/sicherung/ntp-gui` muss für das Konto beschreibbar sein. Wer ein anderes Konto nimmt, setzt
 dessen Namen in beiden `install`/`chown`-Zeilen ein.
 
-`printf` ist in der Shell eingebaut – der Schlüssel erscheint dabei nicht in der Prozessliste. Wer ihn gar nicht
-erst in den Shell-Verlauf schreiben will, legt die Datei mit einem Editor an. Abholen:
+Der Schlüssel kommt über die Eingabe, nicht über die Kommandozeile: Er steht weder im Shell-Verlauf
+(`~/.bash_history`) noch in der Prozessliste (`read` und `printf` sind in der Shell eingebaut). Wer lieber einen
+Editor nimmt: `sudoedit /etc/ntp-gui/backup.header` mit der einen Zeile `Authorization: Bearer <schlüssel>`,
+danach `sudo chmod 600` und `sudo chown sicherung:sicherung` auf die Datei. Abholen:
 
 ```bash
 curl -fsS --max-time 300 -H @/etc/ntp-gui/backup.header \

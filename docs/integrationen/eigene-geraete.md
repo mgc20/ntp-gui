@@ -12,7 +12,8 @@ Du findest den Bereich auf der Seite **Clients → Eigene Geräte**.
 
 1. **Gerät eintragen:** Name (nur für dich), Adresse (IP oder Name im eigenen Netz) und Art.
 2. **Adresse dieser Instanz** eintragen – die LAN-Adresse des Hosts (privat oder VPN), unter der die Geräte
-   ntp-gui erreichen. Ohne Eintrag kann ntp-gui „folgt ntp-gui“ nur bestätigen, wenn eine eigene
+   ntp-gui erreichen. Dieselbe Adresse füllt auch den Konfigurator „Clients einrichten“ und die Schnipsel der
+   Clients-Seite vor – du trägst sie nur einmal ein. Ohne Eintrag kann ntp-gui „folgt ntp-gui“ nur bestätigen, wenn eine eigene
    Netzwerkschnittstelle passt (`network_mode: host`), meldet aber nie „folgt nicht ntp-gui“: Im
    Docker-Bridge-Netz kennt der Container nur seine interne Adresse, und jedes richtig eingestellte Gerät sähe
    sonst falsch aus. Link-local-, Multicast- und Metadaten-Adressen lehnt das Feld ab, öffentliche Adressen nur

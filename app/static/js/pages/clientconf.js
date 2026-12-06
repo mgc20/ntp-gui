@@ -15,14 +15,19 @@ const POLLS = [4, 5, 6, 7, 8, 9, 10];
 const NEW_SHOWN = 10;
 const DEBOUNCE_MS = 400;
 
-/** Zustand des Konfigurators (bleibt über das Neuzeichnen erhalten). */
+/** Zustand des Konfigurators (bleibt über das Neuzeichnen erhalten). Kommt die Adresse dieser Instanz erst
+ * später (gespeicherte Adresse aus „Eigene Geräte“ nachgeladen), füllt sie das leere Feld und hakt
+ * „Diese Instanz“ an – solange der Haken nicht von Hand gesetzt wurde (ownTouched). */
 export function configState(ctx, knownIp) {
   const ui = ctx.uiState;
   if (!ui.clientconf || typeof ui.clientconf !== "object") {
     ui.clientconf = { own: Boolean(knownIp), ownAddr: knownIp || "", peers: {}, extra: "", shared: "",
       nts: false, poll: "", fallback: "", format: "chrony", device: "" };
   }
-  if (!ui.clientconf.ownAddr && knownIp) ui.clientconf.ownAddr = knownIp;
+  if (!ui.clientconf.ownAddr && knownIp) {
+    ui.clientconf.ownAddr = knownIp;
+    if (!ui.clientconf.ownTouched) ui.clientconf.own = true;
+  }
   return ui.clientconf;
 }
 
@@ -200,8 +205,9 @@ function seenCard(ctx, state) {
         : el("p", { class: "field-help", text: t("pages.clientconf.new_none") })));
 }
 
-/** Seite #/clients/einrichten. knownIp: Adresse dieses Servers aus Sicht der Geräte (oder null). */
-export function renderConfigurator(ctx, knownIp) {
+/** Seite #/clients/einrichten. knownIp: Adresse dieses Servers aus Sicht der Geräte (oder null);
+ * opts.stored: sie stammt aus „Eigene Geräte → Adresse dieser Instanz“. */
+export function renderConfigurator(ctx, knownIp, opts = {}) {
   const state = configState(ctx, knownIp);
   const ui = ctx.uiState;
   const schedule = () => {
@@ -224,7 +230,11 @@ export function renderConfigurator(ctx, knownIp) {
   const ownInput = textInput(state, "ownAddr", schedule, { "aria-label": t("pages.clientconf.own_addr"),
     placeholder: t("pages.clientconf.own_placeholder") });
   const ownRow = el("div", { class: "clientconf-own" },
-    checkbox(state.own, t("pages.clientconf.own"), (on) => { state.own = on; ctx.rerender(); }), ownInput);
+    checkbox(state.own, t("pages.clientconf.own"), (on) => { state.own = on; state.ownTouched = true; ctx.rerender(); }), ownInput);
+  // Woher die Adresse kommt – und wo sie dauerhaft steht (eine Stelle für Konfigurator, Schnipsel und Prüfung).
+  const ownSource = el("p", { class: "field-help clientconf-own-source" },
+    opts.stored ? t("pages.clientconf.own_stored") : t("pages.clientconf.own_store_hint"), " ",
+    el("a", { href: "#/clients?s=eigene-geraete", text: t("pages.clientconf.own_store_link") }));
   const peerRows = peers.length ? el("div", { class: "clientconf-peers" },
     el("span", { class: "field-help", text: t("pages.clientconf.peers") }),
     peers.map((peer) => checkbox(Boolean(state.peers[peer.host]),
@@ -252,7 +262,7 @@ export function renderConfigurator(ctx, knownIp) {
     el("div", { class: "clientconf-servers" },
       el("div", { class: "field-head" }, el("strong", { text: t("pages.clientconf.servers") }), " ",
         infoButton("client_config_servers", t("pages.clientconf.servers"))),
-      ownRow, peerRows,
+      ownRow, ownSource, peerRows,
       field(t("pages.clientconf.extra"), null, textInput(state, "extra", schedule,
         { placeholder: t("pages.clientconf.extra_placeholder"), maxlength: "1200" })),
       field(t("pages.clientconf.shared"), "client_config_shared", textInput(state, "shared", schedule,

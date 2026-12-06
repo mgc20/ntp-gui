@@ -10,7 +10,7 @@ Switches gibt es bewusst nicht.
 
 | Feld | Bedeutung |
 |---|---|
-| Diese Instanz | Adresse von ntp-gui aus Sicht der Geräte (vorbelegt mit der LAN-Adresse, die das Dashboard kennt) |
+| Diese Instanz | Adresse von ntp-gui aus Sicht der Geräte – vorbelegt mit der unter **Clients → Eigene Geräte** gespeicherten „Adresse dieser Instanz“, sonst mit der LAN-Adresse, die das Dashboard kennt. Eine Änderung hier gilt nur für diese Ausgabe; dauerhaft (auch für die Schnipsel der Clients-Seite und „Ausgabe prüfen“) änderst du sie unter „Eigene Geräte“ |
 | Weitere eigene Instanzen | Instanzen aus **System → Instanzen** (Verbund) – der Rechnername aus ihrer Dashboard-Adresse |
 | Weitere Server | frei eingetragene Namen oder IP-Adressen, mit Komma getrennt (zusammen höchstens 8) |
 | Gemeinsame Adresse | optional: ein Name mit mehreren A/AAAA-Einträgen oder eine virtuelle IP (z. B. keepalived) |

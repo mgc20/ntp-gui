@@ -6,7 +6,7 @@ import { requestRate, recentRateInfo, rateWindowText } from "./overview.js";
 import { renderDetail, fmtOffset, offsetTone, fmtInterval, clientHref, STATE_TONE, STATE_SHORT, qualityBadge, fmtDrift } from "./clientdetail.js";
 import { renderPass } from "./clientpass.js";
 import { troubleshootCard } from "./troubleshoot.js";
-import { ownDevicesCard } from "./owndevices.js";
+import { ownDevicesCard, storedServerIp } from "./owndevices.js";
 import { renderConfigurator } from "./clientconf.js";
 import { outputCheckCard } from "./outputcheck.js";
 
@@ -49,6 +49,15 @@ export function serverAddress(status) {
   if (lan) return lan;
   // Ein Hostname im Browser ist besser als nichts – für DHCP-Snippets, nicht für DNS-Umschreibung.
   return usableAddress(host) ? host : null;
+}
+
+// Adresse dieser Instanz für Schnipsel, Pass und Konfigurator: die unter „Eigene Geräte“ gespeicherte
+// (ausdrücklich eingetragen, auch im Docker-Bridge-Betrieb oder bei Aufruf über einen Namen richtig), sonst die
+// aus Browser und Interfaces geschätzte. stored: true, wenn die gespeicherte gilt.
+export function instanceAddress(ctx) {
+  const stored = storedServerIp(ctx);
+  if (stored) return { address: stored, stored: true };
+  return { address: serverAddress(ctx.status), stored: false };
 }
 
 // Schnipsel für Geräte, die Option 42 ignorieren – auch im Willkommens-Assistenten (pages/setup.js).
@@ -580,10 +589,13 @@ async function saveName(ctx, edit, key, names) {
 
 export function render(ctx) {
   if (ctx.subpath && ctx.subpath.endsWith("/pass")) {
-    const known = serverAddress(ctx.status);
+    const known = instanceAddress(ctx).address;
     return renderPass(ctx, ctx.subpath.slice(0, -5), known && isIp(known) ? known : null);
   }
-  if (ctx.subpath === CONFIGURATOR_PATH) return renderConfigurator(ctx, serverAddress(ctx.status));
+  if (ctx.subpath === CONFIGURATOR_PATH) {
+    const own = instanceAddress(ctx);
+    return renderConfigurator(ctx, own.address, { stored: own.stored });
+  }
   if (ctx.subpath) return renderDetail(ctx, ctx.subpath);
   const { status, history } = ctx;
   const clients = status.clients || [];
@@ -598,7 +610,8 @@ export function render(ctx) {
     ctx.uiState.nameFocus = null;
     ctx.afterRender(() => document.querySelector(`[data-focus-key="${CSS.escape(want)}"]`)?.focus({ preventScroll: true }));
   }
-  const knownIp = serverAddress(status);
+  const knownIp = instanceAddress(ctx).address;
+  const guessed = serverAddress(status);
   const ip = knownIp || IP_PLACEHOLDER;
   const mon = offsetData(ctx);
   const offsets = (mon && mon.clients) || {};
@@ -703,7 +716,7 @@ export function render(ctx) {
       rows.length ? table : null, clientmonNote(mon)),
     troubleshootCard(ctx, clientSnippets(ip)),
     outputCheckCard(ctx, knownIp),
-    ...ownDevicesCard(ctx, knownIp && isIp(knownIp) ? knownIp : null),
+    ...ownDevicesCard(ctx, guessed && isIp(guessed) ? guessed : null),
     overviewCard(ctx),
     groupsCard(ctx, names),
     card("Anfragen pro Minute", { help: "served_rate", actions: rangeButtons(ctx.range, ctx.setRange) }, chartHost),

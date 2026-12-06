@@ -66,7 +66,7 @@ const { chromium } = require("playwright");
 const BASE = process.argv[2] || process.env.TOUR_BASE || "http://127.0.0.1:18300";
 const SHOTS = process.env.TOUR_SHOTS || "";
 // Kanonische Routen seit 1.6 (app/static/js/routes.js).
-const routes = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/192.0.2.10", "/#/clients/192.0.2.10/pass",
+const routes = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/einrichten", "/#/clients/192.0.2.10", "/#/clients/192.0.2.10/pass",
   "/#/uhr/qualitaet", "/#/uhr/hardware", "/#/uhr/ptp", "/#/uhr/anzeigen", "/#/system/diagnose", "/#/system/benachrichtigungen",
   "/#/system/instanzen", "/#/system/einstellungen", "/#/system/einrichtung", "/#/system/einrichtung/quellen", "/#/system/einrichtung/gps",
   "/#/system/einrichtung/clients", "/#/system/einrichtung/benachrichtigung", "/#/hilfe", "/#/hilfe/betrieb",
@@ -4742,7 +4742,7 @@ async function timelineChecks(browser) {
 // Übersicht ein erfundenes Band mit allen Zuständen: Muster je Zustand (synchron flach, Warnung schraffiert, Fehler
 // kariert, Holdover gepunktet) auch in Graustufen unterscheidbar (Pixelstatistik der Abschnitte), Tooltip mit Muster und
 // dem Zustand als Wort. TOUR_SHOTS: Bildschirmfotos und das Graustufenbild des Bands (kontrast-zeitleiste-grau-*.png).
-const CONTRAST_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/uhr/qualitaet", "/#/system/diagnose",
+const CONTRAST_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/einrichten", "/#/uhr/qualitaet", "/#/system/diagnose",
   "/#/system/einstellungen", "/#/hilfe"];
 const CONTRAST_MODES = [
   { name: "mehr-hell", theme: "light", contrast: "more", forcedColors: "none" },
@@ -5325,7 +5325,7 @@ async function heroChecks(browser) {
   return { found, lines };
 }
 
-const WORD_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/192.0.2.10", "/#/uhr/qualitaet",
+const WORD_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/einrichten", "/#/clients/192.0.2.10", "/#/uhr/qualitaet",
   "/#/uhr/hardware", "/#/uhr/ptp", "/#/system/diagnose", "/#/system/benachrichtigungen", "/#/system/einstellungen", "/#/hilfe"];
 
 async function wordCounts(browser) {

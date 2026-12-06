@@ -28,8 +28,9 @@ Eine reine Text-Mail (UTF-8) mit dem Betreff `[ntp-gui] Kritisch: GPS-Fix verlor
 `Test: …`), dem Text der Meldung und – falls `NOTIFY_DASHBOARD_URL` gesetzt ist – dem Link zur passenden
 Seite. Titel und Text laufen durch denselben Datenschutzfilter wie alle Benachrichtigungen (keine
 Koordinaten, keine öffentlichen IP-Adressen, keine eigenen Hostnamen). Kopfzeilen enthalten keine
-Zeilenumbrüche oder Steuerzeichen; das Datum steht in UTC; die Begrüßung am Mailserver (EHLO) und die
-Message-ID nennen nie den Namen dieses Rechners. Die Mail trägt `Auto-Submitted: auto-generated`, damit
+Zeilenumbrüche oder Steuerzeichen; der Date-Kopf steht in UTC, die Uhrzeiten im Text wie bei den anderen
+Kanälen in Ortszeit des Servers (daraus lässt sich die UTC-Abweichung ablesen, keine Position); die Begrüßung
+am Mailserver (EHLO) und die Message-ID nennen nie den Namen dieses Rechners. Die Mail trägt `Auto-Submitted: auto-generated`, damit
 Abwesenheitsnotizen nicht antworten.
 
 ## Tageszusammenfassung

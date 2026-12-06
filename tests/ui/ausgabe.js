@@ -6,11 +6,13 @@
 //  * chronyc -n sources mit der eingetragenen Adresse dieser Instanz → „folgt ntp-gui“,
 //  * Unsinn → Klartextfehler, kein Befund; der Text wird nur als Text gezeigt (kein eingeschleustes Element),
 //  * „Einstellungen für Windows erzeugen“ öffnet den Konfigurator mit dem Format Windows,
-//  * kein Konsolen-/Seitenfehler, keine waagerechte Überbreite – bei 390 und 1440 px.
+//  * kein Konsolen-/Seitenfehler, keine waagerechte Überbreite – bei 390 und 1440 px, hell und dunkel,
+//  * im Dunkelmodus keine hellen Flächen auf der Seite (dunkel.js).
 // Aufruf: node tests/ui/ausgabe.js <Basis>
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
+const { MODES, openContext, darkFindings } = require("./dunkel");
 
 const BASE = process.argv[2];
 const SHOTS = process.env.TOUR_SHOTS || "";
@@ -43,9 +45,12 @@ async function main() {
     const conf = await fetch(`${BASE}/api/owndevices/config`, { method: "POST", headers: HEADERS,
       body: JSON.stringify({ server_ip: OWN }) });
     if (!conf.ok) found.push(`Adresse dieser Instanz nicht gesetzt: HTTP ${conf.status}`);
-    for (const [width, height] of [[390, 844], [1440, 900]]) {
+    for (const mode of MODES) {
+      const { width, theme } = mode;
+      const tag = `${width} ${theme}`;
+      const sfx = theme === "light" ? "" : "_dunkel";
       const errors = [];
-      const ctx = await browser.newContext({ viewport: { width, height } });
+      const ctx = await openContext(browser, mode);
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
       // Der absichtlich unbekannte Text (400) meldet der Browser selbst als Ladefehler – kein Befund.
@@ -56,47 +61,48 @@ async function main() {
       await page.waitForSelector("#ausgabe-pruefen textarea", { timeout: 20000 });
       await page.waitForTimeout(400);
       const focused = await page.evaluate(() => document.activeElement?.tagName);
-      if (focused !== "TEXTAREA") found.push(`${width}: Sprung fokussiert nicht das Feld (${focused})`);
+      if (focused !== "TEXTAREA") found.push(`${tag}: Sprung fokussiert nicht das Feld (${focused})`);
       const intro = await page.textContent("#ausgabe-pruefen");
       for (const cmd of ["w32tm /query /status /verbose", "timedatectl timesync-status", "chronyc -n sources", "ntpq -pn"]) {
-        if (!intro.includes(cmd)) found.push(`${width}: Befehl ${cmd} fehlt`);
+        if (!intro.includes(cmd)) found.push(`${tag}: Befehl ${cmd} fehlt`);
       }
 
       let text = await checkText(page, fixture("w32tm_status_en.txt"));
-      if (!text.includes("fragt time.windows.com statt ntp-gui")) found.push(`${width}: w32tm englisch: ${text.slice(0, 200)}`);
-      if (!text.includes("Windows: w32tm /query /status")) found.push(`${width}: Typ fehlt`);
+      if (!text.includes("fragt time.windows.com statt ntp-gui")) found.push(`${tag}: w32tm englisch: ${text.slice(0, 200)}`);
+      if (!text.includes("Windows: w32tm /query /status")) found.push(`${tag}: Typ fehlt`);
       if (SHOTS) {
-        await page.locator("#ausgabe-pruefen").screenshot({ path: `${SHOTS}/ausgabe_w32tm_${width}.png` });
+        await page.locator("#ausgabe-pruefen").screenshot({ path: `${SHOTS}/ausgabe_w32tm_${width}${sfx}.png` });
       }
       text = await checkText(page, fixture("w32tm_status_de.txt"));
-      if (!text.includes("Quelle: Local CMOS Clock – Windows synchronisiert nicht")) found.push(`${width}: w32tm deutsch: ${text.slice(0, 200)}`);
+      if (!text.includes("Quelle: Local CMOS Clock – Windows synchronisiert nicht")) found.push(`${tag}: w32tm deutsch: ${text.slice(0, 200)}`);
       text = await checkText(page, fixture("chronyc_sources_ours.txt"));
-      if (!text.includes("folgt ntp-gui, Abweichung +0,3 ms")) found.push(`${width}: chronyc: ${text.slice(0, 300)}`);
+      if (!text.includes("folgt ntp-gui, Abweichung +0,3 ms")) found.push(`${tag}: chronyc: ${text.slice(0, 300)}`);
       if (SHOTS) {
-        await page.locator("#ausgabe-pruefen").screenshot({ path: `${SHOTS}/ausgabe_chrony_${width}.png` });
+        await page.locator("#ausgabe-pruefen").screenshot({ path: `${SHOTS}/ausgabe_chrony_${width}${sfx}.png` });
       }
       text = await checkText(page, "<img src=x onerror=alert(1)>\nHallo");
-      if (!text.includes("kenne ich nicht")) found.push(`${width}: Unsinn ohne Fehler: ${text.slice(0, 200)}`);
-      if (await page.$("#ausgabe-pruefen .oc-result")) found.push(`${width}: Befund trotz Fehler`);
-      if (await page.$("#ausgabe-pruefen img")) found.push(`${width}: eingeschleustes Element`);
+      if (!text.includes("kenne ich nicht")) found.push(`${tag}: Unsinn ohne Fehler: ${text.slice(0, 200)}`);
+      if (await page.$("#ausgabe-pruefen .oc-result")) found.push(`${tag}: Befund trotz Fehler`);
+      if (await page.$("#ausgabe-pruefen img")) found.push(`${tag}: eingeschleustes Element`);
       if (SHOTS && width === 390) {
         // Bildschirm statt Element: die untere Leiste verdeckt sonst die Meldung unter dem Feld.
         await page.evaluate(() => document.querySelector("#ausgabe-pruefen .field-error")?.scrollIntoView({ block: "center" }));
-        await page.screenshot({ path: `${SHOTS}/ausgabe_fehler_390.png` });
+        await page.screenshot({ path: `${SHOTS}/ausgabe_fehler_390${sfx}.png` });
       }
 
       const over = await overflow(page);
-      if (over > 1) found.push(`${width}: waagerechte Überbreite ${over} px`);
-      if (SHOTS) await page.screenshot({ path: `${SHOTS}/ausgabe_seite_${width}.png`, fullPage: true });
+      if (over > 1) found.push(`${tag}: waagerechte Überbreite ${over} px`);
+      await darkFindings(page, mode, tag, found);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/ausgabe_seite_${width}${sfx}.png`, fullPage: true });
 
       // Sprung in den Konfigurator mit passendem Format.
       await checkText(page, fixture("w32tm_peers_en.txt"));
       await page.click("#ausgabe-pruefen a:has-text('Einstellungen für Windows erzeugen')");
       await page.waitForSelector(".clientconf-formats", { timeout: 20000 });
       const pressed = await page.textContent(".clientconf-formats [aria-pressed='true']");
-      if (pressed !== "Windows") found.push(`${width}: Konfigurator mit Format ${pressed}`);
-      if (errors.length) found.push(`${width}: Konsole: ${errors.join(" | ")}`);
-      lines.push(`${width} px geprüft`);
+      if (pressed !== "Windows") found.push(`${tag}: Konfigurator mit Format ${pressed}`);
+      if (errors.length) found.push(`${tag}: Konsole: ${errors.join(" | ")}`);
+      lines.push(`${tag} geprüft`);
       await ctx.close();
     }
   } finally {

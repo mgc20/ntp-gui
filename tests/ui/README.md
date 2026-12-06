@@ -222,6 +222,14 @@ Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Lin
 anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
 `/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## Varianten von 1.16: hell und dunkel (dunkel.js)
+
+Die Varianten `konfigurator`, `ausgabe`, `mail` und `abholen` laufen je bei 390 und 1440 px im hellen und im dunklen
+Thema (`colorScheme` und gemerktes Thema); `geraete` prüft die Karte mit Kacheln, Snippet und Editor zusätzlich
+dunkel. Im Dunkelmodus meldet `dunkel.js` sichtbare Flächen mit hellem Hintergrund als Befund. Bildschirmfotos
+der dunklen Durchläufe tragen die Endung `_dunkel`. Der vollständige Rundgang (`rundgang.sh`) besucht
+`#/clients/einrichten` zudem in den Routen, bei mehr Kontrast und im Kontrastmodus und zählt dort die Wörter.
+
 ## Eigene Geräte (geraete.sh)
 
 `tests/ui/geraete.sh [Port] [NTP-Port]` (Standard 20300 20301) startet einen Testserver mit erfundenem chronyc und
@@ -237,7 +245,8 @@ Bildschirmfotos ab.
 
 `tests/ui/konfigurator.sh [Port]` (Standard 20310) startet einen Testserver mit erfundenem chronyc (Clients
 192.0.2.10 und 192.0.2.20). `konfigurator.js` öffnet **Clients → Konfigurator öffnen** (`#/clients/einrichten`),
-füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeile, lädt die `.reg`-Datei herunter
+prüft, dass „Diese Instanz“ mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt ist
+und nicht breiter als die übrigen Felder wird, füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeile, lädt die `.reg`-Datei herunter
 (Kopfzeile, CRLF), prüft die Ablehnung eingeschleuster Zeichen, die passive Erkennung „fragt diesen Server“, dass
 NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
 Überbreite gibt. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
@@ -254,6 +263,7 @@ dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Über
 ## Sicherung abholen lassen (abholen.sh)
 
 `tests/ui/abholen.sh [Port]` (Standard 20350) startet einen Testserver mit erfundenem chronyc. `abholen.js` öffnet
+`#/system/einstellungen?s=zugang&scope=check` (Vorwahl und Erklärung „nur Prüf-Endpunkt“) und
 `#/system/einstellungen?s=zugang&scope=backup`, prüft die Vorwahl „nur Sicherung abholen“ und die Erklärung darunter
 (Download und Liste, nur über HTTPS oder im eigenen Netz, keine Passwörter in der Sicherung), legt den Schlüssel an
 (Warn-Badge in der Liste) und holt damit die Sicherung ab: `200` mit gzip, zweite Abholung `429` mit `Retry-After`,

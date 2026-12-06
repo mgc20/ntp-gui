@@ -6,6 +6,7 @@ import configparser
 import http.client
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -594,6 +595,63 @@ console.log(JSON.stringify({{ seen: seen(first), firstNew: fresh(first), secondN
         self.assertNotIn("192.168.1.60", out["firstNew"])
         self.assertIn("192.168.1.61", out["secondNew"])
         self.assertNotIn("192.168.1.60", out["secondNew"])
+
+    def test_stored_instance_address_prefills_configurator(self):
+        # Die unter „Eigene Geräte“ gespeicherte Adresse füllt „Diese Instanz“ vor und hakt sie an – auch wenn sie
+        # erst nach dem ersten Zeichnen ankommt. Ein von Hand gesetzter Haken bleibt, wie er ist.
+        payload = clientconf.api_payload({"servers": "192.168.1.10"}, {"ntp_port": 123}, [])
+        out = self.run_js(f"""
+const clients = await import({_mod("pages/clients.js")});
+const i18n = await import({_mod("i18n.js")});
+i18n._setCatalogs({{ de: {json.dumps(json.loads((JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")))}, en: {{}} }}, "de");
+const P = {json.dumps(payload)};
+const status = {{ system: {{ time: 1783000000, addresses: [] }}, serverstats: {{}}, clients: [] }};
+const stored = (ip) => (key) => (key === "owndevices:86400" ? (ip === undefined ? undefined : {{ server_ip: ip, devices: [] }}) : P);
+const asked = [];
+const spy = (key, url) => {{ asked.push([key, url]); return stored("192.168.1.10")(key); }};
+const a = {{}};
+const first = clients.render(ctx({{ status, subpath: "einrichten", uiState: a, data: spy }}));
+const late = {{}};
+clients.render(ctx({{ status, subpath: "einrichten", uiState: late, data: stored(undefined) }}));
+const lateBefore = {{ ...late.clientconf }};
+const lateRoot = clients.render(ctx({{ status, subpath: "einrichten", uiState: late, data: stored("192.168.1.20") }}));
+const touched = {{}};
+clients.render(ctx({{ status, subpath: "einrichten", uiState: touched, data: stored(undefined) }}));
+touched.clientconf.ownTouched = true;
+clients.render(ctx({{ status, subpath: "einrichten", uiState: touched, data: stored("192.168.1.20") }}));
+const none = {{}};
+const noneRoot = clients.render(ctx({{ status, subpath: "einrichten", uiState: none, data: stored("") }}));
+const main = clients.render(ctx({{ status, uiState: {{}}, data: stored("192.168.1.10") }}));
+console.log(JSON.stringify({{ a: a.clientconf, first: text(first), lateBefore, late: late.clientconf,
+  lateText: text(lateRoot), touched: touched.clientconf, none: none.clientconf, noneText: text(noneRoot),
+  main: text(main), asked: asked.filter(([k]) => k.startsWith("owndevices")) }}));
+""")
+        self.assertEqual((out["a"]["ownAddr"], out["a"]["own"]), ("192.168.1.10", True))
+        self.assertIn("server 192.168.1.10 iburst", out["first"])
+        self.assertIn("Vorausgefüllt mit der Adresse dieser Instanz aus „Eigene Geräte“", out["first"])
+        self.assertIn("dauerhaft dort ändern", out["first"])
+        self.assertEqual(out["asked"], [["owndevices:86400", "/api/owndevices?range=86400"]])
+        self.assertEqual((out["lateBefore"]["ownAddr"], out["lateBefore"]["own"]), ("", False))
+        self.assertEqual((out["late"]["ownAddr"], out["late"]["own"]), ("192.168.1.20", True))
+        self.assertEqual((out["touched"]["ownAddr"], out["touched"]["own"]), ("192.168.1.20", False))
+        self.assertEqual((out["none"]["ownAddr"], out["none"]["own"]), ("", False))
+        self.assertIn("Füllt sich von selbst", out["noneText"])
+        # Die Schnipsel der Clients-Seite nutzen dieselbe Adresse.
+        self.assertIn("Adresse dieses Servers: 192.168.1.10", out["main"])
+        self.assertIn("server 192.168.1.10 iburst", out["main"])
+
+    def test_own_row_has_the_same_max_width_as_the_fields(self):
+        css = (JS.parent / "app.css").read_text(encoding="utf-8")
+        rule = re.search(r"\.clientconf-own \{([^}]*)\}", css)
+        self.assertIsNotNone(rule)
+        self.assertIn("max-width: 460px", rule.group(1))
+        # Haken mit Beschriftung: mindestens 24 px Tippfläche (auch bei mehr Kontrast und im Kontrastmodus).
+        check = re.search(r"\.clientconf-check \{([^}]*)\}", css)
+        self.assertIn("min-height: 24px", check.group(1))
+        base = re.search(r'input\[type="text"\], input\[type="number"\][^{]*\{([^}]*)\}', css)
+        self.assertIn("max-width: 460px", base.group(1))
+        jump = (JS / "pages" / "owndevices.js").read_text(encoding="utf-8")
+        self.assertIn('ANCHOR = "eigene-geraete"', jump)
 
 
 if __name__ == "__main__":
