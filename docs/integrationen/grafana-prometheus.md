@@ -19,6 +19,11 @@ Dateien:
   wartet auf dich, Zeitwächter-Ping scheitert; ab 1.12 Tagesgrenze automatischer Neustarts seit
   über einer Stunde erreicht (`NtpGuiAutoRestartLimit`, Info).
 
+Für mehrere eigene Instanzen und für die Uhren deiner anderen Rechner (node_exporter, windows_exporter) gibt
+es ab 1.16 eigene Vorlagen – Board „ntp-gui Verbund“, Board und Regeln „Uhren im Haus“, `file_sd`-Beispiel und
+Ereignisse als Grafana-Anmerkungen: [uhren-im-haus.md](uhren-im-haus.md). Nagios, Icinga, Checkmk und Zabbix
+fragen statt `/metrics` den Prüf-Endpunkt `/api/v1/check`: [monitoring.md](monitoring.md).
+
 Ein Test (`tests/test_integrations.py`) prüft, dass jede Metrik aus beiden Dateien wirklich im
 `/metrics`-Output steht – Dashboard und Regeln veralten also nicht still.
 
@@ -115,6 +120,7 @@ bleiben leer – die Metriken gibt es nur, wenn die Funktion an ist.
 | `ntpgui_gps_autocal_mode{mode=…}`, `ntpgui_gps_autocal_phase{phase=…}` | GPS-Automatik: Modus (`off`, `suggest`, `auto`) und Phase der letzten stündlichen Prüfung; dazu `_active_changes`, `_last_change_timestamp_seconds` und `ntpgui_gps_offset_seconds` (nur mit GPS) |
 | `ntpgui_heartbeat_enabled`, `_consecutive_failures`, `_last_success_timestamp_seconds`, `_reported_down` | Zeitwächter-Ping: eingerichtet, Fehlschläge in Folge, letzter Erfolg, 1 = zuletzt „kritisch“ gemeldet |
 | `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected`, `ntpgui_mqtt_last_publish_timestamp_seconds` | MQTT an den eigenen Broker: eingeschaltet, 1 = verbunden, Zeitpunkt der letzten Sendung (ohne Labels – nie Broker, Thema oder Benutzer) |
+| `ntpgui_own_device_up{device=…}`, `ntpgui_own_device_offset_seconds{device=…}`, `ntpgui_own_device_follows{device=…}` | eigene Geräte (Clients → Eigene Geräte, ab 1.16): 1 = letzte Prüfung beantwortet, Abweichung (NTP-Server: zu dieser Instanz; chrony: wie vom Gerät gemeldet), 1 = folgt dieser Instanz oder einer eigenen Instanz im Verbund; `device` ist nur das Pseudonym (`d1` … `d64`), nie Name, Adresse oder IP |
 | `ntpgui_federation_peer_up{peer=…}`, `ntpgui_federation_peer_offset_seconds{peer=…}` | eigene Instanzen im Verbund (System → Instanzen): 1 = letzte Abfrage beantwortet (0 bei jedem Fehler: nicht erreichbar, Schlüssel abgelehnt, unerwartete Antwort), Abweichung zu dieser Instanz aus der NTP-Gegenmessung (fehlt ohne gültige Messung, etwa bei einer nicht synchronen Gegenstelle – dafür die Regel `NtpGuiOwnInstanceNoCrossCheck`); `peer` ist nur das Pseudonym (`p1` … `p16`), nie Name, Adresse oder IP |
 
 ## Datenschutz in den Metriken

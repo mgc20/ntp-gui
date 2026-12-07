@@ -1,0 +1,17 @@
+#Peers: 2
+
+Peer: 192.0.2.10,0x8
+Status: Ausstehend
+Verbleibende Zeit: 897.0012345s
+Modus: 0 (Reserviert)
+Stratum: 0 (nicht angegeben)
+Peerabrufintervall: 0 (nicht angegeben)
+Hostabrufintervall: 10 (1024s)
+
+Peer: 198.51.100.7,0x8
+Status: Aktiv
+Verbleibende Zeit: 897.0012345s
+Modus: 3 (Client)
+Stratum: 2 (Sekundärreferenz - synchr. über (S)NTP)
+Peerabrufintervall: 10 (1024s)
+Hostabrufintervall: 10 (1024s)

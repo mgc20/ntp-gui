@@ -1,0 +1,10 @@
+[
+  {
+    "targets": ["nas.lan:9100", "pi-hole.lan:9100", "laptop-linux.lan:9100"],
+    "labels": {"os": "linux"}
+  },
+  {
+    "targets": ["buero-pc.lan:9182", "spiele-pc.lan:9182"],
+    "labels": {"os": "windows"}
+  }
+]

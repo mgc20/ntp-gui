@@ -1,4 +1,4 @@
-"""Benachrichtigungen: Ereignisse → Webhook, ntfy, Gotify, Apprise-API.
+"""Benachrichtigungen: Ereignisse → Webhook, ntfy, Gotify, Apprise-API, E-Mail über das eigene Mail-Relay.
 
 Ablauf
 ------
@@ -47,6 +47,18 @@ hinaus. Meldungen über ein Gerät (Art „clients“, 1.5) nennen den eigenen G
 Adresse; LAN-Adressen nur mit dem Schalter notify_lan_addresses (Standard aus). Ziele: nur http/https, keine Weiterleitungen, keine Proxys, Antwort
 höchstens 64 KiB. Tokens stehen in SQLite (Datei 600), werden in UI/API nur als
 „gesetzt“ gezeigt und landen nie in Ereignissen oder im Diagnosepaket.
+
+E-Mail (1.16)
+-------------
+Reine Text-Mails über das eigene Mail-Relay (smtplib): SMTPS (Port 465) oder STARTTLS (587), Zertifikat
+und Hostname werden immer geprüft (optional mit eigener CA-Datei aus dem Datenverzeichnis, wie bei MQTT);
+unverschlüsselt (25) nur an Adressen im eigenen Netz – geprüft beim Speichern und nach der Namensauflösung.
+Server, Port und Verschlüsselung stehen in der Adresse (smtps://, smtp://, smtp+plain://), Absender,
+Empfänger (höchstens 5), Benutzer, eigene CA-Datei und die Tageszusammenfassung als JSON im Feld „topic“;
+das Passwort ist das Geheimnis des Kanals (secret) und wird wie ein Token behandelt. Betreff und
+Kopfzeilen enthalten keine Steuerzeichen (kein CR/LF), der Text kommt aus dem egress-Filter. Die EHLO-
+Kennung und die Message-ID nennen nie den eigenen Hostnamen; der Date-Kopf steht in UTC, die Uhrzeiten im Text
+in Ortszeit des Servers wie bei den anderen Kanälen.
 """
 
 from __future__ import annotations
@@ -59,6 +71,7 @@ import json
 import math
 import re
 import secrets
+import smtplib
 import socket
 import sqlite3
 import ssl
@@ -69,6 +82,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
+from email import policy as email_policy
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from typing import Any, Callable
 
 import egress
@@ -79,8 +95,9 @@ import settings
 import store
 import textsafe
 
-CHANNEL_TYPES = ("webhook", "ntfy", "gotify", "apprise")
-TYPE_LABELS = {"webhook": "Webhook (JSON)", "ntfy": "ntfy", "gotify": "Gotify", "apprise": "Apprise-API"}
+CHANNEL_TYPES = ("webhook", "ntfy", "gotify", "apprise", "email")
+TYPE_LABELS = {"webhook": "Webhook (JSON)", "ntfy": "ntfy", "gotify": "Gotify", "apprise": "Apprise-API",
+               "email": "E-Mail"}
 LEVELS = events.LEVELS
 LEVEL_LABELS = {"info": "Info", "warn": "Warnung", "crit": "Kritisch"}
 KIND_LABELS = {
@@ -88,7 +105,7 @@ KIND_LABELS = {
     "gps": "GPS", "pps": "PPS", "calibration": "Kalibrierung", "cert": "Zertifikat",
     "leap": "Schaltsekunde", "startup": "Start", "clients": "Clients", "api": "API", "dns": "DNS für ntp-gui",
     "update": "Update-Hinweis", "pi": "Pi-Zustand", "access": "Zugang", "heartbeat": "Zeitwächter-Ping",
-    "backup": "Sicherung", "peer": "Eigene Instanzen", "ptp": "PTP", "other": "Sonstiges",
+    "backup": "Sicherung", "peer": "Eigene Instanzen", "ptp": "PTP", "device": "Eigene Geräte", "other": "Sonstiges",
 }
 # Seite im Dashboard, auf die der Link einer Meldung zeigt – Pfade wie die Routen in
 # app/static/js/routes.js (seit 1.6; alte Pfade leitet das Dashboard weiter).
@@ -97,7 +114,8 @@ KIND_PAGES = {"gps": "gps", "pps": "gps", "calibration": "gps", "source": "quell
               "settings": "system/einstellungen", "leap": "quellen", "dns": "system/einstellungen",
               "update": "system/einstellungen", "pi": "uhr/hardware",
               "access": "system/einstellungen", "heartbeat": "system/benachrichtigungen",
-              "backup": "system/einstellungen", "peer": "system/instanzen", "ptp": "uhr/ptp"}
+              "backup": "system/einstellungen", "peer": "system/instanzen", "ptp": "uhr/ptp",
+              "device": "clients"}
 
 MAX_CHANNELS = 10
 QUEUE_MAX = 50                     # Meldungen je Kanal; bei Überlauf fällt die älteste weg
@@ -519,24 +537,8 @@ def warn_blocked_channels(env: dict | None = None) -> int:
     return len(found)
 
 
-def validate(data: dict, existing: dict | None = None) -> dict:
-    """Eingabe aus dem Dashboard → gespeicherte Felder. Positivliste je Feld, wirft NotifyError.
-
-    secret: fehlt oder None → bisheriges behalten (nur, solange Art und Ziel – Schema, Host, Port –
-    gleich bleiben); "" → löschen; sonst ersetzen. url: fehlt oder "" bei einem bestehenden Kanal →
-    bisherige behalten (UI/API zeigen Pfade nur gekürzt, siehe display_url)."""
-    if not isinstance(data, dict):
-        raise NotifyError("JSON-Objekt erwartet")
-    base = dict(existing or {})
-    out: dict[str, Any] = {}
-    name = " ".join(str(data.get("name", base.get("name", ""))).split())
-    if not _NAME_RE.match(name):
-        raise NotifyError("Name: 1 bis 64 Zeichen, ohne Steuerzeichen")
-    out["name"] = name
-    kind = str(data.get("type", base.get("type", ""))).strip()
-    if kind not in CHANNEL_TYPES:
-        raise NotifyError("Art des Kanals: " + ", ".join(CHANNEL_TYPES))
-    out["type"] = kind
+def _http_target(kind: str, data: dict, base: dict) -> tuple[str, str]:
+    """Adresse und Thema/Schlüssel der HTTP-Kanäle (Webhook, ntfy, Gotify, Apprise) prüfen."""
     url = str(data.get("url") or "").strip() or str(base.get("url", "")).strip()
     if not settings.http_url_ok(url):
         raise NotifyError("Adresse: http:// oder https:// mit Hostname bzw. IP, ohne Leerzeichen und ohne "
@@ -557,14 +559,43 @@ def validate(data: dict, existing: dict | None = None) -> dict:
             if last and (last == topic or (not topic and _TOPIC_RE.match(last))):
                 topic = last
                 url = urllib.parse.urlunsplit((parts.scheme, parts.netloc, "/".join(segments[:-1]) or "", "", ""))
-    out["url"] = url
     if kind == "ntfy" and not _TOPIC_RE.match(topic):
         raise NotifyError("Thema (ntfy): 1 bis 64 Zeichen aus Buchstaben, Ziffern, _ und -")
     if kind == "apprise" and topic and not _TOPIC_RE.match(topic):
         raise NotifyError("Schlüssel (Apprise): 1 bis 64 Zeichen aus Buchstaben, Ziffern, _ und -")
-    out["topic"] = topic if kind in ("ntfy", "apprise") else ""
+    return url, (topic if kind in ("ntfy", "apprise") else "")
+
+
+def validate(data: dict, existing: dict | None = None) -> dict:
+    """Eingabe aus dem Dashboard → gespeicherte Felder. Positivliste je Feld, wirft NotifyError.
+
+    secret: fehlt oder None → bisheriges behalten (nur, solange Art und Ziel – Schema, Host, Port –
+    gleich bleiben); "" → löschen; sonst ersetzen. url: fehlt oder "" bei einem bestehenden Kanal →
+    bisherige behalten (UI/API zeigen Pfade nur gekürzt, siehe display_url)."""
+    if not isinstance(data, dict):
+        raise NotifyError("JSON-Objekt erwartet")
+    base = dict(existing or {})
+    out: dict[str, Any] = {}
+    name = " ".join(str(data.get("name", base.get("name", ""))).split())
+    if not _NAME_RE.match(name):
+        raise NotifyError("Name: 1 bis 64 Zeichen, ohne Steuerzeichen")
+    out["name"] = name
+    kind = str(data.get("type", base.get("type", ""))).strip()
+    if kind not in CHANNEL_TYPES:
+        raise NotifyError("Art des Kanals: " + ", ".join(CHANNEL_TYPES))
+    out["type"] = kind
+    if kind == "email":
+        url, topic = email_validate(data, base)
+    else:
+        url, topic = _http_target(kind, data, base)
+    out["url"] = url
+    out["topic"] = topic
     if "secret" in data and data["secret"] is not None:
-        secret = str(data["secret"]).strip()
+        secret = str(data["secret"])
+        if kind != "email" or not secret.strip():
+            # Mailpasswörter bleiben, wie eingegeben (Leerzeichen am Rand sind dort erlaubt);
+            # nur eine leere bzw. reine Leerzeichen-Eingabe zählt als leer.
+            secret = secret.strip()
     else:
         secret = str(base.get("secret") or "")
         if secret and (kind != base.get("type") or _origin(url) != _origin(str(base.get("url") or ""))):
@@ -572,12 +603,13 @@ def validate(data: dict, existing: dict | None = None) -> dict:
             # das „maskierte“ Token (oder die Apprise-URLs mit Mail-Passwort) zugeschickt.
             raise NotifyError("Ziel oder Art geändert – das gespeicherte Token geht nicht an ein neues Ziel. "
                               "Bitte Token neu eingeben (oder „entfernen“ wählen).")
-    if secret:
+    if kind == "email":
+        _email_secret_check(secret, topic)
+    elif secret:
         pattern = _APPRISE_URLS_RE if kind == "apprise" else _SECRET_RE
         if not pattern.match(secret):
             raise NotifyError("Token: druckbare Zeichen ohne Leerzeichen, höchstens 512"
                               if kind != "apprise" else "Apprise-URLs: höchstens 2000 druckbare Zeichen")
-    if secret:
         scheme, host, _port = _origin(url)
         if scheme != "https" and not local_host(host):
             raise NotifyError("Token nur über https:// – oder an eine Adresse im eigenen Netz (z. B. "
@@ -624,12 +656,13 @@ def public(channel: dict, queued: int = 0) -> dict:
         "id": channel["id"], "name": channel["name"], "type": channel["type"],
         "type_label": TYPE_LABELS.get(channel["type"], channel["type"]),
         "enabled": channel["enabled"], "url": display_url(channel["url"]),
-        "url_hidden": url_hidden(channel["url"]), "topic": channel["topic"],
+        "url_hidden": url_hidden(channel["url"]), "topic": "" if channel["type"] == "email" else channel["topic"],
         "secret_set": bool(channel.get("secret")), "min_level": channel["min_level"],
         "kinds": list(channel["kinds"]), "debounce_min": channel["debounce_min"],
         "rate_per_hour": channel["rate_per_hour"], "resolved": channel["resolved"],
         "created": channel["created"], "updated": channel["updated"],
         "status": status_of(channel, queued),
+        **({"email": email_public(channel)} if channel["type"] == "email" else {}),
     }
 
 
@@ -714,6 +747,7 @@ def delete_channel(channel_id: str) -> bool:
         removed = store.execute("DELETE FROM notify_channels WHERE id=?", (channel_id,))
     if removed:
         meta_set(ROUTER_STATE_PREFIX + channel_id, None)
+        meta_set(DIGEST_PREFIX + channel_id, None)
         events.emit("settings", "info", f"Benachrichtigungskanal gelöscht: {channel_id}", {"channel": channel_id})
         NOTIFIER.reload()
     return bool(removed)
@@ -762,7 +796,7 @@ def _record(channel_id: str, ok: bool, error: str | None = None, dropped: int = 
 # „erneuert“, „wieder im Rahmen“ …). Andere Arten (Kalibrierung, Einstellungen, Sonstiges) haben keine
 # solchen Paare. Neue Quellen können data.resolves = true/false setzen, ohne hier etwas zu ändern.
 RESOLVING_KINDS = ("gps", "pps", "service", "source", "reload", "cert", "clients", "dns", "pi", "heartbeat",
-                   "backup", "peer", "ptp")
+                   "backup", "peer", "ptp", "device")
 # Arten, deren Ereignisse für sich stehen: auch „warn“ ist kein offenes Problem. „Neue Version 1.5.0 –
 # Achtung beim Update“ darf weder die nächste Achtung-Version unterdrücken noch von einem späteren
 # Info-Ereignis als „behoben … – Dauer 30 Tage“ geschlossen werden.
@@ -1061,6 +1095,8 @@ def _body(msg: dict) -> str:
     stamp = time.strftime("%d.%m. %H:%M", time.localtime(float(msg.get("time") or time.time())))
     if msg.get("test"):
         return "Wenn du das liest, kommt dieser Kanal an. Echte Meldungen sehen genauso aus."
+    if isinstance(msg.get("digest"), dict):
+        return _digest_text(msg["digest"])
     kind = KIND_LABELS.get(msg.get("kind"), msg.get("kind") or "")
     if msg.get("resolved"):
         text = f"Behoben · {kind} · {stamp} Uhr"
@@ -1151,7 +1187,13 @@ def outgoing(msg: dict, link_base: str | None = None) -> dict:
         clean = egress.notify_device_message(draft, names, values, name, lan_ip)
     else:
         clean = egress.notify_message(draft, names, values)
-    link = _link(clean.get("kind", ""), link_base)
+    if isinstance(msg.get("digest"), dict):
+        # Tageszusammenfassung (nur E-Mail): jede Zeile einzeln gefiltert; nichts aus den Ereignisdaten.
+        clean["digest"] = True
+        clean["lines"], clean["withheld"] = _digest_lines(msg["digest"])
+        link = _link("", link_base)
+    else:
+        link = _link(clean.get("kind", ""), link_base)
     if link:
         clean["link"] = link  # selbst eingetragen und geprüft (http_url_ok) – wird nicht gefiltert
     return clean
@@ -1163,6 +1205,10 @@ def outgoing(msg: dict, link_base: str | None = None) -> dict:
 
 class DeliveryError(Exception):
     """Zustellung gescheitert – Text ist kurz, deutsch und enthält weder Adresse noch Token."""
+
+
+class PartialDelivery(DeliveryError):
+    """Teilweise zugestellt (z. B. einzelne Empfänger abgelehnt) – als Fehler sichtbar, aber ohne Wiederholung."""
 
 
 class TargetBlocked(OSError):
@@ -1188,9 +1234,11 @@ class _Deadline:
     schaltet ein Timer die Verbindung ab (shutdown über ein Duplikat des Sockets – wirkt auch auf
     die TLS-Hülle) und der blockierte Aufruf kehrt sofort zurück."""
 
-    def __init__(self, seconds: float, local_only: bool = False) -> None:
-        # local_only: Token über http:// – nur an eine Adresse im eigenen Netz (nach der Auflösung).
+    def __init__(self, seconds: float, local_only: bool = False, plain_text: str | None = None) -> None:
+        # local_only: Token über http:// bzw. Mail ohne Verschlüsselung – nur an eine Adresse im eigenen Netz
+        # (nach der Auflösung). plain_text: Meldung, wenn der Name nicht ins eigene Netz zeigt.
         self.local_only = local_only
+        self.plain_text = plain_text
         self.end = time.monotonic() + seconds
         self.fired = False
         self._lock = threading.Lock()
@@ -1278,6 +1326,8 @@ class _Deadline:
                 sock.close()
                 error = exc
         if refused_plain and (error is None or isinstance(error, TargetBlocked)):
+            if self.plain_text:
+                raise DeliveryError(self.plain_text)
             raise DeliveryError("Token über http:// geht nur an Adressen im eigenen Netz – dieser Name zeigt "
                                 "nicht ins eigene Netz. Bitte https:// verwenden.")
         raise error or OSError("keine Adresse")
@@ -1408,6 +1458,9 @@ def _timeout_text() -> str:
 
 def deliver(channel: dict, clean: dict, version: str = "") -> None:
     """Eine Meldung zustellen – alles zusammen höchstens TIMEOUT s. Wirft DeliveryError (kurz, deutsch)."""
+    if channel.get("type") == "email":
+        deliver_email(channel, clean)
+        return
     url, body, headers = build_request(channel, clean, version)
     if not settings.http_url_ok(url, max_len=400):
         raise DeliveryError("Adresse ungültig")
@@ -1441,6 +1494,398 @@ def deliver(channel: dict, clean: dict, version: str = "") -> None:
         deadline.close()
     if not 200 <= code < 300:
         raise DeliveryError(f"Ziel antwortet mit HTTP {code}")
+
+
+# ---------------------------------------------------------------------------
+# E-Mail über das eigene Mail-Relay (1.16)
+# ---------------------------------------------------------------------------
+
+EMAIL_SECURITY = ("tls", "starttls", "plain")
+EMAIL_SCHEMES = {"tls": "smtps", "starttls": "smtp", "plain": "smtp+plain"}
+EMAIL_PORTS = {"tls": 465, "starttls": 587, "plain": 25}
+EMAIL_SECURITY_LABELS = {"tls": "SMTPS (TLS ab Verbindungsbeginn)", "starttls": "STARTTLS",
+                         "plain": "unverschlüsselt (nur im eigenen Netz)"}
+EMAIL_MAX_TO = 5
+EMAIL_MAX_ADDRESS = 254
+EMAIL_MAX_SUBJECT = 160
+EMAIL_HELO = "localhost.localdomain"        # EHLO: nie der eigene Hostname
+EMAIL_MSGID_DOMAIN = "ntp-gui.invalid"      # Message-ID: ebenso
+EMAIL_FOOTER = "– ntp-gui · Benachrichtigung aus dem eigenen Netz (System → Benachrichtigungen)"
+DIGEST_PREFIX = "digest:"                  # notify_meta: Tag der zuletzt verschickten Tageszusammenfassung
+DIGEST_HOUR = 6                            # Zusammenfassung des Vortags ab 6 Uhr (Ortszeit des Servers)
+DIGEST_MAX_ITEMS = 40
+DIGEST_CHECK_SECONDS = 60.0
+
+_EMAIL_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+# Bewusst eng: ASCII, ohne Anführungszeichen, Kommentare oder Leerzeichen; Domain aus höchstens 10 Teilen.
+_EMAIL_ADDR_RE = re.compile(r"^[A-Za-z0-9_%+-]{1,64}(?:\.[A-Za-z0-9_%+-]{1,64}){0,8}@" + _EMAIL_LABEL
+                            + r"(?:\." + _EMAIL_LABEL + r"){0,9}$")
+_SMTP_HOST_RE = re.compile(r"^" + _EMAIL_LABEL + r"(?:\." + _EMAIL_LABEL + r"){0,20}$")
+_SMTP_USER_RE = re.compile(r"^[\x21-\x7e]{1,128}$")
+_SMTP_PASSWORD_RE = re.compile(r"^[\x20-\x7e]{1,256}$")
+_HEADER_UNSAFE_RE = re.compile(r"[\x00-\x1f\x7f\x85  ]+")
+
+
+def email_address(text: Any) -> str:
+    """Eine E-Mail-Adresse streng prüfen (ASCII, keine Steuerzeichen, kein Name davor). Wirft NotifyError."""
+    value = str(text if text is not None else "").strip()
+    if not value or len(value) > EMAIL_MAX_ADDRESS or not _EMAIL_ADDR_RE.match(value) \
+            or len(value.split("@", 1)[0]) > 64:
+        raise NotifyError(f"E-Mail-Adresse ungültig: „{textsafe.clean(value, 60) or '?'}“ – erwartet wird "
+                          "z. B. zeitserver@example.org (ohne Namen, ohne Leerzeichen)")
+    return value
+
+
+def header_text(text: Any, limit: int = EMAIL_MAX_SUBJECT) -> str:
+    """Text für eine Kopfzeile: Steuerzeichen (CR, LF, Tab …) und Zeilentrenner werden zu Leerzeichen."""
+    return " ".join(_HEADER_UNSAFE_RE.sub(" ", str(text or "")).split())[:limit]
+
+
+def email_target(url: str) -> tuple[str, str, int]:
+    """(Verschlüsselung, Host, Port) aus der gespeicherten Adresse smtps://, smtp:// bzw. smtp+plain://."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or ""))
+        port = parts.port
+    except ValueError:
+        raise NotifyError("Mailserver: Adresse ungültig") from None
+    security = {v: k for k, v in EMAIL_SCHEMES.items()}.get(parts.scheme.lower())
+    host = (parts.hostname or "").lower().rstrip(".")
+    if security is None or not host or parts.username is not None or parts.path not in ("", "/") \
+            or parts.query or parts.fragment or not port:
+        raise NotifyError("Mailserver: Adresse ungültig")
+    return security, host, port
+
+
+def _email_url(security: str, host: str, port: int) -> str:
+    shown = f"[{host}]" if ":" in host else host
+    return f"{EMAIL_SCHEMES[security]}://{shown}:{port}"
+
+
+def email_options(channel: dict) -> dict:
+    """Gespeicherte Angaben eines E-Mail-Kanals (Feld topic, JSON) – fehlerhafte Felder fallen weg."""
+    try:
+        raw = json.loads(str(channel.get("topic") or "{}"))
+    except ValueError:
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    to = raw.get("to") if isinstance(raw.get("to"), list) else []
+    return {"from": str(raw.get("from") or ""), "to": [str(x) for x in to if isinstance(x, str)][:EMAIL_MAX_TO],
+            "user": str(raw.get("user") or ""), "ca_file": str(raw.get("ca_file") or ""),
+            "digest": raw.get("digest") is True}
+
+
+def _host_ok(host: str) -> str:
+    host = str(host or "").strip().strip("[]").lower().rstrip(".")
+    if netguard.parse(host) is not None:
+        return str(netguard.parse(host))
+    if len(host) > 253 or not _SMTP_HOST_RE.match(host) or netguard.literal(host) is not None:
+        raise NotifyError("Mailserver: Hostname oder IP-Adresse, z. B. mail.lan oder 192.168.1.10")
+    return host
+
+
+def email_validate(data: dict, base: dict) -> tuple[str, str]:
+    """E-Mail-Kanal: (Adresse, JSON mit Absender/Empfängern/Benutzer/CA/Zusammenfassung). Wirft NotifyError.
+
+    Aus dem Dashboard kommt ein Objekt „email“ (host, port, security, from, to, user, ca_file, digest); aus
+    einer Sicherung bzw. per API ohne „email“ gelten Adresse (url) und topic wie gespeichert."""
+    previous = email_options(base) if base.get("type") == "email" else {}
+    raw = data.get("email")
+    if raw is not None and not isinstance(raw, dict):
+        raise NotifyError("E-Mail: Objekt erwartet")
+    url = str(data.get("url") or "").strip() or (str(base.get("url") or "") if base.get("type") == "email" else "")
+    if raw is None:
+        try:
+            parsed = json.loads(str(data.get("topic") or "")) if data.get("topic") else previous
+        except ValueError:
+            raise NotifyError("E-Mail: Angaben ungültig") from None
+        raw = dict(parsed) if isinstance(parsed, dict) else {}
+        if not url:
+            raise NotifyError("Mailserver fehlt")
+        raw["security"], raw["host"], raw["port"] = email_target(url)
+    elif not raw.get("host") and url:
+        # Teil-Update per API (z. B. nur {"digest": true}): Mailserver aus der gespeicherten Adresse, übrige
+        # Angaben aus den gespeicherten, überschrieben nur von dem, was mitkommt.
+        security, host, port = email_target(url)
+        raw = {**previous, "security": security, "host": host, "port": port,
+               **{k: v for k, v in raw.items() if v not in (None, "")}}
+    security = str(raw.get("security") or "starttls").strip()
+    if security not in EMAIL_SECURITY:
+        raise NotifyError("Verschlüsselung: tls (SMTPS, 465), starttls (587) oder plain (25, nur im eigenen Netz)")
+    host = _host_ok(raw.get("host"))
+    port_raw = raw.get("port")
+    port = EMAIL_PORTS[security] if port_raw in (None, "") else _int_in(port_raw, 1, 65535, "Port")
+    out_url = _email_url(security, host, port)
+    blocked = _blocked_literal(out_url)
+    if blocked:
+        raise NotifyError(f"Mailserver: {blocked}", code="NETGUARD_BLOCKED")
+    if security == "plain" and not local_host(host):
+        raise NotifyError("Unverschlüsselt (Port 25) nur an einen Mailserver im eigenen Netz (private Adresse "
+                          "oder Name wie mail.lan). Für Server im Internet SMTPS oder STARTTLS wählen.")
+    sender = email_address(raw.get("from"))
+    recipients = raw.get("to")
+    if isinstance(recipients, str):
+        recipients = [r for r in re.split(r"[\s,;]+", recipients[:2000]) if r]
+    if not isinstance(recipients, list) or not recipients:
+        raise NotifyError("Empfänger: mindestens eine E-Mail-Adresse")
+    clean_to: list[str] = []
+    for item in recipients[:EMAIL_MAX_TO * 4]:
+        address = email_address(item)
+        if address.lower() not in (a.lower() for a in clean_to):
+            clean_to.append(address)
+    if len(clean_to) > EMAIL_MAX_TO or len(recipients) > EMAIL_MAX_TO * 4:
+        raise NotifyError(f"Empfänger: höchstens {EMAIL_MAX_TO} Adressen")
+    user = str(raw.get("user") or "").strip()
+    if user and not _SMTP_USER_RE.match(user):
+        raise NotifyError("Benutzer: höchstens 128 druckbare Zeichen ohne Leerzeichen")
+    ca_file = str(raw.get("ca_file") or "").strip()
+    if ca_file:
+        if security == "plain":
+            raise NotifyError("Eigene CA-Datei gibt es nur mit SMTPS oder STARTTLS")
+        import mqtt  # spät: gleiche Regel für den Dateinamen wie bei MQTT
+        try:
+            ca_file = mqtt.validate_ca_name(ca_file)
+        except ValueError as exc:
+            raise NotifyError(f"CA-Datei: {exc}") from None
+    try:
+        digest = settings._as_bool(raw.get("digest", False))
+    except settings.ValidationError as exc:
+        raise NotifyError(f"Tageszusammenfassung: {exc}") from None
+    topic = json.dumps({"from": sender, "to": clean_to, "user": user, "ca_file": ca_file, "digest": digest},
+                       ensure_ascii=True, separators=(",", ":"))
+    return out_url, topic
+
+
+def _email_secret_check(secret: str, topic: str) -> None:
+    """Passwort und Benutzer gehören zusammen; das Passwort ist ASCII ohne Steuerzeichen."""
+    user = email_options({"topic": topic})["user"]
+    if secret and not _SMTP_PASSWORD_RE.match(secret):
+        raise NotifyError("Passwort: höchstens 256 druckbare ASCII-Zeichen")
+    if secret and not user:
+        raise NotifyError("Passwort ohne Benutzer – bitte den Benutzer für die Anmeldung am Mailserver eintragen")
+    if user and not secret:
+        raise NotifyError("Benutzer ohne Passwort – bitte das Passwort eintragen (oder den Benutzer leeren)")
+
+
+def email_public(channel: dict) -> dict:
+    """E-Mail-Angaben für UI/API (nur mit Verwaltungsrecht) – ohne Passwort."""
+    try:
+        security, host, port = email_target(channel.get("url") or "")
+    except NotifyError:
+        security, host, port = "starttls", "", EMAIL_PORTS["starttls"]
+    opts = email_options(channel)
+    return {"security": security, "host": host, "port": port, "from": opts["from"], "to": opts["to"],
+            "user": opts["user"], "ca_file": opts["ca_file"], "digest": opts["digest"]}
+
+
+def _email_level(clean: dict) -> str:
+    if clean.get("test"):
+        return "Test"
+    if clean.get("digest"):
+        return "Tageszusammenfassung"
+    if clean.get("resolved"):
+        return "Behoben"
+    return LEVEL_LABELS.get(clean.get("level"), "Info")
+
+
+def build_email(channel: dict, clean: dict) -> EmailMessage:
+    """Reine Text-Mail (UTF-8) nur aus den gefilterten Feldern. Kopfzeilen ohne Steuerzeichen."""
+    opts = email_options(channel)
+    title = "Testnachricht von ntp-gui" if clean.get("test") else clean.get("title", "")
+    if clean.get("digest"):
+        subject = header_text(f"[ntp-gui] {title}")
+    else:
+        subject = header_text(f"[ntp-gui] {_email_level(clean)}: {title}")
+    lines = [header_text(title, 400), "", str(clean.get("text") or "")]
+    if clean.get("lines"):
+        lines += [""] + [header_text(line, 400) for line in clean["lines"]]
+    if clean.get("withheld"):
+        lines.append(f"({clean['withheld']} Ereignisse vom Filter zurückgehalten)")
+    if clean.get("link"):
+        lines += ["", clean["link"]]
+    lines += ["", EMAIL_FOOTER]
+    body = "\n".join(_HEADER_UNSAFE_RE.sub(" ", line) for line in lines) + "\n"
+    msg = EmailMessage(policy=email_policy.SMTP)
+    msg["Subject"] = subject
+    msg["From"] = email_address(opts["from"])
+    msg["To"] = ", ".join(email_address(a) for a in opts["to"])
+    # Date-Kopf in UTC. Die Uhrzeiten im Text stehen wie bei den anderen Kanälen in Ortszeit des Servers – aus
+    # beidem zusammen lässt sich die UTC-Abweichung ablesen (grob die Zeitzone, keine Position).
+    msg["Date"] = formatdate(usegmt=True)
+    msg["Message-ID"] = make_msgid(domain=EMAIL_MSGID_DOMAIN)
+    msg["Auto-Submitted"] = "auto-generated"
+    msg.set_content(body, charset="utf-8", cte="quoted-printable")
+    return msg
+
+
+class _SMTPClient(smtplib.SMTP):
+    """smtplib.SMTP, dessen Verbindung über _Deadline läuft (Auflösung, netguard, Gesamtfrist)."""
+
+    def __init__(self, deadline: "_Deadline", context: ssl.SSLContext | None = None, implicit_tls: bool = False):
+        self._deadline = deadline
+        self._context = context
+        self._implicit_tls = implicit_tls
+        super().__init__(local_hostname=EMAIL_HELO, timeout=TIMEOUT)
+
+    def _get_socket(self, host, port, timeout):
+        # starttls() prüft gegen self._host; Python vor 3.13 setzt ihn nur im Konstruktor (hier leer).
+        self._host = host
+        sock = self._deadline.connect((host, port))
+        if self._implicit_tls:
+            sock = self._context.wrap_socket(sock, server_hostname=host)
+        return sock
+
+
+def _email_context(ca_name: str) -> ssl.SSLContext:
+    import mqtt  # spät: gleiche CA-Regeln (Datei im Datenverzeichnis, Prüfung immer an)
+    try:
+        return mqtt.tls_context(ca_name)
+    except mqtt.MqttError:
+        raise DeliveryError("Eigene CA-Datei fehlt oder ist ungültig (Datei im Datenverzeichnis prüfen)") from None
+
+
+def _describe_smtp(exc: BaseException) -> str:
+    """Fehler beim Mailversand → kurzer deutscher Text, ohne Antworttext des Servers (kann Adressen nennen)."""
+    if isinstance(exc, ssl.SSLError):
+        return "TLS-Fehler (Zertifikat ungültig oder nicht vertrauenswürdig)"
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "Anmeldung abgelehnt – Benutzer und Passwort prüfen"
+    if isinstance(exc, smtplib.SMTPNotSupportedError):
+        return "Mailserver bietet die Anmeldung nicht an – Verschlüsselung und Port prüfen"
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return f"Absender abgelehnt (SMTP {exc.smtp_code})"
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "Empfänger abgelehnt"
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return f"Mailserver antwortet mit SMTP {exc.smtp_code}"
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        return "Mailserver hat die Verbindung getrennt"
+    if isinstance(exc, (socket.timeout, TimeoutError)):
+        return _timeout_text()
+    if isinstance(exc, socket.gaierror):
+        return "Name nicht auflösbar – Adresse prüfen"
+    if isinstance(exc, OSError):
+        return UNREACHABLE_TEXT
+    return "Zustellung fehlgeschlagen"
+
+
+def deliver_email(channel: dict, clean: dict) -> None:
+    """Eine Mail zustellen – alles zusammen höchstens TIMEOUT s. Wirft DeliveryError (kurz, deutsch)."""
+    try:
+        security, host, port = email_target(channel.get("url") or "")
+    except NotifyError as exc:
+        raise DeliveryError(str(exc)) from None
+    blocked = _blocked_literal(channel["url"])
+    if blocked:
+        raise DeliveryError(blocked)
+    opts = email_options(channel)
+    try:
+        message = build_email(channel, clean)
+    except (NotifyError, ValueError) as exc:
+        raise DeliveryError(f"Mail nicht gebaut: {textsafe.clean(exc, 120)}") from None
+    context = _email_context(opts["ca_file"]) if security != "plain" else None
+    deadline = _Deadline(TIMEOUT, local_only=security == "plain",
+                         plain_text="Unverschlüsselt nur an Mailserver im eigenen Netz – dieser Name zeigt nicht "
+                                    "ins eigene Netz. Bitte SMTPS oder STARTTLS verwenden.")
+    client = None
+    delivered = False
+    refused: dict = {}
+    try:
+        client = _SMTPClient(deadline, context, implicit_tls=security == "tls")
+        client.connect(host, port)
+        client.ehlo()
+        if security == "starttls":
+            if not client.has_extn("starttls"):
+                raise DeliveryError("Mailserver bietet kein STARTTLS an – Port und Verschlüsselung prüfen")
+            client.starttls(context=context)
+            client.ehlo()
+        if opts["user"]:
+            client.login(opts["user"], str(channel.get("secret") or ""))
+        refused = client.send_message(message, from_addr=opts["from"], to_addrs=list(opts["to"]))
+        # Ab hier hat der Mailserver die Mail angenommen: Ein hängendes QUIT oder eine abgelaufene Frist
+        # beim Abmelden ist kein Fehler mehr (sonst ginge dieselbe Mail bei der Wiederholung noch einmal hinaus).
+        delivered = True
+        try:
+            client.quit()
+        except (smtplib.SMTPException, OSError):
+            pass
+    except DeliveryError:
+        raise
+    except Exception as exc:  # noqa: BLE001 – alles wird zu einer kurzen Meldung
+        if not delivered:
+            raise DeliveryError(_timeout_text() if deadline.fired else _describe_smtp(exc)) from None
+    finally:
+        deadline.close()
+        if client is not None:
+            try:
+                client.close()
+            except OSError:
+                pass
+    if refused:
+        # Teilweise abgelehnt: Die übrigen haben die Mail – keine Wiederholung, aber sichtbar im Zustellstand.
+        # Ohne Adressen und ohne Antworttext des Servers.
+        raise PartialDelivery(f"{len(refused)} von {len(opts['to'])} Empfängern abgelehnt – Adressen prüfen")
+
+
+def digest_window(now: float) -> tuple[str, float, float] | None:
+    """(Tag, Beginn, Ende) des Vortags in Ortszeit – None vor DIGEST_HOUR Uhr."""
+    lt = time.localtime(now)
+    if lt.tm_hour < DIGEST_HOUR:
+        return None
+    today = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    y = time.localtime(today - 12 * 3600)  # sicher im Vortag, auch bei Zeitumstellung
+    start = time.mktime((y.tm_year, y.tm_mon, y.tm_mday, 0, 0, 0, 0, 0, -1))
+    return time.strftime("%Y-%m-%d", y), start, today
+
+
+def build_digest(channel: dict, day: str, start: float, end: float) -> dict:
+    """Tageszusammenfassung eines Kanals: Ereignisse des Vortags nach Filter (Stufe, Arten) des Kanals."""
+    window = {"since": start, "until": end - 0.001, "kinds": channel.get("kinds") or None,
+              "level": channel.get("min_level") or "warn", "exclude_kinds": ["notify"]}
+    # Zahlen über den ganzen Tag (ohne Obergrenze), Zeilen getrennt: die ersten des Tages, aufsteigend.
+    found = events.level_counts(**window)
+    counts = {lv: int(found.get(lv, 0)) for lv in LEVELS}
+    total = sum(counts.values())
+    rows = events.query(**window, limit=DIGEST_MAX_ITEMS, ascending=True)
+    items = []
+    for row in rows[:DIGEST_MAX_ITEMS]:
+        item = {"title": row.get("title") or "", "level": row.get("level") or "info", "kind": row.get("kind") or "other",
+                "time": row.get("t") or start}
+        device = _event_device(row)
+        if device:
+            item["device"] = device
+        items.append(item)
+    label = time.strftime("%d.%m.%Y", time.localtime(start + 12 * 3600))
+    return {"title": f"Tageszusammenfassung für {label}", "level": "info", "kind": "notify", "time": end,
+            "digest": {"day": day, "total": total, "counts": counts, "items": items,
+                       "more": max(0, total - len(items))}}
+
+
+def _digest_text(digest: dict) -> str:
+    total = int(digest.get("total") or 0)
+    if not total:
+        return "Keine Ereignisse – ein ruhiger Tag."
+    counts = digest.get("counts") or {}
+    text = (f"{total} Ereignisse · {counts.get('crit', 0)} kritisch · {counts.get('warn', 0)} Warnungen · "
+            f"{counts.get('info', 0)} Info")
+    if digest.get("more"):
+        text += f" · die ersten {len(digest.get('items') or [])} stehen unten"
+    return text
+
+
+def _digest_lines(digest: dict, link_base: str | None = None) -> tuple[list[str], int]:
+    """Je Ereignis eine gefilterte Zeile (jeder Titel einzeln durch den egress-Filter)."""
+    lines, withheld = [], 0
+    for item in digest.get("items") or []:
+        try:
+            clean = outgoing({k: item.get(k) for k in ("title", "level", "kind", "time", "device") if item.get(k)},
+                             link_base="")
+        except egress.NotifyLeak:
+            withheld += 1
+            continue
+        stamp = time.strftime("%H:%M", time.localtime(float(item.get("time") or 0)))
+        kind = KIND_LABELS.get(clean.get("kind"), clean.get("kind") or "")
+        lines.append(f"{stamp} · {LEVEL_LABELS.get(clean.get('level'), 'Info')} · {kind}: {clean.get('title', '')}")
+    return lines, withheld
 
 
 # ---------------------------------------------------------------------------
@@ -1535,6 +1980,9 @@ class _Sender:
                 self._times(msg)[0].append(time.monotonic())
             try:
                 self.notifier.deliver(channel, clean)
+            except PartialDelivery as exc:
+                _record(channel["id"], False, str(exc), kind=channel.get("type"))
+                continue
             except DeliveryError as exc:
                 _record(channel["id"], False, str(exc), kind=channel.get("type"))
                 attempt = int(msg.get("attempt", 0))
@@ -1573,6 +2021,7 @@ class Notifier:
         self.stopped = False
         self.saved_states: dict[str, SavedState] = {}
         self.states_saved_at = float("-inf")
+        self.digest_checked = float("-inf")  # monotonic – Tageszusammenfassungen höchstens jede Minute prüfen
 
     # --- Steuerung -------------------------------------------------------------
     def start(self, version: str = "") -> None:
@@ -1753,10 +2202,45 @@ class Notifier:
             for msg in router.tick():
                 self.senders[cid].put(msg)
                 count += 1
+        count += self.digests(now)
         # Hat der Durchgang Meldungen erzeugt, Position sofort sichern (eine UPSERT-Zeile) – sonst
         # verschickt ein Neustart innerhalb der nächsten Sekunden dieselben Meldungen noch einmal.
         self._save_position(force=count > 0)
         self._save_states(force=count > 0)
+        return count
+
+    def digests(self, now: float | None = None, force: bool = False) -> int:
+        """Tageszusammenfassung (nur E-Mail, je Kanal abschaltbar, Standard aus): einmal am Tag ab DIGEST_HOUR
+        die Ereignisse des Vortags. Wird sie für einen Kanal zum ersten Mal fällig, gilt der Vortag als erledigt –
+        die erste Zusammenfassung kommt am nächsten Morgen (kein Nachholen alter Tage)."""
+        if not force and time.monotonic() - self.digest_checked < DIGEST_CHECK_SECONDS:
+            return 0
+        self.digest_checked = time.monotonic()
+        window = digest_window(time.time() if now is None else now)
+        if window is None:
+            return 0
+        day, start, end = window
+        with self.lock:
+            routers = list(self.routers.items())
+        count = 0
+        for cid, router in routers:
+            channel = router.channel
+            if channel.get("type") != "email" or not email_options(channel)["digest"] or cid not in self.senders:
+                continue
+            key = DIGEST_PREFIX + cid
+            last = meta_get(key)
+            if last is not None and last > day:
+                # Gemerkter Tag liegt in der Zukunft (Uhr ging zeitweise vor, z. B. GPS-Wochenüberlauf oder
+                # falsche RTC): ungültig – wie beim ersten Mal nur den aktuellen Tag merken, sonst bliebe die
+                # Zusammenfassung bis zu diesem Datum aus.
+                meta_set(key, day)
+                continue
+            if last == day:
+                continue
+            if not meta_set(key, day) or last is None:
+                continue
+            self.senders[cid].put(build_digest(channel, day, start, end))
+            count += 1
         return count
 
     def _run(self) -> None:
@@ -1847,6 +2331,9 @@ def api_config() -> dict:
         "defaults": {"min_level": "warn", "debounce_min": DEFAULT_DEBOUNCE_MIN,
                      "rate_per_hour": DEFAULT_RATE_PER_HOUR, "resolved": True},
         "limits": {"channels": MAX_CHANNELS, "retry_seconds": list(RETRY_DELAYS), "timeout": TIMEOUT},
+        "email": {"security": [{"value": k, "label": EMAIL_SECURITY_LABELS[k], "port": EMAIL_PORTS[k]}
+                               for k in EMAIL_SECURITY],
+                  "max_recipients": EMAIL_MAX_TO, "digest_hour": DIGEST_HOUR},
         "dashboard_url": link,
         "running": NOTIFIER.running(),
     }

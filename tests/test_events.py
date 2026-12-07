@@ -50,6 +50,19 @@ class EventsTest(unittest.TestCase):
         self.assertEqual([r["kind"] for r in events.query(kinds="gps")], ["gps"])
         self.assertEqual(len(events.query(limit=1)), 1)
 
+    def test_ascending_exclude_and_level_counts(self):
+        events.emit("source", "info", "Quelle gewechselt: GPS")
+        events.emit("gps", "warn", "GPS-Fix verloren")
+        events.emit("notify", "warn", "Kanal gedrosselt")
+        events.emit("service", "crit", "chronyd ausgefallen")
+        self.assertEqual([r["kind"] for r in events.query(ascending=True, exclude_kinds=["notify"])],
+                         ["source", "gps", "service"])
+        self.assertEqual([r["kind"] for r in events.query(ascending=True, limit=1)], ["source"])
+        self.assertEqual(events.level_counts(exclude_kinds=["notify"]), {"info": 1, "warn": 1, "crit": 1})
+        self.assertEqual(events.level_counts(level="warn"), {"warn": 2, "crit": 1})
+        self.assertEqual(events.level_counts(kinds="gps"), {"warn": 1})
+        self.assertEqual(events.level_counts(since=4e9), {})
+
     def test_time_filter(self):
         with mock.patch("time.time", return_value=1000.0):
             events.emit("startup", "info", "alt")

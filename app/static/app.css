@@ -1042,6 +1042,13 @@ details.enforce-names { margin-top: 10px; }
 .peer-offset-value { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
 .peer-spark .spark { height: 36px; }
 .peer-offset-foot { margin: 0; }
+/* 1.16 Eigene Geräte (Clients-Seite): Kacheln wie die eigenen Instanzen */
+.device-config { margin-bottom: 12px; }
+.inline-input { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.inline-input input { flex: 1 1 180px; min-width: 0; }
+.device-address { font-size: 13px; overflow-wrap: anywhere; }
+.device-snippet .snippet { margin-top: 6px; }
+.device-snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .spark-band { fill: var(--good); opacity: 0.14; }
 
 /* DNS für ntp-gui: Zustand über den Feldern (Einstellungen) */
@@ -1451,6 +1458,20 @@ input.link-output { max-width: none; }
 .ts-result .verdict p + p { margin-top: 6px; }
 .ts-links { font-size: 13.5px; }
 .ts-checks { margin-top: 8px; }
+.ts-output { margin: 0 0 10px; }
+/* 1.16 Ausgabe vom Gerät prüfen */
+.oc-commands ul { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 3px; font-size: 13.5px; }
+.oc-commands code { overflow-wrap: anywhere; }
+.oc-form { display: grid; gap: 8px; margin: 4px 0 10px; min-width: 0; }
+.oc-form .oc-text { width: 100%; max-width: none; min-width: 0; min-height: 9em; resize: vertical; font-size: 12.5px; line-height: 1.4;
+  white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.oc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.oc-type { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.oc-facts { margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 6px 16px; }
+.oc-fact { min-width: 0; }
+.oc-fact dt { color: var(--ink-muted); font-size: 12.5px; }
+.oc-fact dd { margin: 0; overflow-wrap: anywhere; }
 
 /* --- Zustände nicht nur über Farbe (1.13) ---------------------------------------------------------------
    Synchron flach, Warnung schraffiert, Fehler kariert, Holdover gepunktet, keine Daten wie bisher (graue
@@ -1573,3 +1594,24 @@ input.link-output { max-width: none; }
   .bericht-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .bericht-stats .stat { padding: 6px 8px; }
 }
+
+/* Client-Konfigurator (1.16) */
+.clientconf-open { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 12px; }
+.clientconf-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 10px; }
+.clientconf-servers, .clientconf-options { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.clientconf-field input, .clientconf-field select { min-width: 0; width: 100%; }
+/* Haken und Feld zusammen so breit wie die übrigen Eingabefelder (globale Höchstbreite 460 px): gleiche rechte Kante. */
+.clientconf-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 460px; }
+.clientconf-own input[type="text"] { flex: 1 1 180px; min-width: 0; }
+.clientconf-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; min-height: 24px; }   /* Tippfläche mit Beschriftung */
+.clientconf-peers { display: grid; gap: 4px; }
+.clientconf-formats { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
+.clientconf-result { min-width: 0; }
+.clientconf-output { display: grid; gap: 10px; min-width: 0; }
+.clientconf-actions { display: inline-flex; gap: 6px; }
+.clientconf-notes { margin: 0; padding-left: 20px; color: var(--ink-muted); font-size: 13px; display: grid; gap: 4px; }
+.clientconf-seen { margin: 8px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.clientconf-new { margin-top: 8px; }
+.clientconf-output .snippet-head { flex-wrap: wrap; gap: 6px; }
+.clientconf-output .snippets { grid-template-columns: minmax(0, 1fr); }
+.clientconf-servers .field-head { display: flex; align-items: center; gap: 5px; justify-content: flex-start; }

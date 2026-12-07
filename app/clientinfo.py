@@ -691,7 +691,8 @@ def parse_server_reply(data: bytes, nonce: bytes) -> dict | None:
     if stratum == 0:  # Kiss-o'-Death oder nicht synchron
         return {"kod": data[12:16].decode("ascii", "replace").strip("\x00 "), "stratum": 0,
                 "leap": lvm >> 6, "version": (lvm >> 3) & 7}
-    return {"stratum": stratum, "leap": lvm >> 6, "version": (lvm >> 3) & 7,
+    # refid: Referenz-ID als 8 Hex-Zeichen (Stratum 1: Kürzel wie „GPS“, sonst IPv4 bzw. Hash einer IPv6-Adresse).
+    return {"stratum": stratum, "leap": lvm >> 6, "version": (lvm >> 3) & 7, "refid": data[12:16].hex().upper(),
             "rx": _ntp_ts(data[32:40]), "tx": _ntp_ts(data[40:48])}
 
 

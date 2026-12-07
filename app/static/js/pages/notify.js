@@ -1,4 +1,4 @@
-// Benachrichtigungen: Kanäle (Webhook, ntfy, Gotify, Apprise-API) mit Filtern, Test-Knopf und Zustellstand.
+// Benachrichtigungen: Kanäle (Webhook, ntfy, Gotify, Apprise-API, E-Mail) mit Filtern, Test-Knopf und Zustellstand.
 // Tokens kommen vom Server nie zurück – nur „gesetzt“ (secret_set). Adressen mit Pfad/Abfrage nur gekürzt
 // (url_hidden): Dort stecken oft Zugangsdaten (Webhook-ID, ?auth=…). Ändert sich Ziel oder Art, muss das
 // Token neu eingegeben werden – der Server schickt ein gespeichertes Token nie an ein neues Ziel.
@@ -24,6 +24,26 @@ const TYPE_FIELDS = {
     secret: "Apprise-URLs (statt Schlüssel)", secretHelp: "Entweder einen in der Apprise-API gespeicherten **Schlüssel** angeben (empfohlen) oder hier direkt Apprise-URLs wie `mailto://…` oder `tgram://…` – die enthalten Zugangsdaten und werden deshalb wie ein Token behandelt." },
 };
 
+// E-Mail (1.16): Server, Port und Verschlüsselung bilden das Ziel; Absender, Empfänger, Benutzer, CA-Datei und die
+// Tageszusammenfassung stehen im Objekt „email“. Das Passwort ist das Geheimnis des Kanals (wie ein Token).
+const EMAIL_PORTS = { tls: 465, starttls: 587, plain: 25 };
+
+function blankEmail() {
+  return { host: "", port: "", security: "starttls", from: "", to: "", user: "", ca_file: "", digest: false };
+}
+
+function emailFrom(channel) {
+  const m = channel.email || {};
+  const security = m.security || "starttls";
+  return { host: m.host || "", port: m.port && m.port !== EMAIL_PORTS[security] ? String(m.port) : "", security,
+    from: m.from || "", to: (m.to || []).join(", "), user: m.user || "", ca_file: m.ca_file || "", digest: Boolean(m.digest) };
+}
+
+function emailTarget(m) {
+  const port = m.port === "" || m.port == null ? EMAIL_PORTS[m.security] : Number.parseInt(m.port, 10);
+  return `${m.security}|${String(m.host || "").trim().toLowerCase()}|${port}`;
+}
+
 const REFRESH_SECONDS = 15;
 let refreshTimer = null;
 
@@ -35,7 +55,7 @@ export function blankDraft(cfg) {
   const d = cfg.defaults || {};
   return { id: null, name: "", type: "ntfy", url: "", urlHidden: false, urlShown: "", origType: null, secret: "", clearSecret: false, secretSet: false,
     min_level: d.min_level || "warn", kinds: [], debounce_min: d.debounce_min ?? 15,
-    rate_per_hour: d.rate_per_hour ?? 30, resolved: true, enabled: true };
+    rate_per_hour: d.rate_per_hour ?? 30, resolved: true, enabled: true, email: blankEmail(), emailOrig: null };
 }
 
 function draftFrom(channel) {
@@ -43,7 +63,8 @@ function draftFrom(channel) {
     urlHidden: Boolean(channel.url_hidden), urlShown: channel.url, origType: channel.type, topic: channel.topic || "",
     secret: "", clearSecret: false, secretSet: channel.secret_set, min_level: channel.min_level,
     kinds: [...channel.kinds], debounce_min: channel.debounce_min, rate_per_hour: channel.rate_per_hour,
-    resolved: channel.resolved, enabled: channel.enabled };
+    resolved: channel.resolved, enabled: channel.enabled, email: channel.type === "email" ? emailFrom(channel) : blankEmail(),
+    emailOrig: channel.type === "email" ? emailTarget(emailFrom(channel)) : null };
 }
 
 // Schema, Host und Port – nur wenn die sich ändern, gilt das gespeicherte Token nicht mehr.
@@ -58,6 +79,7 @@ function origin(text) {
 function secretInvalid(d) {
   if (!d.id || !d.secretSet) return false;
   if (d.type !== d.origType) return true;
+  if (d.type === "email") return emailTarget(d.email) !== d.emailOrig;
   if (!d.url) return false; // Adresse leer = bisherige behalten
   return origin(d.url) !== origin(d.urlShown);
 }
@@ -110,8 +132,10 @@ export function channelCard(ctx, cfg, channel, disabled) {
       ctx.rerender();
     } catch (error) { toast(error.message, "crit"); }
   };
-  const target = channel.type === "ntfy" || (channel.type === "apprise" && channel.topic)
-    ? `${channel.url} · ${channel.topic}` : channel.url;
+  const mail = channel.type === "email" ? channel.email || {} : null;
+  const target = mail ? `${mail.host}:${mail.port} · ${(cfg.email?.security || []).find((s) => s.value === mail.security)?.label || mail.security}`
+    : channel.type === "ntfy" || (channel.type === "apprise" && channel.topic)
+      ? `${channel.url} · ${channel.topic}` : channel.url;
   return el("li", { class: "notify-channel" },
     el("div", { class: "notify-channel-head" },
       el("strong", { text: channel.name }), " ", badge(channel.type_label || channel.type, "info"), " ",
@@ -119,7 +143,11 @@ export function channelCard(ctx, cfg, channel, disabled) {
       badge(stateText, tone), infoButton("notify_status", "Zustellstand")),
     kv([
       ["Ziel", el("span", { class: "mono", text: target }), "notify_target"],
-      ["Token", channel.secret_set ? "gesetzt (wird nie angezeigt)" : "keins", "notify_secret"],
+      mail ? [t("pages.notify_email.row_recipients"), el("span", { class: "mono", text: `${mail.from} → ${(mail.to || []).join(", ")}` }), "notify_email"] : null,
+      mail ? [t("pages.notify_email.row_password"), t(channel.secret_set ? "pages.notify_email.password_row_set" : "pages.notify_email.password_row_none"), "notify_email"]
+        : ["Token", channel.secret_set ? "gesetzt (wird nie angezeigt)" : "keins", "notify_secret"],
+      mail ? [t("pages.notify_email.row_digest"), mail.digest ? t("pages.notify_email.digest_on", { hour: cfg.email?.digest_hour ?? 6 })
+        : t("pages.notify_email.digest_off"), "notify_email"] : null,
       ["Filter", `${LEVEL_TEXT[channel.min_level] || channel.min_level} · ${kindsText(channel, cfg)}`, "notify_filter"],
       ["Entprellen", channel.debounce_min ? `gleiche Meldung höchstens alle ${channel.debounce_min} min` : "aus", "notify_debounce"],
       ["Höchstens", `${channel.rate_per_hour} je Stunde`, "notify_rate"],
@@ -135,6 +163,52 @@ export function channelCard(ctx, cfg, channel, disabled) {
         onclick: () => { ui.notifyDraft = draftFrom(channel); ui.notifyErrors = null; ctx.rerender();
           ctx.afterRender(() => document.getElementById("notify-editor")?.scrollIntoView({ behavior: "smooth", block: "start" })); } }),
       el("button", { type: "button", class: "button", text: "Löschen", disabled, onclick: remove })));
+}
+
+// --- E-Mail-Felder im Editor (1.16) ----------------------------------------------------
+function emailFields(cfg, d, disabled, targetChanged) {
+  const m = d.email;
+  const text = (key, opts = {}) => {
+    const input = el("input", { type: opts.type || "text", value: m[key], disabled, maxlength: opts.max || 254, autocomplete: "off",
+      spellcheck: "false", inputmode: opts.inputmode || null, "aria-label": t(`pages.notify_email.${opts.label || key}`),
+      placeholder: opts.placeholder || "" });
+    input.addEventListener("input", () => { m[key] = input.value; if (opts.target) targetChanged(); });
+    return input;
+  };
+  const options = cfg.email?.security || Object.keys(EMAIL_PORTS).map((value) => ({ value, label: value, port: EMAIL_PORTS[value] }));
+  const port = text("port", { type: "number", max: 5, inputmode: "numeric", target: true, placeholder: String(EMAIL_PORTS[m.security]) });
+  port.min = 1;
+  port.max = 65535;
+  const portHint = el("p", { class: "field-help", text: t("pages.notify_email.port_hint", { port: EMAIL_PORTS[m.security] }) });
+  const caBlock = fieldBlock(t("pages.notify_email.ca"), "notify_email",
+    text("ca_file", { max: 64, placeholder: t("pages.notify_email.ca_placeholder") }), t("pages.notify_email.ca_hint"));
+  const plainNote = el("p", { class: "field-help", text: t("pages.notify_email.plain_hint") });
+  const showSecurity = () => {
+    caBlock.hidden = m.security === "plain";
+    plainNote.hidden = m.security !== "plain";
+    port.placeholder = String(EMAIL_PORTS[m.security]);
+    portHint.textContent = t("pages.notify_email.port_hint", { port: EMAIL_PORTS[m.security] });
+  };
+  const security = el("select", { disabled, "aria-label": t("pages.notify_email.security") }, options.map((o) =>
+    el("option", { value: o.value, selected: o.value === m.security ? true : null, text: `${o.label} · ${o.port}` })));
+  security.addEventListener("change", () => { m.security = security.value; showSecurity(); targetChanged(); });
+  const recipients = el("textarea", { rows: 2, disabled, maxlength: 1400, spellcheck: "false", "aria-label": t("pages.notify_email.to"),
+    placeholder: t("pages.notify_email.to_placeholder") });
+  recipients.value = m.to;
+  recipients.addEventListener("input", () => { m.to = recipients.value; });
+  showSecurity();
+  return el("div", { class: "fields notify-email" },
+    fieldBlock(t("pages.notify_email.host"), "notify_email",
+      text("host", { max: 253, target: true, placeholder: t("pages.notify_email.host_placeholder") }), t("pages.notify_email.host_hint")),
+    fieldBlock(t("pages.notify_email.security"), "notify_email", el("div", {}, security, plainNote), null),
+    fieldBlock(t("pages.notify_email.port"), "notify_email", el("div", {}, port, portHint), null),
+    caBlock,
+    fieldBlock(t("pages.notify_email.from"), "notify_email",
+      text("from", { inputmode: "email", placeholder: t("pages.notify_email.from_placeholder") }), null),
+    fieldBlock(t("pages.notify_email.to"), "notify_email", recipients,
+      t("pages.notify_email.to_hint", { max: cfg.email?.max_recipients ?? 5 })),
+    fieldBlock(t("pages.notify_email.user"), "notify_email",
+      text("user", { max: 128, placeholder: t("pages.notify_email.user_placeholder") }), null));
 }
 
 // --- Editor --------------------------------------------------------------------------
@@ -153,21 +227,26 @@ export function editorCard(ctx, cfg, disabled) {
     placeholder: d.urlHidden ? `${d.urlShown} (leer lassen = gespeicherte Adresse behalten)` : fields.url });
   const topic = fields.topic ? el("input", { type: "text", maxlength: 64, value: d.topic, disabled, "aria-label": fields.topic, placeholder: fields.topicHint }) : null;
   topic?.addEventListener("input", () => set({ topic: topic.value.trim() }));
-  const secretPlaceholder = () => (secretInvalid(d) ? "neues Ziel – Token bitte neu eingeben"
-    : d.secretSet ? "gesetzt – leer lassen, um es zu behalten" : "");
-  const secret = el("input", { type: "password", autocomplete: "new-password", value: d.secret, disabled, "aria-label": fields.secret,
-    placeholder: secretPlaceholder() });
+  const isMail = d.type === "email";
+  const secretPlaceholder = () => (secretInvalid(d) ? (isMail ? t("pages.notify_email.password_stale") : "neues Ziel – Token bitte neu eingeben")
+    : d.secretSet ? (isMail ? t("pages.notify_email.password_set") : "gesetzt – leer lassen, um es zu behalten") : "");
+  const secret = el("input", { type: "password", autocomplete: "new-password", value: d.secret, disabled,
+    "aria-label": isMail ? t("pages.notify_email.password") : fields.secret, placeholder: secretPlaceholder() });
   secret.addEventListener("input", () => set({ secret: secret.value }));
   const staleNote = el("p", { class: "field-error", role: "status", hidden: secretInvalid(d) ? null : true,
-    text: "Ziel oder Art geändert: Das gespeicherte Token geht nicht an ein neues Ziel – bitte neu eingeben oder „entfernen“ wählen." });
-  url.addEventListener("input", () => {
-    set({ url: url.value.trim() });
+    text: isMail ? t("pages.notify_email.stale_note")
+      : "Ziel oder Art geändert: Das gespeicherte Token geht nicht an ein neues Ziel – bitte neu eingeben oder „entfernen“ wählen." });
+  const targetChanged = () => {
     secret.placeholder = secretPlaceholder();
     staleNote.hidden = !secretInvalid(d);
+  };
+  url.addEventListener("input", () => {
+    set({ url: url.value.trim() });
+    targetChanged();
   });
   const clear = d.secretSet ? el("label", { class: "notify-inline" },
     el("input", { type: "checkbox", checked: d.clearSecret, disabled, onchange: (e) => set({ clearSecret: e.target.checked }) }),
-    el("span", { text: "gespeichertes Token entfernen" })) : null;
+    el("span", { text: isMail ? t("pages.notify_email.password_clear") : "gespeichertes Token entfernen" })) : null;
   const level = el("select", { disabled, "aria-label": "Mindeststufe" }, (cfg.levels || []).map((lv) =>
     el("option", { value: lv.value, selected: lv.value === d.min_level ? true : null, text: LEVEL_TEXT[lv.value] || lv.label })));
   level.addEventListener("change", () => set({ min_level: level.value }));
@@ -190,9 +269,17 @@ export function editorCard(ctx, cfg, disabled) {
   const errors = ui.notifyErrors;
 
   const save = async () => {
-    const body = { name: d.name, type: d.type, topic: d.topic, min_level: d.min_level, kinds: d.kinds,
+    const body = { name: d.name, type: d.type, min_level: d.min_level, kinds: d.kinds,
       debounce_min: d.debounce_min, rate_per_hour: d.rate_per_hour, resolved: d.resolved, enabled: d.enabled };
-    if (d.url || !d.id) body.url = d.url; // beim Ändern: leer = gespeicherte (gekürzt angezeigte) Adresse behalten
+    if (isMail) {
+      const m = d.email;
+      body.email = { host: m.host.trim(), port: m.port === "" ? "" : Number.parseInt(m.port, 10), security: m.security,
+        from: m.from.trim(), to: m.to.split(/[\s,;]+/).filter(Boolean), user: m.user.trim(),
+        ca_file: m.security === "plain" ? "" : m.ca_file.trim(), digest: m.digest };
+    } else {
+      body.topic = d.topic;
+      if (d.url || !d.id) body.url = d.url; // beim Ändern: leer = gespeicherte (gekürzt angezeigte) Adresse behalten
+    }
     if (d.id) body.id = d.id;
     if (d.clearSecret) body.secret = "";
     else if (d.secret) body.secret = d.secret;
@@ -213,14 +300,19 @@ export function editorCard(ctx, cfg, disabled) {
   return card(d.id ? `Kanal „${d.name}“ bearbeiten` : "Neuer Kanal", { id: "notify-editor", help: "notify_channel" },
     el("div", { class: "fields" },
       fieldBlock("Name", "notify_channel", name, "Nur für dich – steht in der Liste und in lokalen Ereignissen, nie in der Nachricht."),
-      fieldBlock("Art", d.type === "webhook" ? "notify_webhook" : d.type === "apprise" ? "notify_apprise" : "notify_types", type, d.type === "apprise"
-        ? "Apprise-API läuft als eigener Container neben ntp-gui und leitet an E-Mail, Telegram, Matrix, Signal und über 100 weitere Dienste weiter (Compose-Beispiel in der Hilfe)."
-        : null),
-      fieldBlock("Adresse", "notify_target", url, d.urlHidden
+      fieldBlock("Art", d.type === "webhook" ? "notify_webhook" : d.type === "apprise" ? "notify_apprise" : isMail ? "notify_email" : "notify_types", type, d.type === "apprise"
+        ? "Apprise-API läuft als eigener Container neben ntp-gui und leitet an Telegram, Matrix, Signal und über 100 weitere Dienste weiter (Compose-Beispiel in der Hilfe)."
+        : isMail ? t("pages.notify_email.type_hint") : null),
+      isMail ? emailFields(cfg, d, disabled, targetChanged) : null,
+      isMail ? null : fieldBlock("Adresse", "notify_target", url, d.urlHidden
         ? "Gespeichert ist eine Adresse mit Pfad – der Pfad wird nicht angezeigt, weil dort oft ein Zugangsschlüssel steckt. Leer lassen behält sie."
         : "Nur `http://` oder `https://`. Weiterleitungen werden nicht befolgt – trag die endgültige Adresse ein."),
-      topic ? fieldBlock(fields.topic, "notify_target", topic, null) : null,
-      fieldBlock(fields.secret, "notify_secret", el("div", { class: "notify-secret" }, secret, clear, staleNote), fields.secretHelp),
+      topic && !isMail ? fieldBlock(fields.topic, "notify_target", topic, null) : null,
+      fieldBlock(isMail ? t("pages.notify_email.password") : fields.secret, isMail ? "notify_email" : "notify_secret",
+        el("div", { class: "notify-secret" }, secret, clear, staleNote), isMail ? t("pages.notify_email.password_hint") : fields.secretHelp),
+      isMail ? fieldBlock(t("pages.notify_email.digest"), "notify_email",
+        switchControl(d.email.digest, t("pages.notify_email.digest"), (v) => { d.email.digest = v; }, disabled),
+        t("pages.notify_email.digest_hint", { hour: cfg.email?.digest_hour ?? 6 })) : null,
       fieldBlock("Ab Stufe", "notify_filter", level, null),
       fieldBlock("Arten", "notify_filter", kinds, d.kinds.length ? "Nur die markierten Arten." : "Keine markiert = **alle** Arten (auch künftige)."),
       fieldBlock("Entprellen", "notify_debounce", number("debounce_min", 0, 1440, "Entprellen in Minuten", "min"),
@@ -378,7 +470,7 @@ export function render(ctx) {
   // Eine Zeile sichtbar; Datenschutzfilter, Entprellen und „behoben“ stehen im ⓘ der Karte.
   out.push(card("Benachrichtigungen", { help: "notify", class: "explain",
     sub: "Meldet Probleme dorthin, wo du sie siehst: aufs Handy (ntfy, Gotify), in Home Assistant (Webhook) oder über Apprise. "
-      + "Per Apprise auch E-Mail, Telegram, Matrix … "
+      + "Per E-Mail über dein eigenes Mail-Relay, per Apprise auch Telegram, Matrix … "
       + "Jede Nachricht läuft durch denselben **Datenschutzfilter** wie das Diagnosepaket: keine Koordinaten, keine öffentlichen IP-Adressen, keine eigenen Hostnamen. "
       + "Gleiche Meldungen werden **entprellt**, und wenn ein Problem vorbei ist, kommt „behoben“ mit der Dauer. Ohne Kanal verlässt nichts den Server." }));
   const failed = cfg === undefined ? ctx.dataError?.("notify", "/api/notify") : null;

@@ -24,7 +24,26 @@ export const HELP_NOTIFY = {
       + "**Gotify**: selbst gehosteter Push-Dienst, braucht ein App-Token. **Webhook**: ein JSON-POST an eine beliebige "
       + "Adresse, z. B. eine Home-Assistant-Automation oder Node-RED; optional mit HMAC-Signatur. **Apprise-API**: ein "
       + "kleiner Zusatz-Container, der an E-Mail, Telegram, Matrix, Signal, Slack und über 100 weitere Dienste weiterleitet – "
-      + "so braucht ntp-gui selbst keine Zugangsdaten für E-Mail & Co. und keine zusätzlichen Bibliotheken.",
+      + "so braucht ntp-gui selbst keine Zugangsdaten für Telegram & Co. und keine zusätzlichen Bibliotheken. **E-Mail**: "
+      + "eine reine Text-Mail über dein eigenes Mail-Relay (Postfix, Mailcow, Router mit Mailversand, Mailkonto beim Anbieter) – "
+      + "ohne Zusatz-Container.",
+  },
+  notify_email: {
+    title: "E-Mail über das eigene Mail-Relay",
+    text: "ntp-gui verschickt eine **reine Text-Mail** (UTF-8) mit Betreff „[ntp-gui] Stufe: Titel“, dem Text der Meldung und – "
+      + "falls eingetragen – dem Link zum Dashboard. **Verschlüsselung:** SMTPS (Port 465, TLS ab Verbindungsbeginn) oder "
+      + "STARTTLS (Port 587). Zertifikat und Hostname werden immer geprüft; für ein Relay mit eigener CA legst du die CA-Datei "
+      + "ins Datenverzeichnis und trägst nur ihren Namen ein (wie bei MQTT). **Unverschlüsselt** (Port 25) geht nur an einen "
+      + "Mailserver im eigenen Netz – geprüft beim Speichern und nach der Namensauflösung; mit Anmeldung geht dann auch das "
+      + "Passwort im Klartext durchs Netz, also wenn möglich STARTTLS oder SMTPS wählen. **Absender und Empfänger:** je eine "
+      + "Adresse ohne Namen (`zeitserver@example.org`), höchstens 5 Empfänger. **Anmeldung:** Benutzer und Passwort sind "
+      + "optional, gehören aber zusammen. Das Passwort wird nie angezeigt, steht nicht in Sicherungen (nach dem Einspielen neu "
+      + "eingeben) und im Diagnosepaket höchstens als „gesetzt“. **Datenschutz:** Betreff und Text laufen durch denselben "
+      + "Filter wie alle Benachrichtigungen; Kopfzeilen enthalten keine Zeilenumbrüche, der Date-Kopf steht in UTC (Uhrzeiten im Text "
+      + "wie bei den anderen Kanälen in Ortszeit des Servers), und weder die "
+      + "Begrüßung am Mailserver (EHLO) noch die Message-ID nennen den Namen dieses Rechners. Nach 10 s bricht der Versand ab. "
+      + "**Tageszusammenfassung** (Standard aus): einmal am Morgen (ab 6 Uhr) eine Mail mit den Ereignissen des Vortags nach den "
+      + "Filtern des Kanals – oben die Zahlen des ganzen Tages, darunter die ersten höchstens 40 Ereignisse, jede Zeile einzeln gefiltert; auch ein ruhiger Tag kommt als kurze Mail.",
   },
   notify_target: {
     title: "Adresse",
@@ -186,7 +205,7 @@ export const HELP_GROUP_NOTIFY = {
   title: "Benachrichtigungen",
   keys: ["notify", "notify_channel", "notify_types", "notify_target", "notify_secret", "notify_filter", "notify_debounce",
     "notify_rate", "notify_resolved", "notify_enabled", "notify_status", "notify_error", "notify_counts", "notify_retry",
-    "notify_link", "notify_webhook", "notify_apprise"],
+    "notify_link", "notify_webhook", "notify_apprise", "notify_email"],
   // Der Zeitwächter-Ping (Texte oben) steht auf der Hilfe-Unterseite „Betrieb und Überwachung“ (help-betrieb.js).
   see: ["heartbeat", "ops_overview"],
 };

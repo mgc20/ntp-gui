@@ -1,0 +1,13 @@
+       Server: 2001:db8:5::123 (ntp.ubuntu.com)
+Poll interval: 34min 8s (min: 32s; max 34min 8s)
+         Leap: normal
+      Version: 4
+      Stratum: 2
+    Reference: C635D707
+    Precision: 1us (-25)
+Root distance: 9.120ms (max: 5s)
+       Offset: +1.873ms
+        Delay: 21.507ms
+       Jitter: 1.044ms
+ Packet count: 7
+    Frequency: +3.891ppm

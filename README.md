@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.15.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.16.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -47,8 +47,9 @@ Raspberry Pi starten, die Adresse per **DHCP Option 42** verteilen – fertig.
 - **Hardware-Check** – erkennt GPS-Empfänger, PPS, PTP-Netzwerkkarten, VM und Container-Rechte und sagt, was geht und welche Zeile in der Compose-Datei fehlt
 - **Zeitserver erzwingen** – fertige Anleitungen für AdGuard, Pi-hole, dnsmasq, Unbound, OPNsense, MikroTik, OpenWrt, nftables und UniFi, damit auch Geräte mit fest eingebautem Zeitserver bei dir landen – samt Prüfung per Klick
 - **„Mein Gerät bekommt keine Zeit“** – geführte Fehlersuche für eine IP-Adresse: feste Prüfliste, genau ein Befund mit nächstem Schritt und passender Anleitung
+- **Ausgabe vom Gerät prüfen** – die Ausgabe von `w32tm`, `timedatectl`, `chronyc` oder `ntpq` einfügen und erfahren, ob das Gerät ntp-gui folgt („fragt time.windows.com statt ntp-gui“, „folgt ntp-gui, Abweichung +0,3 ms“) – ohne Software auf dem Gerät
 - **Wie genau gehen meine Clients?** – misst passiv aus den NTP-Anfragen, wie weit die Uhr jedes Geräts im LAN danebenliegt – mit 7-Tage-Verlauf und Detailseite je Gerät, Netzüberblick und Alarm bei falsch gehender Uhr
-- **Benachrichtigungen** – per ntfy, Gotify, Webhook oder Apprise (E-Mail, Telegram, Matrix …), entprellt, mit „behoben“-Meldung und durch den Datenschutzfilter
+- **Benachrichtigungen** – per ntfy, Gotify, Webhook, E-Mail über dein eigenes Mail-Relay oder Apprise (Telegram, Matrix …), entprellt, mit „behoben“-Meldung und durch den Datenschutzfilter
 - **Uhrqualität** – Temperatur gegen Frequenz, Ablauf der Schaltsekunden-Liste und eine Vollbild-Uhr unter `/clock` für Wandmonitor und Tablet
 - **Eigener DNS für ntp-gui** – DNS-over-TLS/-HTTPS oder feste Server, damit eine DNS-Umschreibung im LAN keine Schleife baut
 - **Diagnose ohne Datenleck** – Log-Seite, Ereignisprotokoll und ein Diagnosepaket mit Vorschau; ein zentraler Datenschutzfilter sorgt dafür, dass sich aus dem Paket kein Standort ablesen lässt. Hochgeladen wird nichts
@@ -453,6 +454,29 @@ oder die Clients direkt konfigurieren.
 Für IPv6 ist Option 42 nicht zuständig – dort verteilt man NTP über DHCPv6 Option 56
 (`OPTION_NTP_SERVER`) bzw. über den Router Advertisement Daemon.
 
+### Clients einrichten – Konfigurator (ab 1.16)
+
+Unter **Clients → Konfigurator öffnen** (`#/clients/einrichten`) baut ntp-gui fertige Einstellungen für deine
+Geräte – zum Kopieren oder Herunterladen, jeweils mit einer **Prüfzeile**:
+
+| Format | Ausgabe | Prüfen |
+|---|---|---|
+| chrony | `/etc/chrony/sources.d/ntp-gui.sources`, danach `chronyc reload sources` | `chronyc sources` |
+| systemd-timesyncd | `/etc/systemd/timesyncd.conf.d/ntp-gui.conf` | `timedatectl timesync-status` |
+| Windows | `w32tm`-Befehle für Einzelrechner, `.reg`-Datei, Pfad der Gruppenrichtlinie | `w32tm /query /status` |
+| cloud-init | `ntp:`-Block (mit NTS: chrony-Drop-in per `write_files`) | `cloud-init status --long` |
+| Ansible | Task mit dem chrony-Drop-in und Handler `chronyc reload sources` | `chronyc sources` |
+| DHCP | dnsmasq (Option 42, DHCPv6 Option 56), ISC dhcpd, Kea (JSON) | `dnsmasq --test`, `dhcpd -t` bzw. `dhcpd -6 -t`, `kea-dhcp4 -t` bzw. `kea-dhcp6 -t` (je nach erzeugtem Block) |
+
+Eingaben: diese Instanz, weitere eigene Instanzen aus dem Verbund, frei eingetragene Server, optional eine
+gemeinsame Adresse (Name oder virtuelle IP für mehrere Instanzen), NTS (nur angeboten, wenn diese Instanz NTS
+anbietet), Poll-Intervall und eine Notfall-Quelle. Angenommen werden nur IP-Adressen und Hostnamen nach RFC 1123 –
+Zeilenumbrüche, Anführungszeichen, Leerzeichen, `;` oder `$()` lehnt ntp-gui ab. ntp-gui baut nur Text: keine
+Verbindung zu den Geräten, keine Software auf den Geräten, keine Befehle für Router oder Switches. Danach zeigt der
+Bereich **„Hat es geklappt?“**, ob das Gerät schon fragt – passiv aus der Client-Liste. Ausführlich:
+[docs/integrationen/clients-einrichten.md](docs/integrationen/clients-einrichten.md). API:
+`GET /api/v1/clients/config?servers=192.168.1.10&poll=6` (Recht `read`).
+
 ## Zeitserver erzwingen
 
 Option 42 ist nur ein Angebot. Viele Geräte ignorieren es und fragen fest eingebaute
@@ -719,6 +743,36 @@ weiter nur über **Aktiv nachmessen** auf der Seite des Geräts (private Adresse
 API: `/api/clients/troubleshoot?ip=` (Leserecht). Direkt zur Karte springt `#/clients?s=fehlersuche`
 (so verlinkt auch die Diagnose-Seite).
 
+### Ausgabe vom Gerät prüfen (ab 1.16)
+
+Die Fehlersuche sieht das Gerät von außen. Kommst du an das Gerät heran, sagt seine eigene Sicht oft mehr:
+Führe dort einen Befehl aus, den das System ohnehin mitbringt, und füge die Ausgabe in die Karte
+**Clients → Ausgabe vom Gerät prüfen** ein (`#/clients?s=ausgabe`). Keine Software, kein Agent auf dem Gerät.
+
+| System | Befehl |
+|---|---|
+| Windows (englisch und deutsch) | `w32tm /query /status /verbose` (auch ohne `/verbose`), `w32tm /query /peers` |
+| Linux mit systemd | `timedatectl timesync-status`, `timedatectl status` |
+| chrony | `chronyc -n tracking`, `chronyc -n sources` |
+| ntpd/ntpsec | `ntpq -pn` |
+
+ntp-gui erkennt den Befehl und nennt **genau einen Befund** mit dem nächsten Schritt, zum Beispiel
+„fragt time.windows.com statt ntp-gui“, „Quelle: Local CMOS Clock – Windows synchronisiert nicht“,
+„letzte Synchronisierung vor 9 Tagen“, „NTP aus“ oder „folgt ntp-gui, Abweichung +0,3 ms“. Verglichen wird
+mit den Adressen dieser Instanz (Netzwerkschnittstellen, die unter „Eigene Geräte“ eingetragene Adresse), ihren
+Namen (Rechnername, NTS-Name, Name in der Adresszeile des Browsers) und den eigenen Instanzen im Verbund – ohne
+Namensauflösung; bei Windows zählt auch die Quell-IP aus `w32tm /query /status`. Ein Kurzname der Instanz wie
+„time“ macht time.windows.com nicht zu ntp-gui. Läuft ntp-gui im Bridge-Netz, trage unter „Eigene Geräte“ die
+Adresse des Docker-Hosts ein, sonst erkennt die Prüfung diese Instanz nicht. Eine eigene GPS-/PPS-Referenzuhr
+meldet die Prüfung als „eigene Referenzuhr, keine Netzquelle“. Der Befund verlinkt auf **Clients einrichten** mit dem passenden
+Format und auf die Fehlersuche.
+
+Der Text bleibt bei der Prüfung: höchstens 32 KB, zeilenweise gelesen, nichts wird ausgeführt, gespeichert,
+protokolliert oder weitergegeben. API: `POST /api/v1/clients/outputcheck` mit `{"text": "…"}` (Recht `read`, aus
+dem Dashboard mit der üblichen CSRF-Prüfung; geht auch bei `WEB_READONLY`, weil es nichts ändert). Fehlercodes:
+`OUTPUT_EMPTY`, `OUTPUT_BINARY`, `OUTPUT_UNKNOWN` (400) und `TOO_LARGE` (413). Ausführlich:
+[docs/integrationen/ausgabe-pruefen.md](docs/integrationen/ausgabe-pruefen.md).
+
 ### Clients 3: Uhrgüte, Gruppen, Regeln, Gerätepass (ab 1.5)
 
 Auf der Seite **Clients** siehst du, wie gut die Uhren in deinem Netz gehen:
@@ -735,6 +789,41 @@ Alles bleibt auf deiner Instanz. Benachrichtigungen nennen den Namen, den du ein
 |---|---|---|
 | `CLIENTS_NEW_DEVICE_ALARM` | `false` | Ereignis „Neues Gerät fragt nach der Zeit“ (nach 24 h Lernzeit, höchstens 5/h) |
 | `NOTIFY_LAN_ADDRESSES` | `false` | Private LAN-Adresse zusätzlich zum Gerätenamen in Benachrichtigungen |
+
+### Eigene Geräte prüfen (ab 1.16)
+
+Auf der Seite **Clients** gibt es den Bereich **Eigene Geräte**: Trag Router, NAS, Raspberry Pis oder einen
+zweiten Zeitserver ein, und ntp-gui prüft sie regelmäßig – **ohne Agent und ohne Software auf den Geräten**, nur
+mit dem, was sie ohnehin können:
+
+- **NTP-Server** (Router, NAS, Zeitserver): eine NTP-Abfrage wie „Aktiv nachmessen“ (Zeitlimit 2 s, höchstens alle
+  64 s). Ergebnis: Abweichung zu ntp-gui, Stratum, Referenz-ID, Erreichbarkeit.
+- **Linux mit chrony**: `chronyc tracking` und `chronyc sources` an das Gerät (nur lesend, höchstens alle 5 min).
+  Auf dem Gerät gehören dafür zwei Zeilen in die `chrony.conf` – die Kachel zeigt sie fertig zum Kopieren:
+  `bindcmdaddress <IP des Geräts>` und `cmdallow <IP dieser Instanz>`; den Neustart von chronyd zeigt sie getrennt
+  als Shell-Befehl. Damit beantwortet der Monitoring-Port UDP 323 nur diese eine Adresse; aus dem Netz beantwortet
+  chronyd ohnehin nur Abfragen, nie Änderungen. Achtung: `bindcmdaddress` ersetzt die IPv4-Bindung an `127.0.0.1` –
+  ein lokales Monitoring über `127.0.0.1:323` (z. B. ein Exporter) muss danach `::1` oder die LAN-Adresse fragen.
+
+Je Gerät: Ampel, Abweichung mit Toleranzband (Standard 10 ms), Verlauf über 24 Stunden oder 7 Tage und der Hinweis
+**„folgt nicht ntp-gui“**, wenn die Referenz-ID bzw. die ausgewählte Quelle weder auf diese Instanz noch auf eine
+eigene Instanz im Verbund zeigt. Trag dafür die LAN-Adresse des Hosts als „Adresse dieser Instanz“ ein – ohne sie
+meldet ntp-gui nie „folgt nicht“, weil der Container im Docker-Bridge-Netz seine LAN-Adresse nicht kennt. Dieselbe
+Adresse füllt auch den Konfigurator „Clients einrichten“ und die Schnipsel der Clients-Seite vor.
+Ausgeschaltet zeigen Kacheln und `/metrics` keine alten Werte; ein Ergebnis älter als drei Intervalle gilt als
+veraltet. Ereignisse (Art „Eigene Geräte“) gibt es nach zwei Prüfungen in Folge: nicht
+erreichbar, Abweichung über der Toleranz, folgt nicht ntp-gui – jeweils mit genau einem „behoben“.
+
+Grenzen: Standard **aus**; ohne Schalter und ohne Eintrag läuft kein Thread und geht kein Paket hinaus. Geprüft
+werden nur Adressen im eigenen Netz (privat oder VPN; Loopback nur mit `OUTBOUND_TARGETS=loopback`), Namen nach der
+Auflösung. Höchstens 64 Geräte, eine Prüfung je Sekunde. Ereignisse, Benachrichtigungen und `/metrics`
+(`ntpgui_own_device_up{device="d1"}`, `…_offset_seconds`, `…_follows`) nennen nur das Pseudonym `d1` … `d64`; das
+Diagnosepaket nur Anzahl, Art und Zustand. Die Geräteliste steht nicht in der Sicherung. Die Ergebnisse sind nur zur
+Anzeige – chrony nutzt sie nie als Zeitquelle, die eigene `chrony.conf` bleibt unverändert (`cmdport 0`).
+Ausführlich: [docs/integrationen/eigene-geraete.md](docs/integrationen/eigene-geraete.md).
+
+API: `GET /api/v1/owndevices` (Recht `read`), `POST /api/v1/owndevices`, `POST /api/v1/owndevices/delete` und
+`POST /api/v1/owndevices/config` (Recht `admin`).
 
 ## NTS – abgesicherte Zeit
 
@@ -1505,6 +1594,7 @@ Die Kachel **Dienste** der Übersicht zeigt, ob die Zustellung klappt.
 | Gotify | `http://gotify.lan` | – | App-Token (Pflicht) |
 | Webhook | beliebige URL, z. B. Home-Assistant-Webhook | – | optional: Schlüssel für die Signatur |
 | Apprise-API | `http://apprise:8000` | Schlüssel einer gespeicherten Konfiguration | oder direkt Apprise-URLs |
+| E-Mail | Mailserver, Port und Verschlüsselung (SMTPS 465, STARTTLS 587, unverschlüsselt 25 nur im eigenen Netz) | Absender, bis zu 5 Empfänger | optional: Benutzer und Passwort |
 
 - **Entprellen:** dieselbe Meldung höchstens einmal je N Minuten; „behoben“ kommt mit Dauer,
   „Kritisch“ immer sofort. Offene Probleme, Sperrzeiten, offene Client-Alarme und der Fehlerzähler
@@ -1544,6 +1634,17 @@ das Token neu eingeben. Tokens liegen in der Datenbank im Volume, werden im Dash
 API nie wieder angezeigt und landen nie im Diagnosepaket; Adressen mit Pfad zeigen Dashboard
 und API nur gekürzt. Jede Nachricht läuft durch den Datenschutzfilter: keine Koordinaten, keine
 öffentlichen IP-Adressen, keine eigenen Hostnamen, keine Client-Namen.
+
+**E-Mail:** reine Text-Mail (UTF-8) über dein eigenes Mail-Relay, ohne Zusatz-Container. Zertifikat und
+Hostname werden immer geprüft; für ein Relay mit eigener CA legst du die CA-Datei ins Datenverzeichnis und
+trägst nur ihren Namen ein (wie bei MQTT). Unverschlüsselt (Port 25) geht nur an Adressen im eigenen Netz,
+geprüft beim Speichern und nach der Namensauflösung; mit Anmeldung geht das Passwort dann im Klartext durchs
+eigene Netz (wenn möglich STARTTLS oder SMTPS wählen). Betreff und Kopfzeilen enthalten keine Zeilenumbrüche,
+der Date-Kopf steht in UTC (Uhrzeiten im Text wie bei den anderen Kanälen in Ortszeit des Servers), EHLO und
+Message-ID nennen nie den Namen des Rechners. Das Passwort wird nie angezeigt,
+steht nicht in Sicherungen (nach dem Einspielen neu eingeben) und im Diagnosepaket nicht. Optional (Standard
+aus) kommt jeden Morgen ab 6 Uhr eine **Tageszusammenfassung** mit den Ereignissen des Vortags. Details:
+[docs/integrationen/e-mail.md](docs/integrationen/e-mail.md).
 
 **Webhook-Format:** `POST` mit JSON-Feldern `source` („ntp-gui“), `version` (1), `title`,
 `text`, `level` (info/warn/crit), `kind`, `time` (Unix-Zeit), `resolved`, `duration_s` (bei
@@ -1803,7 +1904,9 @@ ausgeschaltet an, bis du Ziel und Token geprüft hast.
 
 **Versionsregel:** Sicherungen älterer Versionen werden beim Einspielen umgewandelt, Sicherungen aus
 einer neueren Version lehnt ntp-gui ab. API (nur mit Verwaltungsrecht): `GET /api/v1/backup`,
-`/api/v1/backup/list`, `POST /api/v1/restore/preview`, `/apply`, `/cancel`.
+`/api/v1/backup/list`, `POST /api/v1/restore/preview`, `/apply`, `/cancel`. Die beiden lesenden Endpunkte
+(`GET /api/v1/backup` und `/api/v1/backup/list`) darf auch ein Schlüssel mit Recht **nur Sicherung abholen**
+(`backup`) – für NAS, restic oder einen systemd-Timer, siehe [Sicherung abholen lassen](#sicherung-abholen-lassen).
 
 ## Konfiguration
 
@@ -2406,7 +2509,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/settings` | Einstellungen mit Schema, Wert und Herkunft; `POST` speichert |
 | `/api/settings/reset`, `/import`, `/export` | Dashboard-Werte zurücksetzen, importieren (auch Exporte älterer Versionen), exportieren |
 | `/api/settings/preview` | `POST` mit Verwaltungsrecht: prüft Änderungen wie das Speichern und liefert den Diff von `chrony.conf`/`ptp4l.conf` – schreibt nichts, startet nichts neu |
-| `/api/backup`, `/api/backup/list` | Sicherung als `.tar.gz` (ohne Position und Geheimnisse) bzw. die gespeicherten Sicherungen im Datenverzeichnis; nur mit Verwaltungsrecht, siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) |
+| `/api/backup`, `/api/backup/list` | Sicherung als `.tar.gz` (ohne Position und Geheimnisse) bzw. die gespeicherten Sicherungen im Datenverzeichnis; mit Verwaltungsrecht oder Recht `backup` (per Schlüssel höchstens eine Abholung je Minute, jede steht im Ereignisprotokoll), siehe [Sichern und wiederherstellen](#sichern-und-wiederherstellen) und [Sicherung abholen lassen](#sicherung-abholen-lassen) |
 | `/api/restore/preview`, `/apply`, `/cancel` | `POST` mit Verwaltungsrecht: Sicherung hochladen und prüfen (Vorschau, schreibt nichts), übernehmen bzw. verwerfen |
 | `/api/settings/notes` | Hinweise der Einstellungs-Migration; `POST /api/settings/notes/ack` markiert sie als gelesen |
 | `/api/version/notice` | `POST {"action": "close"}` mit Verwaltungsrecht: Hinweis „Was ist neu“ nach einem Versionswechsel schließen (steht in `/api/status` unter `ui.version_change`), siehe [Von 1.12 auf 1.13](#von-112-auf-113) |
@@ -2424,6 +2527,7 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `/api/enforce/snippets`, `/api/enforce/check` | Zeitserver erzwingen: Anleitungen (DNS/Firewall) und Prüfung |
 | `/api/clients/offsets` | Passiv gemessene Abweichung der Client-Uhren (mit eigenen Namen) |
 | `/api/clients/troubleshoot?ip=` | Fehlersuche „Mein Gerät bekommt keine Zeit“: Prüfliste und genau ein Befund für eine IP-Adresse (rein lesend, keine Namensauflösung); Leserecht |
+| `POST /api/clients/outputcheck` | Ausgabe vom Gerät prüfen: eingefügte Ausgabe von `w32tm`, `timedatectl`, `chronyc` oder `ntpq` (`{"text": …}`, höchstens 32 KB) → erkannter Typ und genau ein Befund; ändert und speichert nichts; Leserecht |
 | `/api/clients/overview`, `/api/clients/detail?ip=&range=` | Netzüberblick bzw. Verlauf und Gerätedaten eines Clients; `POST /api/clients/meta` (Name, Notiz) und `/api/clients/probe` (Aktiv nachmessen) mit Verwaltungsrecht |
 | `/api/notify/status` | Zustellstand je Benachrichtigungskanal (ohne Namen, Adressen, Tokens); `/api/notify` (mit Zustand des Zeitwächter-Pings, Adresse gekürzt), `POST /api/notify/channels`, `/channels/delete`, `/test` und `POST /api/notify/heartbeat/test` (Zeitwächter-Ping sofort senden, höchstens alle 10 s) und `POST /api/mqtt/test` (Verbindung zum MQTT-Broker testen, sendet nichts, höchstens alle 10 s) mit Verwaltungsrecht; `/api/notify` enthält `mqtt` (Broker ohne Zugangsdaten); `/api/status` enthält `heartbeat` ohne Adresse und `mqtt` ohne Broker |
 | `/api/dns` | DNS für ntp-gui: Modus, Zustand des Weiterleiters, Server, resolv.conf, letzte erfolgreiche Auflösung |
@@ -2438,13 +2542,14 @@ weiter der Supervisor. Jede Entscheidung steht im Ereignisprotokoll, der Zustand
 | `POST /api/v1/clock/signal` | On-Air/REC-Signal der Vollbild-Uhr setzen: `{"state": "on_air"\|"rec"\|"off", "ttl": Sekunden}` (`ttl` optional, 1–86400). Mit Anmeldung oder API-Schlüssel mit dem Recht `clock` (oder `admin`); andere Werte `400`, mehr als 10 Anfragen je Sekunde und Schlüssel `429` |
 | `/api/v1/sources/report?days=7\|30` | Quellen-Zeugnis aus dem Verlauf (stündlich zwischengespeichert): je Quelle Erreichbarkeit, Anteil ausgewählt/kombiniert/Falseticker/zu unruhig, Versatz gegen den Median aller Netzquellen, Streuung (IQR), Lücken, Note 1–5, Pool-Gruppe; Leserecht (ein `summary`-Schlüssel bekommt `403`), siehe [Quellen-Zeugnis](#quellen-zeugnis) |
 | `/api/v1/summary` | Kurzzustand für deine eigenen anderen Instanzen (Verbund): Gesamturteil, Zahl der Hinweise, Stratum, Offset, Fehlerschranke, Art der Referenz, GPS-Fix, Holdover, Version, Zeitstempel – ohne Adressen, Position, Satellitenwerte und Einstellungen; Recht `summary`, `read` oder `admin`, siehe [Kurzzustand für eigene Instanzen](#kurzzustand-für-eigene-instanzen) |
+| `/api/v1/check` | Prüf-Endpunkt für Nagios, Icinga, Checkmk, Zabbix und Uptime Kuma: eine Zeile im Stil eines Nagios-Plugins (`OK`/`WARNING`/`CRITICAL`/`UNKNOWN – Kurztext \| offset=…s;warn;crit error_bound=… stratum=… hints=…`) oder mit `?format=json` ein Objekt mit `status` 0–3; dasselbe Gesamturteil wie die Ampel, ohne Adressen und Namen; Recht `check`, `read` oder `admin`, siehe [Prüf-Endpunkt fürs Monitoring](#prüf-endpunkt-fürs-monitoring) |
 | `/api/update` | Zustand des Update-Hinweises (ohne Netzzugriff, wenn ausgeschaltet) |
 | `/api/setup` | Willkommens-Assistent: Erststart oder Update, Prüfpunkte mit Abhilfe, Checkliste der Übersicht; `POST {"action": "done"\|"never"\|"close_hint"\|"close_checklist"\|"reset"}` mit Verwaltungsrecht (ändert keine Einstellungen) |
 | `/api/apikeys` (Alias `/api/keys`) | API-Schlüssel auflisten, `POST` legt an, `/api/apikeys/revoke` widerruft (nur mit Benutzer/Passwort) |
 | `/api/v1/instance` | Zufällige Instanz-Kennung; `POST /api/instance/rotate` erzeugt eine neue (nur mit Benutzer/Passwort) |
 | `/api/web/proxies/trust` | `POST` mit Verwaltungsrecht: beobachteten Reverse Proxy als vertrauenswürdig eintragen (siehe [HTTPS fürs Dashboard](#https-fürs-dashboard)) |
 | `/api/v1/…` | Versionierte, stabile API (Alias der Pfade oben); `GET /api/v1` beschreibt alle Endpunkte samt nötigem Recht, siehe [API & Automatisierung](#api--automatisierung) |
-| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds` (ohne Labels), `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_ptp_gm_changes_total`, `ntpgui_info`) |
+| `/metrics` | Prometheus (u. a. Offset, max. Fehler, Quellen, GPS, PTP, `ntpgui_service_*`, `ntpgui_hardware_capability`, `ntpgui_pps_live`, `ntpgui_nts_server_cert_days_left` und `…_warn_days`, Temperatur, Schaltsekunden-Liste, GPS-Fehlerschranke und Empfang, `ntpgui_gnss_stage`, `ntpgui_gps_locked`, `ntpgui_source_loops`, `ntpgui_holdover_test_running`, `ntpgui_auto_restart*`, `ntpgui_pi_undervoltage`, `ntpgui_pi_throttled`, Client-Güte und -Gruppen (`ntpgui_clients_quality`, `ntpgui_client_group_*`), Benachrichtigungen je Kanal-Art (`ntpgui_notify_*`), `ntpgui_backup_nightly_age_seconds`, `ntpgui_events_total`, `ntpgui_holdover_last_result`, `ntpgui_gps_autocal_*`, `ntpgui_heartbeat_*`, `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds` (ohne Labels), `ntpgui_federation_peer_up` und `…_offset_seconds` (nur Pseudonym `p1` …), `ntpgui_own_device_up`, `…_offset_seconds` und `…_follows` (nur Pseudonym `d1` …), `ntpgui_ptp_gm_changes_total`, `ntpgui_info`) |
 | `/clock` | Vollbild-Uhr (mit `CLOCK_PUBLIC=true` ohne Login) |
 | `/healthz` | `200`, solange chronyd antwortet (ohne Login) |
 | `/readyz` | Strenge Bereitschaft: `200` nur synchronisiert, mit ausgewählter Quelle und mit Fehlerschranke unter `READY_MAX_ERROR_MS`, sonst `503` (ohne Login, nur Wahrheitswerte) – siehe [Bereitschaft](#bereitschaft-readyz) |
@@ -2514,6 +2619,8 @@ widerrufen.
 | **lesen und verwalten** (`admin`) | zusätzlich Änderungen per `POST` (Einstellungen, Neustart, Kalibrierung zurücknehmen, Aufzeichnung) |
 | **nur On-Air-Signal der Uhr** (`clock`) | allein `POST /api/v1/clock/signal` – liest nichts und ändert sonst nichts (für Stream Deck, Bitfocus Companion) |
 | **nur Kurzzustand (eigene Instanzen)** (`summary`) | allein `GET /api/v1/summary` – liest sonst nichts und ändert nichts (für den Verbund deiner eigenen Instanzen) |
+| **nur Prüf-Endpunkt (Monitoring)** (`check`) | allein `GET /api/v1/check` – liest sonst nichts und ändert nichts (für Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma) |
+| **nur Sicherung abholen** (`backup`) | allein `GET /api/v1/backup` und `GET /api/v1/backup/list` – spielt nichts zurück, löscht nichts, liest sonst nichts (für NAS, restic, rclone, systemd-Timer) |
 | nur mit Benutzer und Passwort | Passwort ändern, API-Schlüssel anlegen/widerrufen, Instanz-Kennung neu erzeugen |
 
 Die letzte Zeile ist Absicht: Kein Schlüssel – auch kein `admin`-Schlüssel – kann das Passwort
@@ -2562,7 +2669,7 @@ Er liest ausschließlich `GET /api/v1/summary`; jeder andere Pfad antwortet mit 
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.15.0", "generated": 1790000000}
+#  "holdover": false, "version": "1.16.0", "generated": 1790000000}
 ```
 
 | Feld | Inhalt |
@@ -2580,6 +2687,51 @@ curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen. Den Titel gibt die
 Antwort standardmäßig nicht mit, weil er oft einen Raum oder Ort beschreibt. Lese-Schlüssel und
 Anmeldung dürfen den Kurzzustand ebenfalls lesen.
+
+### Prüf-Endpunkt fürs Monitoring
+
+`GET /api/v1/check` beantwortet die Frage deines vorhandenen Monitorings – ist mit dem Zeitserver alles in
+Ordnung? – im Stil eines Nagios-Plugins, ohne Agent und ohne zusätzliche Software. Dafür legst du einen
+Schlüssel mit Recht **nur Prüf-Endpunkt (Monitoring)** (`check`) an; er liest ausschließlich diesen Endpunkt
+(jeder andere Pfad, auch `/api/v1/summary`, antwortet mit `403`, und ein `summary`-Schlüssel darf umgekehrt den
+Prüf-Endpunkt nicht). Lese- und Verwaltungsschlüssel und die Anmeldung dürfen ihn auch.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/check
+# OK – synchron, Stratum 1, Referenz PPS | offset=-0.00000023s;-0.1:0.1;-1:1 error_bound=0.0000045s;0.1;1 stratum=1;;;0;16 hints=0;;;0
+curl -s -H "Authorization: Bearer $TOKEN" "http://<host>:8080/api/v1/check?format=json"
+# {"status": 0, "label": "OK", "text": "synchron, Stratum 1, Referenz PPS", "verdict": "good", ...}
+```
+
+Das Urteil ist dasselbe wie die Ampel der Übersicht und `verdict` im Kurzzustand: `good` → `OK` (0), `warn` →
+`WARNING` (1), `crit` → `CRITICAL` (2); sind die Hinweise nicht ermittelbar (`state` `unknown`), meldet der
+Endpunkt `UNKNOWN` (3). Die Schwellen in den Leistungsdaten folgen der **Bereitschaft (/readyz): Fehlergrenze**
+(Warnung ab der Grenze, kritisch ab dem Zehnfachen). Der HTTP-Status ist immer `200`. Keine Adressen, keine
+Namen von Quellen, keine Position. Vorlagen für Zabbix (HTTP-Agent-Item), Checkmk (aktiver Check), Icinga und
+Nagios (`check_curl` bzw. ein kleines Prüfskript) und Uptime Kuma (Keyword bzw. Json Query):
+[docs/integrationen/monitoring.md](docs/integrationen/monitoring.md).
+
+### Sicherung abholen lassen
+
+Dein NAS, restic, rclone oder ein systemd-Timer holt die Sicherung regelmäßig ab – ntp-gui schickt nichts von
+sich aus hinaus. Dafür legst du einen Schlüssel mit Recht **nur Sicherung abholen** (`backup`) an. Er darf
+ausschließlich `GET /api/v1/backup` (eine neue Sicherung als `.tar.gz`, mit `?name=` eine gespeicherte) und
+`GET /api/v1/backup/list`; Zurückspielen, Einstellungen und alle anderen Seiten antworten mit `403`.
+
+```bash
+# Schlüssel aus einer Datei (chmod 600), nicht in der Kommandozeile
+curl -fsS -H @/etc/ntp-gui/backup.header -o ntp-gui.tar.gz http://<host>:8080/api/v1/backup
+```
+
+Je Schlüssel geht höchstens eine Abholung pro Minute (sonst `429` mit `Retry-After`). Jede Abholung steht als Info
+im Ereignisprotokoll – mit der Kennung des Schlüssels aus der Schlüsselliste, ohne Geheimnis, ohne Namen und ohne
+Benachrichtigung. Das gilt auch für Schlüssel mit Recht „lesen und verwalten“: Auch sie holen je Schlüssel
+höchstens eine Sicherung pro Minute ab, neue wie gespeicherte (`?name=`). Die Sicherung enthält **keine**
+Passwörter, Kanal-Tokens, API-Schlüssel, NTS-Schlüssel oder die Position (alles, was ntp-gui als Geheimnis führt,
+bleibt draußen), aber Einstellungen, Verlauf, Ereignisse und die Clients mit Adressen, Namen, Notizen und
+Messreihen – sie ist trotzdem vertraulich. Verwende den Schlüssel nur über HTTPS (Reverse-Proxy) oder im eigenen
+Netz. Rezepte für systemd-Timer, restic, rclone und Synology samt Prüfsumme und Rotation:
+[docs/integrationen/sicherung-abholen.md](docs/integrationen/sicherung-abholen.md).
 
 ### Eigene Instanzen im Dashboard (System → Instanzen)
 
@@ -2673,6 +2825,14 @@ Fertig zum Importieren bzw. Abschreiben:
   selbst (Schleife), GNSS-Störung, Client-Uhren außer Toleranz, Client-Gruppe fragt nicht mehr,
   Benachrichtigungskanal stellt nicht zu, nächtliche Sicherung fehlt, kritisches Ereignis,
   Holdover-Test gescheitert, GPS-Automatik wartet, Zeitwächter-Ping scheitert.
+- **Uhren im Haus (node_exporter, windows_exporter):** [`docs/prometheus/uhren-im-haus.yml`](docs/prometheus/uhren-im-haus.yml)
+  (Alarmregeln: Linux nicht synchron, Abweichung, Fehlerschranke; Windows-Abweichung, ohne NTP-Quelle),
+  [`docs/grafana/uhren-im-haus.json`](docs/grafana/uhren-im-haus.json) (Board mit Ereignissen von ntp-gui als
+  Anmerkungen über Infinity), [`docs/grafana/ntp-gui-verbund.json`](docs/grafana/ntp-gui-verbund.json) (alle
+  eigenen Instanzen auf einen Blick) und ein `file_sd`-Beispiel. Anleitung:
+  [`docs/integrationen/uhren-im-haus.md`](docs/integrationen/uhren-im-haus.md).
+- **Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma (`/api/v1/check`):** [`docs/integrationen/monitoring.md`](docs/integrationen/monitoring.md).
+- **Sicherung abholen lassen (NAS, restic, rclone, systemd-Timer):** [`docs/integrationen/sicherung-abholen.md`](docs/integrationen/sicherung-abholen.md).
 - **Home Assistant:** [`docs/integrationen/home-assistant.md`](docs/integrationen/home-assistant.md)
   – REST- und Template-Sensoren, Binärsensoren, Automations-Beispiel.
 - **Homepage und Glance:** [`docs/integrationen/homepage-glance.md`](docs/integrationen/homepage-glance.md).
@@ -2680,7 +2840,11 @@ Fertig zum Importieren bzw. Abschreiben:
 - **keepalived, Docker-Healthcheck, Load-Balancer (`/readyz`):** [`docs/integrationen/bereitschaft.md`](docs/integrationen/bereitschaft.md).
 - **Zeitwächter-Ping an Uptime Kuma oder Healthchecks:** [`docs/integrationen/zeitwaechter.md`](docs/integrationen/zeitwaechter.md).
 - **MQTT an den eigenen Broker (Mosquitto, Home-Assistant-Discovery):** [`docs/integrationen/mqtt.md`](docs/integrationen/mqtt.md).
+- **E-Mail über das eigene Mail-Relay (SMTPS/STARTTLS, Tageszusammenfassung):** [`docs/integrationen/e-mail.md`](docs/integrationen/e-mail.md).
 - **Studiouhr als Browserquelle (OBS, vMix, CasparCG) und Pi-Kiosk:** [`docs/integrationen/studiouhr.md`](docs/integrationen/studiouhr.md).
+- **Eigene Geräte regelmäßig prüfen (NTP-Server, Linux mit chrony, ohne Agent):** [`docs/integrationen/eigene-geraete.md`](docs/integrationen/eigene-geraete.md).
+- **Clients einrichten (chrony, timesyncd, Windows, cloud-init, Ansible, DHCP):** [`docs/integrationen/clients-einrichten.md`](docs/integrationen/clients-einrichten.md).
+- **Ausgabe vom Gerät prüfen (w32tm, timedatectl, chronyc, ntpq):** [`docs/integrationen/ausgabe-pruefen.md`](docs/integrationen/ausgabe-pruefen.md).
 
 Der API-Schlüssel reist über HTTP im Klartext. Nutze `https://` über einen Reverse Proxy oder
 ein vertrauenswürdiges Netz und gib jeder Integration einen eigenen Lese-Schlüssel.
@@ -2717,6 +2881,31 @@ Meist musst du beim Update nichts von Hand umbauen. Was sich zwischen zwei Versi
 - **Verlauf:** Ein vorhandenes `history.json.gz` (bis 1.2) wird beim ersten Start in
   `ntp-gui.db` übernommen und als `history.json.gz.migrated` aufbewahrt. Kann die Datenbank
   nicht geöffnet werden, arbeitet der Verlauf wie in 1.2 weiter.
+
+### Von 1.15 auf 1.16
+
+Nichts musst du umbauen; das Einstellungsschema ändert sich nicht. Alles Neue – eigene Geräte prüfen, E-Mail-Kanal,
+Tageszusammenfassung, Prüf-Endpunkt, Sicherung abholen – bleibt aus, bis du es einrichtest. Am Verhalten ändert
+sich Folgendes:
+
+- **Sicherung per Schlüssel gedrosselt:** `GET /api/v1/backup` mit einem API-Schlüssel geht je Schlüssel höchstens
+  einmal pro Minute, auch mit Recht „lesen und verwalten“ und auch für gespeicherte Sicherungen (`?name=`); sonst
+  antwortet ntp-gui mit `429` und `Retry-After`. Jede Abholung per Schlüssel steht als Info im Ereignisprotokoll.
+  Skripte, die mehrere Sicherungen nacheinander holen, warten dazwischen `Retry-After` ab. Für die Abholung
+  genügt ab jetzt ein Schlüssel mit Recht **nur Sicherung abholen** (`backup`), siehe
+  [Sicherung abholen lassen](#sicherung-abholen-lassen). Mit der Anmeldung im Dashboard ändert sich nichts.
+- **Neue Ereignisart „Eigene Geräte“ (`device`):** Sie entsteht nur, wenn du unter Clients → Eigene Geräte
+  die Prüfung einschaltest und Geräte einträgst. Benachrichtigungskanäle ohne Auswahl der Ereignisarten bekommen
+  ihre Warnungen dann mit; wer das nicht möchte, schränkt die Arten des Kanals ein. Siehe
+  [Eigene Geräte prüfen](#eigene-geräte-prüfen-ab-116).
+- **Neue Schlüsselrechte `check` und `backup`:** Vorhandene Schlüssel behalten ihr Recht. Für dein Monitoring
+  legst du am besten einen eigenen Schlüssel mit Recht `check` an, siehe
+  [Prüf-Endpunkt fürs Monitoring](#prüf-endpunkt-fürs-monitoring).
+- **E-Mail-Passwort nicht in der Sicherung:** Wie Kanal-Tokens steht das Passwort eines E-Mail-Kanals nie in
+  einer Sicherung. Nach dem Einspielen trägst du es neu ein.
+- **Zurück auf 1.15:** Beim ersten Start von 1.16 legt ntp-gui eine Sicherung
+  `sicherungen/vor-update-1.15.0-<Zeit>/` an. Zurückspielen geht wie unter [Von 1.12 auf 1.13](#von-112-auf-113)
+  beschrieben, nur mit diesem Ordner und dem Image `:1.15.0`.
 
 ### Von 1.14 auf 1.15
 
@@ -3036,7 +3225,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.15.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.16.0 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository

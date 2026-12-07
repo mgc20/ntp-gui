@@ -77,6 +77,7 @@ import events
 import gps
 import hardware
 import heartbeat
+import monitorcheck
 import mqtt
 import history as historymod
 import insights
@@ -84,6 +85,8 @@ import instance
 import leap
 import notify
 import opsmetrics
+import owndevices
+import clientconf
 import peers
 import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
@@ -99,6 +102,7 @@ import pistate
 import thermal
 import timeline
 import troubleshoot
+import outputcheck
 import updatecheck
 import versionwatch
 import webtransport
@@ -109,7 +113,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.15.0")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.16.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
@@ -199,13 +203,19 @@ apiv1.endpoint("GET", "/diagnostics/bundle", "/api/diagnostics/bundle", "read",
                 "reuse": "Merker „reuse“ einer Vorschau: genau dieses Paket sofort (gleiche Schalter und "
                          "Einstellungen, höchstens 10 min alt – auch wenn die Aufzeichnung gewachsen ist); "
                          "gilt er nicht mehr: 409. Ohne Merker wird neu gebaut."})
-apiv1.endpoint("GET", "/backup", "/api/backup", "admin",
+# 1.16: Sicherung per Schlüssel abholen lassen (Recht „backup“) – je Schlüssel höchstens eine Abholung je Minute.
+BACKUP_PICKUP_INTERVAL = backup.PICKUP_INTERVAL
+BACKUP_PICKUP = backup.PickupGate(BACKUP_PICKUP_INTERVAL)
+apiv1.endpoint("GET", "/backup", "/api/backup", "backup",
                "Sicherung als tar.gz: Einstellungen, Verlauf, Ereignisse, Clients mit Namen, Gruppen und "
                "Regeln, Kalibrierung, Kanäle – ohne Position, Passwort, Tokens und API-Schlüssel. Wird nie "
-               "hochgeladen.", [],
+               "hochgeladen. Lesbar mit Anmeldung oder einem Schlüssel mit Recht „backup“ (darf nur diesen "
+               "Endpunkt und /backup/list) oder „admin“. Jede Abholung per Schlüssel steht im Ereignisprotokoll; "
+               f"je Schlüssel höchstens eine Abholung in {BACKUP_PICKUP_INTERVAL} s (sonst 429 mit Retry-After).", [],
                {"name": "statt einer neuen Sicherung eine gespeicherte aus /backup/list herunterladen"})
-apiv1.endpoint("GET", "/backup/list", "/api/backup/list", "admin",
-               "Im Datenverzeichnis gespeicherte Sicherungen (vor einer Wiederherstellung, nächtlich).",
+apiv1.endpoint("GET", "/backup/list", "/api/backup/list", "backup",
+               "Im Datenverzeichnis gespeicherte Sicherungen (vor einer Wiederherstellung, nächtlich). Lesbar mit "
+               "Anmeldung oder einem Schlüssel mit Recht „backup“ oder „admin“.",
                ["backups", "nightly"])
 apiv1.endpoint("POST", "/restore/preview", "/api/restore/preview", "admin",
                "Sicherung hochladen (Body: die .tar.gz, Content-Type application/gzip, höchstens 200 MiB) und "
@@ -264,6 +274,23 @@ apiv1.endpoint("GET", "/clients/troubleshoot", "/api/clients/troubleshoot", "rea
                "genau ein Befund mit nächstem Schritt. Rein lesend, keine Namensauflösung, keine Messung.",
                ["address", "lan", "known", "probe_allowed", "checks", "verdict"],
                {"ip": "IPv4- oder IPv6-Adresse des Geräts (Pflicht, kein Name)"})
+apiv1.endpoint("POST", "/clients/outputcheck", "/api/clients/outputcheck", "read",
+               "Ausgabe prüfen: eingefügte Ausgabe von w32tm /query /status bzw. /peers, timedatectl status bzw. "
+               "timesync-status, chronyc -n tracking bzw. sources oder ntpq -pn ({\"text\": \"…\"}, höchstens 32 KB) → "
+               "erkannter Typ und genau ein Befund mit nächstem Schritt, abgeglichen mit den Adressen und Namen dieser "
+               "Instanz und des Verbunds. Ändert nichts, speichert nichts, führt nichts aus; daher Recht „read“ "
+               "(auch bei WEB_READONLY).",
+               ["type", "type_label", "generator", "level", "title", "text", "next", "follows", "facts", "own_known"],
+               {"text": "die eingefügte Ausgabe (Pflicht)"})
+apiv1.endpoint("GET", "/clients/config", "/api/clients/config", "read",
+               "Client-Konfigurator: fertige Einstellungen für chrony (sources.d), systemd-timesyncd, Windows (w32tm, "
+               ".reg, Gruppenrichtlinie), cloud-init, Ansible und DHCP (dnsmasq, ISC dhcpd, Kea) mit Prüfzeile. Reine "
+               "Textausgabe ohne Netzverbindung; nur IP-Adressen und Hostnamen nach RFC 1123 werden angenommen.",
+               ["params", "formats", "format_ids", "peers", "nts", "ntp_port", "limits"],
+               {"servers": "Server, mit Komma getrennt (höchstens 8)", "shared": "gemeinsame Adresse (optional)",
+                "fallback": "Notfall-Quelle (optional)", "nts": "1 = NTS (nur, wenn NTS hier aktiv ist)",
+                "poll": "Poll-Intervall als Zweierpotenz 4–10 (leer = Standard des Clients)",
+                "format": "chrony, timesyncd, windows, cloudinit, ansible, dhcp oder all"})
 apiv1.endpoint("GET", "/clients/groups", "/api/clients/groups", "read",
                "Clients 3: Geräte nach Gruppe (eigene Netze, spezifischstes Netz gewinnt), VLAN oder Software – je "
                "Gruppe Anzahl, aktive, messbare, Median-Abweichung, Anteil „gut“ (< 10 ms), Hinweis bei leerer Gruppe; "
@@ -334,6 +361,23 @@ apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
                "0,01 bis 10000, leer = 1). Höchstens 16 Einträge.", ["peer"])
 apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
                "Eigene Instanz entfernen. Body: {\"id\": …}.", ["ok"])
+apiv1.endpoint("GET", "/owndevices", "/api/owndevices", "read",
+               "Eigene Geräte (opt-in, Standard aus): eingetragene Geräte im eigenen Netz mit Name, Adresse, Art "
+               "(ntp oder chrony), Pseudonym (alias d1 … d64), letztem Prüfergebnis (Abweichung, Stratum, "
+               "Referenz-ID, folgt ntp-gui) und Verlauf; bei chrony-Geräten das Snippet für chrony.conf des Geräts.",
+               ["enabled", "server_ip", "devices", "limits", "running", "outbound_targets", "min_interval_s",
+                "tolerance_default_ms", "confirm", "range", "ranges", "kinds"],
+               {"range": "Verlauf in Sekunden: 86400 (Standard) oder 604800"})
+apiv1.endpoint("POST", "/owndevices", "/api/owndevices", "admin",
+               "Eigenes Gerät eintragen (ohne id) oder ändern (mit id). Body: name, address (IP oder Name im eigenen "
+               "Netz), kind (ntp oder chrony), interval_s (ntp ab 64 s, chrony ab 300 s), tolerance_ms (Standard 10), "
+               "expect_follow (soll ntp-gui folgen, Standard true). Höchstens 64 Einträge.", ["device"])
+apiv1.endpoint("POST", "/owndevices/delete", "/api/owndevices/delete", "admin",
+               "Eigenes Gerät entfernen. Body: {\"id\": …}.", ["ok"])
+apiv1.endpoint("POST", "/owndevices/config", "/api/owndevices/config", "admin",
+               "Prüfung ein- oder ausschalten und Adresse dieser Instanz aus Sicht der Geräte setzen. Body: "
+               "{\"enabled\": true, \"server_ip\": \"192.168.1.10\"} (Felder weglassen = unverändert).",
+               ["enabled", "server_ip"])
 apiv1.endpoint("GET", "/gps/autocal", "/api/gps/autocal", "read",
                "Automatische GPS-Kalibrierung: Modus, aktuelle Entscheidung, letzte Änderungen.",
                ["mode", "decision", "changes", "rollback"], {"fresh": "0 = letzte gespeicherte Entscheidung"})
@@ -833,6 +877,36 @@ def troubleshoot_view(ip) -> dict:
                             listeners=troubleshoot.udp_listeners(int(cfg["ntp_port"])),
                             net_mode=devices.network_mode(), gateway=clientmon.default_gateway(),
                             others=[a for a in others if a])
+
+
+# POST-Pfade, die nichts ändern (Recht „read“, auch bei WEB_READONLY).
+READ_ONLY_POSTS = frozenset({"/api/clients/outputcheck"})
+# Enge Schlüsselrechte für genau einen Endpunkt (apiv1) → Rechte, die diesen Endpunkt nutzen dürfen.
+NARROW_SCOPES = {
+    "clock": ("clock", "admin"),                       # On-Air-Signal der Uhr setzen
+    "summary": ("summary", *apikeys.READ_SCOPES),      # Kurzzustand für eigene andere Instanzen
+    "check": ("check", *apikeys.READ_SCOPES),          # Prüf-Endpunkt für das Monitoring
+    "backup": ("backup", "admin"),                     # Sicherung abholen (Download und Liste)
+}
+
+
+def outputcheck_view(text, host_header: str | None = None) -> dict:
+    """Ausgabe prüfen: eigene Adressen (Interfaces, Adresse dieser Instanz, Verbund) und Namen (Rechnername,
+    NTS-Name, Verbund, Host der Anfrage) sammeln – ohne Namensauflösung – und den Text auswerten."""
+    addresses = set(owndevices.own_addresses())
+    names: set = set(diagnostics.own_hostnames())
+    names.add(settings.values().get("nts_server_name") or "")
+    for peer in peers.list_addresses():
+        try:
+            names.add(urlparse(str(peer.get("url") or "")).hostname or "")
+        except ValueError:
+            continue
+    if host_header and len(host_header) <= 300:
+        try:
+            names.add(urlparse("//" + host_header).hostname or "")
+        except ValueError:
+            pass
+    return outputcheck.analyze(text, outputcheck.own_targets(addresses, names), time.time())
 
 
 def system_info(cfg: dict) -> dict:
@@ -1609,6 +1683,7 @@ def _clock_zone() -> str | None:
 CLOCK_SIGNAL = clocksignal.Signal()
 CLOCK_SIGNAL_RATE = clocksignal.RateLimit()
 BACKUP_DOWNLOAD_SLOT = threading.BoundedSemaphore(1)   # GET /api/backup: eine neue Sicherung gleichzeitig
+BACKUP_BUSY_RETRY = 15   # Retry-After (s), solange eine andere Sicherung erstellt oder heruntergeladen wird
 SIGNAL_TITLES = {"off": "aus", "on_air": "ON AIR", "rec": "REC"}
 SIGNAL_AUDIT_TITLE = "On-Air-Signal der Uhr:"
 # Einträge ins Ereignisprotokoll: Die ersten SIGNAL_AUDIT_BURST stehen sofort da (ein Abend mit vielen Wechseln), danach
@@ -1741,6 +1816,23 @@ def time_payload(received: float, public: bool) -> dict:
     out.update(t1=received, public=public,
                source=None if public else (str(tracking.get("ref_name") or "") or None))
     out["t2"] = time.time()
+    return out
+
+
+def check_payload(now: float | None = None) -> dict:
+    """GET /api/v1/check: Urteil wie summary_payload (ohne Titel), Schwellen aus der Grenze für /readyz.
+    Lässt sich der Zustand nicht ermitteln, UNKNOWN statt eines Fehlers – das Monitoring soll das sehen."""
+    try:
+        state = summary_payload(now)
+        state.pop("title", None)
+    except Exception:
+        state = None
+    out = monitorcheck.build(state, ready_limit_ms())
+    # Schlussprüfung wie bei jedem Export – nur die Textfelder: Die Zahlenfelder sind in monitorcheck.build
+    # typgeprüft (endliche Zahlen, Stratum, Anzahl), und ein Paar aus Abweichung und Fehlerschranke um 1 s sähe
+    # für die Koordinatenerkennung wie eine Position aus – gerade dann, wenn die Uhr danebenliegt.
+    if egress.check_no_leaks({key: out[key] for key in monitorcheck.TEXT_FIELDS}):
+        out = monitorcheck.build(None, ready_limit_ms())
     return out
 
 
@@ -2699,6 +2791,18 @@ class Handler(BaseHTTPRequestHandler):
         headers.update(extra or {})
         self._send(status, body, "application/json; charset=utf-8", headers)
 
+    def _send_check(self, fmt: str) -> None:
+        """GET /api/v1/check: Nagios-Stil als Text oder JSON (monitorcheck.py), immer HTTP 200."""
+        if fmt not in monitorcheck.FORMATS:
+            self._error(HTTPStatus.BAD_REQUEST, "format muss text oder json sein")
+            return
+        result = check_payload()
+        if fmt == "json":
+            self._send_json(result)
+        else:
+            self._send(HTTPStatus.OK, monitorcheck.text_line(result).encode("utf-8"), "text/plain; charset=utf-8",
+                       {"Cache-Control": "no-store"})
+
     def _send_history_csv(self, query: dict) -> None:
         """1.15: Verlauf als CSV (report.csv_rows → egress.report_csv, Zweck „report“, feste Spaltenliste)."""
         sep = query.get("sep") or "comma"
@@ -2821,16 +2925,15 @@ class Handler(BaseHTTPRequestHandler):
         needed = apiv1.required_scope(method, path)
         if needed == "session":
             return False  # Zugang und Schlüssel nur mit Benutzer/Passwort verwalten
-        if needed == "clock" or ident["scope"] == "clock":
-            # Das On-Air-Signal setzt ein Schlüssel mit Recht „clock“ (oder „admin“). Umgekehrt darf ein
-            # „clock“-Schlüssel nichts anderes – weder lesen noch schreiben.
-            return needed == "clock" and ident["scope"] in ("clock", "admin")
-        if needed == "summary" or ident["scope"] == "summary":
-            # Kurzzustand für eigene andere Instanzen: lesbar mit „summary“, „read“ oder „admin“. Ein
-            # „summary“-Schlüssel darf nichts anderes – weder sonst lesen noch schreiben.
-            return needed == "summary" and ident["scope"] in ("summary", *apikeys.READ_SCOPES)
+        for narrow, allowed in NARROW_SCOPES.items():
+            # Enge Rechte gelten für genau einen Endpunkt (dort dürfen auch die genannten weiteren Rechte).
+            # Umgekehrt darf ein Schlüssel mit engem Recht nichts anderes – weder sonst lesen noch schreiben.
+            if needed == narrow or ident["scope"] == narrow:
+                return needed == narrow and ident["scope"] in allowed
         if needed == "admin" and ident["scope"] != "admin":
             return False
+        if needed == "read" and path in READ_ONLY_POSTS:
+            return ident["scope"] in apikeys.READ_SCOPES   # POST, der nichts ändert (Ausgabe prüfen)
         return apikeys.allows(ident["scope"], method)
 
     def _deny_scope(self, ident: dict, method: str, path: str) -> None:
@@ -2844,6 +2947,12 @@ class Handler(BaseHTTPRequestHandler):
         elif ident.get("scope") == "summary":
             text = ("Dieser API-Schlüssel hat das Recht „summary“ und darf nur den Kurzzustand für eigene andere "
                     "Instanzen lesen (GET /api/v1/summary).")
+        elif ident.get("scope") == "check":
+            text = ("Dieser API-Schlüssel hat das Recht „check“ und darf nur den Prüf-Endpunkt für das Monitoring "
+                    "lesen (GET /api/v1/check).")
+        elif ident.get("scope") == "backup":
+            text = ("Dieser API-Schlüssel hat das Recht „backup“ und darf nur die Sicherung abholen "
+                    "(GET /api/v1/backup und /api/v1/backup/list) – nichts zurückspielen, nichts ändern.")
         else:
             text = (f"Dieser API-Schlüssel hat das Recht „{ident.get('scope')}“; hier ist "
                     f"„{needed}“ nötig.")
@@ -3149,6 +3258,8 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_static(path[len("/static/"):])
         elif path == "/api/v1/summary":
             self._send_json(summary_payload())
+        elif path == "/api/v1/check":
+            self._send_check(query.get("format") or "text")
         elif path == "/api/status":
             status = build_status()
             if isinstance(status.get("ui"), dict):
@@ -3364,6 +3475,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
                 return
             self._send_json(result)
+        elif path == "/api/clients/config":
+            try:
+                result = clientconf.api_payload(query, settings.values(), peers.list_addresses())
+            except clientconf.ConfigError as exc:
+                self._error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            self._send_json(result)
         elif path == "/api/clients/groups":
             status = clientmon.status()
             # Wie Detailseite und Uhrgüte: private Einträge (MAC, Kopffelder) – sonst fiele die
@@ -3403,6 +3521,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(notify.api_status())
         elif path == "/api/peers":
             self._send_json(peers.api_payload())
+        elif path == "/api/owndevices":
+            self._send_json(owndevices.api_payload(self._query().get("range", 86400)))
         elif path == "/api/apikeys":
             self._send_json({"keys": apikeys.list(), "auth_enabled": auth_info()["enabled"]})
         elif path == "/api/v1/instance":
@@ -3429,29 +3549,72 @@ class Handler(BaseHTTPRequestHandler):
             options["allan"] = None
         return options
 
+    def _pickup_key(self) -> str | None:
+        """Kennung des API-Schlüssels, mit dem diese Anfrage kommt (Abholung der Sicherung), sonst None."""
+        ident = getattr(self, "_ident", None) or {}
+        return str(ident.get("id") or "?") if ident.get("kind") == "key" else None
+
+    def _pickup_take(self, key_id: str | None) -> bool:
+        """Drossel je Schlüssel (BACKUP_PICKUP). False: 429 mit Retry-After ist schon gesendet."""
+        if key_id is None:
+            return True   # Anmeldung im Dashboard: wie bisher ohne eigene Drossel
+        wait = BACKUP_PICKUP.take(key_id)
+        if wait <= 0:
+            return True
+        seconds = max(1, int(wait + 0.999))
+        self._send_json({"error": f"Mit diesem Schlüssel wurde die Sicherung gerade erst abgeholt – höchstens eine "
+                                  f"Abholung je {BACKUP_PICKUP_INTERVAL} s; bitte in {seconds} s erneut versuchen.",
+                         "code": "RATE_LIMITED", "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS,
+                        {"Retry-After": str(seconds)})
+        return False
+
     def _send_backup(self, query: dict) -> None:
-        """GET /api/backup: neue Sicherung (oder mit name= eine gespeicherte) als Download."""
+        """GET /api/backup: neue Sicherung (oder mit name= eine gespeicherte) als Download. Per API-Schlüssel
+        (Recht „backup“ oder „admin“) gedrosselt und mit einem Eintrag im Ereignisprotokoll je Abholung."""
         headers = {"Cache-Control": "no-store"}  # nosniff kommt mit SECURITY_HEADERS
         name = query.get("name")
+        key_id = self._pickup_key()
         if name is not None:
             path = backup.stored_path(name)
             if path is None:
                 self._error(HTTPStatus.NOT_FOUND, "Diese gespeicherte Sicherung gibt es nicht (mehr).")
                 return
+            if not self._pickup_take(key_id):
+                return
             headers["Content-Disposition"] = f'attachment; filename="ntp-gui-{name}"'
-            self._send_file(path, "application/gzip", headers)
+            try:
+                self._send_file(path, "application/gzip", headers)
+            except Exception:
+                if key_id is not None:
+                    BACKUP_PICKUP.refund(key_id)   # nicht abgeholt – nächster Versuch sofort möglich
+                raise
+            if key_id is not None:
+                backup.pickup_event(key_id, stored=True)   # erst nach vollständiger Auslieferung
+            return
+        if not self._pickup_take(key_id):
             return
         # Nur eine neue Sicherung gleichzeitig: Jede legt bis zur Auslieferung eine volle Kopie im
         # Datenverzeichnis ab – viele langsam gelesene Downloads füllten sonst den Speicher.
         if not BACKUP_DOWNLOAD_SLOT.acquire(blocking=False):
-            self._error(HTTPStatus.TOO_MANY_REQUESTS,
-                        "Es wird gerade schon eine Sicherung erstellt oder heruntergeladen – bitte warten.")
+            if key_id is not None:
+                BACKUP_PICKUP.refund(key_id)
+            seconds = BACKUP_BUSY_RETRY
+            self._send_json({"error": f"Es wird gerade schon eine Sicherung erstellt oder heruntergeladen – bitte in "
+                                      f"{seconds} s erneut versuchen.", "code": "RATE_LIMITED",
+                             "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS, {"Retry-After": str(seconds)})
             return
         try:
             dest = backup.download_path()
             try:
-                manifest = backup.create(dest, VERSION)
+                try:
+                    manifest = backup.create(dest, VERSION)
+                except Exception:
+                    if key_id is not None:
+                        BACKUP_PICKUP.refund(key_id)   # keine Abholung – nächster Versuch sofort möglich
+                    raise
                 headers["Content-Disposition"] = f'attachment; filename="{backup.file_name(manifest["created"])}"'
+                if key_id is not None:
+                    backup.pickup_event(key_id, stored=False)
                 self._send_file(dest, "application/gzip", headers)
             finally:
                 try:
@@ -3571,7 +3734,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True  # ein evtl. Body bleibt ungelesen
             self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)", code="CSRF")
             return
-        if env_flag("WEB_READONLY"):
+        if env_flag("WEB_READONLY") and path not in READ_ONLY_POSTS:
             self.close_connection = True
             self._error(HTTPStatus.FORBIDDEN, "Einstellungen sind gesperrt (WEB_READONLY)", code="READONLY")
             return
@@ -3590,6 +3753,10 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
         except (ValueError, UnicodeDecodeError) as exc:
             try:
+                if path in READ_ONLY_POSTS and str(exc) == "Anfrage zu groß":
+                    self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                                "Der Text ist zu groß – höchstens 32 KB.", code="TOO_LARGE")
+                    return
                 self._error(HTTPStatus.BAD_REQUEST, f"Ungültige Anfrage: {exc}")
             except OSError:
                 pass  # Verbindung nach Fristablauf schon geschlossen
@@ -3809,6 +3976,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
                 return
             self._send_json(result)
+        elif path == "/api/clients/outputcheck":
+            # Der Text wird nur ausgewertet: nicht gespeichert, nicht protokolliert, nichts ausgeführt.
+            try:
+                self._send_json(outputcheck_view(data.get("text"), self.headers.get("Host")))
+            except outputcheck.OutputError as exc:
+                self._error(HTTPStatus(exc.status), str(exc), code=exc.code)
         elif path == "/api/clients/probe":
             try:
                 self._send_json(clientinfo.probe(data.get("ip"), lambda ip: clientmon.client(ip) is not None))
@@ -3839,6 +4012,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"peer": peers.save_peer(data)})
             except peers.PeerError as exc:
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path in ("/api/owndevices", "/api/owndevices/config"):
+            try:
+                if path == "/api/owndevices":
+                    self._send_json({"device": owndevices.save_device(data)})
+                else:
+                    self._send_json(owndevices.save_config(data))
+            except owndevices.DeviceError as exc:
+                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path == "/api/owndevices/delete":
+            if not owndevices.delete_device(data.get("id")):
+                self._error(HTTPStatus.NOT_FOUND, "Dieses Gerät gibt es nicht (mehr)")
+                return
+            self._send_json({"ok": True})
         elif path == "/api/peers/delete":
             if not peers.delete_peer(data.get("id")):
                 self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
@@ -4195,6 +4381,7 @@ def main() -> None:
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
     peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
+    owndevices.start()  # 1.16 Eigene Geräte: Thread nur eingeschaltet und mit Eintrag, sonst kein Paket
     mqtt.start(summary_payload, VERSION)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
     # Folgt clientmon_enable/ntp_port ohne Neustart.

@@ -643,6 +643,7 @@ window.addEventListener("hashchange", () => {
   if (state.shown && state.shown.id !== currentPage().id) closeDialogs();
   closeMore(false);
   state.uiState.scrolled = false;
+  state.uiState.visit = (state.uiState.visit || 0) + 1;   // Seiten erkennen daran ein neues Betreten
   resetChartState();
   window.scrollTo(0, 0);
   const page = currentPage();

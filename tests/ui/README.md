@@ -222,6 +222,63 @@ Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Lin
 anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
 `/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## Varianten von 1.16: hell und dunkel (dunkel.js)
+
+Die Varianten `konfigurator`, `ausgabe`, `mail` und `abholen` laufen je bei 390 und 1440 px im hellen und im dunklen
+Thema (`colorScheme` und gemerktes Thema); `geraete` prüft die Karte mit Kacheln, Snippet und Editor zusätzlich
+dunkel. Im Dunkelmodus meldet `dunkel.js` sichtbare Flächen mit hellem Hintergrund als Befund. Bildschirmfotos
+der dunklen Durchläufe tragen die Endung `_dunkel`. Der vollständige Rundgang (`rundgang.sh`) besucht
+`#/clients/einrichten` zudem in den Routen, bei mehr Kontrast und im Kontrastmodus und zählt dort die Wörter.
+
+## Eigene Geräte (geraete.sh)
+
+`tests/ui/geraete.sh [Port] [NTP-Port]` (Standard 20300 20301) startet einen Testserver mit erfundenem chronyc und
+`OUTBOUND_TARGETS=loopback` sowie einen Test-NTP-Server (+3 ms, Referenz-ID 192.168.1.10, über
+`NTPGUI_DEVICE_NTP_PORT`). `geraete.js` prüft unter **Clients → Eigene Geräte**: Leerzustand mit Schalter,
+`169.254.169.254` und eine öffentliche Adresse abgelehnt, NTP-Server und Linux mit chrony grün mit „folgt ntp-gui“, ein
+unerreichbares Gerät rot, das Snippet mit `bindcmdaddress`/`cmdallow`, nach der zweiten Prüfung genau ein Ereignis
+„Eigenes Gerät d3 nicht erreichbar“ (`TOUR_EVENT_WAIT=0` überspringt das Warten von gut einer Minute), `/metrics` nur
+mit Pseudonymen, keine Konsolenfehler oder Überbreite bei 390 und 1440 px. `TOUR_SHOTS=<Ordner>` legt die
+Bildschirmfotos ab.
+
+## Client-Konfigurator (konfigurator.sh)
+
+`tests/ui/konfigurator.sh [Port]` (Standard 20310) startet einen Testserver mit erfundenem chronyc (Clients
+192.0.2.10 und 192.0.2.20). `konfigurator.js` öffnet **Clients → Konfigurator öffnen** (`#/clients/einrichten`),
+prüft, dass „Diese Instanz“ mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt ist
+und nicht breiter als die übrigen Felder wird, füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeile, lädt die `.reg`-Datei herunter
+(Kopfzeile, CRLF), prüft die Ablehnung eingeschleuster Zeichen, die passive Erkennung „fragt diesen Server“, dass
+NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
+Überbreite gibt. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
+## E-Mail-Kanal (mail.sh)
+
+`tests/ui/mail.sh [Port]` (Standard 20340) startet einen Testserver mit `OUTBOUND_TARGETS=loopback` und daneben den
+kleinen Test-SMTP-Server aus `tests/_smtp_server.py` (nur 127.0.0.1). `mail.js` legt auf **System →
+Benachrichtigungen** einen Kanal der Art „E-Mail“ an, prüft die Felder (Tageszusammenfassung standardmäßig aus),
+die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die Testnachricht und prüft, dass sie mit
+dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
+`TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
+
+## Sicherung abholen lassen (abholen.sh)
+
+`tests/ui/abholen.sh [Port]` (Standard 20350) startet einen Testserver mit erfundenem chronyc. `abholen.js` öffnet
+`#/system/einstellungen?s=zugang&scope=check` (Vorwahl und Erklärung „nur Prüf-Endpunkt“) und
+`#/system/einstellungen?s=zugang&scope=backup`, prüft die Vorwahl „nur Sicherung abholen“ und die Erklärung darunter
+(Download und Liste, nur über HTTPS oder im eigenen Netz, keine Passwörter in der Sicherung), legt den Schlüssel an
+(Warn-Badge in der Liste) und holt damit die Sicherung ab: `200` mit gzip, zweite Abholung `429` mit `Retry-After`,
+Liste `200`, Status, Einstellungen und `/metrics` `403` – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
+`TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Schlüssel-Dialogs ab.
+
+## Ausgabe vom Gerät prüfen (ausgabe.sh)
+
+`tests/ui/ausgabe.sh [Port]` (Standard 20320) startet einen Testserver mit erfundenem chronyc und trägt
+192.168.1.10 als Adresse dieser Instanz ein. `ausgabe.js` folgt dem Verweis aus der Fehlersuche
+(`#/clients?s=ausgabe`, Fokus im Feld), fügt Ausgaben aus `tests/fixtures/ausgaben` ein (w32tm englisch und
+deutsch, `chronyc -n sources`) und prüft den Befund, die Klartext-Fehlermeldung bei Unsinn (eingefügtes HTML
+bleibt Text), den Sprung in den Konfigurator mit dem Format Windows sowie Konsolenfehler und Überbreite bei 390 und
+1440 px. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
 ## Quellen-Zeugnis (zeugnis.sh)
 
 `tests/ui/zeugnis.sh [Port mit Verlauf] [Port ohne Verlauf]` (Standard 19930 19931) legt mit `seed_zeugnis.py` sieben

@@ -1,0 +1,13 @@
+       Server: 192.0.2.10 (ntp-gui.home.arpa)
+Poll interval: 34min 8s (min: 32s; max 34min 8s)
+         Leap: normal
+      Version: 4
+      Stratum: 1
+    Reference: GPS
+    Precision: 1us (-20)
+Root distance: 245us (max: 5s)
+       Offset: -312us
+        Delay: 1.102ms
+       Jitter: 245us
+ Packet count: 112
+    Frequency: -12.345ppm

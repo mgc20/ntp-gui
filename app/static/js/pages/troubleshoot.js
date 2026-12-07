@@ -109,6 +109,9 @@ export function troubleshootCard(ctx, snippets) {
   return card(tr("pages.clients.ts.title"), { help: "troubleshoot", id: "fehlersuche",
     sub: tr("pages.clients.ts.sub") },
     form,
+    // Wer an das Gerät herankommt: dessen eigene Sicht (w32tm, timedatectl, chronyc) prüfen lassen.
+    el("p", { class: "field-help ts-output" }, `${tr("pages.clients.ts.output_hint")} `,
+      el("a", { href: "#/clients?s=ausgabe", text: tr("pages.clients.ts.output_link") })),
     state.error ? el("p", { class: "field-error", role: "alert", text: state.error }) : null,
     state.result && (matches || !state.input) ? resultView(ctx, state.result, snippets) : null);
 }

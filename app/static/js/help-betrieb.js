@@ -43,7 +43,9 @@ export const HELP_BETRIEB = {
       + "`ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected` und `ntpgui_mqtt_last_publish_timestamp_seconds` – ohne "
       + "Labels, nie Broker oder Thema. **Eigene Instanzen**: "
       + "`ntpgui_federation_peer_up` und `ntpgui_federation_peer_offset_seconds` je Gegenstelle – Label nur das "
-      + "Pseudonym (`peer=\"p1\"`), nie Name, Adresse oder IP. Fällt ein Teil aus, "
+      + "Pseudonym (`peer=\"p1\"`), nie Name, Adresse oder IP. **Eigene Geräte**: `ntpgui_own_device_up`, "
+      + "`ntpgui_own_device_offset_seconds` und `ntpgui_own_device_follows` – Label nur das Pseudonym "
+      + "(`device=\"d1\"`). Fällt ein Teil aus, "
       + "fehlt nur dieser – `/metrics` bleibt erreichbar. Fertige Alarmregeln liegen im Repository unter "
       + "`docs/prometheus/alerts.yml`, ein Grafana-Dashboard unter `docs/grafana/ntp-gui.json`.",
   },

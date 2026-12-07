@@ -1,0 +1,17 @@
+Sprungindikator: 0(keine Warnung)
+Stratum: 2 (Sekundärreferenz - synchr. über (S)NTP)
+Präzision: -23 (119.209ns pro Tick)
+Stammverzögerung: 0,0011234s
+Stammabweichung: 7,7766000s
+Referenz-ID: 0xC000020A (Quell-IP:  192.0.2.10)
+Letzte erfolgr. Synchronisierungszeit: 27.11.2026 09:41:07
+Quelle: ntp-gui.home.arpa,0x8
+Abrufintervall: 15 (32768s)
+
+Phasendifferenz: 0,0004100s
+Taktrate: 0,0156250s
+Zustandscomputer: 2 (Synchronisieren)
+Zeitquellenkennzeichen: 0 (Keine)
+Serverrolle: 0 (Keine)
+Letzter Synchronisierungsfehler: 0 (Der Befehl wurde erfolgreich ausgeführt.)
+Zeit seit der letzten erfolgreichen Synchronisierung: 779400.1234567s

@@ -1,0 +1,9 @@
+Sprungindikator: 3(nicht synchronisiert)
+Stratum: 1 (primärer Verweis - synchr. über Funkuhr)
+Präzision: -23 (119.209ns pro Tick)
+Stammverzögerung: 0.0000000s
+Stammabweichung: 10.0000000s
+Referenz-ID: 0x4C4F434C (Quellname:  "LOCL")
+Letzte erfolgr. Synchronisierungszeit: nicht angegeben
+Quelle: Local CMOS Clock
+Abrufintervall: 6 (64s)

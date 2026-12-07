@@ -1,0 +1,7 @@
+               Local time: Sun 2026-12-06 11:15:32 CET
+           Universal time: Sun 2026-12-06 10:15:32 UTC
+                 RTC time: Sun 2026-12-06 10:15:31
+                Time zone: Etc/UTC (UTC, +0000)
+System clock synchronized: no
+              NTP service: inactive
+          RTC in local TZ: no

@@ -35,7 +35,7 @@ import textsafe
 
 KINDS = ("service", "reload", "settings", "source", "gps", "pps", "calibration", "cert",
          "leap", "startup", "clients", "api", "notify", "dns", "update", "pi", "access", "heartbeat", "backup",
-         "peer", "ptp", "other")
+         "peer", "ptp", "device", "other")
 LEVELS = ("info", "warn", "crit")
 
 RETENTION_DAYS = 90
@@ -306,11 +306,10 @@ def prune(now: float | None = None) -> int:
         return 0
 
 
-def query(since: float | None = None, until: float | None = None,
-          kinds: list[str] | str | None = None, level: str | None = None,
-          limit: int = 500) -> list[dict]:
-    """Ereignisse, neueste zuerst. level = Mindeststufe (warn → warn + crit)."""
-    where, params = [], []
+def _where(since: float | None, until: float | None, kinds: list[str] | str | None, level: str | None,
+           exclude_kinds: list[str] | None = None) -> tuple[list[str], list]:
+    where: list[str] = []
+    params: list = []
     if since is not None:
         where.append("t >= ?")
         params.append(float(since))
@@ -322,10 +321,21 @@ def query(since: float | None = None, until: float | None = None,
         if kinds:
             where.append("kind IN (%s)" % ",".join("?" * len(kinds)))
             params += [str(k) for k in kinds]
+    if exclude_kinds:
+        where.append("kind NOT IN (%s)" % ",".join("?" * len(exclude_kinds)))
+        params += [str(k) for k in exclude_kinds]
     if level in LEVELS:
         allowed = LEVELS[LEVELS.index(level):]
         where.append("level IN (%s)" % ",".join("?" * len(allowed)))
         params += list(allowed)
+    return where, params
+
+
+def query(since: float | None = None, until: float | None = None,
+          kinds: list[str] | str | None = None, level: str | None = None,
+          limit: int = 500, ascending: bool = False, exclude_kinds: list[str] | None = None) -> list[dict]:
+    """Ereignisse, neueste zuerst (ascending=True: älteste zuerst). level = Mindeststufe (warn → warn + crit)."""
+    where, params = _where(since, until, kinds, level, exclude_kinds)
     try:
         limit = max(1, min(int(limit), 5000))
     except (TypeError, ValueError):
@@ -333,7 +343,7 @@ def query(since: float | None = None, until: float | None = None,
     sql = "SELECT id, t, kind, level, title, data, source FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY t DESC, id DESC LIMIT ?"
+    sql += " ORDER BY t ASC, id ASC LIMIT ?" if ascending else " ORDER BY t DESC, id DESC LIMIT ?"
     params.append(limit)
     try:
         _ensure()
@@ -349,6 +359,23 @@ def query(since: float | None = None, until: float | None = None,
         out.append({"id": ident, "t": t, "kind": kind, "level": lvl, "title": title,
                     "data": parsed, "source": source})
     return out
+
+
+def level_counts(since: float | None = None, until: float | None = None,
+                 kinds: list[str] | str | None = None, level: str | None = None,
+                 exclude_kinds: list[str] | None = None) -> dict[str, int]:
+    """Anzahl der passenden Ereignisse je Stufe über das ganze Zeitfenster (ohne Obergrenze)."""
+    where, params = _where(since, until, kinds, level, exclude_kinds)
+    sql = "SELECT level, COUNT(*) FROM events"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " GROUP BY level"
+    try:
+        _ensure()
+        rows = store.query(sql, params)
+    except Exception:
+        return {}
+    return {str(lvl): int(n) for lvl, n in rows if lvl in LEVELS}
 
 
 def after_id(last_id: int, limit: int = 200) -> list[dict]:

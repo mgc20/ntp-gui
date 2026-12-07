@@ -6,6 +6,12 @@ import { requestRate, recentRateInfo, rateWindowText } from "./overview.js";
 import { renderDetail, fmtOffset, offsetTone, fmtInterval, clientHref, STATE_TONE, STATE_SHORT, qualityBadge, fmtDrift } from "./clientdetail.js";
 import { renderPass } from "./clientpass.js";
 import { troubleshootCard } from "./troubleshoot.js";
+import { ownDevicesCard, storedServerIp } from "./owndevices.js";
+import { renderConfigurator } from "./clientconf.js";
+import { outputCheckCard } from "./outputcheck.js";
+
+// Unterseite des Konfigurators (1.16) – Client-Adressen sind IPs, das Wort kollidiert mit keiner.
+export const CONFIGURATOR_PATH = "einrichten";
 
 // Platzhalter, wenn die LAN-Adresse nicht bekannt ist – in den Beispielen gut sichtbar.
 export const IP_PLACEHOLDER = "<IP-des-Servers>";
@@ -43,6 +49,15 @@ export function serverAddress(status) {
   if (lan) return lan;
   // Ein Hostname im Browser ist besser als nichts – für DHCP-Snippets, nicht für DNS-Umschreibung.
   return usableAddress(host) ? host : null;
+}
+
+// Adresse dieser Instanz für Schnipsel, Pass und Konfigurator: die unter „Eigene Geräte“ gespeicherte
+// (ausdrücklich eingetragen, auch im Docker-Bridge-Betrieb oder bei Aufruf über einen Namen richtig), sonst die
+// aus Browser und Interfaces geschätzte. stored: true, wenn die gespeicherte gilt.
+export function instanceAddress(ctx) {
+  const stored = storedServerIp(ctx);
+  if (stored) return { address: stored, stored: true };
+  return { address: serverAddress(ctx.status), stored: false };
 }
 
 // Schnipsel für Geräte, die Option 42 ignorieren – auch im Willkommens-Assistenten (pages/setup.js).
@@ -574,8 +589,12 @@ async function saveName(ctx, edit, key, names) {
 
 export function render(ctx) {
   if (ctx.subpath && ctx.subpath.endsWith("/pass")) {
-    const known = serverAddress(ctx.status);
+    const known = instanceAddress(ctx).address;
     return renderPass(ctx, ctx.subpath.slice(0, -5), known && isIp(known) ? known : null);
+  }
+  if (ctx.subpath === CONFIGURATOR_PATH) {
+    const own = instanceAddress(ctx);
+    return renderConfigurator(ctx, own.address, { stored: own.stored });
   }
   if (ctx.subpath) return renderDetail(ctx, ctx.subpath);
   const { status, history } = ctx;
@@ -591,7 +610,8 @@ export function render(ctx) {
     ctx.uiState.nameFocus = null;
     ctx.afterRender(() => document.querySelector(`[data-focus-key="${CSS.escape(want)}"]`)?.focus({ preventScroll: true }));
   }
-  const knownIp = serverAddress(status);
+  const knownIp = instanceAddress(ctx).address;
+  const guessed = serverAddress(status);
   const ip = knownIp || IP_PLACEHOLDER;
   const mon = offsetData(ctx);
   const offsets = (mon && mon.clients) || {};
@@ -666,6 +686,9 @@ export function render(ctx) {
     sub: `Adresse dieses Servers: ${knownIp ? `**${knownIp}**` : "**unbekannt** – setze die IP des Hosts ein"}. Am bequemsten per DHCP Option 42 – dann übernehmen viele Geräte den Server automatisch. `
       + "Die FRITZ!Box verteilt Option 42 nicht frei – dort Geräte direkt einstellen oder einen anderen DHCP-Server (z. B. Pi-hole) nutzen. "
       + "Für Geräte mit fest eingebautem Server hilft **Zeitserver erzwingen** weiter unten." },
+    el("p", { class: "clientconf-open" },
+      el("a", { class: "button primary", href: `#/clients/${CONFIGURATOR_PATH}`, text: tr("pages.clientconf.open") }),
+      el("span", { class: "field-help", text: ` ${tr("pages.clientconf.open_note")}` })),
     el("div", { class: "snippets" },
       snippet("dnsmasq / Pi-hole", `dhcp-option=42,${ip}`),
       snippet("ISC dhcpd", `option ntp-servers ${ip};`),
@@ -692,6 +715,8 @@ export function render(ctx) {
       sub: rows.length ? null : "Noch keine Anfragen. Sobald die Adresse verteilt ist, erscheinen die Geräte hier." },
       rows.length ? table : null, clientmonNote(mon)),
     troubleshootCard(ctx, clientSnippets(ip)),
+    outputCheckCard(ctx, knownIp),
+    ...ownDevicesCard(ctx, guessed && isIp(guessed) ? guessed : null),
     overviewCard(ctx),
     groupsCard(ctx, names),
     card("Anfragen pro Minute", { help: "served_rate", actions: rangeButtons(ctx.range, ctx.setRange) }, chartHost),

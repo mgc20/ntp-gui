@@ -328,6 +328,54 @@ export const HELP_CLIENTS = {
       + "5 Meldungen pro Stunde (der Rest kommt zusammengefasst). Die Meldung steht für sich – es gibt kein "
       + "„behoben“.",
   },
+  // --- Eigene Geräte (1.16) ----------------------------------------------------
+  own_devices: {
+    title: "Eigene Geräte regelmäßig prüfen",
+    text: "Trag Geräte aus deinem Netz ein (höchstens 64) – ntp-gui prüft sie in festen Abständen mit dem, was die "
+      + "Geräte ohnehin können: **ohne Agent, ohne Software auf dem Gerät**. Standard **aus**: Erst mit dem Schalter "
+      + "„Regelmäßig prüfen“ und mindestens einem Gerät läuft die Prüfung; vorher geht kein einziges Paket hinaus. "
+      + "Ampel: **grün** in Ordnung, **gelb** Abweichung über der Toleranz, keine gültige Zeit oder „folgt nicht "
+      + "ntp-gui“, **rot** nicht erreichbar. Ereignisse (Art **Eigene Geräte**) kommen nach zwei Prüfungen in Folge, "
+      + "danach genau ein „behoben“. Dort, in Benachrichtigungen und in /metrics steht nur das Pseudonym "
+      + "(**d1 … d64**), nie Name oder Adresse. Die Ergebnisse dienen nur der Anzeige – chrony nutzt sie nie als "
+      + "Zeitquelle. Die Geräteliste steht nicht in der Sicherung. Anleitung: docs/integrationen/eigene-geraete.md.",
+  },
+  own_devices_kind: {
+    title: "Art des Geräts",
+    text: "**NTP-Server** (Router, NAS, zweiter Zeitserver): eine NTP-Abfrage wie „Aktiv nachmessen“, Zeitlimit "
+      + "2 s, höchstens alle **64 s**. Ergebnis: Abweichung zu ntp-gui, Stratum, Referenz-ID und Erreichbarkeit. "
+      + "**Linux mit chrony**: die lesenden Befehle `chronyc tracking` und `chronyc sources` an das Gerät, höchstens "
+      + "alle **5 min**. Dafür muss chronyd auf dem Gerät Abfragen von ntp-gui annehmen – das Snippet in der Kachel "
+      + "zeigt die zwei Zeilen (`bindcmdaddress`, `cmdallow`) für die chrony.conf und getrennt davon den Neustart als "
+      + "Shell-Befehl. `bindcmdaddress` **ersetzt** die IPv4-Bindung an 127.0.0.1 (je Adressfamilie eine Zeile): "
+      + "chronyc als root geht weiter über den Unix-Socket, ein lokales Monitoring über 127.0.0.1:323 muss danach "
+      + "::1 oder die LAN-Adresse fragen. Aus dem Netz beantwortet chronyd nur Abfragen, Änderungen gehen so nicht.",
+  },
+  own_devices_net: {
+    title: "Nur Geräte im eigenen Netz",
+    text: "Geprüft werden nur private Adressen und VPN-Adressen (z. B. 192.168.x.x, 10.x.x.x, fd00::/8, "
+      + "Tailscale). **Öffentliche Adressen, Link-local (169.254.x.x) und Metadaten-Dienste** lehnt ntp-gui ab; "
+      + "den Rechner selbst (Loopback) nur mit `OUTBOUND_TARGETS=loopback`. Ein Name wird bei jeder Prüfung "
+      + "aufgelöst und die Adresse **danach** geprüft – zeigt er nach draußen, geht nichts hinaus. chronyc bekommt "
+      + "immer die geprüfte IP, nie den Namen.",
+  },
+  own_devices_offset: {
+    title: "Abweichung eines eigenen Geräts",
+    text: "**NTP-Server**: Wie weit die Uhr des Geräts von ntp-gui abweicht (positiv: das Gerät geht vor), "
+      + "gemessen mit einer Abfrage – die Laufzeit im LAN steckt mit drin. **chrony**: der Wert, den chronyd auf dem "
+      + "Gerät selbst meldet (Abstand zur eigenen Quelle, `chronyc tracking`). Über der **Toleranz** (Standard "
+      + "10 ms, je Gerät einstellbar) wird die Kachel gelb, nach zwei Prüfungen in Folge kommt ein Ereignis. "
+      + "Verlauf: 24 Stunden oder 7 Tage, gespeichert in der lokalen Datenbank.",
+  },
+  own_devices_follow: {
+    title: "Folgt das Gerät ntp-gui?",
+    text: "ntp-gui vergleicht die **Referenz-ID** der NTP-Antwort (bzw. bei chrony die ausgewählte Quelle) mit den "
+      + "eigenen Adressen: den Netzwerkschnittstellen, der eingetragenen **Adresse dieser Instanz** und den "
+      + "IP-Adressen der eigenen Instanzen im Verbund. Zeigt sie woanders hin, steht „folgt nicht ntp-gui“ da – mit "
+      + "„Soll ntp-gui folgen“ auch als Ereignis. Im Docker-Bridge-Netz kennen die Schnittstellen die LAN-Adresse des "
+      + "Hosts nicht: Trag die **Adresse dieser Instanz** ein – ohne sie meldet ntp-gui nie „folgt nicht“, nur "
+      + "„folgt“, wenn eine eigene Schnittstelle passt. Die Referenz-ID als Adresse siehst nur du im Dashboard.",
+  },
   notify_lan_addresses: {
     title: "LAN-Adressen in Nachrichten",
     text: "Benachrichtigungen über ein Gerät nennen seinen **eigenen Namen** (Clients → Gerät → Name), ohne "
@@ -428,6 +476,33 @@ export const HELP_CLIENTS = {
       + "`network_mode: host`. Chronyd leert seine Zähler bei jedem Neustart; die eigene Messung "
       + "kennt Geräte länger.",
   },
+  // --- Ausgabe vom Gerät prüfen (1.16) -------------------------------------------
+  output_check: {
+    title: "Ausgabe vom Gerät prüfen",
+    text: "Ohne Software auf dem Gerät: Führe dort einen Befehl aus, den das System mitbringt, und füge die "
+      + "Ausgabe ein. Erkannt werden **Windows** `w32tm /query /status` (auch mit `/verbose`) und "
+      + "`w32tm /query /peers` – englisch und deutsch –, **systemd** `timedatectl timesync-status` und "
+      + "`timedatectl status`, **chrony** `chronyc -n tracking` und `chronyc -n sources` sowie **ntpd** `ntpq -pn`. "
+      + "ntp-gui vergleicht die Quelle des Geräts mit den Adressen dieser Instanz (Netzwerkschnittstellen, die "
+      + "unter „Eigene Geräte“ eingetragene Adresse), ihrem Rechnernamen, dem NTS-Namen, dem Namen in der "
+      + "Adresszeile des Browsers und deinen eigenen Instanzen im Verbund. Namen werden dabei **nicht** "
+      + "aufgelöst. Der Text wird nur geprüft – höchstens 32 KB, nicht gespeichert, nicht ausgeführt, nicht "
+      + "protokolliert und nicht weitergegeben. Zeitangaben aus w32tm haben keine Zeitzone; „letzte "
+      + "Synchronisierung vor … Tagen“ ist deshalb auf etwa einen halben Tag genau, mit `/verbose` exakt.",
+  },
+  output_check_verdict: {
+    title: "Befund zur Ausgabe",
+    text: "Genau ein Befund mit dem nächsten Schritt, zum Beispiel **folgt ntp-gui, Abweichung +0,3 ms**, "
+      + "**fragt time.windows.com statt ntp-gui**, **Quelle: Local CMOS Clock – Windows synchronisiert nicht**, "
+      + "**letzte Synchronisierung vor 9 Tagen** oder **NTP aus**. „timedatectl status“ zeigt nicht, welchen "
+      + "Server das Gerät fragt – dafür `timedatectl timesync-status` oder `chronyc -n sources` einfügen. "
+      + "Erkennt die Prüfung diese Instanz nicht, obwohl das Gerät sie fragt: Über die Adresse des "
+      + "Docker-Hosts trägst du diese Adresse unter „Eigene Geräte“ als Adresse dieser Instanz ein (nur "
+      + "IP-Adressen). Über einen weiteren Namen aus deinem DNS füge eine Ausgabe ein, die die Adresse zeigt "
+      + "(`w32tm /query /status` nennt die Quell-IP), oder öffne das Dashboard über diesen Namen. Eine "
+      + "eigene GPS-/PPS-Uhr erscheint als **eigene Referenzuhr, keine Netzquelle**. Passende Einstellungen "
+      + "erzeugt **Clients einrichten**.",
+  },
   enforce_verdict: {
     title: "Ergebnis der Prüfung",
     text: "**DNS-Umschreibung wirkt**: Der Name zeigt auf ntp-gui. **Antwortet wie dieser Server**: "
@@ -447,6 +522,65 @@ export const HELP_CLIENTS = {
       + "Quellen mit fester IP-Adresse fragen keinen Resolver – bei ihnen kann nur die NAT-Umleitung "
       + "eine Schleife bauen. Unabhängig von dieser Prüfung beobachtet ntp-gui seine Quellen laufend "
       + "und schreibt bei einer Schleife ein Ereignis „Zeitquelle“ (kritisch).",
+  },
+  // --- Client-Konfigurator (1.16) ---------------------------------------------
+  client_config: {
+    title: "Clients einrichten – Konfigurator",
+    text: "Baut fertige Einstellungen für Geräte, die ntp-gui als Zeitserver nutzen sollen: **chrony** "
+      + "(Drop-in unter /etc/chrony/sources.d, danach `chronyc reload sources`), **systemd-timesyncd** "
+      + "(/etc/systemd/timesyncd.conf.d/ntp-gui.conf), **Windows** (w32tm-Befehle, .reg-Datei, Pfad der "
+      + "Gruppenrichtlinie), **cloud-init** (ntp:-Block), **Ansible** (Task mit Handler) und **DHCP** "
+      + "(dnsmasq, ISC dhcpd, Kea; Option 42 und DHCPv6). Zu jedem Format gibt es eine **Prüfzeile** "
+      + "(z. B. `chronyc sources`, `timedatectl timesync-status`, `w32tm /query /status`). ntp-gui baut nur "
+      + "Text – es verbindet sich mit keinem Gerät, und auf den Geräten läuft keine zusätzliche Software. "
+      + "Befehle für Router und Switches gibt es bewusst nicht.",
+  },
+  client_config_servers: {
+    title: "Server",
+    text: "Welche Zeitserver das Gerät fragen soll: **diese Instanz** (ihre Adresse aus Sicht der Geräte – vorbelegt "
+      + "mit der unter „Eigene Geräte“ gespeicherten Adresse dieser Instanz, dauerhaft änderst du sie dort), "
+      + "weitere **eigene Instanzen aus dem Verbund** (System → Instanzen) und frei eingetragene Server. "
+      + "Erlaubt sind nur IPv4-/IPv6-Adressen und Hostnamen (Buchstaben, Ziffern, Bindestrich, Punkt), "
+      + "höchstens 8. Zeilenumbrüche, Anführungszeichen, Leerzeichen oder Zeichen wie `;` und `$` lehnt "
+      + "ntp-gui ab – so kann kein Eintrag eine zusätzliche Zeile in eine Datei, die Registry oder YAML "
+      + "schmuggeln. DHCP verteilt nur Adressen: Namen fehlen dort.",
+  },
+  client_config_shared: {
+    title: "Gemeinsame Adresse",
+    text: "Ein Name oder eine virtuelle IP, hinter der mehrere Instanzen stehen (z. B. ein DNS-Name mit "
+      + "mehreren A-Einträgen oder eine Adresse von keepalived). chrony fragt einen Namen als **pool** und "
+      + "nimmt dann mehrere Adressen dahinter; die übrigen Formate setzen sie an die erste Stelle.",
+  },
+  client_config_nts: {
+    title: "NTS im Konfigurator",
+    text: "Nur wählbar, wenn diese Instanz selbst NTS anbietet (System → Einstellungen → Quellen, Abschnitt NTS, mit Zertifikat). "
+      + "Dann bekommen die chrony-Zeilen (auch in cloud-init und Ansible) die Option `nts`. NTS prüft das "
+      + "Zertifikat gegen den Namen – trag deshalb den Namen aus dem Zertifikat ein, nicht die IP. Ist das "
+      + "Zertifikat selbst signiert, braucht der Client es per `ntstrustedcerts`. Windows und "
+      + "systemd-timesyncd können kein NTS; ihre Ausgaben bleiben ohne.",
+  },
+  client_config_poll: {
+    title: "Poll-Intervall",
+    text: "Wie oft das Gerät fragt, als Zweierpotenz: 6 heißt alle 64 s, 10 alle 1024 s (gut 17 min). "
+      + "**Standard des Geräts** lässt die Einstellung weg – chrony regelt dann selbst zwischen 64 s und "
+      + "17 min. Im LAN sind kürzere Abstände unbedenklich; für hunderte Geräte lieber den Standard. "
+      + "chrony: minpoll/maxpoll, timesyncd: PollIntervalMinSec/MaxSec, Windows: SpecialPollInterval.",
+  },
+  client_config_fallback: {
+    title: "Notfall-Quelle",
+    text: "Ein Server, der nur gilt, wenn keine Instanz erreichbar ist – z. B. pool.ntp.org. chrony: die "
+      + "eigenen Server bekommen `prefer`; Windows: Flag 0x2 (nur als Ausweich). timesyncd kennt keinen "
+      + "Vorrang: Die Notfall-Quelle steht als letzter Eintrag in NTP=, timesyncd wechselt zu ihr, wenn die "
+      + "Server davor nicht antworten (FallbackNTP= griffe neben NTP= nie). "
+      + "cloud-init und DHCP kennen keinen Vorrang – dort fehlt sie absichtlich.",
+  },
+  client_config_seen: {
+    title: "Hat es geklappt?",
+    text: "ntp-gui erkennt ein eingerichtetes Gerät **passiv**: Es taucht in der Client-Liste auf, sobald "
+      + "es diesen Server fragt oder die passive Messung es sieht. Dafür sendet ntp-gui nichts. Unter „Neu "
+      + "seit dem Öffnen“ stehen Adressen, die erst nach dem Öffnen der Seite zum ersten Mal fragen – wer die "
+      + "Seite verlässt und wieder öffnet, beginnt von vorn. Hinter NAT oder einem Proxy erscheint "
+      + "dessen Adresse statt der des Geräts.",
   },
   enforce_selftest: {
     title: "Selbsttest auf einem Gerät",
@@ -472,7 +606,10 @@ export const HELP_GROUP_CLIENTS = {
     "client_rules", "client_rule_silent", "client_rule_offset", "client_rule_mute", "client_rule_expect",
     "client_group", "clients_groups", "clients_group_by", "clients_group_stats", "clients_group_suggest",
     "client_nts", "client_pass", "client_pass_share", "client_pass_values", "clients_new_device", "notify_lan_addresses",
-    "troubleshoot", "troubleshoot_verdict",
+    "own_devices", "own_devices_kind", "own_devices_net", "own_devices_offset", "own_devices_follow",
+    "troubleshoot", "troubleshoot_verdict", "output_check", "output_check_verdict",
+    "client_config", "client_config_servers", "client_config_shared", "client_config_nts", "client_config_poll",
+    "client_config_fallback", "client_config_seen",
     "enforce", "enforce_dns", "enforce_nat", "enforce_hairpin", "enforce_nts", "enforce_not_ntp",
     "enforce_hostnames", "enforce_check", "enforce_verdict", "enforce_upstream", "enforce_selftest",
   ],

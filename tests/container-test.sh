@@ -100,6 +100,12 @@ else ok "Öffentlich: kein Inselbetrieb"; fi
 contains "Öffentlich: Hinweis im Log" "$LOGS" "antwortet auch öffentlichen Adressen"
 check "Schaltsekunden-Liste im Image" 0 "$(docker exec "${PREFIX}-a" sh -c 'grep -q "^[0-9]" /usr/share/zoneinfo/leap-seconds.list; echo $?')"
 check "chronyd akzeptiert die Konfiguration" 0 "$(docker exec "${PREFIX}-a" sh -c 'chronyd -p -f /etc/chrony/chrony.conf >/dev/null 2>&1; echo $?')"
+# 1.16: Ausgabe des Client-Konfigurators (chrony-Drop-in, mit pool, prefer, NTS, ntsport) nimmt chronyd an.
+check "chronyd akzeptiert die Ausgabe des Client-Konfigurators" 0 "$(docker exec "${PREFIX}-a" sh -c 'python3 -c "
+import sys; sys.path.insert(0, \"/app\"); import clientconf
+p = clientconf.parse_params({\"servers\": \"192.168.1.10,zeit2.heim.lan,fd00::10\", \"shared\": \"zeit.heim.lan\",
+    \"fallback\": \"pool.ntp.org\", \"poll\": \"6\", \"nts\": \"1\"}, True)
+print(clientconf.chrony_conf(p, 1123, 4461)[\"blocks\"][0][\"code\"])" > /tmp/clientconf.conf && chronyd -p -f /tmp/clientconf.conf >/dev/null 2>&1; echo $?; rm -f /tmp/clientconf.conf')"
 CHK=$(docker exec "${PREFIX}-a" python3 -c '
 import sys; sys.path.insert(0, "/app"); import confgen
 good = open("/etc/chrony/chrony.conf").read()
@@ -485,6 +491,41 @@ if [[ "$SUM_KEY" == ntpg_* && "$CSV_KEY" == ntpg_* ]]; then ok "Schlüssel summa
 check "summary-Schlüssel: Kurzzustand erlaubt"  200 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/v1/summary")"
 check "summary-Schlüssel: /api/report abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/report")"
 check "summary-Schlüssel: CSV-Export abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/history?format=csv")"
+# 1.16: Prüf-Endpunkt fürs Monitoring – Recht „check“ darf nur GET /api/v1/check, „summary“ diesen nicht.
+CHK_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"Monitoring","scope":"check"}' "$B/api/apikeys" | token_of)
+if [[ "$CHK_KEY" == ntpg_* ]]; then ok "Schlüssel check angelegt"; else bad "Schlüssel check nicht angelegt"; fi
+check "check-Schlüssel: Prüf-Endpunkt erlaubt"     200 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/check")"
+check "check-Schlüssel: /api/v1/summary abgewiesen" 403 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/summary")"
+check "check-Schlüssel: /api/v1/status abgewiesen"  403 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/status")"
+check "check-Schlüssel: /metrics abgewiesen"        403 "$(http -H "Authorization: Bearer $CHK_KEY" "$B/metrics")"
+check "summary-Schlüssel: Prüf-Endpunkt abgewiesen" 403 "$(http -H "Authorization: Bearer $SUM_KEY" "$B/api/v1/check")"
+check "Prüf-Endpunkt ohne Schlüssel: 401"          401 "$(http "$B/api/v1/check")"
+CHK_LINE=$(curl -s --max-time 15 -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/check")
+if grep -qE '^(OK|WARNING|CRITICAL|UNKNOWN) – [^|]+ \| offset=' <<<"$CHK_LINE"; then ok "Prüf-Endpunkt: Zeile im Nagios-Stil"; else bad "Prüf-Endpunkt: unerwartete Zeile »$CHK_LINE«"; fi
+CHK_JSON=$(curl -s --max-time 15 -H "Authorization: Bearer $CHK_KEY" "$B/api/v1/check?format=json" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(d['status'] in (0, 1, 2, 3) and d['label'] in ('OK', 'WARNING', 'CRITICAL', 'UNKNOWN') and 'title' not in d)" 2>/dev/null)
+check "Prüf-Endpunkt: JSON mit status 0–3" True "$CHK_JSON"
+# 1.16: Sicherung abholen lassen – Recht „backup“ darf nur Download und Liste, je Schlüssel eine Abholung je Minute.
+BAK_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"NAS","scope":"backup"}' "$B/api/apikeys" | token_of)
+if [[ "$BAK_KEY" == ntpg_* ]]; then ok "Schlüssel backup angelegt"; else bad "Schlüssel backup nicht angelegt"; fi
+( umask 077; printf 'Authorization: Bearer %s\n' "$BAK_KEY" > "$DIAG_DIR/backup.header" )
+check "backup-Schlüssel: Liste erlaubt"          200 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/backup/list")"
+check "backup-Schlüssel: Download erlaubt"       200 "$(curl -s --max-time 60 -o "$DIAG_DIR/abgeholt.tar.gz" -w '%{http_code}' -H @"$DIAG_DIR/backup.header" "$B/api/v1/backup")"
+check "backup-Schlüssel: zweite Abholung 429"    429 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/backup")"
+check "backup-Schlüssel: Zurückspielen 403"      403 "$(http -X POST -H @"$DIAG_DIR/backup.header" -H 'Content-Type: application/gzip' --data-binary @"$DIAG_DIR/abgeholt.tar.gz" "$B/api/v1/restore/preview")"
+check "backup-Schlüssel: Einstellungen 403"      403 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/settings")"
+check "backup-Schlüssel: Status 403"             403 "$(http -H @"$DIAG_DIR/backup.header" "$B/api/v1/status")"
+check "backup-Schlüssel: Einstellungen ändern 403" 403 "$(http -X POST -H @"$DIAG_DIR/backup.header" "${JSON[@]}" -d '{"values":{}}' "$B/api/v1/settings")"
+check "read-Schlüssel: Sicherung weiter 403"     403 "$(http -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/backup/list")"
+awk '/^```python$/{f=1;next} /^```$/{if(f)exit} f' "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docs/integrationen/sicherung-abholen.md" > "$DIAG_DIR/pruefen.py"
+check "abgeholte Sicherung besteht die Prüfung" ok "$(python3 -I "$DIAG_DIR/pruefen.py" "$DIAG_DIR/abgeholt.tar.gz" 2>&1)"
+contains "abgeholte Sicherung ohne den Schlüssel" "$(if tar -xzOf "$DIAG_DIR/abgeholt.tar.gz" 2>/dev/null | grep -aqF "$BAK_KEY"; then echo enthalten; else echo frei; fi)" "frei"
+BAK_EVENTS=$(curl -s --max-time 10 "${LOGIN[@]}" "$B/api/v1/events?kinds=backup" | python3 -c "
+import json, sys
+print(sum(1 for e in json.load(sys.stdin)['events'] if (e.get('data') or {}).get('subject') == 'pickup' and e['level'] == 'info'))" 2>/dev/null)
+check "Ereignis je Abholung (genau eins)" 1 "$BAK_EVENTS"
 CSV_HEAD=$(curl -s --max-time 15 -D - -o "$DIAG_DIR/verlauf.csv" -H "Authorization: Bearer $CSV_KEY" "$B/api/v1/history?format=csv")
 contains "CSV-Export: Status 200"            "$CSV_HEAD" " 200"
 contains "CSV-Export: text/csv"              "$(grep -i '^content-type:' <<<"$CSV_HEAD")" "text/csv"

@@ -69,8 +69,10 @@ from typing import Any
 # Kurzzustands (MQTT_STATE_FIELDS = summary.FIELDS), Ereignisse nur Art, Stufe, gefilterter Text und Zeit
 # (MQTT_EVENT_FIELDS), Home-Assistant-Discovery nur feste Schlüssel ohne Adressen (MQTT_DISCOVERY_KEYS). Jede
 # Nachricht läuft durch check_no_leaks und backstop (mqtt_payload).
+# "devices" (Eigene Geräte prüfen, 1.16): Abfragen an selbst eingetragene Geräte im eigenen Netz – ein NTP-Paket
+# ohne Nutzdaten bzw. die lesenden chronyc-Befehle „tracking“ und „sources“ (device_check_target).
 PURPOSES = ("diagnostics", "recording", "community", "notify", "update_check", "heartbeat", "federation", "report",
-            "mqtt")
+            "mqtt", "devices")
 
 PUBLIC_IP = "<öffentliche-IP>"
 REMOVED = "<entfernt>"
@@ -2884,6 +2886,40 @@ def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str
     if netguard.blocked_always(netguard.unwrap(ip)) or not netguard.local_address(ip):
         raise FederationRejected("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich oder gesperrt")
     return str(ip), port
+
+
+class DeviceRejected(ValueError):
+    """Eigene Geräte: die Abfrage entspricht nicht der festen Form."""
+
+
+DEVICE_CHECK_PORTS = {"ntp": 123, "chronyc": 323}
+DEVICE_CHRONYC_COMMANDS = ("tracking", "sources")
+
+
+def device_check_target(ip: Any, kind: str, port: int | None = None, command: str | None = None) -> tuple[str, int]:
+    """Prüfung eines eigenen Geräts (Zweck "devices", 1.16): (Adresse, Port) für genau EINE Abfrage.
+
+    kind "ntp": ein NTP-Paket im Client-Modus ohne Nutzdaten (clientinfo.ntp_query, Sendezeit zufällig).
+    kind "chronyc": nur die lesenden Befehle „tracking“ und „sources“ (DEVICE_CHRONYC_COMMANDS) – nichts, was
+    am Gerät etwas ändert. Ziel nur eine IP-Adresse (keine Namen: die Prüfung nach der Namensauflösung macht
+    owndevices), nur im eigenen Netz (privat, VPN, Loopback nur mit OUTBOUND_TARGETS=loopback), nie öffentlich,
+    nie link-local/Metadaten, keine 6to4-/NAT64-Hülle. Ein anderer Port nur für Tests."""
+    import netguard  # erst hier: egress selbst braucht netguard sonst nicht
+    if kind not in DEVICE_CHECK_PORTS:
+        raise DeviceRejected("Eigene Geräte: unbekannte Art der Abfrage")
+    if kind == "chronyc" and command not in DEVICE_CHRONYC_COMMANDS:
+        raise DeviceRejected("Eigene Geräte: nur die lesenden Befehle tracking und sources")
+    if not isinstance(ip, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
+        raise DeviceRejected("Eigene Geräte: Abfrage nur an eine IP-Adresse")
+    port = DEVICE_CHECK_PORTS[kind] if port is None else port
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise DeviceRejected("Eigene Geräte: Port ungültig")
+    if ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip:
+        raise DeviceRejected("Eigene Geräte: nicht über 6to4-/NAT64-Adressen")
+    if netguard.reason(ip, "notify") is not None or not netguard.local_address(ip):
+        raise DeviceRejected("Eigene Geräte: nur Adressen im eigenen Netz – diese ist öffentlich oder gesperrt")
+    plain = ip.ipv4_mapped if ip.version == 6 and ip.ipv4_mapped is not None else ip
+    return str(plain), port
 
 
 # --- MQTT an den eigenen Broker (Zweck "mqtt", 1.15) --------------------------------------------------------------
