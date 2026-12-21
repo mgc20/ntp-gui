@@ -1847,11 +1847,11 @@ Wiederherstellen neu ein; die Vorschau nennt es.
 > den Einstellungen. **Nicht teilen**, auch nicht in einem Issue oder Forum. Für Fehlerberichte gibt es
 > das gefilterte [Diagnosepaket](#diagnose--fehlersuche). ntp-gui lädt die Sicherung nirgendwohin hoch.
 >
-> Der Verlauf in der Sicherung enthält außerdem je Messpunkt die Zahl der genutzten und empfangenen
-> Satelliten und den HDOP-Wert – ungekürzt, damit die Diagramme nach dem Wiederherstellen vollständig
-> sind. Diese Werte ändern sich mit dem Stand der Satelliten über dem Empfänger; die Sicherung enthält
-> zwar keine Position, ist aber auch deshalb nichts zum Weitergeben. Im Diagnosepaket fehlen die
-> Satellitenzahlen im Verlauf, und HDOP steht dort nur als grobe Stufe.
+> Vom GPS enthält der Verlauf in der Sicherung nur den Fix und die Signalstärke der vier stärksten Satelliten
+> (ab 1.16.1). Satellitenzahlen, HDOP und mittlere Signalstärke fehlen: Sie springen mit jedem Auf- und
+> Untergang, und über Tage grenzt das die Region ein. Nach dem Wiederherstellen haben diese Diagramme für die
+> Zeit davor deshalb eine Lücke. **Sicherungen aus älteren Versionen enthalten diese Werte noch** – lösche sie
+> oder bewahre sie so auf, dass nur du herankommst.
 
 **Nächtliche Sicherung** (Schalter im selben Reiter, Standard aus): gegen 3 Uhr Ortszeit des Servers
 landet eine Sicherung im Datenverzeichnis unter `/var/lib/chrony/ntp-gui/sicherungen/`, die letzten

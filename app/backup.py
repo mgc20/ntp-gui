@@ -211,7 +211,12 @@ class BackupError(RuntimeError):
 # und „z“ (Zähler je Zustand in samples_5m, Schlüssel wie timeline.CODES).
 _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "root_dispersion", "stratum",
                          "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z", "r"})
-_SAMPLE_GPS = frozenset({"used", "seen", "hdop", "snr", "mode", "cn4"})
+# GPS: nur Fix und C/N0 der vier stärksten Satelliten. Zahl der Satelliten, HDOP und mittlere Signalstärke springen
+# mit jedem Auf- und Untergang – über Tage grenzt diese Spur die Region ein (wie in egress._satellite_summary).
+_SAMPLE_GPS = frozenset({"mode", "cn4"})
+# Genau die Form, die der Verlauf schreibt: ohne den langsamen Weg über json.loads kürzen (260 000 Punkte).
+_GPS_FULL_RE = re.compile(r'"gps":\{"used":[^,{}"]*,"seen":[^,{}"]*,"hdop":[^,{}"]*,"snr":[^,{}"]*,'
+                          r'("mode":[^,{}"]*,"cn4":[^,{}"]*)\}')
 _SAMPLE_PTP = frozenset({"offset_ns", "delay_ns", "freq_ppb", "rms_ns"})
 # 1.13: „n“ = ohne Messung. 1.14: Zähler je Quelle in samples_5m für das Quellen-Zeugnis (history.SOURCE_COUNTS).
 _SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n", "c", "m", "a", "p", "f", "u"})
@@ -413,6 +418,7 @@ def sample_fast(text: Any) -> str | None:
     """Wie sample_json(); erwartet gültiges JSON (SQL prüft vorher json_valid)."""
     if not isinstance(text, str) or "\\" in text:
         return sample_json(text)
+    text = _GPS_FULL_RE.sub(r'"gps":{\1}', text)
     shape = _VALUE_RE.sub(r"\1", text)
     verdict = _SHAPES.get(shape)
     if verdict is None:

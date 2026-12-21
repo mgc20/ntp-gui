@@ -101,8 +101,11 @@ class PositionTest(unittest.TestCase):
         for key in ("lat", "lon", "alt", "altHAE", "altMSL", "speed", "track", "climb", "eph", "epv"):
             self.assertNotIn(key, clean)
         for key in ("mode", "has_fix", "satellites_used",
-                    "satellites_seen", "snr_avg", "time", "leapseconds", "systems", "pps"):
+                    "snr_avg", "time", "leapseconds", "pps"):
             self.assertEqual(clean[key], GPS_STATUS[key], key)
+        # Zahl der Satelliten samt denen ohne Signal (Almanach) folgt der Geometrie – sie fehlt überall.
+        self.assertNotIn("satellites_seen", clean)
+        self.assertEqual(clean["systems"], {"GPS": {"used": 6}, "GLONASS": {"used": 3}})
         # HDOP bleibt (auf eine Stelle), richtungsabhängige gehen; seit 1.6.3 auch PDOP/GDOP
         # (aus ihnen wären VDOP/TDOP rückrechenbar).
         self.assertEqual(clean["hdop"], round(GPS_STATUS["hdop"], 1))
@@ -117,6 +120,17 @@ class PositionTest(unittest.TestCase):
         self.assertEqual(report["removed"]["bewegung"], 3)
         self.assertEqual(egress.check_no_leaks(clean), [])
         self.assertTrue(egress.check_no_leaks(GPS_STATUS))
+
+    def test_hint_text_without_satellites_in_view(self):
+        clean, report = egress.sanitize({"text": "17 Satelliten in Sicht, 4 genutzt. Drinnen kommt der Fix."},
+                                        "diagnostics")
+        self.assertEqual(clean["text"], "4 genutzt. Drinnen kommt der Fix.")
+        self.assertEqual(report["removed"]["satellitenliste"], 1)
+
+    def test_heartbeat_subject_is_no_certificate(self):
+        clean, report = egress.sanitize({"subject": "heartbeat", "resolves": True}, "diagnostics")
+        self.assertEqual(clean["subject"], "heartbeat")
+        self.assertNotIn("zertifikat", report["removed"])
 
     def test_gpsd_tpv_allowlist(self):
         clean, _ = egress.sanitize(TPV, "recording")

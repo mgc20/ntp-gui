@@ -299,8 +299,14 @@ class RoundTripTest(BackupTestBase):
                 self.assertTrue(after[table][-1][3].startswith("Wiederhergestellt aus Sicherung vom "))
                 continue
             self.assertEqual(after[table], expected, table)
-        # Nur die Messpunkte mit Position wurden verändert – sonst alles bitgenau gleich.
-        changed = [a for a, b in zip(self.before["samples"], after["samples"]) if a != b]
+        # Außer der Spur der Satelliten (used, seen, hdop, snr) ändert sich nur der Messpunkt mit Position.
+        def without_trace(text: str) -> dict:
+            sample = json.loads(text)
+            sample["gps"] = {k: v for k, v in sample["gps"].items() if k not in ("used", "seen", "hdop", "snr")}
+            return sample
+        self.assertFalse(any(set(json.loads(row[1])["gps"]) - {"mode", "cn4"} for row in after["samples"]))
+        changed = [a for a, b in zip(self.before["samples"], after["samples"])
+                   if without_trace(a[1]) != json.loads(b[1])]
         self.assertEqual(len(changed), 1)
         self.assertNotIn("lat", after["samples"][5][1])
         expected_settings = {k: v for k, v in before_settings.items() if k != "dns_doh"}
@@ -661,9 +667,15 @@ class HistoryFieldsTest(BackupTestBase):
         self.assertIn("z", json.loads(rows[-1][0]))
         for (text,) in rows:
             with self.subTest(text=text):
-                self.assertTrue(backup._sample_ok(json.loads(text)), text)
-                self.assertEqual(backup.sample_json(text), text)
-                self.assertEqual(backup.sample_fast(text), text)
+                # Alles bleibt – bis auf die Spur der Satelliten (Zahl, HDOP, mittlere Signalstärke).
+                expected = json.loads(text)
+                for key in ("used", "seen", "hdop", "snr"):
+                    self.assertIn(key, expected["gps"])
+                    del expected["gps"][key]
+                self.assertEqual(set(expected["gps"]), {"mode", "cn4"})
+                self.assertTrue(backup._sample_ok(expected), text)
+                self.assertEqual(json.loads(backup.sample_json(text)), expected)
+                self.assertEqual(json.loads(backup.sample_fast(text)), expected)
         # Die Position aus dem GPS-Status kommt gar nicht erst in den Verlauf (und damit nie in die Sicherung).
         self.assertNotIn("48.137", json.dumps(rows))
 
@@ -677,12 +689,26 @@ class HistoryFieldsTest(BackupTestBase):
         data = self.make_backup()
         self.use_dir(os.path.join(self.tmp, "neu"))
         backup.apply(backup.stage_upload(io.BytesIO(data), len(data))["token"])
-        self.assertEqual(store.query("SELECT b, t, json FROM samples_5m WHERE b = ?", (base // 300,)), before_5m)
+        after = store.query("SELECT b, t, json FROM samples_5m WHERE b = ?", (base // 300,))
+        self.assertEqual([row[:2] for row in after], [row[:2] for row in before_5m])
+        expected = json.loads(before_5m[0][2])
+        expected["gps"] = {k: v for k, v in expected["gps"].items() if k in ("mode", "cn4")}
+        self.assertEqual(json.loads(after[0][2]), expected)
         restored = history.History(None, path=os.path.join(self.data_dir, "history.json.gz"))
         self.assertEqual(restored.band_counts(base, base + 299), before_band)
         pi = [json.loads(text).get("pi_state") for (text,) in
               store.query("SELECT json FROM samples WHERE t >= ? ORDER BY t", (base,))]
         self.assertEqual(pi, [1] * 10)
+
+    def test_no_satellite_trace_in_backup(self):
+        text = ('{"t":1,"gps":{"used":8,"seen":12,"hdop":0.9,"snr":33.5,"mode":3,"cn4":41.0},'
+                '"sources":{"gps":{"o":1e-05,"s":"+"}}}')
+        want = {"t": 1, "gps": {"mode": 3, "cn4": 41.0}, "sources": {"gps": {"o": 1e-05, "s": "+"}}}
+        nulls = text.replace("0.9", "null").replace("33.5", "null")
+        reordered = '{"t":1,"gps":{"cn4":41.0,"hdop":0.9,"mode":3,"seen":12,"snr":33.5,"used":8}}'
+        self.assertEqual(json.loads(backup.sample_fast(text)), want)
+        self.assertEqual(json.loads(backup.sample_fast(nulls)), want)
+        self.assertEqual(json.loads(backup.sample_fast(reordered)), {"t": 1, "gps": {"cn4": 41.0, "mode": 3}})
 
     def test_forged_state_counts_are_filtered(self):
         good = '{"t":1,"offset":1e-5,"z":{"g":20,"c":10},"pi_state":1}'
@@ -1186,7 +1212,7 @@ class RestoreSafetyTest(BackupTestBase):
 
     # --- Filter für die großen Tabellen --------------------------------------------------------------
     def test_forged_rows_in_large_tables_are_filtered(self):
-        sample = json.dumps({"t": 1, "gps": {"lat": 48.1, "lon": 11.5, "used": 3}, "lat": 48.1,
+        sample = json.dumps({"t": 1, "gps": {"lat": 48.1, "lon": 11.5, "mode": 3}, "lat": 48.1,
                              "sky": [{"az": 1, "el": 2}]})
         parts = edit_dump(
             self.tmp, self.good_parts(),
@@ -1210,7 +1236,7 @@ class RestoreSafetyTest(BackupTestBase):
         backup.apply(self.staged(self.rebuild(parts))["token"])
         for table in ("samples", "samples_5m"):
             stored = store.query(f"SELECT json FROM {table} WHERE t = 1000")[0][0]
-            self.assertEqual(json.loads(stored), {"t": 1, "gps": {"used": 3}})
+            self.assertEqual(json.loads(stored), {"t": 1, "gps": {"mode": 3}})
         kinds = {r[0] for r in store.query("SELECT kind FROM events")}
         self.assertNotIn("<img src=x>", kinds)
         self.assertEqual(store.query("SELECT count(*) FROM events WHERE source = '<b>'"), [(0,)])
@@ -1517,7 +1543,7 @@ class RestoreSafetyTest(BackupTestBase):
         forged = {"t": now - 5, "temp": f"{LAT}, {LON}", "offset": 1e-5,
                   "sources": {f"{LAT},{LON}": {"o": 1}, "N48 08.229 E011 34.567": {"o": 2, "s": f"{LAT} {LON}"},
                               "ptbtime1.ptb.de": {"o": 3, "s": "*"}},
-                  "gps": {"used": 4, "mode": f"{LAT};{LON}"}}
+                  "gps": {"cn4": 4, "mode": f"{LAT};{LON}"}}
         parts = edit_dump(
             self.tmp, self.good_parts(),
             ("INSERT INTO samples(t, json) VALUES(?, ?)", (now - 5, json.dumps(forged))),
@@ -1536,7 +1562,7 @@ class RestoreSafetyTest(BackupTestBase):
         sample = json.loads(store.query("SELECT json FROM samples WHERE t = ?", (now - 5,))[0][0])
         self.assertEqual(sample["offset"], 1e-5)
         self.assertEqual(sample["sources"]["ptbtime1.ptb.de"], {"o": 3, "s": "*"})
-        self.assertEqual(sample["gps"]["used"], 4)
+        self.assertEqual(sample["gps"]["cn4"], 4)
         data = json.loads(store.query("SELECT data FROM events WHERE kind = 'gps' AND title = 'Ort'")[0][0])
         self.assertEqual(data, {"q": {"r": []}, "ok": [1, 2], "ms": [0.25, 3.5]})
         client = json.loads(store.query("SELECT data FROM clientmon_clients WHERE ip = '10.0.0.7'")[0][0])

@@ -563,7 +563,14 @@ def summarize_history(samples: list[dict], since: float | None = None) -> dict:
         rows = [s.get(group) for s in samples if isinstance(s.get(group), dict)]
         if rows:
             keys = sorted({k for row in rows for k in row})
+            if group == "gps":
+                # „seen“ zählt auch Satelliten ohne Signal (Almanach) und folgt damit der Geometrie über dem
+                # Empfänger; HDOP nur auf eine Stelle – wie im Schnappschuss (egress.ROUNDED_DOP_KEYS).
+                keys = [k for k in keys if k != "seen"]
             out[group] = {k: _stats([row.get(k) for row in rows]) for k in keys}
+            if group == "gps" and out[group].get("hdop"):
+                out[group]["hdop"] = {k: round(v, 1) if isinstance(v, float) else v
+                                      for k, v in out[group]["hdop"].items()}
     return out
 
 

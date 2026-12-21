@@ -302,6 +302,17 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(diagnostics.summarize_history([]), {"samples": 0})
 
 
+class HistoryGpsSummaryTest(unittest.TestCase):
+    def test_no_satellites_in_view_and_hdop_rounded(self):
+        rows = [{"t": i, "gps": {"used": 4, "seen": 11 + i, "hdop": 1.02 + i / 100, "snr": 20.0, "mode": 3,
+                                 "cn4": 24.0}} for i in range(5)]
+        gps = diagnostics.summarize_history(rows)["gps"]
+        self.assertEqual(set(gps), {"used", "hdop", "snr", "mode", "cn4"})
+        self.assertEqual(gps["hdop"]["n"], 5)
+        for key in ("min", "max", "mean", "p95_abs", "last"):
+            self.assertEqual(gps["hdop"][key], round(gps["hdop"][key], 1))
+
+
 class LogsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

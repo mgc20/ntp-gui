@@ -225,7 +225,7 @@ class StructAttackTest(unittest.TestCase):
 
     def test_harmless_structures_stay(self):
         for raw in ({"frequency_ppm": -12.345, "skew_ppm": 0.012, "offset": 0.000123},
-                    {"load": [0.52, 0.48, 0.45]}, {"satellites_used": 9, "satellites_seen": 14},
+                    {"load": [0.52, 0.48, 0.45]}, {"satellites_used": 9},
                     {"mode": "#", "state": "*", "name": "GPS"}, {"ref_id": "47505300", "ref_name": "GPS"},
                     {"cert_exists": True, "cert": "/etc/ntp-gui/nts.crt"}):
             with self.subTest(raw=raw):

@@ -6,6 +6,14 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- **Datenschutzfilter:** Die Zahl der Satelliten in Sicht zählte auch Satelliten ohne Signal. Sie fehlt jetzt in
+  allen Exporten, ebenso im Text des GPS-Hinweises. HDOP steht im Verlauf nur noch auf eine Stelle genau.
+- **Sicherung ohne Satellitenspur:** Vom GPS enthält der Verlauf nur noch Fix und Signalstärke der vier stärksten
+  Satelliten. Ältere Sicherungen enthalten die übrigen Werte noch.
+- **Zeitwächter-Ereignisse** zählten im Filter als Zertifikatsname.
+
 ## [1.16.0] – 2026-12-06
 
 Schwerpunkt: Im eigenen Netz. ntp-gui prüft auf Wunsch deine eigenen Geräte, erzeugt fertige Einstellungen für

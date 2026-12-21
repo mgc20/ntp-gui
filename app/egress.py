@@ -428,6 +428,8 @@ _DN_KEYS = r"CN|C|ST|L|O|OU|street|postalCode|emailAddress|serialNumber|DC|UID|g
 _DN_PART_RE = re.compile(r"(?<![\w])(" + _DN_KEYS + r")(\s*=\s*)((?:(?!\s*[,/+;]\s*(?:" + _DN_KEYS
                          + r")\s*=)[^\n,/;])+)")
 _DN_CONTEXT_RE = re.compile(r"(?i)\b(subject|issuer|aussteller|inhaber)\b")
+# Hinweis „17 Satelliten in Sicht, 4 genutzt.“ (insights): die Zahl in Sicht zählt auch Satelliten ohne Signal.
+_SATS_IN_VIEW_RE = re.compile(r"\b\d{1,3} Satelliten in Sicht,\s*")
 # Satellitentabellen von cgps/gpsmon ("  5  288  62  45  Y") und Winkelpaare ("288° 62°")
 _SAT_ROW_RE = re.compile(r"^(\s*\d{1,3}\s+)(\d{1,3})(\s+)(-?\d{1,2})(\s+\d{1,2}(?:\.\d)?\s+[YN]\s*)$")
 _SAT_DEG_RE = re.compile(r"(?<![\w.])(\d{1,3})(\s*°\s+)(-?\d{1,2})(\s*°)(?!\s*\d)")
@@ -1013,6 +1015,7 @@ class Sanitizer:
         s = self._dn(s)
         s = self._sub(_POSIX_TZ_RE, "zeitzone", "<zeitzone>", s)
         s = self._sub(_ZONE_WORDS_RE, "zeitzone", "<zeitzone>", s)
+        s = self._sub(_SATS_IN_VIEW_RE, "satellitenliste", "", s)
         s = self._sub(_COORD_NMEA_RE, "position", "<koordinaten>", s)
         s = self._sub(_COORD_HEMI_RE, "position", "<koordinaten>", s)
         s = self._sub(_COORD_DMS_RE, "position", "<koordinaten>", s)
@@ -1459,6 +1462,12 @@ class Sanitizer:
             if raw_key in name_keys and isinstance(value, str):
                 out[raw_key] = self.host_value(value)
                 continue
+            if gps_like and nk == "satellitesseen":   # Zahl samt Satelliten ohne Signal – folgt der Geometrie
+                self.count("satellitenliste")
+                continue
+            if gps_like and raw_key == "systems" and isinstance(value, dict):
+                out[raw_key] = self._systems_without_seen(value)
+                continue
             result = self._value(raw_key, nk, value, gps_like, has_host, refclock)
             if result is _DROP:
                 continue
@@ -1470,6 +1479,17 @@ class Sanitizer:
                 n += 1
             out[new_key] = result
         return self._scrub_pairs(out)
+
+    def _systems_without_seen(self, systems: dict) -> dict:
+        """{"GPS": {"seen": 11, "used": 4}} → ohne „seen“: Es zählt auch Satelliten ohne Signal (Almanach).
+        Wie viele ein Signal haben, steht je System in satellites.je_system („empfangen“)."""
+        out = {}
+        for name, entry in systems.items():
+            if isinstance(entry, dict) and "seen" in entry:
+                self.count("satellitenliste")
+                entry = {k: v for k, v in entry.items() if k != "seen"}
+            out[self.text(name) if isinstance(name, str) else name] = self.obj(entry)
+        return out
 
     def _count_dropped_key(self, nk: str, default: str) -> None:
         if nk in DIRECTIONAL_DOP_KEYS:
@@ -1753,7 +1773,7 @@ def _refclock_context(d: dict) -> bool:
 
 def internal_subject(value: str) -> bool:
     """data.subject als internes Thema eines Ereignisses (gnssguard, holdover, clients3) – kein Zertifikat."""
-    return bool(re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
+    return bool(value == "heartbeat" or re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
                 or re.fullmatch(r"[^\s#]{1,64}#[a-z]{2,12}", value))
 
 
