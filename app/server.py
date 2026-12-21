@@ -36,6 +36,7 @@ import errno
 import hashlib
 import hmac
 import html
+import http.client
 import ipaddress
 import json
 import math
@@ -2460,6 +2461,12 @@ SAME_ORIGIN_FETCH = frozenset({"same-origin", "none"})
 # Darüber hinaus wird eine neue Verbindung sofort geschlossen, ohne Thread.
 MAX_CONNECTIONS_DEFAULT = 200
 
+# Höchstgröße aller Kopfzeilen einer Anfrage zusammen. http.client begrenzt nur die einzelne Zeile (64 KB) und die
+# Anzahl (100) – ohne Summe belegten wenige Verbindungen vor der Anmeldung über 100 MB.
+MAX_HEADER_BYTES = 32 * 1024
+# Längste angenommene Content-Length in Ziffern: Eine sehr lange Zahl ließe int() scheitern.
+MAX_LENGTH_DIGITS = 18
+
 
 # Darüber hinaus darf eine einzelne Quelladresse (IPv6: ein /64-Netz) nur einen Teil der Plätze belegen – sonst
 # sperrte ein einzelnes Gerät mit offen gehaltenen leeren Verbindungen alle anderen aus. Ausgenommen sind die
@@ -2516,6 +2523,22 @@ def _source_key(address) -> str:
 HEALTHZ_CACHE_SECONDS = 2.0
 
 
+class _HeaderReader:
+    """Liest Kopfzeilen, zusammen höchstens `budget` Bytes; darüber LineTooLong (http.server antwortet mit 431)."""
+
+    def __init__(self, raw, budget: int) -> None:
+        self._raw = raw
+        self._left = budget
+
+    def readline(self, limit: int = -1) -> bytes:
+        room = self._left + 1
+        line = self._raw.readline(room if limit < 0 else min(limit, room))
+        self._left -= len(line)
+        if self._left < 0:
+            raise http.client.LineTooLong("header")
+        return line
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ntp-gui"
     sys_version = ""  # keine Python-Version im Server-Kopf
@@ -2567,7 +2590,12 @@ class Handler(BaseHTTPRequestHandler):
             self.command, self.requestline, self.request_version = None, requestline, ""
             self.send_error(HTTPStatus.HTTP_VERSION_NOT_SUPPORTED, "HTTP/0.9 not supported")
             return False
-        ok = super().parse_request()
+        rfile = self.rfile
+        self.rfile = _HeaderReader(rfile, MAX_HEADER_BYTES)
+        try:
+            ok = super().parse_request()
+        finally:
+            self.rfile = rfile
         if not ok:
             return ok
         if self.request_version == "HTTP/0.9":
@@ -2586,8 +2614,14 @@ class Handler(BaseHTTPRequestHandler):
         if reaped:
             self.close_connection = True
             return False  # Frist abgelaufen: Köpfe abgeschnitten – nicht ausführen
+        try:
+            urlparse(self.path)
+        except ValueError:  # z. B. „http://[“ – sonst bräche jede Route ohne Antwort ab
+            self._body_unread = True
+            self._error(HTTPStatus.BAD_REQUEST, "Ungültige Adresse.")
+            return False
         lengths = [v.strip() for v in self.headers.get_all("Content-Length") or []]
-        if lengths and (not all(v.isascii() and v.isdigit() for v in lengths)
+        if lengths and (not all(v.isascii() and v.isdigit() and len(v) <= MAX_LENGTH_DIGITS for v in lengths)
                         or len({int(v) for v in lengths}) > 1):
             # Widersprüchliche oder ungültige Längen: headers.get() sähe nur den ersten Kopf – bei
             # „0“ vor „N“ liefen die N Bytes sonst als nächste Anfrage. Ablehnen (RFC 9112, 6.3).
@@ -2786,7 +2820,12 @@ class Handler(BaseHTTPRequestHandler):
             logged = getattr(self, "_log_ident", None)
             if logged:   # nur erkannte Anfragen (Anmeldung/offener Zugang und Host-Name geprüft)
                 note_api_error(self.command, self.path, int(status), payload["code"], logged)
-        body = json.dumps(payload, default=str).encode()
+        try:
+            body = json.dumps(payload, default=str, allow_nan=False).encode()
+        except ValueError:
+            # NaN/Infinity ist kein gültiges JSON – der Browser verwürfe die ganze Antwort. Nur dann der
+            # langsamere Weg, der solche Werte durch null ersetzt.
+            body = json.dumps(historymod._finite(payload), allow_nan=False).encode()
         headers = {"Cache-Control": "no-store"}
         headers.update(extra or {})
         self._send(status, body, "application/json; charset=utf-8", headers)
@@ -3636,7 +3675,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("X-NTP-GUI") != "1":
             return False
         origin = self.headers.get("Origin")
-        return not origin or urlparse(origin).netloc == self.headers.get("Host", "")
+        return not origin or self._origin_host(origin) == self.headers.get("Host", "")
+
+    @staticmethod
+    def _origin_host(origin: str) -> str | None:
+        """Host aus dem Origin-Kopf, None = unlesbar (passt zu keinem Host)."""
+        try:
+            return urlparse(origin).netloc
+        except ValueError:
+            return None
 
     def _restore_preview(self) -> None:
         try:
@@ -3682,7 +3729,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin:
             host = self.headers.get("Host", "")
-            if urlparse(origin).netloc != host:
+            if self._origin_host(origin) != host:
                 return False
         return True
 
@@ -4149,17 +4196,33 @@ def quiet_network_error(exc: BaseException | None) -> bool:
     return isinstance(exc, OSError) and exc.errno in QUIET_ERRNOS
 
 
+# Unerwartete Fehler außerhalb der Routen: höchstens so viele Tracebacks je Minute ins Log.
+TRACEBACK_LOG_RATE = 20
+_TRACEBACK_LOG = {"minute": 0, "count": 0}
+_TRACEBACK_LOCK = threading.Lock()
+
+
 class QuietHTTPServer(ThreadingHTTPServer):
     """Browser, die eine Verbindung mittendrin abbrechen (Tab zu, Reload, Handy im Standby),
     sind Alltag und kein Fehler. Ohne das hier schreibt socketserver für jeden Abbruch einen
     vollständigen Traceback ins Log – mehrere Threads gleichzeitig und ineinander verschränkt.
     Dazu zählen auch „No route to host“ und Co.: ein Gerät, das mitten in der Antwort das WLAN
-    verlässt. Alles andere wird weiter vollständig protokolliert."""
+    verlässt. Alles andere wird vollständig protokolliert, höchstens TRACEBACK_LOG_RATE-mal je Minute."""
 
     def handle_error(self, request, client_address):
         if quiet_network_error(sys.exc_info()[1]):
             return
+        minute = int(time.time() // 60)
+        with _TRACEBACK_LOCK:
+            if _TRACEBACK_LOG["minute"] != minute:
+                _TRACEBACK_LOG.update(minute=minute, count=0)
+            _TRACEBACK_LOG["count"] += 1
+            count = _TRACEBACK_LOG["count"]
+        if count > TRACEBACK_LOG_RATE:
+            return
         super().handle_error(request, client_address)
+        if count == TRACEBACK_LOG_RATE:
+            print("[web] Weitere Fehler dieser Art in dieser Minute nicht mehr im Log", file=sys.stderr, flush=True)
 
     max_connections = MAX_CONNECTIONS_DEFAULT
 

@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import smtplib
 import socket
 import sys
 import tarfile
@@ -249,6 +250,29 @@ class DeliveryTest(EmailBase):
         self.assertIn("kommt dieser Kanal an", msg.get_content())
         self.assertEqual(server.helo, [notify.EMAIL_HELO])
         self.assertEqual(notify.metrics_summary()["email"]["ok"], 1)
+
+    def test_endless_reply_is_cut_off(self):
+        # Unverschlüsselt und vor STARTTLS; viele kurze Zeilen und wenige lange (Grenze in Bytes).
+        for security in ("plain", "starttls"):
+            for line in (b"250-x\r\n" * 1000, b"250-" + b"x" * 8000 + b"\r\n"):
+                with self.subTest(security=security, length=len(line)), TestSMTP(endless_ehlo=line) as server:
+                    ch = self.stored(self.save(server, email={"security": security})["id"])
+                    with self.assertRaisesRegex(notify.DeliveryError, "Verbindung getrennt"):
+                        notify.deliver(ch, {"title": "x", "text": "y", "level": "warn"})
+                    self.assertLess(server.sent_endless, 20_000_000)
+                    self.assertEqual(server.messages, [])
+
+    def test_reply_limit_counts_each_reply(self):
+        client = notify._SMTPClient(mock.Mock())
+        for line, count in ((b"250-x\r\n", notify.EMAIL_MAX_REPLY_LINES - 1), (b"250-" + b"x" * 8000 + b"\r\n", 7)):
+            reply = line * count + b"250 ok\r\n"
+            client.file, client.sock = None, mock.Mock(**{"makefile.return_value": io.BytesIO(reply * 3)})
+            for _ in range(3):
+                self.assertEqual(client.getreply()[0], 250)
+            client.file, client.sock = None, mock.Mock(**{"makefile.return_value": io.BytesIO(line * 2 + reply)})
+            with self.assertRaises(smtplib.SMTPServerDisconnected):
+                client.getreply()
+            self.assertIsNone(client.sock)
 
     def test_problem_and_resolved_pair(self):
         with TestSMTP() as server:
@@ -538,6 +562,22 @@ class DigestTest(EmailBase):
         self.assertEqual(titles, [f"E{i}" for i in range(notify.DIGEST_MAX_ITEMS)])
         self.assertEqual(digest["more"], 700 - notify.DIGEST_MAX_ITEMS)
         self.assertIn("700 Ereignisse · 0 kritisch · 100 Warnungen · 600 Info", notify._digest_text(digest))
+
+    def test_digest_leaves_out_local_events(self):
+        ch = self.save(email={"digest": True}, min_level="info")
+        day, start, end = notify.digest_window(time.mktime((2026, 3, 29, 12, 0, 0, 0, 0, -1)))
+        rows = [("stummes Gerät", "warn", {"notify": False}), ("GNSS-Hinweis", "info", {"notify": False}),
+                ("über der Stundengrenze", "warn", {"notify": False, "over_limit": True}),
+                ("Quelle gewechselt", "info", None)]
+        with store.transaction() as conn:
+            events._ensure()
+            for i, (title, level, data) in enumerate(rows):
+                conn.execute("INSERT INTO events(t, kind, level, title, data, source) VALUES(?, ?, ?, ?, ?, ?)",
+                             (start + 60 + i, "clients", level, title, json.dumps(data) if data else None, "web"))
+        digest = notify.build_digest(self.stored(ch["id"]), day, start, end)["digest"]
+        self.assertEqual([item["title"] for item in digest["items"]], ["über der Stundengrenze", "Quelle gewechselt"])
+        self.assertEqual((digest["total"], digest["more"]), (2, 0))
+        self.assertEqual(digest["counts"], {"info": 1, "warn": 1, "crit": 0})
 
     def test_digest_recovers_after_clock_was_ahead(self):
         with TestSMTP() as server:

@@ -1504,6 +1504,8 @@ class Guard:
             if self.detector.signals["uniform"].active:
                 return "die GNSS-Störungserkennung meldet gerade unnatürlich gleichmäßige Signale"
             last, stage = self._last_alarm()
+            if last is not None and last > self.wall() + 86400.0:
+                last = None   # Zeitpunkt weit in der Zukunft (Uhr ging damals vor): hält sonst monatelang auf
             if last is not None and (since_wall is None or last >= since_wall):
                 what = "eine Störung" if stage == "stoerung" else "eine Warnung"
                 return f"im Messzeitraum meldete die GNSS-Störungserkennung {what}"

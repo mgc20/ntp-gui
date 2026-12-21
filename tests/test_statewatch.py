@@ -4,12 +4,14 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 import _gpsreplay  # noqa: E402
 
+import settings  # noqa: E402
 import statewatch  # noqa: E402
 
 
@@ -173,6 +175,27 @@ class WeakReceptionTest(unittest.TestCase):
         self.assertRegex(summary[0][2], r"^GPS-Fix 2-mal verloren in der letzten Stunde, zusammen [34] min ohne Fix$")
         self.assertEqual(summary[0][3]["losses"], 2)
         self.assertTrue(watch.gps_stability()["weak"])
+
+    def nofix_with_interval(self, step, interval):
+        events, now = [], [0.0]
+        watch = statewatch.StateWatcher(lambda *a, **k: events.append(a), clock=lambda: now[0],
+                                        weak_reception=lambda: True, interval=interval, long_lost=1e9)
+        for mode in [3] * 3 + [1] * 4 + [3] * 40:
+            watch.sample({"gps": {"mode": mode}, "sources": self.CARRIED})
+            now[0] += step
+        return [e[3]["nofix_s"] for e in events if e[0] == "gps" and "nofix_s" in e[3]]
+
+    def test_long_interval_still_counts_time_without_fix(self):
+        # Vier Messpunkte ohne Fix; gezählt wird ab dem bestätigten Verlust.
+        self.assertGreaterEqual(sum(self.nofix_with_interval(600, lambda: 600)), 1200)
+        # Lücken weit über dem Messintervall zählen weiter nicht.
+        self.assertEqual(sum(self.nofix_with_interval(600, lambda: 10)), 0)
+
+        def broken():
+            raise OSError
+        self.assertEqual(sum(self.nofix_with_interval(600, broken)), 0)
+        with mock.patch.object(settings, "values", return_value={"history_interval": 600}):
+            self.assertEqual(statewatch.StateWatcher(lambda *a, **k: None)._gap_max(), 1800)
 
     def test_good_reception_still_reports_each_loss(self):
         events, now = [], [0.0]

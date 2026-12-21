@@ -185,6 +185,17 @@ class AssessTest(unittest.TestCase):
         result = gpsquality.assess(samples + later, now=later[-1]["t"] + 1)
         self.assertLess(result["covered_seconds"], 2 * H)
 
+    def test_long_interval_is_rated(self):
+        for step in (310.0, 600.0):
+            samples = outdoor_samples(step=step)
+            result = gpsquality.assess(samples, now=samples[-1]["t"] + 1)
+            self.assertEqual(result["level"], "green", step)
+            self.assertGreaterEqual(result["covered_seconds"], 23.5 * H)
+        # Vereinzelte Messpunkte mit stundenlangen Pausen bleiben Lücken.
+        samples = outdoor_samples(step=2 * H)
+        result = gpsquality.assess(samples, now=samples[-1]["t"] + 1)
+        self.assertEqual((result["level"], result["covered_seconds"]), ("unknown", 0.0))
+
     def test_single_glitch_is_no_change(self):
         samples = outdoor_samples(hours=1)
         samples[100]["gps"]["mode"] = 1  # ein einzelner leerer TPV

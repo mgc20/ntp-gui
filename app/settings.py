@@ -2305,28 +2305,46 @@ def replace_values(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]
 
 def stage_replace(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]:
     """Erster Schritt von replace_values: prüfen und als temporäre Datei schreiben – settings.json bleibt,
-    wie sie ist. commit_replace() setzt die Datei ein, discard_staged() verwirft sie. So kann
-    backup.py erst alles vorbereiten und dann in einem Zug tauschen (alles oder nichts)."""
+    wie sie ist. commit_replace() übernimmt die Werte, discard_staged() verwirft sie. So kann
+    backup.py erst alles vorbereiten und dann in einem Zug tauschen (alles oder nichts). Die temporäre Datei
+    zeigt früh, ob der Platz reicht, und hält ihn bis commit_replace() frei."""
     clean = validate(new_values)
+    keep = tuple(keep)
     with _LOCK:
-        data = dict(_load_file())
-        stored = dict(data.get("values", {}))
-        kept = {key: stored[key] for key in keep if key in stored and key not in clean}
-        data["values"] = {**kept, **clean}
-        _secrets_for_new_target(stored, data["values"], clean)
-        return {"tmp": _write_tmp(data)}
+        return {"tmp": _write_tmp(_replaced_data(clean, keep)), "values": clean, "keep": keep}
+
+
+def _replaced_data(clean: dict[str, Any], keep: tuple) -> dict[str, Any]:
+    """Inhalt von settings.json mit genau den Werten clean (unter _LOCK). Alles andere – Passwort, Hinweise und
+    die Werte unter keep – kommt aus der jetzigen Datei."""
+    data = dict(_load_file())
+    stored = dict(data.get("values", {}))
+    kept = {key: stored[key] for key in keep if key in stored and key not in clean}
+    data["values"] = {**kept, **clean}
+    _secrets_for_new_target(stored, data["values"], clean)
+    return data
 
 
 def commit_replace(staged: dict[str, Any]) -> dict[str, Any]:
+    """Zweiter Schritt: die Werte einsetzen. Der Inhalt entsteht aus der jetzigen settings.json – ein Passwort, das
+    seit stage_replace() gesetzt oder entfernt wurde, gilt weiter. Scheitert das Schreiben, bleibt die Datei."""
     with _LOCK:
         before = values()
-        os.replace(staged["tmp"], SETTINGS_FILE)
-        _CACHE.update(mtime=None, data=None, error=None)
-        _keep_good_copy()
+        data = _replaced_data(staged["values"], staged["keep"])
+        discard_staged(staged)  # gibt den reservierten Platz frei
+        _write_file(data)
     after = values()
     changed = [key for key in FIELDS if before.get(key) != after.get(key)]
     restart = any(FIELDS[key]["restart"] == RESTART_SERVICES for key in changed)
     return {"changed": changed, "restart": restart}
+
+
+def put_back(copy: str) -> None:
+    """Rücknahme (backup.py): settings.json bytegenau durch die Kopie ersetzen (ohne neuen Platz zu brauchen)."""
+    with _LOCK:
+        os.replace(copy, SETTINGS_FILE)
+        _CACHE.update(mtime=None, data=None, error=None)
+        _keep_good_copy()
 
 
 def discard_staged(staged: dict[str, Any]) -> None:

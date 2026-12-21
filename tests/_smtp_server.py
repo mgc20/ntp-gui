@@ -20,13 +20,15 @@ from pathlib import Path
 class TestSMTP:
     def __init__(self, tls: ssl.SSLContext | None = None, implicit_tls: bool = False, starttls: bool = True,
                  auth: tuple[str, str] | None = None, stall: bool = False, reject_rcpt: tuple = (),
-                 hang_quit: bool = False) -> None:
+                 hang_quit: bool = False, endless_ehlo: bytes = b"") -> None:
         self.tls = tls
         self.implicit_tls = implicit_tls
         self.starttls = starttls
         self.auth = auth
         self.stall = stall
         self.hang_quit = hang_quit
+        self.endless_ehlo = endless_ehlo           # diese Zeile immer wieder senden statt EHLO zu beenden
+        self.sent_endless = 0
         self.reject_rcpt = tuple(r.lower() for r in reject_rcpt)
         self.messages: list[dict] = []
         self.commands: list[str] = []
@@ -137,6 +139,9 @@ class Session:
             self.server.commands.append(verb if verb == "AUTH" else line)
             if verb in ("EHLO", "HELO"):
                 self.server.helo.append(arg)
+                while self.server.endless_ehlo and self.server.sent_endless < 20_000_000:
+                    self.conn.sendall(self.server.endless_ehlo)
+                    self.server.sent_endless += len(self.server.endless_ehlo)
                 caps = ["test.invalid"]
                 if self.server.starttls and self.server.tls is not None and not self.secure:
                     caps.append("STARTTLS")

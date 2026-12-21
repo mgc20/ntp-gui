@@ -228,6 +228,18 @@ class ReferenceTest(unittest.TestCase):
         self.assertNotIn("series", result)
         self.assertEqual(result["reference"]["window_median"], 2)
 
+    def test_longest_min_hours_is_reachable(self):
+        samples = [{"t": NOW - 7 - i * 60, "sources": {
+            "GPS": {"o": 0.02 + (i % 3) * 0.001, "s": "-", "k": "#"}, "a": {"o": 0.0, "s": "*", "k": "^"},
+            "b": {"o": 0.0, "s": "+", "k": "^"}}} for i in range(9 * 1440)][::-1]
+        hist = mock.Mock()
+        hist.snapshot.side_effect = lambda since: [s for s in samples if s["t"] >= since]
+        config = cfg(gps_autocal_min_hours=168.0)
+        result = autocal.make_calibration_getter(hist, lambda: config, clock=lambda: NOW)(336 * H)
+        self.assertGreaterEqual(result["duration_seconds"], 168 * H)
+        result["reference"].update(current_network=2, current_nts=0)
+        self.assertEqual(autocal.decide(config, result, None, NOW)["action"], "apply")
+
 
 class Harness:
     """Abhängigkeiten für tick()/rollback() mit Aufzeichnung."""
@@ -325,6 +337,33 @@ class TickTest(unittest.TestCase):
         self.assertEqual(st["observed"]["offset"], 0.05)
         self.assertEqual(st["last_tick"], NOW)
         self.assertEqual(oct(os.stat(self.file).st_mode & 0o777), "0o600")
+
+    def test_clock_jumped_back_after_first_tick(self):
+        self.tick(NOW + 30 * 24 * H)               # Uhr ging 30 Tage vor
+        d = self.tick(NOW)
+        self.assertEqual(d["action"], "none")
+        self.assertEqual(self.state()["observed"]["since"], NOW)
+        self.assertEqual(self.tick(NOW + 7 * H)["action"], "apply")
+
+    def test_clock_jumped_back_some_hours_waits(self):
+        # Im Verlauf liegen dann noch Messpunkte mit dem alten Offset vor uns – nicht mit neuen mischen.
+        self.tick(NOW + 12 * H)
+        self.tick(NOW)
+        self.assertEqual(self.state()["observed"]["since"], NOW + 12 * H)
+
+    def test_small_clock_step_keeps_running_measurement(self):
+        self.tick(NOW)
+        self.tick(NOW + 5 * H)
+        self.tick(NOW + 5 * H - 5)
+        self.assertEqual(self.state()["observed"]["since"], NOW)
+
+    def test_clock_jumped_back_after_change(self):
+        self.tick(NOW + 30 * 24 * H)
+        self.assertEqual(self.tick(NOW + 30 * 24 * H + 7 * H)["action"], "apply")
+        self.tick(NOW)
+        status = autocal.api_status(self.h.cfg, NOW + H, deps=self.h.deps(), file=self.file)
+        self.assertLess(status["phase"]["at"], NOW + 24 * H)
+        self.assertEqual(self.tick(NOW + 7 * H)["action"], "apply")
 
     def test_window_starts_after_settle(self):
         self.tick(NOW)
@@ -504,6 +543,20 @@ class RollbackTest(unittest.TestCase):
         self.assertIn("von Hand", str(ctx.exception))
         status = autocal.api_status(self.h.cfg, NOW + 1000 * H, fresh=False, file=self.file)
         self.assertFalse(status["rollback"]["possible"])
+
+    def test_refuses_to_undo_across_manual_change(self):
+        t = self.run_changes(1)                    # 0,050 → 0,055
+        self.h.cfg["gps_offset"] = self.h.running_offset = 0.3
+        autocal.tick(self.h.cfg, t + H, deps=self.h.deps(), file=self.file)
+        d = autocal.tick(self.h.cfg, t + 25 * H, deps=self.h.deps(), file=self.file)
+        self.assertEqual((d["action"], self.h.cfg["gps_offset"]), ("apply", 0.305))
+        status = autocal.api_status(self.h.cfg, t + 26 * H, deps=self.h.deps(), file=self.file)
+        self.assertEqual(status["rollback"]["available_steps"], 1)
+        with self.assertRaises(autocal.AutocalError) as ctx:
+            self.rollback(2)
+        self.assertIn("von Hand", str(ctx.exception))
+        self.assertEqual(self.h.cfg["gps_offset"], 0.305)
+        self.assertEqual(self.rollback(1)["restored_offset"], 0.3)
 
     def test_bad_steps(self):
         self.run_changes(1)

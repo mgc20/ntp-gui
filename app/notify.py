@@ -34,7 +34,9 @@ Regeln je Kanal
 * Ratenlimit je Kanal (Standard 30 je Stunde, gleitend).
 * Ereignisse mit data.notify = false bleiben lokal (1.5: GNSS-Hinweis/-Warnung unterhalb
   der Einstellung gnss_notify, Holdover-Test). data.notify = true heißt umgekehrt: hinaus, auch
-  unterhalb der Mindeststufe des Kanals (die Art-Auswahl gilt weiter).
+  unterhalb der Mindeststufe des Kanals (die Art-Auswahl gilt weiter). Die Tageszusammenfassung lässt
+  lokale Ereignisse ebenfalls weg; nur die wegen der Stundengrenze stillen Client-Alarme
+  (data.over_limit) stehen darin.
 * data.standalone = true: Die Meldung steht für sich (kein offenes Problem, kein „behoben“),
   z. B. „Neues Gerät fragt nach der Zeit“ (1.5, Clients 3).
 
@@ -1508,6 +1510,7 @@ EMAIL_SECURITY_LABELS = {"tls": "SMTPS (TLS ab Verbindungsbeginn)", "starttls": 
 EMAIL_MAX_TO = 5
 EMAIL_MAX_ADDRESS = 254
 EMAIL_MAX_SUBJECT = 160
+EMAIL_MAX_REPLY_LINES = 100                 # Zeilen je Antwort des Mailservers (Bytes: MAX_RESPONSE)
 EMAIL_HELO = "localhost.localdomain"        # EHLO: nie der eigene Hostname
 EMAIL_MSGID_DOMAIN = "ntp-gui.invalid"      # Message-ID: ebenso
 EMAIL_FOOTER = "– ntp-gui · Benachrichtigung aus dem eigenen Netz (System → Benachrichtigungen)"
@@ -1717,8 +1720,32 @@ def build_email(channel: dict, clean: dict) -> EmailMessage:
     return msg
 
 
+class _ReplyReader:
+    """Liest Antwortzeilen des Mailservers und bricht ab, wenn eine Antwort zu viele Zeilen oder Bytes hat."""
+
+    def __init__(self, raw) -> None:
+        self._raw = raw
+        self.start()
+
+    def start(self) -> None:
+        """Beginn einer neuen Antwort."""
+        self._lines = self._bytes = 0
+
+    def readline(self, size: int = -1) -> bytes:
+        line = self._raw.readline(size)
+        self._lines += 1
+        self._bytes += len(line)
+        if self._lines > EMAIL_MAX_REPLY_LINES or self._bytes > MAX_RESPONSE:
+            raise smtplib.SMTPServerDisconnected("Antwort zu lang")
+        return line
+
+    def close(self) -> None:
+        self._raw.close()
+
+
 class _SMTPClient(smtplib.SMTP):
-    """smtplib.SMTP, dessen Verbindung über _Deadline läuft (Auflösung, netguard, Gesamtfrist)."""
+    """smtplib.SMTP, dessen Verbindung über _Deadline läuft (Auflösung, netguard, Gesamtfrist).
+    Jede Antwort des Servers ist begrenzt (_ReplyReader)."""
 
     def __init__(self, deadline: "_Deadline", context: ssl.SSLContext | None = None, implicit_tls: bool = False):
         self._deadline = deadline
@@ -1733,6 +1760,12 @@ class _SMTPClient(smtplib.SMTP):
         if self._implicit_tls:
             sock = self._context.wrap_socket(sock, server_hostname=host)
         return sock
+
+    def getreply(self):
+        if self.file is None:  # neue Verbindung oder gerade auf TLS umgestellt
+            self.file = _ReplyReader(self.sock.makefile("rb"))
+        self.file.start()
+        return super().getreply()  # schließt bei zu langer Antwort und wirft SMTPServerDisconnected
 
 
 def _email_context(ca_name: str) -> ssl.SSLContext:
@@ -1838,9 +1871,11 @@ def digest_window(now: float) -> tuple[str, float, float] | None:
 
 
 def build_digest(channel: dict, day: str, start: float, end: float) -> dict:
-    """Tageszusammenfassung eines Kanals: Ereignisse des Vortags nach Filter (Stufe, Arten) des Kanals."""
+    """Tageszusammenfassung eines Kanals: Ereignisse des Vortags nach Filter (Stufe, Arten) des Kanals,
+    ohne die, die lokal bleiben (data.notify = false)."""
     window = {"since": start, "until": end - 0.001, "kinds": channel.get("kinds") or None,
-              "level": channel.get("min_level") or "warn", "exclude_kinds": ["notify"]}
+              "level": channel.get("min_level") or "warn", "exclude_kinds": ["notify"],
+              "exclude_local": True}
     # Zahlen über den ganzen Tag (ohne Obergrenze), Zeilen getrennt: die ersten des Tages, aufsteigend.
     found = events.level_counts(**window)
     counts = {lv: int(found.get(lv, 0)) for lv in LEVELS}

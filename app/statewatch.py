@@ -51,6 +51,7 @@ def _plain_ip(value: Any) -> bool:
 # Meldungen je Stunde – Alarme und „wieder im Rahmen“ zusammen – gehen an die Benachrichtigungen, weitere
 # nur ins Protokoll (ein still gemeldetes Ende schließt den Betreff im Router ohne Nachricht). Sonst
 # verbrauchten sie das Stundenkontingent der Kanäle, und spätere wichtige Meldungen fielen weg.
+# data.over_limit kennzeichnet sie: Anders als bei stummen Geräten stehen sie in der Tageszusammenfassung.
 CLIENT_NOTIFY_PER_HOUR = 10
 # Eigenes Kontingent im Ereignisprotokoll für diese Einträge (events.set_quota, in server.py gesetzt).
 CLIENT_EVENT_ROWS = 5_000
@@ -81,7 +82,8 @@ GPS_SUMMARY_INTERVAL = 3600.0
 GPS_SUMMARY_MAX = 6 * 3600.0   # flattert es Stunde um Stunde weiter, verdoppelt sich das Fenster bis 6 h
 GPS_LONG_LOST = 3600.0
 GPS_MATTERS_LOST = 600.0   # wird das GPS gebraucht: Warnung nach 10 min ohne Fix (kurzes Flattern bleibt still)
-GPS_GAP_MAX = 300.0     # größere Lücken zwischen Messpunkten zählen nicht als Zeit ohne Fix
+GPS_GAP_MAX = 300.0     # größere Lücken zwischen Messpunkten zählen nicht als Zeit ohne Fix …
+GPS_GAP_INTERVALS = 3   # … außer das eingestellte Messintervall ist länger: dann bis zum Dreifachen davon
 
 
 # PTP (1.15): Zustände von ptp4l – nur, wenn PTP eingeschaltet ist.
@@ -239,6 +241,12 @@ def gps_matters(sample: dict) -> bool:
     return not net_ok
 
 
+def _history_interval() -> float:
+    """Eingestelltes Messintervall in Sekunden."""
+    import settings
+    return float(settings.values()["history_interval"])
+
+
 def _extra(data_for: Callable[[str], dict] | None, ip: str) -> dict:
     if data_for is None:
         return {}
@@ -257,8 +265,10 @@ class StateWatcher:
                  unstet_lost: float | None = None, weak_reception: Callable[[], bool] | None = None,
                  summary_interval: float | None = None, long_lost: float | None = None,
                  weak_memory: float | None = None, ptp_hold: float | None = None,
-                 gm_label: Callable[[str], str] | None = None) -> None:
+                 gm_label: Callable[[str], str] | None = None,
+                 interval: Callable[[], float] = _history_interval) -> None:
         self._emit = emit
+        self._interval = interval
         self._confirm = confirm
         self._lock = threading.Lock()
         self._source = _Tracker(confirm)
@@ -481,12 +491,19 @@ class StateWatcher:
             self._unstet_changes = 0
             self._flaps.clear()
 
+    def _gap_max(self) -> float:
+        """Größter Abstand zweier Messpunkte, der noch als durchgehend gemessen gilt."""
+        try:
+            return max(GPS_GAP_MAX, GPS_GAP_INTERVALS * self._interval())
+        except Exception:  # Messintervall nicht lesbar
+            return GPS_GAP_MAX
+
     def _outage_update(self, sample: dict, data: dict, now: float) -> None:
         """Zeit ohne Fix aufsummieren; lange Ausfälle bei schwachem Empfang einmal melden."""
         state = self._fix_fast.state if self._fix_fast.known else None
         if self._last_t is not None and state is False:
             dt = now - self._last_t
-            if 0 < dt <= GPS_GAP_MAX:
+            if dt > 0 and (dt <= GPS_GAP_MAX or dt <= self._gap_max()):
                 self._sum_nofix += dt
         self._last_t = now
         if state:
@@ -881,18 +898,19 @@ class StateWatcher:
                         state.update(alarm=True, streak=0, quiet=quiet)
                         self._send("clients", "warn", f"Uhr von {ip} weicht um {fmt(value)} ab",
                                    {"address": ip, "offset": value, "threshold_ms": threshold * 1000,
-                                    **extra, **({"notify": False} if quiet else {})})
+                                    **extra, **({"notify": False, "over_limit": True} if quiet else {})})
                 else:
                     back = abs(value) < threshold / 2
                     state["streak"] = state["streak"] + 1 if back else 0
                     if state["streak"] >= CONFIRM:
                         state.update(alarm=False, streak=0)
                         extra = _extra(data_for, ip)
-                        quiet = state.pop("quiet", False) or (extra.get("notify") is not False
-                                                              and not self._client_notify_ok(now))
+                        quiet = state.pop("quiet", False)
+                        # Stummes Gerät: bleibt lokal, auch wenn der Alarm nur an der Stundengrenze hing.
+                        quiet = extra.get("notify") is not False and (quiet or not self._client_notify_ok(now))
                         self._send("clients", "info", f"Uhr von {ip} wieder im Rahmen ({fmt(value)})",
                                    {"address": ip, "offset": value, "threshold_ms": threshold * 1000,
-                                    **extra, **({"notify": False} if quiet else {})})
+                                    **extra, **({"notify": False, "over_limit": True} if quiet else {})})
             if len(self._clients) > 5000:
                 for ip in list(self._clients)[:len(self._clients) - 5000]:
                     del self._clients[ip]

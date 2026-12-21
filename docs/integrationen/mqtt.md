@@ -43,6 +43,7 @@ Ortsbezogenes enthält.
 
 Der Text läuft durch denselben Datenschutzfilter wie Benachrichtigungen: Adressen, eigene Hostnamen
 und Gerätenamen werden ersetzt. Ereignisse aus der Zeit vor dem Einschalten werden nicht nachgeliefert.
+Auch Ereignisse stummgeschalteter Geräte und andere, die nicht als Benachrichtigung hinausgehen, werden gesendet.
 
 ## Datenschutz
 

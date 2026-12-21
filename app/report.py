@@ -283,11 +283,18 @@ def selected(sources: Any) -> str | None:
 
 
 def source_table(points: list[tuple[int, dict]], kind_of) -> list[dict]:
-    """Je Quelle: Verfügbarkeit (Fenster mit Messung ab dem ersten Auftreten), Ausfälle (zusammenhängende Fenster ohne
-    Messung, auch ein noch offener am Ende), längster Ausfall und Ausfallzeit. Bezeichnung nur nach Kategorie."""
+    """Je Quelle: Verfügbarkeit (Fenster mit Messung vom ersten bis zum letzten Auftreten in der Quellenliste),
+    Ausfälle (zusammenhängende Fenster ohne Messung, auch ein noch offener am Ende), längster Ausfall und Ausfallzeit.
+    Eine entfernte Quelle zählt nach ihrem letzten Auftreten nicht mehr. Fehlen am Ende alle Quellen (chronyd aus),
+    ist das für die zuletzt gelisteten ein Ausfall. Bezeichnung nur nach Kategorie."""
+    listed = [p.get("sources") if isinstance(p.get("sources"), dict) else {} for _b, p in points]
+    ends: dict[str, int] = {}     # je Quelle: Zahl der Fenster bis einschließlich des letzten, das für sie zählt
+    newest = max((i for i, sources in enumerate(listed) if sources), default=-1)
+    for index, sources in enumerate(listed):
+        for name in sources:
+            ends[name] = len(points) if index == newest else index + 1
     stats: dict[str, dict[str, Any]] = {}
-    for index, (_b, point) in enumerate(points):
-        sources = point.get("sources") if isinstance(point.get("sources"), dict) else {}
+    for index, sources in enumerate(listed):
         for name, values in sources.items():
             entry = stats.get(name)
             if entry is None:
@@ -296,6 +303,8 @@ def source_table(points: list[tuple[int, dict]], kind_of) -> list[dict]:
             if isinstance(values, dict) and values.get("k") == "#":
                 entry["kind"] = category(name, values, kind_of)
         for name, entry in stats.items():
+            if index >= ends[name]:
+                continue
             if _measured(sources.get(name)):
                 entry["up"] += 1
                 if entry["run"]:
@@ -310,7 +319,7 @@ def source_table(points: list[tuple[int, dict]], kind_of) -> list[dict]:
         if entry["run"]:
             entry["outages"] += 1
             entry["longest"] = max(entry["longest"], entry["run"])
-        span = len(points) - entry["first"]
+        span = ends[name] - entry["first"]
         out.append({"name": name, "kind": entry["kind"],
                     "available_pct": 100.0 * entry["up"] / span if span else None,
                     "outages": entry["outages"], "longest_s": entry["longest"] * BUCKET,

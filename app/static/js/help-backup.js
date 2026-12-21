@@ -28,7 +28,8 @@ export const HELP_BACKUP = {
   backup_excluded: {
     title: "Was nie in die Sicherung kommt",
     text: "**Position** (gelernte GPS-Position, Höhe, Satellitenwinkel aus Antennentests und Störungserkennung) – "
-      + "daraus ließe sich dein Standort bestimmen. **Geheimnisse**: Passwort-Hash, API-Schlüssel, Tokens der "
+      + "daraus ließe sich dein Standort bestimmen. Koordinaten in Namen, Notizen und im Titel werden durch "
+      + "„[Position entfernt]“ ersetzt. **Geheimnisse**: Passwort-Hash, API-Schlüssel, Tokens der "
       + "Benachrichtigungskanäle, ntfy-Themen, Apprise-Schlüssel, Webhook-Adressen mit Pfad (dort steckt oft eine geheime "
       + "Kennung), DNS-over-HTTPS- und DNS-over-TLS-Server sowie feste DNS-Adressen (können eine Konto-Kennung enthalten, "
       + "z. B. bei NextDNS), NTS-Schlüssel und -Zertifikate. Ohne zusätzliche Software "

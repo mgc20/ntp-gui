@@ -1393,6 +1393,217 @@ class RestoreSafetyTest(BackupTestBase):
         self.assertIn("nichts wurde geändert", str(caught.exception))
         self.assert_unchanged_fresh()
 
+    # --- Zugang während des Wiederherstellens ----------------------------------------------------------
+    def apply_with(self, data: bytes, action) -> None:
+        """apply(), dabei action() direkt nach dem Vorbereiten der Einstellungen (zweite Sitzung)."""
+        real = settings.stage_replace
+
+        def stage(*args, **kwargs):
+            staged = real(*args, **kwargs)
+            action()
+            return staged
+        with mock.patch.object(settings, "stage_replace", side_effect=stage):
+            backup.apply(self.staged(data)["token"])
+
+    def test_password_changed_during_restore_stays(self):
+        data = self.make_backup()
+        settings.save({"web_title": "Anders"})
+        self.apply_with(data, lambda: settings.set_credentials("admin", "neues-passwort-4711"))
+        stored = settings.stored_credentials()
+        self.assertTrue(settings.verify_password("neues-passwort-4711", stored["hash"]))
+        self.assertFalse(settings.verify_password(TOKENS[3], stored["hash"]))
+        self.assertEqual(settings.values()["web_title"], "Testuhr Keller")
+
+    def test_password_removed_and_secret_saved_during_restore_stay(self):
+        other = "https://dns.example.org/dns-query/neu"
+
+        def action():
+            settings.set_credentials("admin", None)
+            settings.save({"dns_doh": [other], "web_title": "Zwischendurch"})
+        self.apply_with(self.make_backup(), action)
+        self.assertIsNone(settings.stored_credentials())
+        self.assertEqual(settings.values()["dns_doh"], [other])
+        self.assertEqual(settings.values()["web_title"], "Testuhr Keller")
+
+    def test_password_changed_during_failed_restore_stays(self):
+        # Beim Einsetzen ist kein Platz mehr: nichts ändert sich, auch das neue Passwort bleibt.
+        staged = self.fresh(self.make_backup())
+        real_stage, real_tmp, full = settings.stage_replace, settings.tempfile.mkstemp, []
+
+        def stage(*args, **kwargs):
+            out = real_stage(*args, **kwargs)
+            settings.set_credentials("admin", "neues-passwort-4711")
+            full.append(1)
+            return out
+
+        def mkstemp(*args, **kwargs):
+            if full and kwargs.get("prefix") == ".settings-":
+                raise OSError(28, "Kein Platz frei")
+            return real_tmp(*args, **kwargs)
+        with mock.patch.object(settings, "stage_replace", side_effect=stage), \
+                mock.patch.object(settings.tempfile, "mkstemp", side_effect=mkstemp):
+            with self.assertRaises(backup.RestoreError) as caught:
+                backup.apply(staged["token"])
+        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assert_unchanged_fresh()
+        self.assertTrue(settings.verify_password("neues-passwort-4711", settings.stored_credentials()["hash"]))
+
+    def test_undo_restores_exact_file_with_password_set_before_swap(self):
+        staged = settings.stage_replace({"web_title": "Aus der Sicherung"}, keep=backup.SECRET_SETTINGS)
+        settings.set_credentials("admin", "neues-passwort-4711")
+        before = Path(settings.SETTINGS_FILE).read_bytes()
+        cal_tmp = backup._autocal_tmp()
+        autocal.save(autocal._empty(), cal_tmp)
+        cal_before = Path(autocal.path()).read_bytes()
+        swap = backup._FileSwap(cal_tmp, staged)
+        undo = swap()
+        self.assertEqual(settings.values()["web_title"], "Aus der Sicherung")
+        undo()
+        swap.cleanup()
+        self.assertEqual(Path(settings.SETTINGS_FILE).read_bytes(), before)
+        self.assertEqual(Path(autocal.path()).read_bytes(), cal_before)
+        self.assertEqual(settings.values()["web_title"], "Testuhr Keller")
+
+    def test_copy_for_undo_and_swap_share_one_lock(self):
+        # Zwischen Kopie und Austausch darf kein anderer Thread settings.json schreiben.
+        staged = settings.stage_replace({"web_title": "Aus der Sicherung"})
+        cal_tmp = backup._autocal_tmp()
+        autocal.save(autocal._empty(), cal_tmp)
+        real, free = backup._keep_old, []
+
+        def keep_old(dest):
+            copy = real(dest)
+            if dest == settings.SETTINGS_FILE:
+                def probe():
+                    got = settings._LOCK.acquire(timeout=0.05)
+                    free.append(got)
+                    if got:
+                        settings._LOCK.release()
+                thread = threading.Thread(target=probe)
+                thread.start()
+                thread.join()
+            return copy
+        swap = backup._FileSwap(cal_tmp, staged)
+        with mock.patch.object(backup, "_keep_old", side_effect=keep_old):
+            swap()
+        swap.cleanup()
+        self.assertEqual(free, [False])
+
+    # --- Koordinaten in selbst eingegebenen Texten -----------------------------------------------------
+    def assert_no_typed_coordinates(self, blob: str):
+        for needle in ("48.137", "11.576"):
+            self.assertNotIn(needle, blob)
+
+    def test_typed_coordinates_never_enter_a_backup(self):
+        place = f"{LAT}, {LON}"
+        settings.save({"web_title": f"Uhr {place}"})
+        clientinfo.set_meta("192.168.1.20", f"Dach {place}", f"GPS-Antenne\n{place}")
+        clients3.save_group({"name": f"Dach {place}", "network": "10.0.40.0/24"})
+        notify.save_channel({"name": f"Haken {place}", "type": "webhook", "url": "https://haken.example.org"})
+        parts = self.unpacked(self.make_backup())
+        self.assert_no_typed_coordinates(b"".join(parts.values()).decode("latin-1"))
+        self.assertEqual(json.loads(parts[backup.SETTINGS_PART])["values"]["web_title"], "Uhr [Position entfernt]")
+        backup.apply(self.staged(self.make_backup())["token"])
+        meta = clientinfo.all_meta(fresh=True)["192.168.1.20"]
+        self.assertEqual((meta["name"], meta["note"]),
+                         ("Dach [Position entfernt]", "GPS-Antenne\n[Position entfernt]"))
+        self.assertIn("Dach [Position entfernt]", [g["name"] for g in clients3.groups(fresh=True)])
+        self.assertIn("Haken [Position entfernt]", [c["name"] for c in notify._load_all()])
+
+    def test_typed_coordinates_in_forged_archive_are_removed(self):
+        place = f"{LAT}, {LON}"
+        parts = edit_dump(self.tmp, self.good_parts(),
+                          ("UPDATE clientmon_meta SET name = ?, note = ?", (f"A {place}", f"B {place}")),
+                          ("UPDATE client_groups SET name = 'C ' || id || ' ' || ?", (place,)),
+                          ("UPDATE notify_channels SET name = ?", (f"D {place}",)))
+        content = json.loads(parts[backup.SETTINGS_PART])
+        content["values"]["web_title"] = f"Uhr {place}"
+        parts[backup.SETTINGS_PART] = json.dumps(content).encode()
+        staged = self.fresh(self.rebuild(parts))
+        self.assert_no_typed_coordinates(json.dumps(staged["preview"]))
+        backup.apply(staged["token"])
+        rows = [store.query(f"SELECT {cols} FROM {table}") for table, cols in
+                (("clientmon_meta", "name, note"), ("client_groups", "name"), ("notify_channels", "name"))]
+        self.assertTrue(all(rows))
+        self.assert_no_typed_coordinates(json.dumps([rows, settings.export_values()["values"]]))
+
+    def test_replaced_coordinates_keep_long_texts_restorable(self):
+        # „[Position entfernt]“ ist länger als manches Koordinatenpaar: Name und Notiz bleiben trotzdem erhalten.
+        self.assertEqual((backup.NAME_MAX, backup.NOTE_MAX, backup.GROUP_MAX),
+                         (clientinfo.MAX_NAME, clientinfo.MAX_NOTE, clients3.MAX_GROUP_NAME))
+        pair = "48.137 11.576"
+
+        def full(limit: int) -> str:
+            return "x" * (limit - len(pair) - 1) + " " + pair
+        settings.save({"web_title": full(120)})
+        clientinfo.set_meta("192.168.1.20", full(64), full(500))
+        clients3.save_group({"name": full(40), "network": "10.0.40.0/24"})
+        notify.save_channel({"name": full(64), "type": "webhook", "url": "https://haken.example.org"})
+        backup.apply(self.staged(self.make_backup())["token"])
+        meta = clientinfo.all_meta(fresh=True)["192.168.1.20"]
+        texts = [settings.values()["web_title"], meta["name"], meta["note"]]
+        texts += [g["name"] for g in clients3.groups(fresh=True) if g["name"].startswith("x")]
+        texts += [c["name"] for c in notify._load_all() if c["name"].startswith("x")]
+        self.assertEqual([len(t) for t in texts], [120, 64, 500, 40, 64])
+        self.assert_no_typed_coordinates(" ".join(texts))
+
+    # --- Falsche Typen und unendliche Zahlen -----------------------------------------------------------
+    def test_wrongly_typed_device_rows_do_not_empty_the_table(self):
+        good = {"requests": 10, "count": 10, "offset": 0.001, "ewma": 0.001, "min": 0.0, "max": 0.002,
+                "state": "ok", "first_seen": self.now - 9000, "last_seen": self.now - 5, "version": 4, "poll": 6}
+        wrong = {"text": "x", "list": [1], "object": {"a": 1}, "bool": True, "huge": 10 ** 400, "low": -5}
+        rows = {"10.0.0.250": dict(good, **{k: "x" for k in good})}
+        fields = [*good, "obfuscated", "no_timestamp", "intervals", "recent", "mac", "vlan", "stratum",
+                  "precision", "bare"]
+        for i, field in enumerate(fields):
+            for j, value in enumerate(wrong.values()):
+                rows[f"10.0.{i}.{j}"] = {**good, field: value}
+        parts = edit_dump(self.tmp, self.good_parts(), *(
+            ("INSERT INTO clientmon_clients(ip, data, updated) VALUES(?, ?, ?)", (ip, json.dumps(row), self.now))
+            for ip, row in rows.items()))
+        monitor = clientmon.Monitor(123)
+        self.addCleanup(setattr, clientmon, "_MONITOR", clientmon._MONITOR)
+        clientmon._MONITOR = monitor
+        backup.apply(self.staged(self.rebuild(parts))["token"])
+        expected = {*rows, "192.168.1.20", "192.168.1.21", "fd00::5"}
+        self.assertEqual(set(monitor.table.snapshot()), expected)
+        restarted = clientmon.Monitor(123)
+        restarted._restore()
+        self.assertEqual(set(restarted.table.snapshot()), expected)
+        clientmon._MONITOR = None
+        for ip in rows:
+            with self.subTest(ip=ip, row=str(rows[ip])[:200]):
+                for page in (clientinfo.detail(ip, {}), clients3.device_pass(ip, {})):
+                    json.dumps(page, allow_nan=False)
+                restarted.table.update(ip, {"version": 4, "poll": 6, "xmit": 1}, 0.001, self.now)
+
+    def test_table_stays_when_rebuild_fails(self):
+        table = clientmon.Monitor(123).table
+        table.restore({"192.168.1.20": {"requests": 1, "last_seen": 5.0}})
+        with self.assertRaises(TypeError):
+            table.reset({"192.168.1.21": {"last_seen": 6.0}, "192.168.1.22": {"last_seen": "x"}})
+        self.assertEqual(set(table.snapshot()), {"192.168.1.20"})
+
+    def test_infinite_numbers_are_removed(self):
+        now = int(self.now)
+        normal = '{"t":%d,"offset":1.5e-5,"sources":{"a.b":{"o":1,"s":"*"}}}'
+        huge = {now - 7: "1e999", now - 6: "-1E+999", now - 5: "9" * 400, now - 4: "9" * 290 + "e99"}
+        parts = edit_dump(
+            self.tmp, self.good_parts(),
+            ("INSERT INTO samples(t, json) VALUES(?, ?)", (now - 8, normal % (now - 8))),
+            *(("INSERT INTO samples(t, json) VALUES(?, ?)", (t, (normal % t).replace("1.5e-5", number)))
+              for t, number in huge.items()),
+            ("INSERT INTO events(t, kind, level, title, data, source) VALUES(?, 'gps', 'info', 'Zahl', ?, 'gps')",
+             (now, '{"a":1e999,"b":[1,-1e999],"c":%s,"d":[%s,2],"ok":1.5}' % ("9" * 400, "9" * 400))))
+        backup.apply(self.fresh(self.rebuild(parts))["token"])
+        for t in huge:
+            sample = json.loads(store.query("SELECT json FROM samples WHERE t = ?", (t,))[0][0])
+            self.assertEqual(sample, {"t": t, "sources": {"a.b": {"o": 1, "s": "*"}}})
+        self.assertEqual(json.loads(store.query("SELECT json FROM samples WHERE t = ?", (now - 8,))[0][0])["offset"],
+                         1.5e-5)
+        data = json.loads(store.query("SELECT data FROM events WHERE title = 'Zahl'")[0][0])
+        self.assertEqual(data, {"a": None, "b": [1, None], "c": None, "d": [None, 2], "ok": 1.5})
+
     def _old_backup_without_channels(self, **manifest) -> bytes:
         parts = edit_dump(self.tmp, self.good_parts(), "DELETE FROM notify_channels")
         return self.rebuild(parts, manifest_patch=(lambda m: m.update(manifest)) if manifest else None)

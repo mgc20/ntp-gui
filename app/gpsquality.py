@@ -69,7 +69,9 @@ import store
 # --- Empfangsbewertung -------------------------------------------------------------------
 ASSESS_HOURS = 24.0
 MIN_ASSESS_SECONDS = 1800.0   # weniger als 30 min Messdaten: noch kein Urteil
-GAP_SECONDS = 300.0           # größere Lücken im Verlauf zählen nicht als Messzeit
+GAP_SECONDS = 300.0           # größere Lücken im Verlauf zählen nicht als Messzeit …
+GAP_FACTOR = 3.0              # … außer bei grobem Messintervall: dann bis zum Dreifachen des üblichen Abstands
+MAX_INTERVAL = 600.0          # größtes einstellbares Messintervall – mehr gilt nie als üblicher Abstand
 # Schwellen der Ampel (red/yellow). Begründung je Kennzahl steht in HELP (gpsq_*).
 FIX_RED, FIX_YELLOW = 0.80, 0.98          # Anteil der Zeit mit 2D/3D-Fix
 CHANGES_RED, CHANGES_YELLOW = 4.0, 0.5    # Fix-Wechsel je Stunde
@@ -274,10 +276,12 @@ def assess(samples: list[dict], now: float | None = None, hours: float = ASSESS_
         result["sentence"] = ("Keine GPS-Messwerte im Verlauf – gpsd lief nicht oder der Empfänger "
                               "fehlt. Ohne Messwerte gibt es keine Bewertung.")
         return result
+    steps = [b[0] - a[0] for a, b in zip(fixes, fixes[1:]) if b[0] > a[0]]
+    gap = max(GAP_SECONDS, GAP_FACTOR * min(MAX_INTERVAL, _median(steps))) if steps else GAP_SECONDS
     covered = fix_s = fix3d_s = 0.0
     for (t0, f0, m0), (t1, _f1, _m1) in zip(fixes, fixes[1:]):
         dt = t1 - t0
-        if dt <= 0 or dt > GAP_SECONDS:
+        if dt <= 0 or dt > gap:
             continue
         covered += dt
         if f0:

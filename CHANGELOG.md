@@ -13,6 +13,23 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 - **Sicherung ohne Satellitenspur:** Vom GPS enthält der Verlauf nur noch Fix und Signalstärke der vier stärksten
   Satelliten. Ältere Sicherungen enthalten die übrigen Werte noch.
 - **Zeitwächter-Ereignisse** zählten im Filter als Zertifikatsname.
+- **Geräte-Meldungen** nennen den richtigen Grund: „fragt nicht mehr“ oder „neues Gerät“ statt „Uhr weicht ab“.
+- **Tagesmail:** Stummgeschaltete Geräte und Hinweise, die lokal bleiben sollen, fehlen jetzt.
+- **GPS-Kalibrierung** bleibt nicht mehr stehen, wenn die Uhr zeitweise weit vorging. 168 Stunden Mindest-Messdauer
+  sind jetzt erreichbar. Mehrere Schritte zurück überschreiben keinen von Hand gesetzten Offset mehr.
+- **GPS-Empfang** wird auch bei Messintervallen über 5 Minuten bewertet.
+- **Bericht:** Entfernte Zeitquellen zählen nicht mehr als Ausfall.
+- **Verlauf je Gerät** läuft weiter, wenn die Uhr zurückgestellt wurde.
+- **Wiederherstellen:** Beschädigte Werte in einer Sicherung stören Geräteliste und Verlauf nicht mehr.
+
+### Sicherheit
+
+- **Dashboard:** Kopfzeilen einer Anfrage sind auf 32 KB begrenzt. Ein Gerät im Netz konnte sonst ohne Anmeldung den
+  Speicher füllen.
+- **Log:** Fehlerhafte Anfragen bekommen eine Antwort und können das Log nicht mehr fluten.
+- **Passwort:** Änderst du es während einer Wiederherstellung, bleibt das neue gültig.
+- **Sicherung:** Koordinaten in Gerätenamen, Notizen, Gruppen, Kanälen und Titel werden entfernt.
+- **E-Mail:** Übergroße Antworten eines Mailservers werden abgebrochen.
 
 ## [1.16.0] – 2026-12-06
 
