@@ -32,6 +32,7 @@ Hier steht, was in ntp-gui schon fertig ist und was noch kommt. Was sich genau g
 | 1.14 | Meine Server, Quellen-Bewertung, Fehlermeldungen mit Code |
 | 1.15 | MQTT mit Home-Assistant-Discovery, Bericht, CSV-Export, PTP-Meldungen |
 | 1.16 | Eigene Geräte, Clients einrichten, E-Mail, Statusabfrage fürs Monitoring, Sicherung abholen lassen |
+| 1.17 | Meine Server mit gemeinsamer Zeit, Vollbild und Vergleich der Einstellungen, Lebenszeichen empfangen, Jahreskalender, Handbuch, kürzere Texte |
 
 Pläne und Begründungen von damals: [Konzept-Dokumente](docs/konzept/README.md).
 
@@ -52,7 +53,6 @@ Pläne und Begründungen von damals: [Konzept-Dokumente](docs/konzept/README.md)
 | Thema | Nutzen | Aufwand |
 |---|---|---|
 | Einstellungen als Datei (TOML) | ★ | ◆ |
-| Einstellungen zwischen eigenen Servern teilen (experimentell) | ★ | ◆◆ |
 | Temperaturausgleich, erst mit einem Sensor nahe am Quarz | ★ (★★ ohne GPS) | ◆◆ |
 | u-blox-Empfänger einstellen (experimentell) | ★ | ◆◆ |
 | PTP mit PPS direkt an der Netzwerkkarte (`ts2phc`), experimentell | ★★ | ◆◆◆ |

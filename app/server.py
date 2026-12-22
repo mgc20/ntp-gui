@@ -119,7 +119,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.16.1")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.17.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.

@@ -6,6 +6,17 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.17.0] – 2026-12-22
+
+Schwerpunkt: Meine Server – mehrere eigene Zeitserver zusammen betreiben. Dazu kürzere Texte.
+
+### Achtung beim Update
+
+- **Sicherungen aus 1.17** lassen sich in 1.16 und älter nicht einspielen. Für den Weg zurück gibt es den Ordner
+  `vor-update-1.16…`, den ntp-gui beim Update selbst anlegt.
+- **Skripte, die Titel von Ereignissen oder Meldungen auswerten,** müssen auf die neuen Namen angepasst werden. Kennungen
+  wie `kind` und `code` bleiben gleich.
+
 ### Hinzugefügt
 
 - **Status für meine Server:** `GET /api/v1/summary` nennt zusätzlich `ready` (bereit), `own_source` (eigene Quelle)
@@ -55,7 +66,10 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   einspielen.** Ältere Sicherungen gehen weiter; der vorhandene Jahreskalender bleibt dabei stehen.
 - **Vorlagen für Grafana und Prometheus** nutzen die neuen Namen. Das Board „ntp-gui Verbund“ heißt „ntp-gui: Meine
   Server“. Kennungen, Dateinamen, Metriken und Regelnamen bleiben.
-- **Texte:** Mehrere Hinweise und Fehlermeldungen sind kürzer.
+- **Texte:** Hilfe, Einstellungen und README sind deutlich kürzer. Einzelheiten stehen jetzt im
+  [Handbuch](docs/handbuch/README.md).
+- **Namen:** „Instanzen“ heißt „Meine Server“, „Zeitwächter-Ping“ heißt „Lebenszeichen“, „Quellen-Zeugnis“ heißt
+  „Quellen-Bewertung“, „Gerätepass“ heißt „Steckbrief“. API-Felder, Schlüssel und Adressen bleiben.
 
 ### Behoben
 
@@ -2904,6 +2918,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.17.0]: https://github.com/mgc20/ntp-gui/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/mgc20/ntp-gui/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/mgc20/ntp-gui/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/mgc20/ntp-gui/compare/v1.14.0...v1.15.0

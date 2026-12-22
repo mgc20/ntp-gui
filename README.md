@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.16.1-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.17.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -292,7 +292,7 @@ herunter oder lass sie von deinem NAS abholen. Mehr: [Sichern](docs/handbuch/sic
 docker compose pull && docker compose up -d
 ```
 
-- **Version festhalten:** `:1.16` statt `:latest` bringt nur Fehlerbehebungen, `:1.16.1` bleibt genau auf dieser Version.
+- **Version festhalten:** `:1.17` statt `:latest` bringt nur Fehlerbehebungen, `:1.17.0` bleibt genau auf dieser Version.
 - **Adresse des Images:** `ghcr.io/mgc20/ntp-gui`. Steht bei dir noch eine ältere, ändere sie. Am alten Ort erscheinen keine neuen
   Versionen mehr.
 - **Vorher sichern musst du nicht:** ntp-gui kopiert vor dem ersten Start einer neuen Version Einstellungen und Datenbank. So kommst du

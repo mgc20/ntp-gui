@@ -47,7 +47,7 @@ So geht es nie an ein falsches Ziel.
 ```json
 {"schema_version":1,"verdict":"good","state":"good","hints":0,"stratum":1,
  "offset_s":2.5e-06,"error_bound_s":3.5e-05,"reference":"GPS","gps_fix":true,
- "holdover":false,"version":"1.16.1","generated":1790000000}
+ "holdover":false,"version":"1.17.0","generated":1790000000}
 ```
 
 - `verdict` ist die Ampel der Übersicht: `good`, `warn` oder `crit`.
