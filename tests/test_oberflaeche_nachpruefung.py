@@ -119,12 +119,14 @@ const schema = { readonly: false, notes: [], storage: { persistent: true },
     field("gps_device", "device", "gps", "/dev/ttyACM0", "services"), field("web_title", "text", "web", "NTP", "none")] };
 const posts = [];
 let previewFiles = [{ name: "chrony.conf", status: "same", diff: [] }, { name: "ptp4l.conf", status: "unused", diff: [] }];
-globalThis.fetch = async (url, init) => { posts.push({ url, body: JSON.parse(init.body) });
+globalThis.fetch = async (url, init) => {
+  if (!init.body) return { ok: true, json: async () => schema };   // Abgleich vor dem Speichern
+  posts.push({ url, body: JSON.parse(init.body) });
   return { ok: true, json: async () => (url.endsWith("/preview") ? { files: previewFiles, notes: [] } : { restart: false }) }; };
 globalThis.window.confirm = () => true;
 const uiState = {};
 const ctx = { status: { system: {} }, uiState, data: (k) => (k === "settings" ? schema : undefined), dataError: () => null,
-  rerender() {}, afterRender() {}, invalidate() {}, refresh() {}, watchReload() {} };
+  rerender() {}, afterRender() {}, invalidate() {}, expire() {}, put() {}, refresh() {}, watchReload() {} };
 const show = (tab) => { window.location.hash = `#/system/einstellungen?s=${tab}`; const root = document.createElement("main");
   root.append(...[].concat(page.render(ctx)).flat(Infinity).filter(Boolean)); return root; };
 const buttons = (root) => byClass(root, "save-bar")[0].findAll((n) => n.tagName === "BUTTON");

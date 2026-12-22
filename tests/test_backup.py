@@ -1527,6 +1527,38 @@ class RestoreSafetyTest(BackupTestBase):
         self.assertTrue(all(rows))
         self.assert_no_typed_coordinates(json.dumps([rows, settings.export_values()["values"]]))
 
+    CLOCK_PROFILES = {
+        "dach": {"title": f"Dach {LAT},{LON}", "params": {
+            "design": "digital", "label": f"{LAT}, {LON}", "tz": "Europe/Berlin,UTC", "tzl": f"{LAT},{LON}"}},
+        "halle": {"title": "Halle 48", "params": {"label": "Tor 1, 2", "tzl": "München,UTC"}},
+    }
+
+    def assert_clean_profiles(self, profiles: dict):
+        self.assertEqual(profiles, {
+            "dach": {"title": "Dach [Position entfernt]",
+                     "params": {"design": "digital", "tz": "Europe/Berlin,UTC"}},
+            "halle": self.CLOCK_PROFILES["halle"]})
+
+    def test_typed_coordinates_in_clock_profiles_never_enter_a_backup(self):
+        settings.save({"clock_profiles": self.CLOCK_PROFILES})
+        parts = self.unpacked(self.make_backup())
+        self.assert_no_typed_coordinates(b"".join(parts.values()).decode("latin-1"))
+        self.assert_clean_profiles(json.loads(parts[backup.SETTINGS_PART])["values"]["clock_profiles"])
+        self.assertIn(str(LAT), json.dumps(settings.values()["clock_profiles"]))  # die Einstellung selbst bleibt
+
+    def test_typed_coordinates_in_clock_profiles_are_removed_on_restore(self):
+        for value in (self.CLOCK_PROFILES, json.dumps(self.CLOCK_PROFILES)):
+            plan = backup._settings_plan({"schema": settings.SCHEMA_VERSION, "values": {"clock_profiles": value}})
+            self.assertEqual(plan["skipped"], [])
+            self.assert_clean_profiles(plan["values"]["clock_profiles"])
+
+    def test_malformed_clock_profiles_are_skipped_not_fatal(self):
+        for value in ([1], "kein JSON", {"a": 1}, {"a": {"title": 5, "params": [1]}}, {"a": {"params": {"label": 1.5}}}):
+            with self.subTest(value=value):
+                plan = backup._settings_plan({"schema": settings.SCHEMA_VERSION,
+                                              "values": {"clock_profiles": value}})
+                self.assertEqual([s["key"] for s in plan["skipped"]], ["clock_profiles"])
+
     def test_replaced_coordinates_keep_long_texts_restorable(self):
         # „[Position entfernt]“ ist länger als manches Koordinatenpaar: Name und Notiz bleiben trotzdem erhalten.
         self.assertEqual((backup.NAME_MAX, backup.NOTE_MAX, backup.GROUP_MAX),
@@ -1816,6 +1848,53 @@ class RestoreSafetyTest(BackupTestBase):
         with mock.patch.object(notify.NOTIFIER, "skip_to", side_effect=spy):
             backup.apply(self.staged(self.make_backup())["token"])
         self.assertEqual(seen, [True])
+
+    def test_restore_while_channels_are_synced_does_not_block(self):
+        # Der Verteiler lädt gerade den Zustand eines neuen Kanals, die Wiederherstellung hält schon store.lock:
+        # beide müssen fertig werden.
+        staged = self.staged(self.make_backup())
+        notifier = notify.NOTIFIER = notify.Notifier()
+        self.addCleanup(notify._reset_for_tests)
+        lock, late = threading.RLock(), []
+
+        class Limited:  # wartet nicht ewig: sonst hinge bei einem Fehler der ganze Testlauf
+            def __enter__(self):
+                if not lock.acquire(timeout=5):
+                    late.append(1)
+                    raise TimeoutError("Sperre der Kanäle nicht bekommen")
+
+            def __exit__(self, *_exc):
+                lock.release()
+        notifier.lock = Limited()
+        syncing, restoring = threading.Event(), threading.Event()
+        real_load, real_commit, errors = notifier._load_state, backup._on_commit, []
+
+        def load(*args):
+            syncing.set()
+            restoring.wait(10)
+            return real_load(*args)
+
+        def commit(max_event):
+            restoring.set()
+            return real_commit(max_event)
+
+        def run(fn, *args):
+            try:
+                fn(*args)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+        with mock.patch.object(notifier, "_load_state", load), mock.patch.object(backup, "_on_commit", commit):
+            threads = [threading.Thread(target=run, args=(notifier._sync_channels,), daemon=True),
+                       threading.Thread(target=run, args=(backup.apply, staged["token"]), daemon=True)]
+            threads[0].start()
+            self.assertTrue(syncing.wait(10))
+            threads[1].start()
+            for thread in threads:
+                thread.join(20)
+        self.assertEqual([t.is_alive() for t in threads], [False, False])
+        self.assertEqual((errors, late), ([], []))
+        self.assertTrue(notifier.routers)
+        self.assertGreater(notifier.last_id, 0)
 
     def test_wal_is_truncated_after_restore(self):
         data = self.make_backup()

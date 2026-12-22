@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import errno
 import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -24,6 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import devices  # noqa: E402
 import dnsfwd  # noqa: E402
 import numfmt  # noqa: E402
 import settings  # noqa: E402
@@ -63,10 +66,11 @@ def _unescape_extra(text: str) -> str:
 
 
 def gps_refclock_values(cfg: dict) -> dict:
-    """delay/precision der GPS-Zeile (gpsquality.refclock_values); bei jedem Fehler die Einstellungen."""
+    """delay/precision der GPS-Zeile (gpsquality.refclock_values); bei jedem Fehler die Einstellungen.
+    cfg kommt aus usable_pps: Über den PPS ist damit schon entschieden, die alte chrony.conf zählt nicht."""
     try:
         import gpsquality
-        return gpsquality.refclock_values(cfg)
+        return gpsquality.refclock_values(cfg, pps=bool(cfg["gps_pps_device"] or cfg["gps_pps_shm"]))
     except Exception as exc:  # die Konfiguration muss immer entstehen
         _log("gps", f"HINWEIS: Fehlerschranke nicht gelesen ({exc}) – Einstellungen gelten.")
         return {"delay": float(cfg["gps_delay"]), "precision": float(cfg["gps_precision"]), "source": "manual"}
@@ -74,6 +78,117 @@ def gps_refclock_values(cfg: dict) -> dict:
 
 def gps_device_ok(cfg: dict) -> bool:
     return bool(cfg["gps_enable"]) and os.path.exists(cfg["gps_device"])
+
+
+# --- Geräte, an denen chronyd beim Start scheitern würde ----------------------------------------------------
+# „chronyd -p“ öffnet keine Geräte: Lässt sich ein PPS-/PHC-Gerät oder ein namentlich genanntes Interface
+# mit Hardware-Zeitstempeln nicht nutzen, bricht erst der echte Start ab und der Container startet endlos
+# neu. Solche Zeilen werden deshalb vorher geprüft und mit Warnung weggelassen.
+
+def _char_sysfs(path: str) -> str | None:
+    """Ordner des Zeichengeräts in /sys (über die Gerätenummer), None = kein Zeichengerät."""
+    info = os.stat(path)
+    if not stat.S_ISCHR(info.st_mode):
+        return None
+    return os.path.join(devices.sys_root(), "dev", "char", f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}")
+
+
+def refclock_problem(path: str, subsystem: str) -> str | None:
+    """Warum chronyd das vorhandene Gerät nicht als „pps“ bzw. „ptp“ nutzen kann (None = nutzbar)."""
+    kind = {"pps": "PPS-Gerät", "ptp": "PTP-Uhr"}[subsystem]
+    try:
+        node = _char_sysfs(path)
+        if node is None:
+            return f"{path} ist kein Gerät"
+        link = os.path.join(node, "subsystem")
+        # Erst die Art prüfen, dann öffnen: Das Öffnen einer seriellen Schnittstelle kann den Empfänger zurücksetzen.
+        if os.path.exists(link) and os.path.basename(os.path.realpath(link)) != subsystem:
+            return f"{path} ist {'kein' if subsystem == 'pps' else 'keine'} {kind}"
+        # chronyd öffnet PPS-Geräte zum Lesen und Schreiben, PTP-Uhren nur zum Lesen.
+        os.close(os.open(path, (os.O_RDWR if subsystem == "pps" else os.O_RDONLY) | os.O_NONBLOCK))
+    except OSError as exc:
+        if exc.errno == errno.EACCES and os.geteuid() != 0:
+            return None  # Vorschau im Dashboard läuft ohne root; chronyd öffnet das Gerät als root
+        if exc.errno == errno.EPERM:
+            try:
+                major = str(os.major(os.stat(path).st_rdev))
+            except OSError:
+                major = "<Major>"
+            return (f"{path} lässt sich nicht öffnen, die Freigabe der Gerätenummer fehlt. Im Compose unter "
+                    f"„device_cgroup_rules:“ die Zeile „- \"c {major}:* rwm\"“ ergänzen "
+                    f"(oder {subsystem.upper()}_MAJOR={major} in der .env)")
+        return f"{path} lässt sich nicht öffnen ({exc.strerror})"
+    return None
+
+
+def pps_from_gpsd(cfg: dict) -> bool:
+    """Gehört das PPS-Gerät zur seriellen Schnittstelle des GPS-Empfängers?
+
+    Dann hat gpsd es beim Öffnen angelegt, und es verschwindet mit gpsd – chronyd startet aber vor gpsd."""
+    try:
+        node = _char_sysfs(cfg["gps_pps_device"])
+        if node is None:
+            return False
+        with open(os.path.join(node, "path"), encoding="utf-8") as handle:
+            tty = handle.read().strip()
+    except OSError:
+        return False
+    return bool(tty) and os.path.basename(tty) == os.path.basename(os.path.realpath(cfg["gps_device"]))
+
+
+def usable_pps(cfg: dict, warn=_log) -> dict:
+    """cfg mit dem PPS-Weg, den chronyd wirklich nutzen kann (Gerät, über gpsd oder keiner)."""
+    pps = cfg["gps_pps_device"]
+    if not pps:
+        return cfg
+    if not os.path.exists(pps):
+        warn("gps", f"WARNUNG: {pps} existiert nicht – PPS-Refclock wird übersprungen.")
+        return dict(cfg, gps_pps_device="", gps_pps_shm=False)
+    if pps_from_gpsd(cfg):
+        warn("gps", f"WARNUNG: {pps} legt gpsd selbst an – chrony bekommt den PPS deshalb über gpsd. "
+                    "Besser: „PPS-Gerät“ leeren und „PPS über gpsd“ einschalten (GPS_PPS_SHM=true).")
+        return dict(cfg, gps_pps_device="", gps_pps_shm=True)
+    problem = refclock_problem(pps, "pps")
+    if problem:
+        warn("gps", f"WARNUNG: {problem} – PPS-Refclock wird übersprungen.")
+        return dict(cfg, gps_pps_device="", gps_pps_shm=False)
+    return cfg
+
+
+def pps_in_conf(text: str, refid: str) -> str | None:
+    """PPS-Weg in einer chrony.conf: Gerätepfad, „gpsd“ (Shared Memory) oder „“ (kein PPS).
+    None: Die Datei hat keine GPS-Zeile mit dieser refid und sagt deshalb nichts über den PPS."""
+    route, has_gps = "", False
+    for line in text.splitlines():
+        words = line.split("#", 1)[0].split()
+        if len(words) < 3 or words[0] != "refclock":
+            continue
+        name = words[words.index("refid") + 1] if "refid" in words[:-1] else ""
+        if words[1] == "PPS":
+            route = route or words[2].split(":", 1)[0]
+        elif "lock" in words or (name == "PPS" and refid != "PPS"):
+            route = route or "gpsd"
+        elif name == refid:
+            has_gps = True
+    return route if has_gps else None
+
+
+def hwtimestamp_problem(name: str) -> str | None:
+    """Warum chronyd auf diesem Interface keine Hardware-Zeitstempel einschalten kann (None = geht)."""
+    if not os.path.isdir(os.path.join(devices.sys_net(), name)):
+        return f"Interface {name} gibt es im Container nicht"
+    caps = devices.parse_ethtool_t(devices._ethtool(name) or "")
+    if not (caps["hardware_tx"] and caps["hardware_rx"] and caps["hardware_clock"] and caps["phc_index"]):
+        return f"{name} kann laut ethtool keine Hardware-Zeitstempel"
+    clock = devices.dev_path(f"/dev/ptp{caps['phc_index']}")
+    if not os.path.exists(clock):
+        return f"die PTP-Uhr /dev/ptp{caps['phc_index']} von {name} fehlt im Container (im Compose unter „devices:“)"
+    problem = refclock_problem(clock, "ptp")
+    if problem:
+        return problem
+    if devices.has_cap(devices.CAP_NET_ADMIN, devices.container_caps()) is False:
+        return "dem Container fehlt das Recht NET_ADMIN (im Compose unter „cap_add:“)"
+    return None
 
 
 ZONEINFO = "/usr/share/zoneinfo"
@@ -248,19 +363,25 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
             parts.append(f"maxsources {cfg['ntp_pool_maxsources']}")
         if source["nts"]:
             parts.append("nts")
-            uses_nts = True
         if source["prefer"]:
             parts.append("prefer")
         if source["noselect"]:
             parts.append("noselect")
-        lines.append(" ".join(_dedupe(" ".join(parts).split())))
+        # Nur die Optionen: Der Rechner selbst darf „nts“ oder „prefer“ heißen.
+        options = _dedupe(" ".join(parts[2:]).split())
+        if "nts" in options and source["type"] == "peer":
+            warn("ntp", f"WARNUNG: NTS gibt es nur für server und pool – peer {source['host']} läuft ohne NTS.")
+            options.remove("nts")
+        uses_nts = uses_nts or "nts" in options
+        lines.append(" ".join([*parts[:2], *options]))
 
     if cfg["gps_enable"] and not gps_device_ok(cfg):
         warn("gps", f"WARNUNG: GPS-Refclock wird übersprungen, {cfg['gps_device']} fehlt.")
     elif cfg["gps_enable"]:
         # Ohne PPS (1.5, E16): ehrliche Fehlerschranke aus der gemessenen Streuung, damit
         # chrony gute Netzquellen vorzieht und das GPS als Rückfallebene nimmt.
-        clock = gps_refclock_values(cfg)
+        gps_cfg = usable_pps(cfg, warn)
+        clock = gps_refclock_values(gps_cfg)
         if clock["source"] in {"measured", "default"}:
             lines.append(f"# GPS ohne PPS: Rückfallebene, Fehlerschranke ± {numfmt.number(clock['delay'] / 2 * 1000)} ms "
                          + ("(gemessen)" if clock["source"] == "measured" else "(Standard, noch nicht gemessen)"))
@@ -275,17 +396,13 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
         if cfg["gps_refclock_options"]:
             parts.append(cfg["gps_refclock_options"])
         lines.append(" ".join(_dedupe(" ".join(parts).split())))
-        pps = cfg["gps_pps_device"]
+        pps = gps_cfg["gps_pps_device"]
         pps_poll = cfg["gps_pps_poll"]
         pps_extra = cfg["gps_pps_options"]
-        if pps and os.path.exists(pps):
+        if pps:
             lines.append(f"refclock PPS {pps} lock {cfg['gps_refid']} refid PPS poll {pps_poll}"
                          + (f" {pps_extra}" if pps_extra else ""))
-        elif pps:
-            # chronyd bricht mit "Could not open" ab und der Container startet in
-            # einer Schleife neu - lieber ohne PPS starten und warnen.
-            warn("gps", f"WARNUNG: {pps} existiert nicht – PPS-Refclock wird übersprungen.")
-        elif cfg["gps_pps_shm"]:
+        elif gps_cfg["gps_pps_shm"]:
             unit = env_values["gps_pps_shm_unit"]
             lines.append(f"refclock SHM {unit} refid PPS precision 1e-7 lock {cfg['gps_refid']} "
                          f"poll {pps_poll}" + (f" {pps_extra}" if pps_extra else ""))
@@ -299,14 +416,15 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
                     "stellt phc2sys die PTP-Uhr nach der Systemuhr, chrony bekäme seine eigene "
                     "Zeit zurück. PHC_REFCLOCK nur als PTP-Slave verwenden.")
     elif phc:
-        if os.path.exists(phc):
+        problem = refclock_problem(phc, "ptp") if os.path.exists(phc) else f"{phc} existiert nicht"
+        if problem is None:
             if env_values["phc_error"]:
                 # Kein stiller Rückfall auf den Standard: ohne „tai“/„offset“ käme eine falsche Zeit heraus.
                 raise InvalidEnvValue(env_values["phc_error"])
             options = env_values["phc_options"]
             lines.append(f"refclock PHC {phc} {options}".rstrip())
         else:
-            warn("ptp", f"WARNUNG: {phc} existiert nicht – PHC-Refclock wird übersprungen.")
+            warn("ptp", f"WARNUNG: {problem} – PHC-Refclock wird übersprungen.")
 
     lines += [
         "",
@@ -332,7 +450,13 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
     if cfg["bind_address"]:
         lines.append(f"bindaddress {cfg['bind_address']}")
     if cfg["ntp_hw_timestamp"]:
-        lines.append(f"hwtimestamp {cfg['ntp_hw_timestamp_interface'] or '*'}")
+        # „*“ überspringt ungeeignete Interfaces selbst, bei einem Namen bricht chronyd ab.
+        interface = cfg["ntp_hw_timestamp_interface"] or "*"
+        problem = None if interface == "*" else hwtimestamp_problem(interface)
+        if problem:
+            warn("ntp", f"WARNUNG: {problem} – chrony läuft ohne Hardware-Zeitstempel.")
+        else:
+            lines.append(f"hwtimestamp {interface}")
     limits = RATELIMIT_LINES.get(cfg["ntp_ratelimit"])
     if limits:
         lines.append(limits[0])

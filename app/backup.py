@@ -90,6 +90,7 @@ import zlib
 from pathlib import PurePosixPath
 from typing import Any, Callable, Iterable
 
+import clockprofiles
 import egress
 import events
 import history
@@ -666,9 +667,38 @@ def _source_cols(expr: str) -> set[str]:
     return {m for m in _IDENT_RE.findall(text) if m not in _SQL_WORDS}
 
 
+def _scrub_profiles(value: Any) -> Any:
+    """Uhr-Profile ohne Koordinaten in Titel, Beschriftung und Kurznamen. Die Klammern des Ersatztexts sind
+    in label/labellist nicht erlaubt – solche Parameter fallen weg, sonst verwirft die Prüfung alle Profile.
+    Unbrauchbares bleibt stehen (das weist die Prüfung ab)."""
+    if isinstance(value, str):  # die Einstellung nimmt auch JSON-Text an
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return value
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for name, profile in value.items():
+        if isinstance(profile, dict):
+            profile = dict(profile)
+            if "title" in profile:
+                profile["title"] = _scrub_label(profile["title"], clockprofiles.TITLE_MAX)
+            if isinstance(profile.get("params"), dict):
+                profile["params"] = {
+                    key: raw for key, raw in profile["params"].items()
+                    if clockprofiles.PARAMS.get(key, ("",))[0] not in ("label", "labellist")
+                    or scrub_text(raw) == raw}
+        out[name] = profile
+    return out
+
+
 def _scrub_settings(values: dict) -> dict:
-    return {key: _scrub_label(value, FREE_TEXT_SETTINGS[key]) if key in FREE_TEXT_SETTINGS else value
-            for key, value in values.items()}
+    out = {key: _scrub_label(value, FREE_TEXT_SETTINGS[key]) if key in FREE_TEXT_SETTINGS else value
+           for key, value in values.items()}
+    if "clock_profiles" in out:
+        out["clock_profiles"] = _scrub_profiles(out["clock_profiles"])
+    return out
 
 
 def settings_part() -> dict:

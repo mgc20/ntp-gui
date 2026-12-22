@@ -145,7 +145,7 @@ jobs:
         env:
           NTPGUI_WERKZEUGE_PFLICHT: "1"
         working-directory: tests
-        run: python3 -m unittest -v test_darstellung_browser test_live_eingaben test_ptp_gm
+        run: python3 -m unittest -v test_darstellung_browser test_live_eingaben test_zwei_fenster test_ptp_gm
       - name: Rundgang
         timeout-minutes: 40
         env:

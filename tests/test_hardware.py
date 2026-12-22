@@ -770,6 +770,43 @@ class TestPps(HardwareTestCase):
         self.assertEqual(rep["gps"]["receivers"][0]["pps_path"], "dcd_uart")
         self.assertEqual(self.row(rep, "gps_pps")["status"], "ok")
 
+    def test_pps_of_the_receiver_port_goes_through_gpsd(self):
+        self.host.uart_tty("ttyS0", "serial8250")
+        self.host.pps(0, "serial0", path="/dev/ttyS0", assert_="1793527199.000000312#10", node=False)
+        self.on_sleep = lambda: self.host.set_assert(0, "1793527200.000000300#11")
+        cfg = base_cfg(gps_enable=True, gps_device="/dev/ttyS0")
+        row = self.row(self.run_report(cfg), "gps_pps")
+        self.assertEqual(row["status"], "change")
+        self.assertEqual(row["fix"], 'environment:\n  GPS_PPS_SHM: "true"')
+        self.assertNotIn("PPS-Gerät", row["text"])
+        self.host.set_assert(0, "1793527199.000000312#10")
+        hardware._PPS_CACHE.clear()
+        self.assertEqual(self.row(self.run_report(dict(cfg, gps_pps_shm=True)), "gps_pps")["status"], "ok")
+
+    def test_configured_pps_of_a_card_stays_in_use(self):
+        self.host.uart_tty("ttyS0", "serial8250")
+        self.host.pps(0, "serial0", path="/dev/ttyS0", assert_="1793527199.000000312#10", node=False)
+        self.host.pps(1, "ptp0", assert_="1793527199.000000312#10")
+        self.on_sleep = lambda: [self.host.set_assert(n, "1793527200.000000300#11") for n in (0, 1)]
+        cfg = base_cfg(gps_enable=True, gps_device="/dev/ttyS0", gps_pps_device="/dev/pps1")
+        row = self.row(self.run_report(cfg), "gps_pps")
+        self.assertEqual(row["status"], "ok", row["text"])
+        self.assertIn("/dev/pps1", row["text"])
+
+    def test_configured_pps_device_missing_blocks_gpsd_pps(self):
+        self.host.uart_tty("ttyS0", "serial8250")
+        self.host.pps(0, "serial0", path="/dev/ttyS0", assert_="1793527199.000000312#10", node=False)
+        self.on_sleep = lambda: self.host.set_assert(0, "1793527200.000000300#11")
+        for over in ({"gps_pps_device": "/dev/pps0"}, {"gps_pps_device": "/dev/pps7", "gps_pps_shm": True}):
+            self.host.set_assert(0, "1793527199.000000312#10")
+            hardware._PPS_CACHE.clear()
+            cfg = base_cfg(gps_enable=True, gps_device="/dev/ttyS0", **over)
+            row = self.row(self.run_report(cfg), "gps_pps")
+            self.assertEqual(row["status"], "change", over)
+            self.assertIn(over["gps_pps_device"], row["text"])
+            self.assertEqual(row["fix"], 'environment:\n  GPS_PPS_DEVICE: ""\n  GPS_PPS_SHM: "true"')
+            self.assertIn("hw_gps_pps", [i["key"] for i in hardware.cached_insights(cfg)])
+
 
 class TestPtp(HardwareTestCase):
     def i210(self):
@@ -927,6 +964,43 @@ class TestReviewFixes(HardwareTestCase):
         self.assertEqual(row["fix"], "volumes:\n  - <Ordner auf dem Host>:/certs/npm-3:ro")
         row = self.row(self.run_report(base_cfg(nts_server_enable=True)), "nts")
         self.assertEqual(row["fix"], "volumes:\n  - ./config:/config:ro")
+
+    def test_nts_row_accepts_copies_for_chronyd(self):
+        # Originale gehören root, die Kopien für chronyd sind da: Der NTS-Server läuft.
+        import chrony
+        cfg = base_cfg(nts_server_enable=True, nts_server_cert="/certs/c.pem", nts_server_key="/certs/k.pem")
+        state = {"cert_readable": True, "key_readable": True}
+        with mock.patch.object(chrony, "nts_server_status", return_value=state):
+            rep = self.run_report(cfg)
+        self.assertNotIn("nicht lesbar", self.row(rep, "nts")["text"])
+        self.assertNotIn("cause", self.row(rep, "nts"))
+
+    def test_port_without_rights_for_dashboard(self):
+        # Der Port gehört root:dialout, das Dashboard läuft ohne root: kein Befund über das Gerät.
+        self.vk162()
+        self.host.write("proc/self/mountinfo", MOUNTINFO_HOSTDEV)
+        with mock.patch.object(hardware.os, "access", return_value=False):
+            with mock.patch.object(hardware.os, "geteuid", return_value=1000):
+                rep = self.run_report(base_cfg())
+                self.assertIsNone(rep["gps"]["receivers"][0]["usable"])
+                self.assertIn("GPS_ENABLE", self.row(rep, "gps_usb")["fix"])
+            with mock.patch.object(hardware.os, "geteuid", return_value=0):
+                rep = self.run_report(base_cfg())
+                self.assertFalse(rep["gps"]["receivers"][0]["usable"])
+                self.assertIn("GPS_ENABLE", self.row(rep, "gps_usb")["fix"])
+
+    def test_gpsd_gone_because_of_missing_cgroup_rule(self):
+        # gpsd beendet sich, wenn es sein Gerät nicht öffnen darf; das Dashboard ohne root sieht nur „kein Zugriff“.
+        self.vk162()
+        self.host.write("proc/self/mountinfo", MOUNTINFO_HOSTDEV)
+        self.gps_status = {"running": False}
+        with mock.patch.object(hardware.os, "access", return_value=False), \
+                mock.patch.object(hardware.os, "geteuid", return_value=1000):
+            row = self.row(self.run_report(base_cfg(gps_enable=True)), "gps_usb")
+            self.assertEqual((row["status"], row["fix"]), ("change", 'device_cgroup_rules:\n  - "c 166:* rwm"'))
+            # Falsch eingetragenes Gerät: Der Hinweis auf den richtigen Port geht vor.
+            row = self.row(self.run_report(base_cfg(gps_enable=True, gps_device="/dev/ttyUSB7")), "gps_usb")
+            self.assertIn("GPS-Gerät umstellen", row["text"])
 
     def test_no_duplicate_nts_server_insight(self):
         cfg = base_cfg(nts_server_enable=True, nts_server_cert="/certs/none/c.pem",

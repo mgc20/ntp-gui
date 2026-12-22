@@ -12,6 +12,7 @@ import { card, badge, kv, emptyState, errorState, toast, copyButton } from "../u
 import { t } from "../i18n.js";
 import { route, SETUP_STEPS, setupHref } from "../routes.js";
 import { helpHref } from "../helpnav.js";
+import { mergeSources, sameValue, settingValue } from "../settingsmerge.js";
 import { PRESETS, withPreset, previewFile } from "./settings.js";
 import { serverAddress, usableAddress, usableHostname, clientSnippets, snippet, IP_PLACEHOLDER } from "./clients.js";
 import { blankDraft, channelCard, editorCard } from "./notify.js";
@@ -56,7 +57,7 @@ export function leaveMessage(uiState) {
 }
 
 export function leave(uiState) {
-  if (uiState?.setup) Object.assign(uiState.setup, { sources: null, gps: undefined, preview: {} });
+  if (uiState?.setup) Object.assign(uiState.setup, { sources: null, sourcesBase: null, gps: undefined, preview: {} });
 }
 
 // --- Speichern über den Weg der Einstellungen -----------------------------------------------------------
@@ -74,13 +75,30 @@ async function preview(ctx, which, changes) {
 
 async function apply(ctx, which, changes) {
   const st = setupState(ctx);
+  if (st.applying) return;
   if (ctx.status?.holdover_active && !window.confirm(t("setup.holdover_confirm"))) return;
+  st.applying = true;
   try {
+    // Die Quellen gehen als ganze Liste zum Server: die Vorlage in den gerade geholten Stand einsetzen.
+    if (which === "sources") {
+      const now = settingValue(await apiGet("/api/settings"), "ntp_sources") || [];
+      const { list, clash } = mergeSources(st.sourcesBase || [], changes.ntp_sources, now);
+      const changed = !sameValue(st.sourcesBase || [], now);
+      if (clash || (changed && sameValue(list, now))) {
+        leave(ctx.uiState);
+        toast(t("setup.sources.changed"), "warn");
+        ctx.invalidate("settings");
+        ctx.rerender();
+        return;
+      }
+      if (changed) toast(t("setup.sources.merged"), "warn");
+      changes = { ntp_sources: list };
+    }
     const result = await apiPost("/api/settings", { changes });
     toast(result.restart ? (result.reload_triggered ? t("setup.saved_restart") : result.reload_note) : t("setup.saved"));
     for (const note of result.warnings || []) toast(note, "warn");
     if (result.reload_triggered) ctx.watchReload();
-    if (which === "sources") st.sources = null;
+    if (which === "sources") Object.assign(st, { sources: null, sourcesBase: null });
     else st.gps = undefined;
     delete st.preview[which];
     ctx.invalidate("settings");
@@ -90,6 +108,8 @@ async function apply(ctx, which, changes) {
     st.preview[which] = { error: error.message };
     toast(error.message, "crit");
     ctx.rerender();
+  } finally {
+    st.applying = false;
   }
 }
 
@@ -175,6 +195,7 @@ function stepSources(ctx, data, schema, canWrite) {
       return el("button", { type: "button", class: "chip", "aria-pressed": present ? "true" : "false", text: label,
         disabled: present ? true : null, "data-focus-key": `preset:${label}`,
         onclick: () => {
+          if (!st.sources) st.sourcesBase = current;   // Stand, auf dem der Entwurf aufbaut
           st.sources = withPreset(shown, entries);
           delete st.preview.sources;
           st.refocus = "sources"; // der Chip ist danach gesperrt – Fokus auf den nächsten freien

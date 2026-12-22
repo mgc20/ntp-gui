@@ -335,7 +335,7 @@ class DeliveryTest(EmailBase):
     def test_password_not_in_backup(self):
         ch = self.save(email={"user": USER, "host": "mail.lan", "security": "starttls"}, secret=PASSWORD)
         path = self.tmp / "sicherung.tar.gz"
-        backup.create(str(path), "1.16.0-test")
+        backup.create(str(path), "1.16.1-test")
         blob = b""
         with tarfile.open(path, mode="r:gz") as tar:
             for member in tar:

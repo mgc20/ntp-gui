@@ -255,6 +255,9 @@
       "scope_backup_note": "Zum Abholen der Sicherung (NAS, restic, rclone, systemd-Timer): Dieser Schlüssel darf nur die Sicherung herunterladen (GET /api/v1/backup) und die gespeicherten Sicherungen auflisten (GET /api/v1/backup/list) – höchstens einmal je Minute, jede Abholung steht im Ereignisprotokoll. Er spielt nichts zurück, löscht nichts und liest sonst nichts. Die Sicherung enthält keine Passwörter, Tokens oder Schlüssel, aber Einstellungen, Verlauf, Ereignisse und die Clients mit Adressen, Namen und Notizen: Verwende diesen Schlüssel nur über HTTPS oder im eigenen Netz."
     },
     "save_failed": "Einstellungen nicht gespeichert",
+    "changed_elsewhere": "Inzwischen anderswo geändert: {fields}. Nichts gespeichert. „Verwerfen“ zeigt den neuen Wert, erneut „Speichern“ überschreibt ihn.",
+    "changed_elsewhere_field": "Dieser Wert wurde inzwischen anderswo geändert.",
+    "merged": "Die Zeitquellen wurden inzwischen anderswo geändert. Diese Änderungen bleiben erhalten.",
     "secret": {
       "set": "gesetzt",
       "remove": "entfernen",
@@ -405,6 +408,7 @@
       "troubleshoot_link": "Clients → Mein Gerät bekommt keine Zeit",
       "minute_filter": "Um {time} (± 1 Minute)",
       "minute_clear": "Filter auf die Minute aufheben",
+      "bundle_outdated": "Die Auswahl wurde inzwischen geändert. Paket nicht gespeichert – bitte neu herunterladen.",
       "minute_empty": "Keine Zeilen in dieser Minute (eine Minute davor und danach eingeschlossen)."
     },
     "more": "Mehr dazu",
@@ -501,6 +505,8 @@
       "limit": "Höchstens {max} Profile",
       "saved": "Profil „{name}“ gespeichert",
       "save_failed": "Nicht gespeichert: {message}",
+      "changed_save": "Profil „{name}“ wurde inzwischen anderswo geändert. Nichts gespeichert. Erneut speichern überschreibt es.",
+      "changed_delete": "Profil „{name}“ wurde inzwischen anderswo geändert oder gelöscht. Hier wurde nichts gelöscht.",
       "profiles_title": "Profile",
       "profiles_sub": "{count} von {max} Profilen. Ein Profil ändern stellt alle Bildschirme damit um.",
       "profiles_empty": "Noch keine Profile. Stell oben eine Uhr zusammen und speichere sie unter einem Namen.",
@@ -1093,6 +1099,8 @@
       "env": "Die Liste kommt aus der Compose-Datei (NTP_SERVERS). Übernehmen speichert sie im Dashboard; dort gilt sie dann vorrangig.",
       "templates": "Vorlagen",
       "keep": "Eine Vorlage ergänzt nur – vorhandene Quellen bleiben stehen.",
+      "changed": "Die Zeitquellen wurden inzwischen anderswo geändert. Nichts übernommen – prüf die Liste.",
+      "merged": "Die Zeitquellen wurden inzwischen anderswo geändert. Diese Änderungen bleiben erhalten.",
       "more": "Alle Quellen-Einstellungen →"
     },
     "gps": {

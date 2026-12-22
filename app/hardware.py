@@ -501,10 +501,11 @@ def receivers_info(cfg: dict, platform_: dict, perms: dict, pps_list: list[dict]
             usable: bool | None = True
         elif not in_container:
             usable = False
-        elif not os.access(local, os.R_OK | os.W_OK):
-            usable = False
         elif gpsd and gps_status.get("running") and not gpsd["activated"]:
             usable = False
+        elif not os.access(local, os.R_OK | os.W_OK):
+            # Das Dashboard läuft ohne root, gpsd öffnet den Port als root: dann keine Aussage.
+            usable = False if os.geteuid() == 0 else None
         elif perms["dev_mounted"] and not perms["privileged"]:
             usable = None  # /dev eingehängt: ob die cgroup-Regel passt, zeigt erst gpsd
         else:
@@ -1075,8 +1076,7 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     # --- NTS -----------------------------------------------------------------
     nts_active = any(s.get("nts") for s in cfg.get("ntp_sources") or []) or bool(cfg.get("nts_server_enable"))
     synced = bool(tracking.get("synchronised"))
-    if cfg.get("nts_server_enable") and not all(
-            os.access(str(cfg.get(k) or ""), os.R_OK) for k in ("nts_server_cert", "nts_server_key")):
+    if cfg.get("nts_server_enable") and not _nts_files_readable(cfg):
         cert, key = cfg.get("nts_server_cert") or "", cfg.get("nts_server_key") or ""
         cert_dir = os.path.dirname(cert) or "/config"
         if cert_dir == "/config":
@@ -1135,8 +1135,11 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
             rows.append(_row("gps_usb", title_usb, "change",
                              f"Empfänger am Host erkannt ({label}), aber nicht nutzbar im Container. {text}",
                              fix or None, active=gps_on))
-        elif main["usable"] is False and perms["dev_mounted"] and not perms["privileged"] \
-                and not (main["gpsd"] or {}).get("activated"):
+        elif gps_on and perms["dev_mounted"] and not perms["privileged"] \
+                and not (main["gpsd"] or {}).get("activated") \
+                and (main["usable"] is False
+                     # Darf gpsd sein einziges Gerät nicht öffnen, beendet es sich und meldet nichts.
+                     or main["usable"] is None and main["configured"] and not gps_status.get("running")):
             major = main["_major"] if main["_major"] is not None else "<Major>"
             rows.append(_row("gps_usb", title_usb, "change",
                              f"gpsd kann {main['dev']} nicht öffnen. Zwei mögliche Gründe: Der Port ist am "
@@ -1187,7 +1190,9 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     # PPS-Leitungsdisziplin an einem USB-CDC-Gerät (ttyACM): legt gpsd selbst an, liefert nie Impulse.
     acm_ldisc = [p for p in pps_list if p["kind"] == "ldisc"
                  and os.path.basename(p.get("path") or "").startswith("ttyACM")]
-    kernel_pps = [p for p in pps_list if p["kind"] in {"gpio", "ldisc"} and p not in acm_ldisc]
+    # Ein eingetragenes, nutzbares Gerät zählt immer – auch PPS einer Zeitkarte.
+    kernel_pps = [p for p in pps_list if p not in acm_ldisc and (
+        p["kind"] in {"gpio", "ldisc"} or p["configured"] and p["in_container"] and p["usable"] is not False)]
     kernel_pps.sort(key=lambda p: (not p["configured"], p["state"] != "live", p["dev"]))
     src = kernel_pps[0] if kernel_pps else None
     dcd_usb = next((r for r in receivers if r["pps_path"] == "dcd_usb"), None)
@@ -1203,9 +1208,14 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
                     "# im Compose:\ndevices:\n  - /dev/pps0:/dev/pps0\n"
                     "environment:\n  GPS_PPS_DEVICE: /dev/pps0")
     if src:
-        how = "GPIO" if src["kind"] == "gpio" else f"DCD ({src['path']})"
+        how = {"gpio": "GPIO", "ldisc": f"DCD ({src['path']})"}.get(src["kind"], src["name"])
         acc = "~1 µs" if src["kind"] == "gpio" else "~1–5 µs"
-        problem = _access_problem(src, "PPS_MAJOR")
+        # Gehört der PPS zur Schnittstelle des Empfängers, liest ihn gpsd: Das Gerät gibt es nur, solange
+        # gpsd läuft – es wird weder eingetragen noch in den Container gereicht.
+        by_gpsd = src["kind"] == "ldisc" and main is not None and main["tty"] == os.path.basename(src["path"])
+        problem = None if by_gpsd else _access_problem(src, "PPS_MAJOR")
+        # Ein eingetragenes PPS-Gerät hat Vorrang vor „PPS über gpsd“: Fehlt es im Container, hat chrony keinen PPS.
+        blocked = by_gpsd and bool(cfg.get("gps_pps_device")) and not (src["configured"] and src["in_container"])
         if problem and src["state"] == "never":
             # Am Host noch nie ein Impuls: Einbinden in den Container brächte nichts.
             pin = " (GPIO18?)" if src["kind"] == "gpio" else ""
@@ -1224,7 +1234,18 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
             rows.append(_row("gps_pps", title_pps, "no",
                              f"{src['dev']} vorhanden, aber {what} – Fix abwarten, Kabel/Pin prüfen{pin}.",
                              None, acc, pps_active))
-        elif not src["configured"]:
+        elif blocked:
+            rows.append(_row("gps_pps", title_pps, "change",
+                             f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])} über {how}, chrony nutzt ihn aber "
+                             f"nicht: Das eingetragene PPS-Gerät {cfg['gps_pps_device']} ist im Container nicht "
+                             "nutzbar. In den Einstellungen „PPS-Gerät“ leeren und „PPS über gpsd“ einschalten.",
+                             _env_fix(GPS_PPS_DEVICE='""', GPS_PPS_SHM='"true"'), acc, pps_active))
+        elif by_gpsd and not src["configured"] and not cfg.get("gps_pps_shm"):
+            rows.append(_row("gps_pps", title_pps, "change",
+                             f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])} über {how}, wird aber nicht "
+                             "genutzt. In den Einstellungen „PPS über gpsd“ einschalten.",
+                             _env_fix(GPS_PPS_SHM='"true"'), acc, pps_active))
+        elif not by_gpsd and not src["configured"]:
             rows.append(_row("gps_pps", title_pps, "change",
                              f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])} über {how}, ist aber nicht "
                              f"eingetragen. In den Einstellungen „PPS-Gerät“ auf {src['dev']} setzen.",
@@ -1541,6 +1562,13 @@ def _tracking() -> dict[str, Any]:
         return chrony.tracking() or {}
     except Exception:  # noqa: BLE001
         return {}
+
+
+def _nts_files_readable(cfg: dict) -> bool:
+    """Zertifikat und Schlüssel des NTS-Servers lesbar – im Original oder als Kopie für chronyd."""
+    import chrony
+    state = chrony.nts_server_status(cfg, {})
+    return bool(state.get("cert_readable") and state.get("key_readable"))
 
 
 def _probe_gpsd(timeout: float) -> dict[str, Any] | None:

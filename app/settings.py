@@ -824,6 +824,11 @@ def _as_sources(value: Any) -> list[dict]:
         }
         if entry["prefer"] and entry["noselect"]:
             raise ValidationError(f"{host}: „bevorzugen“ und „nur beobachten“ schließen sich aus")
+        # „nts“ im Optionsfeld ist dasselbe wie das NTS-Häkchen (bei peer lehnt validate es ab).
+        words = entry["options"].split()
+        if "nts" in words and kind != "peer":
+            entry["nts"] = True
+            entry["options"] = " ".join(word for word in words if word != "nts")
         if entry["nts"] and kind == "peer":
             raise ValidationError(f"{host}: NTS gibt es nur für server und pool")
         key = (kind, entry["host"].lower())
@@ -834,6 +839,13 @@ def _as_sources(value: Any) -> list[dict]:
     if len(sources) > 32:
         raise ValidationError("Höchstens 32 Zeitquellen")
     return sources
+
+
+def _reject_peer_nts(sources: list[dict]) -> None:
+    """Nur beim Speichern: Ein schon gespeicherter Eintrag soll nicht die ganze Quellenliste ungültig machen."""
+    for entry in sources:
+        if entry["type"] == "peer" and "nts" in entry["options"].split():
+            raise ValidationError(f"{entry['host']}: NTS gibt es nur für server und pool")
 
 
 def _env_sources(env: dict[str, str]) -> list[dict] | None:
@@ -1626,6 +1638,8 @@ def _check_refid(value: Any) -> str:
     text = str(value or "").strip()
     if not _REFID_RE.match(text):
         raise ValidationError("1–4 Buchstaben oder Ziffern")
+    if text.upper() == "PPS":
+        raise ValidationError("„PPS“ ist für den Sekundenimpuls reserviert – z. B. GPS oder NMEA nehmen")
     return text
 
 
@@ -2148,6 +2162,8 @@ def validate(changes: dict[str, Any]) -> dict[str, Any]:
             continue
         try:
             clean[key] = field["convert"](raw)
+            if key == "ntp_sources":
+                _reject_peer_nts(clean[key])
         except ValidationError as exc:
             errors[key] = str(exc)
     if errors:

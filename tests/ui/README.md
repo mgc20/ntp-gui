@@ -146,7 +146,7 @@ Prüfsummen festgelegt; beim Anheben beide Dateien mit `npm install --package-lo
 `tests/ui` neu erzeugen), dazu Chromium (Headless-Shell) mit seinen Systempaketen und `linuxptp`. Danach:
 
 1. die Unittests, die Node mit Playwright oder `ptp4l` brauchen (`test_darstellung_browser`,
-   `test_live_eingaben`, `test_ptp_gm`) mit `NTPGUI_WERKZEUGE_PFLICHT=1`: Fehlt ein Werkzeug, scheitern sie,
+   `test_live_eingaben`, `test_zwei_fenster`, `test_ptp_gm`) mit `NTPGUI_WERKZEUGE_PFLICHT=1`: Fehlt ein Werkzeug, scheitern sie,
    statt übersprungen zu werden;
 2. `tests/ui/ci.sh` mit den Varianten `routen` (`TOUR_ROUTES_ONLY=1`: Assistent, Navigation, Einstellungen,
    Clients und alle Routen in beiden Themen und Breiten), `seiten`, `zeitleiste`, `kontrast`, `statusband`, `hilfe`,

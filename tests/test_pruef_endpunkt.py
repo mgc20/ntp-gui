@@ -52,7 +52,7 @@ PERF_RE = re.compile(r"^[a-z_]+=(U|-?\d+(\.\d+)?(s)?)(;[-0-9.:~@]*){0,4}$")
 def summary_of(verdict="good", state="good", hints=0, **extra):
     base = {"schema_version": 1, "verdict": verdict, "state": state, "hints": hints, "stratum": 1,
             "offset_s": -2.3e-07, "error_bound_s": 4.5e-06, "reference": "PPS", "gps_fix": None,
-            "holdover": False, "version": "1.16.0", "generated": 1790000000}
+            "holdover": False, "version": "1.16.1", "generated": 1790000000}
     base.update(extra)
     return base
 

@@ -397,5 +397,97 @@ class DiagnosticsBackstopTest(unittest.TestCase):
         self.assertEqual(default["titel"], [])
 
 
+class CertificateNameTest(unittest.TestCase):
+    """Zertifikatsdateien heißen oft wie die eigene Domain."""
+
+    def check(self, raw, expected, names=()):
+        sanitizer = egress.Sanitizer("diagnostics", names)
+        clean = sanitizer.text(raw)
+        self.assertEqual(clean, expected)
+        self.assertEqual(egress.check_no_leaks(clean), [])
+        self.assertEqual(egress.backstop({"x": clean.encode()}, sanitizer.backstop_known()), [])
+
+    def test_domain_in_certificate_file(self):
+        own = "zeit.example.org"
+        for ext in ("pem", "crt", "key", "p12", "key.bak"):
+            for names in ((), (own,)):
+                with self.subTest(ext=ext, names=names):
+                    raw = f"ntsserverkey /certs/{own}.{ext}"
+                    self.check(raw, f"ntsserverkey /certs/<hostname-1>.{ext}", names)
+                    self.assertTrue(egress.backstop({"x": raw.encode()}, {"names": list(names)}))
+        raw = "ntsservercert /certs/_.haus.example.org.pem"
+        self.check(raw, "ntsservercert /certs/_.<hostname-1>.pem")
+        self.assertTrue(egress.backstop({"x": raw.encode()}))
+        self.check("/certs/nas-keller.pem", "/certs/<hostname-1>.pem", ["nas-keller"])
+        self.check(f"/data/{own}.log", "/data/<hostname-1>.log", [own])
+
+    def test_two_file_extensions(self):
+        own = "zeit.example.org"
+        for ext in ("pem.key", "crt.key", "conf.key"):
+            for names in ((), (own,)):
+                with self.subTest(ext=ext, names=names):
+                    self.check(f"/certs/{own}.{ext}", f"/certs/<hostname-1>.{ext}", names)
+        self.check("/certs/nas-keller.crt.key", "/certs/<hostname-1>.crt.key", ["nas-keller"])
+        text = egress.notify_message({"title": "NTS", "text": f"NTS: /certs/{own}.pem.key nicht lesbar"})["text"]
+        self.assertNotIn("example", text)
+        self.assertIn(".pem.key nicht lesbar", text)
+        # Hinter einem Platzhalter bleibt nur ein Dateiname stehen, kein weiterer Name.
+        self.assertTrue(egress.backstop({"x": b"/certs/<hostname-1>.haus.example.key"}))
+
+    def test_ordinary_files_stay(self):
+        for raw in ("/certs/fullchain.pem", "/certs/privkey.key", "/certs/chain.pem.bak", "/certs/ca-1.2.pem",
+                    "/certs/ptbtime1.ptb.de.pem", "/data/chrony.conf"):
+            with self.subTest(raw=raw):
+                self.check(raw, raw, ["chrony"])
+
+
+class NtpdataAddressTest(unittest.TestCase):
+    ARGS = ("-n", "ntpdata")
+
+    def test_hex_form_of_address(self):
+        # Alle vier Oktette sind Buchstaben oder Ziffern – trotzdem kein Name einer Refclock
+        for label in ("Local address   :", "Remote address  :"):
+            raw = f"{label} <öffentliche-IP> (54485032)"
+            with self.subTest(label=label):
+                clean = egress.Sanitizer("diagnostics").chronyc(self.ARGS, raw)
+                self.assertEqual(clean, f"{label} <öffentliche-IP> (<refid>)")
+                self.assertTrue(egress.check_no_leaks(raw))
+                self.assertIn("refid", {f["kind"] for f in egress.backstop({"x": raw.encode()})})
+                self.assertEqual(egress.check_no_leaks(clean), [])
+                self.assertEqual(egress.backstop({"x": clean.encode()}), [])
+
+    def test_names_and_loopback_stay(self):
+        for raw in ("Reference ID    : 47505300 (GPS)", "Local address   : 127.0.0.1 (7F000001)",
+                    "Local address   : [UNSPEC] (00000000)"):
+            with self.subTest(raw=raw):
+                self.assertEqual(egress.Sanitizer("diagnostics").chronyc(self.ARGS, raw), raw)
+                self.assertEqual(egress.check_no_leaks(raw), [])
+                self.assertEqual(egress.backstop({"x": raw.encode()}), [])
+
+
+class GpsdDeviceTest(unittest.TestCase):
+    def test_only_listed_fields(self):
+        device = {"path": "/dev/ttyACM0", "driver": "u-blox", "subtype": "SW 1.00", "bps": 9600, "cycle": 1.0}
+        for extra in ({}, {"class": "DEVICE"}):
+            raw = dict(device, sernum="e2a4f81c07", hexname="e2a4f81c07", **extra)
+            with self.subTest(extra=extra):
+                sanitizer = egress.Sanitizer("diagnostics")
+                line = json.dumps({"class": "DEVICES", "devices": [raw]})
+                record = json.dumps({"t": 1, "kind": "gpsd", "out": line})
+                clean = sanitizer.text(record)
+                self.assertNotIn("e2a4f81c07", clean)
+                self.assertEqual(json.loads(json.loads(clean)["out"])["devices"], [dict(device, **extra)])
+                self.assertEqual(sanitizer.removed["seriennummer"], 1)
+                self.assertEqual(egress.check_no_leaks(clean), [])
+        clean = egress.Sanitizer("diagnostics").obj(dict(device, **{"class": "DEVICE", "sernum": "e2a4f81c07"}))
+        self.assertEqual(clean, dict(device, **{"class": "DEVICE"}))
+
+    def test_serial_label(self):
+        raw = "gpsd: sernum=e2a4f81c07"
+        self.assertEqual(egress.Sanitizer("diagnostics").text(raw), "gpsd: sernum=<seriennr>")
+        self.assertTrue(egress.backstop({"x": raw.encode()}))
+        self.assertTrue(egress.check_no_leaks({"sernum": "e2a4f81c07"}))
+
+
 if __name__ == "__main__":
     unittest.main()

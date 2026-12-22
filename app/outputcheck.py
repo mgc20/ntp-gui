@@ -736,7 +736,7 @@ def _refclock_finding(name: str, label: str, platform_next: str, facts: list) ->
 
 
 _CHRONY_LINE = re.compile(r"^([\^=#])([*+\-?x~ ]) ")
-CHRONY_STATE = {"*": "gewählt", "+": "kombiniert", "-": "nicht kombiniert", "?": "nicht erreichbar",
+CHRONY_STATE = {"*": "gewählt", "+": "kombiniert", "-": "nicht kombiniert", "?": "nicht verwendet",
                 "x": "verworfen (falsche Zeit)", "~": "zu unruhig", " ": "unbekannt"}
 
 
@@ -779,12 +779,18 @@ def _sources_finding(sources: list[dict], own: dict, platform_next: str, label: 
     if ours:
         mine = ours[0]
         state = CHRONY_STATE.get(mine["state"], "nicht gewählt") if label == "chrony" else mine.get("why", "nicht gewählt")
-        unreachable = mine["reach"] == 0 or mine["state"] == "?"
+        # „?“ heißt nur „nicht verwendbar“ – ob eine Antwort kam, sagt Reach.
+        unreachable = mine["reach"] == 0 or (mine["reach"] is None and mine["state"] == "?")
         if unreachable:
             return _finding(CRIT, f"{THIS} eingetragen, aber nicht erreichbar",
                             f"{_shown(mine['host'])} steht in der Liste, hat aber noch nie geantwortet (Reach 0).",
                             "Die Fehlersuche „Mein Gerät bekommt keine Zeit“ mit der IP-Adresse des Geräts starten "
                             "(Firewall, erlaubte Netze, UDP-Port 123).", follows=False, facts=facts)
+        if mine["state"] == "?":
+            return _finding(WARN, f"{THIS} antwortet, wird aber (noch) nicht verwendet",
+                            f"{_shown(mine['host'])} antwortet, chrony nutzt die Quelle aber (noch) nicht.",
+                            "Nach einem Neustart kurz warten und den Befehl wiederholen. Bleibt es so, in der "
+                            "chrony.conf die Option noselect bei dieser Quelle entfernen.", follows=False, facts=facts)
         other = f"; gewählt ist {_shown(selected['host'])}" if selected else ""
         return _finding(WARN, f"{THIS} eingetragen, aber nicht gewählt",
                         f"{_shown(mine['host'])} antwortet, ist aber „{state}“{other}.",

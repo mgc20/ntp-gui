@@ -833,5 +833,53 @@ class HistoryTempSummaryTest(unittest.TestCase):
         self.assertNotIn("temp_freq_hourly", out)
         self.assertNotIn("temp", out["metrics"])
 
+
+class SettingsNamesTest(unittest.TestCase):
+    """Selbst vergebene Namen in den Einstellungen – im Abschnitt „settings“ und in Logs."""
+
+    def build(self, cfg, log=""):
+        fake_hostnames(self)
+        with mock.patch.dict(diagnostics.COLLECTORS, {"logs": lambda c, o: log}):
+            return diagnostics.build(cfg, ["settings", "logs"], {})
+
+    def test_clock_profiles(self):
+        cfg = {"clock_profiles": {
+            "rathaus-muenchen": {"title": "Rathaus München", "params": {
+                "tz": "Europe/Berlin,UTC", "tzl": "Marienplatz,London", "label": "Sitzungssaal"}},
+            "studio-2": {"title": "Titel", "params": {"label": "2026", "tzl": "UTC,"}}}}
+        log = "[web] rathaus-muenchen / Rathaus München / Marienplatz / Sitzungssaal\n[web] Titel UTC 2026"
+        out = self.build(cfg, log)
+        blob = json.dumps(out, ensure_ascii=False)
+        for text in ("rathaus", "Rathaus", "München", "Marienplatz", "London", "Sitzungssaal"):
+            self.assertNotIn(text, blob)
+        self.assertEqual(out["settings"]["values"]["clock_profiles"], {"anzahl": 2})
+        self.assertIn("[web] Titel UTC 2026", out["logs"])   # allgemeine und kurze Wörter bleiben
+
+    def test_network_names(self):
+        cfg = {"mqtt_url": "mqtt://nas-keller:1883", "mqtt_prefix": "haus-keller/ntp",
+               "notify_dashboard_url": "http://zeit-keller:8080"}
+        out = self.build(cfg, "[mqtt] nas-keller antwortet nicht\n[web] Host zeit-keller\n[web] ntp-gui")
+        self.assertNotIn("keller", json.dumps(out))
+        values = out["settings"]["values"]
+        self.assertEqual((values["mqtt_url"], values["notify_dashboard_url"], values["mqtt_prefix"]),
+                         ("gesetzt", "gesetzt", "geändert"))
+        out = self.build({"mqtt_url": "", "mqtt_prefix": "ntp-gui", "notify_dashboard_url": ""})
+        values = out["settings"]["values"]
+        self.assertEqual((values["mqtt_url"], values["notify_dashboard_url"], values["mqtt_prefix"]),
+                         ("", "", "ntp-gui"))
+
+    def test_profile_named_like_a_json_literal(self):
+        for word in ("true", "Null", "False"):
+            with self.subTest(word=word):
+                out = self.build({"clock_profiles": {word.lower(): {"title": word, "params": {"label": word}}}})
+                self.assertIn("settings", out)
+
+    def test_common_host_names_stay(self):
+        fake_hostnames(self)
+        names = diagnostics._known_names({"mqtt_url": "mqtt://mosquitto:1883",
+                                          "notify_dashboard_url": "http://ntp-gui:8080"})
+        self.assertFalse({"mosquitto", "ntp-gui"} & set(names))
+
+
 if __name__ == "__main__":
     unittest.main()

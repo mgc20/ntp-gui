@@ -2,7 +2,7 @@
 // Tokens kommen vom Server nie zurück – nur „gesetzt“ (secret_set). Adressen mit Pfad/Abfrage nur gekürzt
 // (url_hidden): Dort stecken oft Zugangsdaten (Webhook-ID, ?auth=…). Ändert sich Ziel oder Art, muss das
 // Token neu eingegeben werden – der Server schickt ein gespeichertes Token nie an ein neues Ziel.
-import { el, rich, apiPost, fmtTime, fmtDate } from "../util.js";
+import { el, rich, apiPost, fmtTime, fmtDate, serverTime } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen } from "../ui.js";
 import { t } from "../i18n.js";
 
@@ -283,20 +283,27 @@ export function editorCard(ctx, cfg, disabled) {
     if (d.id) body.id = d.id;
     if (d.clearSecret) body.secret = "";
     else if (d.secret) body.secret = d.secret;
+    if (ui.notifySaving) return;   // Doppelklick: sonst entstünden zwei gleiche Kanäle
+    ui.notifySaving = true;
+    saveButton.disabled = true;
     try {
       await apiPost("/api/notify/channels", body);
       toast(d.id ? "Gespeichert" : "Kanal angelegt – schick am besten gleich eine Testnachricht");
+      ui.notifySaving = false;
       ui.notifyDraft = null;
       ui.notifyErrors = null;
       ctx.invalidate("notify");
       ctx.rerender();
     } catch (error) {
+      ui.notifySaving = false;
       ui.notifyErrors = error.message;
       toast(error.message, "crit");
       ctx.rerender();
     }
   };
 
+  const saveButton = el("button", { type: "button", class: "button primary", disabled: disabled || ui.notifySaving ? true : null,
+    text: d.id ? "Speichern" : "Kanal anlegen", onclick: save });
   return card(d.id ? `Kanal „${d.name}“ bearbeiten` : "Neuer Kanal", { id: "notify-editor", help: "notify_channel" },
     el("div", { class: "fields" },
       fieldBlock("Name", "notify_channel", name, "Nur für dich – steht in der Liste und in lokalen Ereignissen, nie in der Nachricht."),
@@ -322,7 +329,7 @@ export function editorCard(ctx, cfg, disabled) {
       fieldBlock("Aktiv", "notify_enabled", switchControl(d.enabled, "Kanal aktiv", (v) => set({ enabled: v }), disabled), null)),
     errors ? el("p", { class: "field-error", role: "alert", text: errors }) : null,
     el("div", { class: "button-row" },
-      el("button", { type: "button", class: "button primary", text: d.id ? "Speichern" : "Kanal anlegen", disabled, onclick: save }),
+      saveButton,
       el("button", { type: "button", class: "button", text: "Abbrechen", onclick: () => { ui.notifyDraft = null; ui.notifyErrors = null; ctx.rerender(); } })));
 }
 
@@ -457,7 +464,7 @@ function watch(ctx, box) {
   refreshTimer = setInterval(() => {
     if (!box.isConnected) { clearInterval(refreshTimer); refreshTimer = null; return; }
     if (document.hidden || isPopoverOpen() || ctx.uiState.notifyDraft || ctx.uiState.notifyBusy || ctx.uiState.heartbeatBusy || ctx.uiState.mqttBusy) return;
-    ctx.invalidate("notify");
+    ctx.expire("notify");   // scheitert die Abfrage, bleibt der letzte Stand stehen
     ctx.data("notify", "/api/notify", 0);
   }, REFRESH_SECONDS * 1000);
 }
@@ -505,6 +512,6 @@ export function render(ctx) {
     kv([["Adresse", cfg.dashboard_url ? el("span", { class: "mono", text: cfg.dashboard_url }) : "nicht gesetzt – Nachrichten ohne Link", "notify_link"]]),
     el("p", { class: "field-help" }, rich("Einstellen unter **System → Einstellungen → Dashboard & Zugang → Erweitert** (`NOTIFY_DASHBOARD_URL`). "),
       el("a", { href: "#/system/einstellungen?s=web", text: "Zu den Einstellungen →" }))));
-  out.push(el("p", { class: "field-help notify-foot" }, `Stand ${fmtTime(Date.now() / 1000)} · Wiederholung nach 30 s, 2 min und 10 min, danach verworfen (steht dann im Ereignisprotokoll).`));
+  out.push(el("p", { class: "field-help notify-foot" }, `Stand ${fmtTime(serverTime())} · Wiederholung nach 30 s, 2 min und 10 min, danach verworfen (steht dann im Ereignisprotokoll).`));
   return out;
 }

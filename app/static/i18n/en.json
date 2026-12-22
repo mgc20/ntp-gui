@@ -255,6 +255,9 @@
       "scope_backup_note": "For fetching the backup (NAS, restic, rclone, systemd timer): this key may only download the backup (GET /api/v1/backup) and list the stored backups (GET /api/v1/backup/list) – at most once per minute, and every download is recorded in the event log. It cannot restore, delete or read anything else. The backup contains no passwords, tokens or keys, but it does contain settings, history, events and the clients with their addresses, names and notes: only use this key over HTTPS or within your own network."
     },
     "save_failed": "Settings not saved",
+    "changed_elsewhere": "Changed elsewhere in the meantime: {fields}. Nothing saved. “Discard” shows the new value, “Save” again overwrites it.",
+    "changed_elsewhere_field": "This value was changed elsewhere in the meantime.",
+    "merged": "The time sources were changed elsewhere in the meantime. Those changes are kept.",
     "secret": {
       "set": "set",
       "remove": "remove",
@@ -405,6 +408,7 @@
       "troubleshoot_link": "Clients → My device gets no time",
       "minute_filter": "At {time} (± 1 minute)",
       "minute_clear": "Remove the minute filter",
+      "bundle_outdated": "The selection has changed in the meantime. Package not saved – please download it again.",
       "minute_empty": "No lines in this minute (one minute before and after included)."
     },
     "more": "More",
@@ -501,6 +505,8 @@
       "limit": "At most {max} profiles",
       "saved": "Profile “{name}” saved",
       "save_failed": "Not saved: {message}",
+      "changed_save": "Profile “{name}” was changed elsewhere in the meantime. Nothing saved. Saving again overwrites it.",
+      "changed_delete": "Profile “{name}” was changed or deleted elsewhere in the meantime. Nothing was deleted here.",
       "profiles_title": "Profiles",
       "profiles_sub": "{count} of {max} profiles. Changing a profile switches every screen using it.",
       "profiles_empty": "No profiles yet. Put a clock together above and save it under a name.",
@@ -1093,6 +1099,8 @@
       "env": "The list comes from the Compose file (NTP_SERVERS). Applying stores it in the dashboard, where it then takes precedence.",
       "templates": "Templates",
       "keep": "A template only adds – existing sources stay.",
+      "changed": "The time sources were changed elsewhere in the meantime. Nothing applied – check the list.",
+      "merged": "The time sources were changed elsewhere in the meantime. Those changes are kept.",
       "more": "All source settings →"
     },
     "gps": {

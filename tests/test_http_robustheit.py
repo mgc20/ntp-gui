@@ -326,6 +326,9 @@ class CostlyGetTest(_Base):
     def test_dashboard_and_tools_may_download(self):
         with mock.patch.object(backup, "create", side_effect=_fake_create) as create:
             for headers in ({"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}, {}):
+                # Der Platz wird erst kurz nach der Auslieferung frei; vorher käme 429.
+                self.assertTrue(server.BACKUP_DOWNLOAD_SLOT.acquire(timeout=10))
+                server.BACKUP_DOWNLOAD_SLOT.release()
                 resp, body = self.request("GET", "/api/backup", headers=headers)
                 self.assertEqual(resp.status, 200, headers)
                 self.assertEqual(body, b"\x1f\x8b sicherung")

@@ -64,7 +64,7 @@ class CiJobTest(unittest.TestCase):
         self.assertNotIn("@latest", self.job)
         self.assertIn("--ignore-scripts", self.job)
         self.assertIn('NTPGUI_WERKZEUGE_PFLICHT: "1"', self.job)
-        self.assertIn("test_darstellung_browser test_live_eingaben test_ptp_gm", self.job)
+        self.assertIn("test_darstellung_browser test_live_eingaben test_zwei_fenster test_ptp_gm", self.job)
         self.assertIn("linuxptp", self.job)
         self.assertIn("tests/ui/ci.sh", self.job)
 

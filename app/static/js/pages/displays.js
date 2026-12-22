@@ -8,14 +8,11 @@
 import { el, rich, apiGet, apiPost, copyText, fmtDate } from "../util.js";
 import { card, infoButton, toast, emptyState, errorState } from "../ui.js";
 import { t } from "../i18n.js";
+import { sameValue, settingValue } from "../settingsmerge.js";
 import * as link from "../clocklink.js";
 import * as kit from "../clockkit.js";
 
 const ZONES = kit.supportedZones();
-
-function settingValue(schema, key) {
-  return (schema?.fields || []).find((field) => field.key === key)?.value;
-}
 
 /** Gespeicherte Profile (Objekt name → { title, params }) aus dem Einstellungs-Schema. */
 export function storedProfiles(schema) {
@@ -23,15 +20,58 @@ export function storedProfiles(schema) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-async function saveSetting(ctx, changes, done) {
+/** Speichern und den neuen Stand zeigen. saved(schema) läuft davor; schema fehlt, wenn er sich nicht holen ließ. */
+async function saveSetting(ctx, changes, done, saved = () => {}) {
   try {
     await apiPost("/api/settings", { changes });
-    ctx.invalidate("settings");
+    const stored = await apiGet("/api/settings").catch(() => null);
+    saved(stored);
+    if (stored) ctx.put("settings", "/api/settings", stored);
+    else ctx.invalidate("settings");
     toast(done);
   } catch (error) {
     toast(t("pages.displays.save_failed", { message: error.message }), "warn");
   }
   ctx.refresh();
+}
+
+const profileOf = (profiles, name) => (Object.prototype.hasOwnProperty.call(profiles, name) ? profiles[name] : undefined);
+
+/**
+ * Ein Profil speichern (entry) oder löschen (entry undefined). Der Server nimmt nur alle Profile zusammen an, darum
+ * wird die Änderung in den gerade geholten Stand eingesetzt. seen: das Profil, wie es hier zu sehen war – hat es sich
+ * inzwischen anderswo geändert, wird nichts gespeichert, sondern der neue Stand gezeigt.
+ */
+async function changeProfile(ctx, st, { name, entry, seen, done }) {
+  if (st.saving) return;
+  st.saving = true;
+  try {
+    const fresh = await apiGet("/api/settings");
+    const next = { ...storedProfiles(fresh) };
+    const now = profileOf(next, name);
+    if (!sameValue(now, seen)) {
+      st.seen = { name, entry: now };
+      ctx.put("settings", "/api/settings", fresh);
+      toast(t(entry ? "pages.displays.changed_save" : "pages.displays.changed_delete", { name }), "warn");
+      ctx.refresh();
+      return;
+    }
+    if (entry && !now && Object.keys(next).length >= link.MAX_PROFILES) {
+      toast(t("pages.displays.limit", { max: link.MAX_PROFILES }), "warn");
+      return;
+    }
+    if (entry) next[name] = entry;
+    else delete next[name];
+    await saveSetting(ctx, { clock_profiles: next }, done, (stored) => {
+      // Was der Server daraus gemacht hat, gilt sofort als gesehen – auch wenn erst später neu gezeichnet wird.
+      st.known = { ...st.known, [name]: stored ? profileOf(storedProfiles(stored), name) : entry };
+      st.seen = null;
+    });
+  } catch (error) {
+    toast(t("pages.displays.save_failed", { message: error.message }), "warn");
+  } finally {
+    st.saving = false;
+  }
 }
 
 function builderCard(ctx, st, profiles, readonly) {
@@ -59,7 +99,7 @@ function builderCard(ctx, st, profiles, readonly) {
       const data = kind === "profile" ? { ...profiles[name], name }
         : await apiGet(`/api/v1/clock/profile?p=${encodeURIComponent(name)}`);
       st.raw = link.rawParams(data.params || {}, ZONES);
-      if (kind === "profile") { st.name = name; st.title = data.title || ""; }
+      if (kind === "profile") { st.name = name; st.title = data.title || ""; st.seen = { name, entry: profiles[name] }; }
       st.loaded = picked;
       ctx.rerender();
     } catch (error) {
@@ -90,10 +130,10 @@ function builderCard(ctx, st, profiles, readonly) {
   el("div", { class: "link-result" }, output, el("div", { class: "button-row" }, copy, clear)),
   el("p", { class: "field-help", text: t("pages.displays.preview_note") }),
   el("div", { class: "button-row link-previews", role: "group", "aria-label": t("pages.displays.preview") }, previews),
-  readonly ? null : saveRow(ctx, st, profiles));
+  readonly ? null : saveRow(ctx, st));
 }
 
-function saveRow(ctx, st, profiles) {
+function saveRow(ctx, st) {
   const name = el("input", { type: "text", id: "displays-name", class: "mono", maxlength: 32, autocomplete: "off",
     spellcheck: "false", pattern: "[a-z0-9-]{1,32}", placeholder: "regie", value: st.name || "" });
   const title = el("input", { type: "text", id: "displays-title", maxlength: link.TITLE_MAX, autocomplete: "off",
@@ -105,14 +145,10 @@ function saveRow(ctx, st, profiles) {
     const key = link.profileName(st.name || "");
     if (!key) { toast(t("pages.displays.name_invalid"), "warn"); name.focus(); return; }
     if (link.PRESETS.includes(key)) { toast(t("pages.displays.name_reserved", { name: key }), "warn"); name.focus(); return; }
-    if (!(key in profiles) && Object.keys(profiles).length >= link.MAX_PROFILES) {
-      toast(t("pages.displays.limit", { max: link.MAX_PROFILES }), "warn");
-      return;
-    }
     // Ohne das Prüfbild (test=sync): Es wirkt nur aus der Adresse, nie aus einem Profil.
     const params = link.profileParams(link.rawParams(link.buildQuery(st.raw, ZONES), ZONES));
-    const next = { ...profiles, [key]: { title: (st.title || "").trim(), params } };
-    saveSetting(ctx, { clock_profiles: next }, t("pages.displays.saved", { name: key }));
+    changeProfile(ctx, st, { name: key, entry: { title: (st.title || "").trim(), params },
+      seen: st.seen?.name === key ? st.seen.entry : profileOf(st.known, key), done: t("pages.displays.saved", { name: key }) });
   });
   return el("div", { class: "link-save" },
     el("h3", { class: "link-save-title", text: t("pages.displays.save_title") }),
@@ -134,6 +170,7 @@ function profilesCard(ctx, st, profiles, readonly) {
       st.raw = link.rawParams(entry.params || {}, ZONES);
       st.name = name;
       st.title = entry.title || "";
+      st.seen = { name, entry: profiles[name] };
       st.loaded = `profile:${name}`;
       ctx.rerender();
       document.getElementById("displays-builder")?.scrollIntoView({ block: "start" });
@@ -142,9 +179,7 @@ function profilesCard(ctx, st, profiles, readonly) {
       "aria-label": t("pages.displays.delete_label", { name }) });
     remove?.addEventListener("click", () => {
       if (!window.confirm(t("pages.displays.delete_confirm", { name }))) return;
-      const next = { ...profiles };
-      delete next[name];
-      saveSetting(ctx, { clock_profiles: next }, t("pages.displays.deleted", { name }));
+      changeProfile(ctx, st, { name, seen: profileOf(st.known, name), done: t("pages.displays.deleted", { name }) });
     });
     return el("li", { class: "link-profile" },
       el("div", { class: "link-profile-head" }, el("strong", { class: "mono", text: name }),
@@ -295,6 +330,7 @@ export function render(ctx) {
     signalUntil: null, signalAt: 0, signalSeq: 0 };
   const readonly = Boolean(schema.readonly || ctx.readonly);
   const profiles = storedProfiles(schema);
+  st.known = profiles;   // die Profile, wie sie hier zu sehen sind
   return [
     head,
     builderCard(ctx, st, profiles, readonly),
