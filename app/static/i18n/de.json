@@ -973,7 +973,12 @@
       "seen_no": "noch keine Anfrage",
       "seen_no_text": "Führ den Prüfbefehl auf dem Gerät aus oder warte kurz. Fragt es über NAT oder einen Proxy, erscheint dessen Adresse.",
       "new_title": "Neu seit dem Öffnen dieser Seite",
-      "new_none": "Noch kein neues Gerät."
+      "new_none": "Noch kein neues Gerät.",
+      "ntp": {
+        "ok": "NTP geprüft",
+        "off": "Uhr weicht stark ab",
+        "none": "NTP nicht geprüft"
+      }
     },
     "outputcheck": {
       "title": "Ausgabe vom Gerät prüfen",
@@ -1032,6 +1037,71 @@
       "row_digest": "Tageszusammenfassung",
       "password_row_set": "gesetzt (wird nie angezeigt)",
       "password_row_none": "keins"
+    },
+    "servermap": {
+      "title": "Alle Server",
+      "self": "Dieser Server",
+      "self_inline": "dieser Server",
+      "line": "Meine Server: {state}",
+      "ready": "{ready} von {total} bereit",
+      "unknown": "{count} unbekannt",
+      "map_label": "Skizze: Quellen und Server. Die Liste darunter nennt dasselbe als Text.",
+      "and": "{first} und {last}",
+      "state": {
+        "ready": "bereit",
+        "waiting": "nicht bereit",
+        "unknown": "unbekannt"
+      },
+      "source": "Quelle: {kind}",
+      "source_none": "keine Quelle",
+      "source_unknown": "keine Auskunft",
+      "place": "Platz {n}",
+      "kind": {
+        "mine": "anderer eigener Server",
+        "refclock": "Referenzuhr"
+      },
+      "kind_short": {
+        "mine": "eigener Server",
+        "refclock": "Referenzuhr"
+      },
+      "outage": {
+        "title": "Bei einem Ausfall",
+        "yes": "Fällt {name} aus: {by} übernimmt.",
+        "yes_count": "Fällt {name} aus: {count} andere übernehmen.",
+        "island": "Fällt {name} aus: nur Freilaufzeit.",
+        "no": "Fällt {name} aus: keine geprüfte Zeit.",
+        "unknown": "Fällt {name} aus: unbekannt.",
+        "yes_several": "Fällt {name} aus: {by} übernehmen."
+      },
+      "uplink": "Eine gemeinsame Internetleitung erkennt ntp-gui nicht.",
+      "scale": {
+        "title": "Abstand der Uhren",
+        "reference": "Bezug, steht bei 0",
+        "missing": "nicht gemessen",
+        "over": "über der Toleranz",
+        "within": "innerhalb der Toleranz",
+        "clipped": "außerhalb der Skala",
+        "two": "Uhren weichen ab. Welche falsch geht, zeigt erst ein dritter Server."
+      }
+    },
+    "sharedtime": {
+      "title": "Gemeinsame Zeit",
+      "sub": "Fallen alle Quellen aus, folgen deine Server dem mit dem kleinsten Platz.",
+      "place": "Platz dieses Servers",
+      "place_off": "aus",
+      "place_n": "Platz {n}",
+      "list": "Server mit kleinerem Platz",
+      "list_empty": "Noch keiner. Wähl oben bei einem Server „Als Zeitquelle nutzen“.",
+      "no_entry": "kein Eintrag",
+      "remove": "entfernen",
+      "remove_label": "{name} aus der Liste entfernen",
+      "use": "Als Zeitquelle nutzen",
+      "in_use": "als Zeitquelle eingetragen",
+      "restart": "„Übernehmen“ startet die Zeitdienste neu. Mach das nicht während eines Ausfalls.",
+      "serve_off": "„Auch ohne Quelle Zeit ausliefern“ ist aus. Bei einem Ausfall liefert dieser Server dann keine Zeit.",
+      "changed": "Inzwischen anderswo geändert. Prüf den neuen Stand.",
+      "applied": "Reihenfolge übernommen.",
+      "undo": "Rückgängig"
     }
   },
   "setup": {

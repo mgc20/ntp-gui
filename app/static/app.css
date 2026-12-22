@@ -1044,6 +1044,51 @@ details.enforce-names { margin-top: 10px; }
 .peer-offset-value { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
 .peer-spark .spark { height: 36px; }
 .peer-offset-foot { margin: 0; }
+/* „Alle Server“: Skizze, Ausfall und Abstand der Uhren. Farbe steht nie allein, Zeichen und Text sagen dasselbe. */
+.server-count { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 4px; }
+.server-overview { display: grid; gap: 16px 28px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.server-sketch, .server-facts { min-width: 0; }
+.server-facts > .mini-head:not(:first-child) { margin-top: 16px; }
+.server-map { display: block; width: 100%; max-width: 460px; height: auto; }
+.server-map .map-box { fill: var(--surface-2); stroke: var(--border); }
+.server-map text { font-size: 13px; fill: var(--ink); }
+.server-map .map-kind { text-anchor: middle; fill: var(--ink-2); }
+.server-map .map-mark { text-anchor: middle; font-weight: 700; fill: var(--ink-muted); }
+.server-map .map-link { fill: none; stroke: var(--ink-muted); stroke-width: 2; }
+.server-map .map-link[data-tone="good"] { stroke: var(--good); }
+.server-map .map-link[data-tone="warn"] { stroke: var(--warn); stroke-dasharray: 6 4; }
+.server-map .map-link[data-tone="muted"] { stroke-dasharray: 2 4; }
+.map-server[data-tone="good"] .map-box { stroke: var(--good); }
+.map-server[data-tone="warn"] .map-box { stroke: var(--warn); }
+.map-server[data-tone="good"] .map-mark { fill: var(--good-ink); }
+.map-server[data-tone="warn"] .map-mark { fill: var(--warn-ink); }
+.server-states, .server-outage, .clock-rows, .shared-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.server-states { margin-top: 12px; font-size: 14px; }
+.server-states li { display: grid; grid-template-columns: 1.2em minmax(0, 1fr); gap: 0 6px; align-items: baseline; }
+.server-states li, .server-outage li, .clock-name { overflow-wrap: anywhere; min-width: 0; }
+.server-detail { color: var(--ink-2); }
+.server-mark { font-weight: 700; color: var(--ink-muted); text-align: center; }
+.server-states [data-tone="good"] .server-mark { color: var(--good-ink); }
+.server-states [data-tone="warn"] .server-mark { color: var(--warn-ink); }
+.server-outage { font-size: 14px; }
+.server-outage + .field-help { margin-top: 6px; }
+.clock-rows { gap: 10px; }
+.clock-rows li { display: flex; flex-wrap: wrap; gap: 2px 10px; justify-content: space-between; align-items: baseline; font-size: 14px; }
+.clock-track { display: block; flex: 1 0 100%; width: 100%; height: 20px; }
+.track-line { stroke: var(--border); }
+.track-band { fill: var(--good-soft); stroke: var(--border-soft); }
+.track-zero { stroke: var(--ink-muted); }
+.track-mark { fill: var(--good); stroke: var(--surface); stroke-width: 1.5; }
+.track-mark[data-tone="warn"] { fill: var(--warn); }
+.clock-axis { display: flex; justify-content: space-between; margin-top: 2px; font-size: 12px; color: var(--ink-muted); }
+.clock-axis span { flex: 1; }
+.clock-axis span:nth-child(2) { text-align: center; }
+.clock-axis span:last-child { text-align: right; }
+.server-doubt { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; font-size: 14px; background: var(--warn-soft); border: 1px solid var(--warn); }
+.shared-order { display: grid; gap: 6px; justify-items: start; }
+.shared-servers li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; min-height: 28px; overflow-wrap: anywhere; }
+.shared-undo { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (max-width: 900px) { .server-overview { grid-template-columns: minmax(0, 1fr); } }
 /* 1.16 Eigene Geräte (Clients-Seite): Kacheln wie die eigenen Instanzen */
 .device-config { margin-bottom: 12px; }
 .inline-input { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }

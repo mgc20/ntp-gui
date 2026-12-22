@@ -9,7 +9,7 @@ spielst die Einstellungen selbst ein.
 | Feld | Bedeutung |
 |---|---|
 | Dieser Server | Adresse, unter der die Geräte ntp-gui erreichen. Eine Änderung gilt nur für diese Ausgabe. Dauerhaft änderst du sie unter **Clients → Eigene Geräte → Adresse dieses Servers** |
-| Meine anderen Server | aus **System → Meine Server** |
+| Meine anderen Server | aus **System → Meine Server**. Vorgewählt ist, wessen letzte NTP-Messung gelang. Hat der Eintrag eine NTP-Adresse, steht diese da |
 | Weitere Server | Namen oder IP-Adressen, mit Komma getrennt. Zusammen höchstens 8 |
 | Gemeinsame Adresse | optional: ein Name für mehrere Server oder eine virtuelle IP |
 | NTS | nur wählbar, wenn dieser Server NTS anbietet. Wirkt nur mit chrony |

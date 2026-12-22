@@ -88,11 +88,13 @@ dieselbe Zeit. Geräte bekommen dann eine gemeinsame, aber **ungeprüfte** Zeit.
 
 1. Trag die Server unter **System → Meine Server** gegenseitig ein, siehe [Status für meine Server](api.md#status-für-meine-server).
    Alle brauchen mindestens Version 1.17.
-2. Öffne auf dem Server mit der besten Quelle **System → Einstellungen → LAN-Server** (Erweitert). Stell **Platz bei gemeinsamer
-   Zeit** auf `1` und lass die Liste leer.
-3. Warte eine Minute. Stell auf dem nächsten Server Platz `2` ein. Trag unter **Server mit kleinerem Platz** die IP-Adresse von
-   Server 1 ein.
-4. Der dritte bekommt Platz `3` und die Adressen von Server 1 und 2. So geht es bis Platz 5 weiter.
+2. Stell auf dem Server mit der besten Quelle in der Karte **Gemeinsame Zeit** Platz 1 ein und klick auf **Übernehmen**.
+3. Warte eine Minute. Klick auf dem nächsten Server bei Server 1 auf **Als Zeitquelle nutzen**. Die Karte schlägt Platz 2 vor.
+   Prüf die Vorschau und klick auf **Übernehmen**.
+4. Der dritte bekommt Platz 3 und nutzt Server 1 und 2. So geht es bis Platz 5 weiter.
+
+**Rückgängig** stellt den vorigen Stand wieder her. Dieselben Werte stehen unter **System → Einstellungen → LAN-Server** (Erweitert)
+als **Platz bei gemeinsamer Zeit** und **Server mit kleinerem Platz**.
 
 ntp-gui prüft beim Speichern, ob die eingetragenen Server antworten und zusammenpassen. Passt später etwas nicht mehr, erscheint der
 Hinweis „Reihenfolge der Server prüfen“. Geändert wird dann nichts von selbst.

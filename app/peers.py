@@ -34,6 +34,8 @@ Das Prinzip ist bewusst einfach und bleibt in deiner Hand:
   Toleranz“ bzw. „Gegenmessung ohne gültige Zeit“ nach CONFIRM Messungen in Folge (eine Runde ohne Messung
   unterbricht die Folge), jeweils mit genau einem „wieder …“. Fester Betreff je Eintrag und Art; in
   Titel, Benachrichtigung und Metrik-Label steht nur das Pseudonym p1 … p16 – nie Name, Adresse oder IP.
+* Gesamtbild (group_state): Wie viele Server sind bereit, und wer bleibt, wenn einer ausfällt? Nur aus dem
+  Arbeitsspeicher und nur in GET /api/peers – nie in Metriken, MQTT, Bericht, Diagnose oder Sicherung.
 """
 
 from __future__ import annotations
@@ -291,8 +293,24 @@ def list_raw() -> list[dict]:
 
 
 def list_addresses() -> list[dict]:
-    """Nur Name und Adresse je Eintrag (ohne Schlüssel) – für Lese-Endpunkte wie den Client-Konfigurator."""
+    """Nur Name und Adresse je Eintrag (ohne Schlüssel) – für die Filter von Diagnose und Benachrichtigungen."""
     return [{"name": p["name"], "url": p["url"]} for p in list_raw()]
+
+
+def client_entries() -> list[dict]:
+    """Einträge für den Client-Konfigurator (ohne Schlüssel): Name, Adresse, NTP-Adresse und das Ergebnis der letzten
+    NTP-Messung: „ok“, „off“ (Uhr mehr als sharedtime.MAX_OFFSET_SECONDS daneben) oder „none“ (keine gültige)."""
+    out = []
+    for peer in list_raw():
+        age = poller().reply_of(peer["id"]).get("age_s")
+        ntp = poller().status_of(peer["id"]).get("ntp") or {}
+        offset = ntp.get("offset_s")
+        if age is None or age > sharedtime.PARTNER_FRESH_SECONDS or ntp.get("error") or offset is None:
+            state = "none"
+        else:
+            state = "ok" if abs(offset) <= sharedtime.MAX_OFFSET_SECONDS else "off"
+        out.append({"name": peer["name"], "url": peer["url"], "ntp_address": peer.get("ntp_address") or "", "ntp": state})
+    return out
 
 
 def count() -> int:
@@ -377,6 +395,7 @@ def public(peer: dict, status: dict | None = None) -> dict:
     """Eintrag für UI/API: Schlüssel nur als „gesetzt“."""
     return {"id": peer["id"], "name": peer["name"], "url": peer["url"], "key_set": bool(peer.get("key")),
             "alias": alias(peer), "tolerance_ms": tolerance_of(peer), "ntp_address": peer.get("ntp_address") or "",
+            "time_address": _time_address(peer, poller().reply_of(peer["id"])),
             "status": status if status is not None else poller().status_of(peer["id"]),
             "history": poller().history_of(peer["id"])}
 
@@ -1145,13 +1164,66 @@ def start() -> bool:
 # API und Diagnose
 # ---------------------------------------------------------------------------
 
-def api_payload() -> dict:
-    """GET /api/peers: Einträge mit Zustand – Schlüssel nur als „gesetzt“."""
+def _group_member(peer: dict) -> dict:
+    """Ein Server für group_state. Keine frische, glaubwürdige Auskunft: ready ist None (unbekannt)."""
+    status = poller().status_of(peer["id"])
+    age = poller().reply_of(peer["id"]).get("age_s")
+    out = {"id": peer["id"], "ready": None, "own_source": None, "place": None, "reference": None}
+    told = status.get("summary")
+    if status.get("state") != "ok" or not told or age is None or age > sharedtime.PARTNER_FRESH_SECONDS:
+        return out
+    out.update({key: told.get(key) for key in ("ready", "own_source", "place", "reference")})
+    # Wer sich bereit nennt, aber zugleich Freilauf meldet oder per NTP keine gültige Zeit gibt, dem glauben wir nicht.
+    if out["ready"] and (told.get("state") in ("island", "syncing", "down") or told.get("holdover")
+                         or (status.get("ntp") or {}).get("unsynced")):
+        out.update(ready=None, own_source=None)
+    return out
+
+
+def _outage(rest: list[dict]) -> tuple[str, list[str]]:
+    """Was bleibt, wenn nur noch rest läuft: (Ergebnis, Kennungen der Server, auf die es sich stützt)."""
+    able = [s["id"] for s in rest if s["ready"] and s["own_source"]]
+    if able:
+        return "yes", able
+    if any(s["ready"] is None or (s["ready"] and s["own_source"] is None) for s in rest):
+        return "unknown", []
+    placed = [s for s in rest if s["place"]]
+    if placed:
+        return "island", [min(placed, key=lambda s: s["place"])["id"]]
+    return "no", []
+
+
+def group_state(servers: list[dict]) -> dict:
+    """Gesamtbild aller Server, rein. servers: {"id", "ready", "own_source", "place", "reference"}, der eigene hat die
+    Kennung „self“. outage: je Server, was nach seinem Ausfall bleibt – yes (by übernimmt mit eigener Quelle), unknown,
+    island (nur Freilaufzeit, by führt) oder no."""
+    outage = []
+    for server in servers:
+        result, by = _outage([s for s in servers if s["id"] != server["id"]])
+        outage.append({"id": server["id"], "result": result, "by": by})
+    return {"total": len(servers), "ready": sum(1 for s in servers if s["ready"]),
+            "unknown": sum(1 for s in servers if s["ready"] is None), "outage": outage, "servers": servers}
+
+
+def _group(peers: list[dict], own: Callable[[], dict] | None) -> dict | None:
+    if not peers or own is None:
+        return None
+    blank = {"ready": None, "own_source": None, "place": None, "reference": None}
+    try:
+        me = {**blank, **own()}
+    except Exception:  # noqa: BLE001 – ohne Aussage über den eigenen Zustand: unbekannt
+        me = blank
+    return group_state([{"id": "self", **me}, *(_group_member(p) for p in peers)])
+
+
+def api_payload(own: Callable[[], dict] | None = None) -> dict:
+    """GET /api/peers: Einträge mit Zustand – Schlüssel nur als „gesetzt“. own liefert den eigenen Zustand für group;
+    aufgerufen wird es nur mit Einträgen."""
     try:
         peers = list_raw()
     except Exception:  # noqa: BLE001
         peers = []
-    return {"peers": [public(p) for p in peers], "limits": {"peers": MAX_PEERS},
+    return {"peers": [public(p) for p in peers], "group": _group(peers, own), "limits": {"peers": MAX_PEERS},
             "interval_s": int(INTERVAL), "timeout_s": int(TIMEOUT), "running": running(),
             "outbound_targets": netguard.mode(), "tolerance_default_ms": DEFAULT_TOLERANCE_MS,
             "tolerance_limits_ms": [TOLERANCE_MIN, TOLERANCE_MAX], "confirm": CONFIRM,
@@ -1163,16 +1235,20 @@ def partner_info() -> dict[str, dict]:
     return poller().partner_info()
 
 
+def _time_address(peer: dict, reply: dict) -> str | None:
+    """Unter dieser IP-Adresse gilt der Eintrag als Zeitserver: eingetragene NTP-Adresse, sonst die zuletzt verbundene,
+    sonst die IP-Adresse aus der URL; None, solange ein Name noch nie aufgelöst wurde."""
+    literal = netguard.literal(urllib.parse.urlsplit(peer["url"]).hostname or "")
+    return sharedtime.address(peer.get("ntp_address") or reply.get("address") or literal)
+
+
 def partner_entries() -> list[dict]:
-    """Alle Einträge für „Gemeinsame Zeit“ (sharedtime.check, sharedtime.conflicts): Pseudonym, NTP-Adresse, Alter der
-    letzten Antwort, Platz, Abweichung. address: eingetragene NTP-Adresse, sonst die zuletzt verbundene, sonst die
-    IP-Adresse aus der URL; None, solange ein Name noch nie aufgelöst wurde."""
+    """Alle Einträge für „Gemeinsame Zeit“ (sharedtime.check, sharedtime.conflicts): Pseudonym, NTP-Adresse
+    (_time_address), Alter der letzten Antwort, Platz, Abweichung."""
     out = []
     for peer in list_raw():
         reply = poller().reply_of(peer["id"])
-        literal = netguard.literal(urllib.parse.urlsplit(peer["url"]).hostname or "")
-        addr = sharedtime.address(peer.get("ntp_address") or reply.get("address") or literal)
-        out.append({"alias": alias(peer), "address": addr, "age_s": reply.get("age_s"), "place": reply.get("place"),
+        out.append({"alias": alias(peer), "address": _time_address(peer, reply), "age_s": reply.get("age_s"), "place": reply.get("place"),
                     "offset_s": reply.get("offset_s")})
     return out
 

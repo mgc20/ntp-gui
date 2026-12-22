@@ -37,6 +37,19 @@ export const HELP_BETRIEB = {
       + "Werte. Nach drei Fehlern fragt ntp-gui seltener, bis alle 5 min. Das Kürzel (p1 …) steht in "
       + "Ereignissen und Metriken.",
   },
+  instances_group: {
+    title: "Alle Server",
+    text: "Zeigt, wie viele Server bereit sind, woher ihre Zeit kommt und was bei einem Ausfall bleibt. „Übernimmt“ heißt: "
+      + "Der andere ist bereit und hat eine eigene Quelle. **Freilaufzeit** ist gemeinsam, aber ungeprüft. "
+      + "„Unbekannt“ heißt: keine Antwort oder eine ältere Version. Umschalten müssen deine Geräte selbst, trag dort alle "
+      + "Server ein.",
+  },
+  instances_scale: {
+    title: "Abstand der Uhren",
+    text: "Dieser Server steht bei 0. Rechts heißt: Die andere Uhr geht vor. Das Band ist die Toleranz, die du je Server "
+      + "einstellst. Ein Pfeil heißt: Der Wert liegt außerhalb der Skala. „Nicht gemessen“ heißt: Per NTP kam keine "
+      + "gültige Zeit.",
+  },
   instances_offset: {
     title: "Abweichung zu diesem Server",
     text: "Uhr des anderen Servers minus Uhr dieses Servers, jede Minute per NTP gemessen. Positiv heißt: Die "
@@ -115,8 +128,8 @@ export const HELP_BETRIEB = {
 export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
-  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_tile", "instances_offset",
-    "instances_key", "instances_net", "instances_ntp", "report", "report_figures", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
+  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_group", "instances_scale", "instances_tile",
+    "instances_offset", "instances_key", "instances_net", "instances_ntp", "report", "report_figures", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
     "mqtt_status", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

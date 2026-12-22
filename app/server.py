@@ -352,9 +352,11 @@ apiv1.endpoint("GET", "/peers", "/api/peers", "read",
                "Meine Server (opt-in): deine anderen eingetragenen ntp-gui-Server mit Name, "
                "Dashboard-Adresse und letztem Status (GET /api/v1/summary dort, "
                "alle 60 s). Dazu Pseudonym (alias), Toleranz und die Messung per NTP "
-               "(status.ntp: Abweichung zu mir, Verlauf 24 h in history). Der Schlüssel steht nie "
-               "in der Antwort, nur key_set.",
-               ["peers", "limits", "interval_s", "timeout_s", "running", "outbound_targets", "tolerance_default_ms",
+               "(status.ntp: Abweichung zu mir, Verlauf 24 h in history). group: wie viele Server bereit sind "
+               "(total, ready, unknown), je Server Zustand und Art der Quelle (servers, dieser Server heißt self) und "
+               "was nach seinem Ausfall bleibt (outage: result yes, island, no oder unknown, by = Kennungen), ohne "
+               "Eintrag null. Der Schlüssel steht nie in der Antwort, nur key_set.",
+               ["peers", "group", "limits", "interval_s", "timeout_s", "running", "outbound_targets", "tolerance_default_ms",
                 "tolerance_limits_ms", "confirm", "history_hours"])
 apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
                "Eigenen Server eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
@@ -1939,11 +1941,20 @@ def peer_summary_payload(now: float | None = None) -> dict:
         cfg = settings.values()
     except Exception:
         cfg = {}
-    tracking = _clock_tracking()
+    out.update(_own_peer_fields(cfg, _clock_tracking()))
+    return out
+
+
+def _own_peer_fields(cfg: dict, tracking: dict) -> dict:
     ready = readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
     state = reference_state_now(tracking, interval=cfg.get("history_interval"))
-    out.update(summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg)))
-    return out
+    return summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg))
+
+
+def own_group_member() -> dict:
+    """Dieser Server für peers.group_state: dieselben Angaben, die er seinen anderen Servern nennt."""
+    cfg, tracking = settings.values(), _clock_tracking()
+    return {**_own_peer_fields(cfg, tracking), "reference": summary.reference(tracking, lambda ref: source_kind(ref, cfg))}
 
 
 def summary_payload(now: float | None = None) -> dict:
@@ -3629,7 +3640,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(result)
         elif path == "/api/clients/config":
             try:
-                result = clientconf.api_payload(query, settings.values(), peers.list_addresses())
+                result = clientconf.api_payload(query, settings.values(), peers.client_entries())
             except clientconf.ConfigError as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
                 return
@@ -3672,7 +3683,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/notify/status":
             self._send_json(notify.api_status())
         elif path == "/api/peers":
-            self._send_json(peers.api_payload())
+            self._send_json(peers.api_payload(own_group_member))
         elif path == "/api/owndevices":
             self._send_json(owndevices.api_payload(self._query().get("range", 86400)))
         elif path == "/api/apikeys":

@@ -220,7 +220,9 @@ bereit (1 MB Antwort, HTML im Titel, falsches Schema) und prüft bei 390 und 144
 `169.254.169.254` und Link-local beim Speichern mit Klartextfehler abgelehnt, „Gegenstelle liefert ungültige Daten“,
 Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Link auf „Schlüssel mit Recht summary
 anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
-`/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+`/api/settings`. Dazu „Alle Server“ mit echten Antworten, die Zeile in der Übersicht und die Vorwahl im Konfigurator. Mit drei
+gestellten Servern bei 390 und 1440 px, hell und dunkel: Skizze, Skala, Sätze zum Ausfall und „Gemeinsame Zeit“ mit Vorschau,
+Übernehmen und „Rückgängig“ nur per Tastatur. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
 ## Varianten von 1.16: hell und dunkel (dunkel.js)
 

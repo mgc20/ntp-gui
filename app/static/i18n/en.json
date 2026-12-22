@@ -973,7 +973,12 @@
       "seen_no": "no request yet",
       "seen_no_text": "Run the check command on the device or wait a moment. Behind NAT or a proxy, that address shows up instead.",
       "new_title": "New since this page was opened",
-      "new_none": "No new device yet."
+      "new_none": "No new device yet.",
+      "ntp": {
+        "ok": "NTP checked",
+        "off": "clock is far off",
+        "none": "NTP not checked"
+      }
     },
     "outputcheck": {
       "title": "Check output from the device",
@@ -1032,6 +1037,71 @@
       "row_digest": "Daily summary",
       "password_row_set": "set (never shown)",
       "password_row_none": "none"
+    },
+    "servermap": {
+      "title": "All servers",
+      "self": "This server",
+      "self_inline": "this server",
+      "line": "My servers: {state}",
+      "ready": "{ready} of {total} ready",
+      "unknown": "{count} unknown",
+      "map_label": "Sketch: sources and servers. The list below says the same as text.",
+      "and": "{first} and {last}",
+      "state": {
+        "ready": "ready",
+        "waiting": "not ready",
+        "unknown": "unknown"
+      },
+      "source": "Source: {kind}",
+      "source_none": "no source",
+      "source_unknown": "no information",
+      "place": "rank {n}",
+      "kind": {
+        "mine": "another of my servers",
+        "refclock": "reference clock"
+      },
+      "kind_short": {
+        "mine": "my server",
+        "refclock": "ref. clock"
+      },
+      "outage": {
+        "title": "If one fails",
+        "yes": "If {name} fails: {by} takes over.",
+        "yes_count": "If {name} fails: {count} others take over.",
+        "island": "If {name} fails: only holdover time.",
+        "no": "If {name} fails: no verified time.",
+        "unknown": "If {name} fails: unknown.",
+        "yes_several": "If {name} fails: {by} take over."
+      },
+      "uplink": "ntp-gui cannot detect a shared internet connection.",
+      "scale": {
+        "title": "Clock distance",
+        "reference": "reference, at 0",
+        "missing": "not measured",
+        "over": "above tolerance",
+        "within": "within tolerance",
+        "clipped": "beyond the scale",
+        "two": "The clocks differ. Only a third server shows which one is wrong."
+      }
+    },
+    "sharedtime": {
+      "title": "Shared time",
+      "sub": "If all sources fail, your servers follow the one with the lowest rank.",
+      "place": "Rank of this server",
+      "place_off": "off",
+      "place_n": "Rank {n}",
+      "list": "Servers with a lower rank",
+      "list_empty": "None yet. Choose “Use as time source” on a server above.",
+      "no_entry": "no entry",
+      "remove": "remove",
+      "remove_label": "Remove {name} from the list",
+      "use": "Use as time source",
+      "in_use": "set as time source",
+      "restart": "“Apply” restarts the time services. Do not do this during an outage.",
+      "serve_off": "“Serve time even without a source” is off. This server then gives no time during an outage.",
+      "changed": "Changed elsewhere in the meantime. Check the new state.",
+      "applied": "Order applied.",
+      "undo": "Undo"
     }
   },
   "setup": {

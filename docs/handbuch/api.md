@@ -99,7 +99,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/recording` | Aufzeichnung: `POST {"seconds": 300}` startet, `{"action": "stop"}` stoppt |
 | `/api/notify/status` | Zustellung je Kanal, ohne Namen und Adressen |
 | `/api/notify` | Kanäle (`admin`). `POST` auf `/channels`, `/channels/delete`, `/test`, `/heartbeat/test`; MQTT testet `POST /api/mqtt/test`. |
-| `/api/v1/peers` | Meine Server. `POST` trägt ein, `POST /api/v1/peers/delete` entfernt. |
+| `/api/v1/peers` | Meine Server, `group` ist das Gesamtbild. `POST` trägt ein, `POST /api/v1/peers/delete` entfernt. |
 | `/api/update` | Update-Hinweis. `POST /api/version/notice` schließt den Hinweis „Was ist neu“ |
 | `/api/setup` | Willkommens-Assistent |
 | `POST /api/web/proxies/trust` | beobachteten Reverse Proxy eintragen |
@@ -153,6 +153,21 @@ Alle 60 s fragt ntp-gui dann jeden Server ab und misst im eigenen Netz per NTP d
 1 ms, einstellbar). Ein eingetragener Server wird dadurch **keine** Zeitquelle. Das macht erst
 [Gemeinsame Zeit](einstellungen.md#gemeinsame-zeit). Nach zwei Fehlschlägen in Folge kommt ein Ereignis
 wie „Mein Server p1 nicht erreichbar“. Namen und Adressen stehen dort nie.
+
+Die Karte **Alle Server** fasst zusammen (`group` in `GET /api/v1/peers`):
+
+- **Bereit** ist ein Server, der das selbst meldet. **Unbekannt** ist er ohne gültige Antwort, nach 180 s oder mit einer Version vor 1.17.
+  Widerspricht sich seine Auskunft, etwa bereit und Inselbetrieb, gilt er auch als unbekannt.
+- **Fällt ein Server aus**, übernimmt nur einer, der bereit ist und eine eigene Quelle hat. Sonst bleibt Freilaufzeit, falls ein Server
+  einen Platz bei [Gemeinsame Zeit](einstellungen.md#gemeinsame-zeit) hat und **Auch ohne Quelle Zeit ausliefern** dort an ist.
+  Steht einer deiner Server als normale Zeitquelle unter **Zeitquellen**, zählt er dort als eigene Quelle. Die Aussage zum Ausfall
+  kann dann zu gut sein.
+- Umschalten müssen deine Geräte selbst. Trag dort alle Server ein. Eine gemeinsame Internetleitung erkennt ntp-gui nicht.
+- **Abstand der Uhren** zeigt alle Abweichungen in einem Maßstab, dieser Server steht bei 0. Bei nur zwei Servern bleibt offen, welche
+  Uhr falsch geht.
+- Das Gesamtbild steht nur hier, nie in Metriken, MQTT, Bericht, Diagnose oder Sicherung.
+
+Im Einzelnen gilt:
 
 - Ohne Eintrag läuft nichts. Es gibt keinen zentralen Dienst und keine Suche nach Servern.
 - Über `http://` geht der Schlüssel nur an Adressen im eigenen Netz. Für andere Orte nimm ein VPN wie WireGuard oder `https://`.

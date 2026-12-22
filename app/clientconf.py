@@ -468,17 +468,19 @@ def nts_available(cfg: dict) -> bool:
 
 
 def peer_hosts(peer_list: list[dict]) -> list[dict]:
-    """Weitere eigene Instanzen aus dem Verbund: Name und Rechner aus der Dashboard-Adresse (ohne Schlüssel)."""
+    """Meine anderen Server: Name und Adresse (NTP-Adresse, sonst Rechner aus der Dashboard-Adresse) ohne Schlüssel.
+    ntp: letzte NTP-Messung – ok, off (Uhr weicht stark ab) oder none. Die Oberfläche wählt nur „ok“ vor."""
     out = []
     for peer in peer_list or []:
         try:
-            host = urlsplit(str(peer.get("url") or "")).hostname or ""
+            host = str(peer.get("ntp_address") or "") or urlsplit(str(peer.get("url") or "")).hostname or ""
             host = clean_host(host)
         except (ConfigError, ValueError):
             continue
         name = "".join(ch for ch in str(peer.get("name") or "") if ch.isprintable())[:64]
         if all(item["host"] != host for item in out):
-            out.append({"name": name, "host": host})
+            state = peer.get("ntp")
+            out.append({"name": name, "host": host, "ntp": state if state in ("ok", "off") else "none"})
     return out
 
 

@@ -4,6 +4,7 @@ import { lineChart, sparkline, stepDecimals } from "../charts.js";
 import { t as tr } from "../i18n.js";
 import { route, setupHref } from "../routes.js";
 import { timelineCard, dailyReportCard } from "../timeline.js";
+import { groupLine } from "../servermap.js";
 
 
 function offsetTone(offset) {
@@ -708,7 +709,9 @@ export function render(ctx) {
         el("div", { class: "verdict-text" },
           el("div", { class: "verdict-title" }, el("h2", { text: v.title }), infoButton("overview_verdict", tr("overview.band_label"))),
           el("p", { class: "verdict-sub", text: v.text }),
-          facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact", text: i ? `· ${f}` : f }))) : null)),
+          facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact", text: i ? `· ${f}` : f }))) : null,
+          // Nur mit eingetragenen Servern.
+          groupLine(ctx.data("overview-peers", "/api/peers", 30)))),
       kpis),
     hintsBlock(ctx, insights));
 

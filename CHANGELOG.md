@@ -15,11 +15,19 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   mit kleinerem Platz“, ab Werk aus. Starten alle Server ohne Internet und GPS neu, liefert keiner Zeit.
   Läuft nur ein Server frei, folgen die anderen weiter ihren eigenen Quellen. Dafür nutzt chrony ab Platz 2 nur die
   beste Quelle und mittelt nicht mehr.
+- **Meine Server, Karte „Alle Server“:** zeigt, wie viele Server bereit sind, woher ihre Zeit kommt, wie weit die Uhren
+  auseinanderliegen und wer bei einem Ausfall übernimmt. Server mit älterer Version stehen als „unbekannt“ da. Die
+  Übersicht nennt die Zahl in einer Zeile. Ohne eingetragenen Server ändert sich nichts.
+- **Meine Server, Karte „Gemeinsame Zeit“:** Platz und Server direkt dort einstellen, mit Vorschau und „Rückgängig“.
+  „Als Zeitquelle nutzen“ übernimmt die Adresse eines Servers.
+- **API:** `GET /api/v1/peers` liefert `group` mit dem Gesamtbild und je Eintrag `time_address`.
 - **Meine Server:** neues Feld „NTP-Adresse“ (`ntp_address`) für Server hinter einem Reverse Proxy.
 - **Hinweis „Reihenfolge der Server prüfen“**, wenn Plätze doppelt sind oder nicht mehr zusammenpassen.
 
 ### Geändert
 
+- **Konfigurator:** Deine anderen Server sind vorgewählt, wenn ihre letzte NTP-Messung gelang. Er nutzt die
+  „NTP-Adresse“, wenn du eine eingetragen hast. Entfernte Server bleiben nicht mehr in der Ausgabe.
 - **Zwei Server als gegenseitiger Ersatz (Orphan)** ist nur noch für genau zwei Server gedacht. Für mehr gibt es
   „Gemeinsame Zeit“. Beides zugleich lässt sich nicht speichern.
 

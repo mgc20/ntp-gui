@@ -8,12 +8,17 @@ import { el, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate, serverTime } from
 import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
+import { allServersCard } from "../servermap.js";
+import * as sharedtime from "./sharedtime.js";
 
 export const live = false; // Eingaben im Editor bleiben stehen; der Zustand wird gezielt nachgeladen
 
 const REFRESH_SECONDS = 10;
 const VERDICT_TONE = { good: "good", warn: "warn", crit: "crit" };
 let refreshTimer = null;
+
+// Nicht übernommene Änderung an „Gemeinsame Zeit“: vor dem Verlassen nachfragen.
+export const { leaveMessage, leave } = sharedtime;
 
 function fmtWhen(unix) {
   return fmtDate(unix, { time: "medium", empty: t("pages.instances.never") });
@@ -108,7 +113,7 @@ function summaryRows(s) {
   ];
 }
 
-export function peerTile(ctx, peer, disabled) {
+export function peerTile(ctx, peer, disabled, data = {}) {
   const ui = ctx.uiState;
   const st = peer.status || {};
   const { tone, text } = tileState(st);
@@ -143,6 +148,7 @@ export function peerTile(ctx, peer, disabled) {
     st.state === "ok" ? offsetBlock(peer) : null,
     kv(rows),
     el("div", { class: "button-row" },
+      sharedtime.useButton(ctx, peer, data),
       el("button", { type: "button", class: "button", text: t("pages.instances.edit"), disabled,
         onclick: () => { ui.peerDraft = draftFrom(peer); ui.peerErrors = null; ctx.rerender();
           ctx.afterRender(() => document.getElementById("peer-editor")?.scrollIntoView({ behavior: "smooth", block: "start" })); } }),
@@ -244,13 +250,15 @@ export function render(ctx) {
   const list = data.peers || [];
   const full = list.length >= ((data.limits || {}).peers || 16);
   const box = list.length
-    ? el("ul", { class: "peer-grid" }, list.map((peer) => peerTile(ctx, peer, disabled)))
+    ? el("ul", { class: "peer-grid" }, list.map((peer) => peerTile(ctx, peer, disabled, data)))
     : emptyExplain();
+  out.push(allServersCard(data));
   out.push(card(t("pages.instances.list_title"), { help: "instances_tile",
     actions: ui.peerDraft ? null : el("button", { type: "button", class: "button primary", text: t("pages.instances.add"),
       disabled: disabled || full ? true : null, onclick: () => { ui.peerDraft = blankDraft(); ui.peerErrors = null; ctx.rerender(); } }) }, box));
   ctx.afterRender(() => watch(ctx, box));
   if (ui.peerDraft) out.push(editorCard(ctx, disabled));
+  out.push(sharedtime.sharedTimeCard(ctx, data));
   out.push(el("p", { class: "field-help notify-foot", text: t("pages.instances.foot", {
     time: fmtTime(serverTime()), interval: data.interval_s ?? 60, timeout: data.timeout_s ?? 5, targets: data.outbound_targets || "lan" }) }));
   return out;

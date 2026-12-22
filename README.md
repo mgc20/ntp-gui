@@ -220,11 +220,12 @@ schlägt Alarm, wenn es ausbleibt. Mehr: [Benachrichtigungen](docs/handbuch/bena
 
 ### Mehrere Server für mehr Ausfallsicherheit
 
-Verteil die Adressen aller Server per DHCP. Unter **System → Meine Server** siehst du sie auf einer Seite, siehe
+Verteil die Adressen aller Server per DHCP. Unter **System → Meine Server** siehst du sie auf einer Seite: wer
+bereit ist, wie weit die Uhren auseinanderliegen und wer bei einem Ausfall übernimmt, siehe
 [Status für meine Server](docs/handbuch/api.md#status-für-meine-server).
 
-Sollen sie auch ohne Internet und GPS dieselbe Zeit behalten, gib jedem einen festen Platz: **Platz bei gemeinsamer Zeit** in den
-Einstellungen. Der Server mit dem kleinsten Platz führt dann. So geht es: [Gemeinsame Zeit](docs/handbuch/einstellungen.md#gemeinsame-zeit).
+Sollen sie auch ohne Internet und GPS dieselbe Zeit behalten, gib jedem einen festen Platz: Karte **Gemeinsame Zeit** unter
+**Meine Server**. Der Server mit dem kleinsten Platz führt dann. So geht es: [Gemeinsame Zeit](docs/handbuch/einstellungen.md#gemeinsame-zeit).
 Starten alle ohne Internet und GPS neu, liefert keiner Zeit. Für genau zwei Server gibt es weiter den Schalter **Zwei Server als
 gegenseitiger Ersatz (Orphan)** (`LOCAL_ORPHAN`).
 

@@ -365,8 +365,8 @@ class ApiPayloadTest(unittest.TestCase):
                  {"name": "Kaputt", "url": "nicht-url"}]
         cfg = {"ntp_port": 123, "nts_server_enable": False, "nts_server_port": 4460}
         data = clientconf.api_payload({"servers": "192.168.1.10"}, cfg, peers)
-        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan"},
-                                         {"name": "Bad", "host": "fd00::20"}])
+        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan", "ntp": "none"},
+                                         {"name": "Bad", "host": "fd00::20", "ntp": "none"}])
         self.assertNotIn("key", json.dumps(data["peers"]))
         self.assertFalse(data["nts"]["available"])
         self.assertEqual(len(data["formats"]), len(clientconf.FORMATS))
@@ -465,7 +465,7 @@ class RouteTest(unittest.TestCase):
                 mock.patch.object(clientconf, "api_payload", wraps=clientconf.api_payload) as spy:
             status, data = self.get("/api/v1/clients/config?" + urlencode({"servers": "192.168.1.10"}), self.auth())
         self.assertEqual(status, 200)
-        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan"}])
+        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan", "ntp": "none"}])
         self.assertNotIn(secret, json.dumps(data))
         # Der Schlüssel erreicht den Konfigurator gar nicht erst.
         self.assertNotIn(secret, json.dumps(spy.call_args.args[2]))
