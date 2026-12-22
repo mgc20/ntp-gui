@@ -64,6 +64,7 @@ import time
 from typing import Any, Callable
 
 import numfmt
+import sharedtime
 import store
 
 # --- Empfangsbewertung -------------------------------------------------------------------
@@ -799,6 +800,8 @@ def nts_distance(sources: Any) -> float | None:
     for src in sources or []:
         if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or src.get("state") not in {"*", "+"}:
             continue
+        if sharedtime.is_partner(src):
+            continue
         auth = src.get("auth")
         if not (src.get("authenticated") is True
                 or (isinstance(auth, dict) and str(auth.get("mode", "")).upper() == "NTS")):
@@ -928,6 +931,7 @@ def tick(cfg: dict, now: float | None = None, samples: list[dict] | None = None)
                 started = None
             if started is not None and started <= now:
                 starts.append(started + RESTART_SETTLE)
+            samples = sharedtime.without_partners(samples, cfg)
             measured = measure(samples, str(cfg.get("gps_refid") or "GPS"), now,
                                not_before=max(starts) if starts else None)
             state = load_state()             # note_offset kann gerade geschrieben haben
@@ -945,8 +949,8 @@ def tick(cfg: dict, now: float | None = None, samples: list[dict] | None = None)
             def long() -> dict:   # nur beim Verkleinern: 48 h Verlauf lesen
                 rows = given if given is not None else (
                     hist.snapshot(now - SHRINK_CHECK_HOURS * 3600.0) if hist is not None else [])
-                return measure_worst_window(rows, str(cfg.get("gps_refid") or "GPS"), now,
-                                            not_before=not_before)
+                return measure_worst_window(sharedtime.without_partners(rows, cfg), str(cfg.get("gps_refid") or "GPS"),
+                                            now, not_before=not_before)
 
             decision = decide(measured, applied, now, reset_at, offset_since, _floor,
                               defer_shrink=_autocal_corrects_first(cfg, measured), long=long,

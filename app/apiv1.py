@@ -206,12 +206,14 @@ endpoint("GET", "/summary", None, "summary",
          "schema_version, verdict (good|warn|crit), state (good|warn|crit|syncing|island|down|unknown), hints (Zahl "
          "der Warnungen und Störungen, null = unbekannt), stratum, offset_s, error_bound_s (Sekunden), reference "
          "(GPS|PPS|PTP|NTP|DCF77|REFCLOCK|LOCAL), gps_fix und holdover (true/false, null = unbekannt oder nicht "
-         "genutzt), version, generated (Unix-Zeit) und title. Sind die Hinweise unbekannt, ist state „unknown“ und "
-         "verdict „warn“. title kommt nur mit „Titel im Status mitsenden“ und nur ohne Ortsangaben, Adressen und "
-         "Hostnamen. Nie dabei: Quellennamen, Client-Adressen, Position, Satellitenwerte, Einstellungen. Lesbar mit "
+         "genutzt), version, generated (Unix-Zeit), ready (bereit wie /readyz), own_source (Zeit aus einer eigenen "
+         "Quelle, null = unbekannt), place (Platz bei gemeinsamer Zeit 1–5 oder null) und title. "
+         "Sind die Hinweise unbekannt, ist state „unknown“ und verdict „warn“. "
+         "title kommt nur mit „Titel im Status mitsenden“ und nur ohne Ortsangaben, Adressen und Hostnamen. "
+         "Nie dabei: Quellennamen, Client-Adressen, Position, Satellitenwerte, Einstellungen. Lesbar mit "
          "Anmeldung oder einem Schlüssel mit Recht „summary“ (darf nur diesen Endpunkt), „read“ oder „admin“.",
          ["schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",
-          "gps_fix", "holdover", "version", "generated", "title"])
+          "gps_fix", "holdover", "version", "generated", "title", "ready", "own_source", "place"])
 
 # --- Prüf-Endpunkt für das vorhandene Monitoring (eigenes Recht „check“) ---------
 endpoint("GET", "/check", None, "check",

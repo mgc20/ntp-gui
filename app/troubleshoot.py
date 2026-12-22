@@ -245,6 +245,11 @@ def _check_server(cfg: dict, tracking: dict) -> dict:
                       "Den Grund nennt meist das Container-Log auf der Diagnose-Seite.", action="diagnose")
     if tracking.get("synchronised"):
         stratum = tracking.get("stratum")
+        if tracking.get("reference_state") in ("island", "partner_lost"):
+            return _check("server", title, WARN,
+                          "Dieser Server folgt einem anderen, der selbst keine Zeitquelle hat. Geräte bekommen eine "
+                          f"ungeprüfte Zeit (Stratum {stratum}).",
+                          "Prüfe auf beiden Servern, warum keine Quelle erreichbar ist.", action="sources")
         return _check("server", title, OK, f"Der Server ist synchron (Stratum {stratum}) und liefert gültige Zeit.")
     if tracking.get("local_reference"):
         return _check("server", title, WARN,

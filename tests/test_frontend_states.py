@@ -364,6 +364,22 @@ console.log(JSON.stringify({{ none: where(none), withSensor: where(withSensor), 
         self.assertIn("ntp-gui sammelt noch", out["longText"])
 
 
+    def test_folgt_server_ohne_quelle_ist_inselbetrieb(self):
+        out = self.run_js(f"""
+const ov = await import({mod("pages/overview.js")});
+const at = (state, extra = {{}}) => ov.verdict({{ chrony_running: true,
+  tracking: {{ synchronised: true, stratum: 11, reference_state: state, ...extra }} }}, []);
+console.log(JSON.stringify({{
+  island: at("island").pillShort, local: at("island", {{ synchronised: false, local_reference: true }}).pillShort,
+  own: at("own").pillShort, none: at(null).pillShort, tone: at("island").tone,
+  lost: ov.panelOf({{ key: "partner_lost" }}), unknown: ov.panelOf({{ key: "partner_unknown" }}),
+}}));
+""")
+        self.assertEqual(out["island"], out["local"])
+        self.assertEqual(out["tone"], "warn")
+        self.assertEqual((out["own"], out["none"]), ("Synchron", "Synchron"))
+        self.assertEqual((out["lost"], out["unknown"]), ("clock", "clock"))
+
     # --- 1.13: Kopfzeile zeigt kurz wie lang dasselbe Urteil --------------------------------------
     def test_pill_short_shows_verdict_not_stratum(self):
         out = self.run_js(f"""

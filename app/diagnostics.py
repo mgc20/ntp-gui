@@ -806,7 +806,7 @@ def _url_host(url: Any) -> str:
 
 def _known_names(cfg: dict) -> list[str]:
     """Eigene Host- und Domainnamen: Rechner, NTS, Quellen, Erzwingen-Liste, Zertifikat, bind_address,
-    MQTT-Broker und Adresse des Dashboards."""
+    MQTT-Broker, Adresse des Dashboards und Hosts der eigenen anderen Server."""
     names = set(own_hostnames(wait=min(1.0, DEADLINE / 2)))
     for key in ("nts_server_name", "bind_address"):
         if cfg.get(key):
@@ -820,6 +820,8 @@ def _known_names(cfg: dict) -> list[str]:
     names.update(str(h) for h in hosts if h)
     names.update(_cert_names(cfg))
     names.update(host for host in (_url_host(cfg.get(key)) for key in ("mqtt_url", "notify_dashboard_url"))
+                 if host and not _is_common(host))
+    names.update(host for host in (_url_host(peer.get("url")) for peer in _own_servers())
                  if host and not _is_common(host))
     for env in ("HOSTNAME", "NTPGUI_PUBLIC_NAME"):
         if os.environ.get(env):
@@ -856,8 +858,18 @@ def _channel_ids() -> list[str]:
         return []
 
 
+def _own_servers() -> list[dict]:
+    """Einträge aus „Meine Server“ (Name und Adresse, ohne Schlüssel)."""
+    try:
+        import peers
+        return peers.list_addresses()
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _client_names() -> list[str]:
-    """Selbst vergebene Namen der Clients (Clients-Detailseite) – egress ersetzt sie durch <name>."""
+    """Selbst vergebene Namen der Clients (Clients-Detailseite), Gruppen, Geräte und eigenen Server – egress
+    ersetzt sie durch <name>."""
     try:
         import clientinfo
         names = clientinfo.export_names()
@@ -873,6 +885,7 @@ def _client_names() -> list[str]:
         names = sorted(set(names) | set(owndevices.export_names()))
     except Exception:  # noqa: BLE001
         pass
+    names = sorted(set(names) | {str(peer["name"]) for peer in _own_servers() if peer.get("name")})
     return names
 
 

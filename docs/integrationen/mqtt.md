@@ -42,7 +42,7 @@ So geht es nie an ein falsches Ziel.
 | `<präfix>/event` | nein | neue Ereignisse, nur mit „Ereignisse senden“ |
 | `homeassistant/<art>/<knoten>/<feld>/config` | ja | Sensoren, nur mit „Home-Assistant-Discovery“ |
 
-**Zustand:** dieselben Felder wie `GET /api/v1/summary`.
+**Zustand:** die Felder von `GET /api/v1/summary` ohne `ready`, `own_source` und `place`.
 
 ```json
 {"schema_version":1,"verdict":"good","state":"good","hints":0,"stratum":1,

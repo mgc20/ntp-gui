@@ -211,7 +211,8 @@ class BackupError(RuntimeError):
 # sonst verliert die Sicherung es still (test_backup.HistoryFieldsTest prüft das). 1.6: „pi_state“ (Zahl)
 # und „z“ (Zähler je Zustand in samples_5m, Schlüssel wie timeline.CODES).
 _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "root_dispersion", "stratum",
-                         "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z", "r"})
+                         "served", "clients", "temp", "pi_state", "hold", "sources", "gps", "ptp", "z",
+                         "r"})
 # GPS: nur Fix und C/N0 der vier stärksten Satelliten. Zahl der Satelliten, HDOP und mittlere Signalstärke springen
 # mit jedem Auf- und Untergang – über Tage grenzt diese Spur die Region ein (wie in egress._satellite_summary).
 _SAMPLE_GPS = frozenset({"mode", "cn4"})

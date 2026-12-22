@@ -52,6 +52,8 @@ import threading
 import time
 from typing import Any, Callable
 
+import sharedtime
+
 CONFIRM = 2
 MIN_INTERVAL = 10.0
 MAX_INTERVAL = 60.0
@@ -247,7 +249,9 @@ def assess(source: dict, own: set[str], tracking: dict | None,
     probes: Ergebnis der Gegenprobe je Adresse (True = dort antwortet dieser Server,
     False = ein fremder, None/fehlt = nicht geprüft oder nicht vergleichbar).
     ntp_port: eigener NTP-Port. Eine eigene Adresse mit anderem Port (laut chronyc ntpdata) ist
-    ein anderer Server auf demselben Rechner, keine Schleife – dann zählen nur Antwort/Gegenprobe."""
+    ein anderer Server auf demselben Rechner, keine Schleife – dann zählen nur Antwort/Gegenprobe.
+    Bei einem Partner (sharedtime.mark) zählt nur die Adresse: Zwei eigene Server mit gleicher Quelle (GPS+PPS)
+    oder beide ohne Quelle antworten gleich, ohne dass es eine Schleife gibt."""
     if not isinstance(source, dict) or source.get("mode") not in ("^", "="):
         return None
     ip = _ip(source.get("name"))
@@ -267,7 +271,8 @@ def assess(source: dict, own: set[str], tracking: dict | None,
         remote, local = _ip(ntp.get("remote")), _ip(ntp.get("local"))
         if remote is not None and remote == local:
             evidence.append("address")
-    probes = probes or {}
+    partner = sharedtime.is_partner(source)
+    probes = {} if partner else probes or {}
     probe = probes.get(addr)
     # Gegenprobe gelaufen, aber nicht vergleichbar: bei öffentlichen Adressen reicht die passive
     # Übereinstimmung dann nicht – ein fremder Server mit derselben Quelle (Pool-Server an der
@@ -275,7 +280,7 @@ def assess(source: dict, own: set[str], tracking: dict | None,
     inconclusive_public = addr in probes and probe is None and ip.is_global
     if probe is True:
         evidence.append("probe")
-    elif probe is None and not inconclusive_public and reply_pattern(ntp, tracking) == "match":
+    elif probe is None and not partner and not inconclusive_public and reply_pattern(ntp, tracking) == "match":
         # Ohne Gegenprobe zählt die passive Übereinstimmung; eine Gegenprobe mit fremder
         # Antwort hat Vorrang (ein anderer Server mit derselben Quelle sieht ähnlich aus).
         evidence.append("reply")
@@ -478,7 +483,7 @@ class LoopGuard:
             suspects = []
             for src in ntp_sources:
                 ip = _ip(src.get("name"))
-                if ip is None or str(ip) in own or ip.is_loopback:
+                if ip is None or str(ip) in own or ip.is_loopback or sharedtime.is_partner(src):
                     continue
                 pattern = reply_pattern(src.get("ntp"), tracking)
                 ntp = src.get("ntp") or {}

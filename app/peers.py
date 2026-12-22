@@ -57,6 +57,7 @@ import netguard
 import notify
 import numfmt
 import settings
+import sharedtime
 import store
 import summary
 import textsafe
@@ -314,6 +315,7 @@ def save_peer(data: Any) -> dict:
             retarget = True
             title = "Meine Server: Eintrag angelegt"
     _emit("settings", "info", f"{title}: {peer_id}", {"peer": peer_id})  # nur die Kennung, nie Adresse/Schlüssel
+    notify._KNOWN["t"] = float("-inf")  # der Filter kennt Namen und Host sofort, nicht erst nach 10 min
     if retarget:
         poller().reset(peer_id)  # neues Ziel: Zustand, Verlauf und offene Meldungen gehören zum alten
     else:
@@ -426,6 +428,10 @@ def parse_summary(raw: bytes) -> dict:
             "gps_fix": _bool_or_none(data.get("gps_fix")),
             "holdover": _bool_or_none(data.get("holdover")),
             "generated": _int_or_none(data.get("generated"), 0, 2 ** 40),
+            # Ältere Versionen nennen diese drei nicht: None = unbekannt.
+            "ready": _bool_or_none(data.get("ready")),
+            "own_source": _bool_or_none(data.get("own_source")),
+            "place": _int_or_none(data.get("place"), 1, sharedtime.MAX_PLACE),
         }
         version_text = data.get("version")
         if version_text is not None and not isinstance(version_text, str):
@@ -698,6 +704,7 @@ class Poller:
         self.alarms: dict[str, dict] = {}    # Entprellung „nicht erreichbar“ / „Abweichung über Toleranz“
         self.due: dict[str, float] = {}
         self.results: dict[str, dict] = {}
+        self.replies: dict[str, dict] = {}   # letzte gültige Antwort: monotone Zeit, Adresse, ready, own_source
         self.quick_after = float("-inf")  # frühester Zeitpunkt der nächsten Sofortabfrage
         self.generation: dict[str, int] = {}  # steigt mit jedem reset(): Ergebnis zu einem alten Ziel verwerfen
 
@@ -719,6 +726,7 @@ class Poller:
         with self.lock:
             now = self.clock()
             self.results.pop(peer_id, None)
+            self.replies.pop(peer_id, None)
             self.history.pop(peer_id, None)
             self.generation[peer_id] = self.generation.get(peer_id, 0) + 1
             when = max(now, self.quick_after)
@@ -750,6 +758,7 @@ class Poller:
         with self.lock:
             self.due.pop(peer_id, None)
             self.results.pop(peer_id, None)
+            self.replies.pop(peer_id, None)
             self.generation.pop(peer_id, None)
             self.history.pop(peer_id, None)
             self.alarms.pop(peer_id, None)
@@ -787,6 +796,20 @@ class Poller:
             res["summary"] = dict(res["summary"])
         return res
 
+    def partner_info(self) -> dict[str, dict]:
+        """Letzte gültige Auskunft je Adresse, mit der die Abfrage verbunden war: {"age_s", "ready", "own_source"}.
+        Bleibt nach einem Fehler stehen und altert (monotone Uhr); teilen sich Einträge eine Adresse, gilt die
+        jüngste Antwort."""
+        with self.lock:
+            now = self.clock()
+            replies = sorted(self.replies.values(), key=lambda r: r["mono"])
+        out = {}
+        for reply in replies:
+            addr = sharedtime.address(reply["address"])
+            if addr:
+                out[addr] = {"age_s": now - reply["mono"], "ready": reply["ready"], "own_source": reply["own_source"]}
+        return out
+
     def _schedule(self, peers: list[dict]) -> list[dict]:
         """Fällige Einträge. Neue bekommen einen Startpunkt, gestaffelt über das Intervall."""
         now = self.clock()
@@ -795,6 +818,7 @@ class Poller:
             for stale in set(self.due) - set(ids):
                 self.due.pop(stale, None)
                 self.results.pop(stale, None)
+                self.replies.pop(stale, None)
                 self.generation.pop(stale, None)
                 self.history.pop(stale, None)
                 self.alarms.pop(stale, None)
@@ -862,6 +886,8 @@ class Poller:
             res = self.results.setdefault(peer["id"], self._blank())
             res["last_attempt"] = now
             if error is None:
+                self.replies[peer["id"]] = {"mono": self.clock(), "address": connected.get("address"),
+                                            "ready": result.get("ready"), "own_source": result.get("own_source")}
                 res.update(state="ok", last_ok=now, error=None, error_kind=None, failures=0, summary=result, ntp=ntp)
             else:
                 kind = error_kind(error)
@@ -1083,6 +1109,11 @@ def api_payload() -> dict:
             "outbound_targets": netguard.mode(), "tolerance_default_ms": DEFAULT_TOLERANCE_MS,
             "tolerance_limits_ms": [TOLERANCE_MIN, TOLERANCE_MAX], "confirm": CONFIRM,
             "history_hours": HISTORY_SECONDS // 3600}
+
+
+def partner_info() -> dict[str, dict]:
+    """Auskunft der eigenen anderen Server je Adresse (sharedtime.reference_state) – nur aus dem Arbeitsspeicher."""
+    return poller().partner_info()
 
 
 def metrics_info() -> list[dict]:

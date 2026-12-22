@@ -98,6 +98,7 @@ import settings
 import sourcereport
 import confgen
 import statewatch
+import sharedtime
 import summary
 import pistate
 import thermal
@@ -550,7 +551,8 @@ def collect_sample() -> dict:
         "clients": len(chrony.clients()),
         "sources": {},
     }
-    for source in chrony.merged_sources():
+    sources = chrony.merged_sources()
+    for source in sources:
         name = source.get("name")
         if name:
             entry = {"o": source.get("offset"), "s": source.get("state"),
@@ -560,6 +562,9 @@ def collect_sample() -> dict:
             if not historymod.source_has_measurement(source):
                 entry["n"] = 1
             sample["sources"][name] = entry
+    # Freilauf auch dann, wenn chronyd einem Server folgt, der selbst keine Quelle hat (timeline.sample_state).
+    if reference_state(tracking, sources) in sharedtime.FREE_RUNNING:
+        sample["hold"] = 1
     try:
         temp = thermal.MONITOR.sample(settings.values().get("temp_sensor"))
     except Exception:  # Sensor weg – der Messpunkt entsteht trotzdem
@@ -637,12 +642,15 @@ def collector() -> None:
             print(f"[web] Messung fehlgeschlagen: {exc}", flush=True)
         tracking, sources = None, None
         try:
-            # Als PTP-Grandmaster die angekündigte Uhrqualität an den Zustand von chrony anpassen.
             tracking, sources = chrony.tracking(), chrony.detailed_sources()
-            ptp.update_grandmaster(settings.values(), tracking, sources)
+        except Exception as exc:
+            print(f"[web] Quellen nicht gelesen: {exc}", flush=True)
+        note_clock_extra(tracking, sources)   # Herkunft der Zeit, PTP-Zustand und Holdover merken; wirft nie
+        try:
+            # Als PTP-Grandmaster die angekündigte Uhrqualität an den Zustand von chrony anpassen.
+            ptp.update_grandmaster(settings.values(), tracking, sources, reference_state_now(tracking))
         except Exception as exc:
             print(f"[web] Grandmaster-Daten nicht gesetzt: {exc}", flush=True)
-        note_clock_extra(tracking, sources)   # PTP-Zustand und Holdover für die Statuszeile von /clock; wirft nie
         try:
             interval = float(settings.values()["history_interval"])
         except Exception:
@@ -874,7 +882,10 @@ def troubleshoot_view(ip) -> dict:
     row = next((c for c in rows if clientinfo.clean_ip(c.get("address")) == addr), None)
     mon = clientmon.status()
     others = [c.get("address") for c in rows if (c.get("ntp_packets") or 0) > 0] + list(mon.get("clients") or {})
-    return troubleshoot.run(addr, cfg, tracking=chrony.tracking(), chrony_row=row, entry=clientmon.client(addr),
+    tracking = chrony.tracking()
+    if tracking:
+        tracking = {**tracking, "reference_state": reference_state_now(tracking, interval=cfg.get("history_interval"))}
+    return troubleshoot.run(addr, cfg, tracking=tracking, chrony_row=row, entry=clientmon.client(addr),
                             listeners=troubleshoot.udp_listeners(int(cfg["ntp_port"])),
                             net_mode=devices.network_mode(), gateway=clientmon.default_gateway(),
                             others=[a for a in others if a])
@@ -1199,6 +1210,9 @@ def build_status() -> dict:
     cfg = settings.values()
     tracking = chrony.tracking()
     tracking_kind = chrony.last_tracking_error()   # je Thread gemerkt: gehört zu genau dieser Abfrage
+    if tracking:
+        # Woher die Zeit wirklich kommt (sharedtime.STATES), null = keine Aussage.
+        tracking = {**tracking, "reference_state": reference_state_now(tracking, interval=cfg.get("history_interval"))}
     clients = chrony.clients()
     status = {
         "system": system_info(cfg),
@@ -1412,7 +1426,9 @@ _PTP_PORT_STATES = {"SLAVE": "locked", "MASTER": "master", "GRAND_MASTER": "mast
 HOLDOVER_REF_MAX = 366 * 86400.0   # ältere „letzte Korrektur“ ist keine Angabe (Uhr stand beim Start auf 1970)
 CLOCK_EXTRA_MAX_AGE = 300.0        # so alt darf die letzte Beobachtung des Messthreads sein, sonst „unbekannt“
 # t: letzte Beobachtung (PTP), lost_t: letzte Beobachtung mit einer Aussage zum Holdover (lost, since).
-_CLOCK_EXTRA: dict = {"t": None, "ptp_state": "unknown", "lost": None, "since": None, "lost_t": None}
+# ref_state: Herkunft der Zeit (sharedtime.reference_state), ref_synced: war chronyd dabei synchron, ref_t: wann.
+_CLOCK_EXTRA: dict = {"t": None, "ptp_state": "unknown", "lost": None, "since": None, "lost_t": None,
+                      "ref_state": None, "ref_synced": False, "ref_t": None}
 _CLOCK_EXTRA_LOCK = threading.Lock()
 
 
@@ -1428,16 +1444,29 @@ def ptp_state(status) -> str:
     return _PTP_PORT_STATES.get(port, "unknown") if isinstance(port, str) else "unknown"
 
 
-def reference_lost(tracking, sources, test_active: bool = False, was_lost: bool = False) -> bool | None:
+def reference_state(tracking, sources) -> str | None:
+    """Herkunft der Zeit (sharedtime.STATES) aus Einstellungen und Auskunft der Partner. Ohne Partner wird deren
+    Zustand nicht gefragt. Wirft nie; None = keine Aussage."""
+    try:
+        cfg = settings.values()
+        info = peers.partner_info() if sharedtime.partner_addresses(cfg) else None
+        return sharedtime.reference_state(tracking, sources, cfg, info)
+    except Exception:
+        return None
+
+
+def reference_lost(tracking, sources, test_active: bool = False, was_lost: bool = False,
+                   state: str | None = None) -> bool | None:
     """Läuft die Serveruhr ohne Referenz weiter (Holdover)? chronyd läuft, aber: der Holdover-Test hat die Quellen
     abgewählt, chrony gibt nur noch die eigene Uhr weiter (Inselbetrieb), oder es nennt zwar noch eine Referenz,
     hat aber keine Quelle mehr ausgewählt. None: keine Aussage – chronyc antwortete nicht (kein tracking, keine
     Quellenliste). was_lost: Zuletzt lief ein Holdover. Er endet erst, wenn wieder eine Quelle ausgewählt ist –
     auch wenn chrony die Referenz inzwischen ganz aufgegeben hat („nicht synchronisiert“). Ohne vorherigen
-    Holdover ist „nicht synchronisiert“ keiner: Die Uhr war seit dem Start nie abgeglichen."""
+    Holdover ist „nicht synchronisiert“ keiner: Die Uhr war seit dem Start nie abgeglichen.
+    state: Ergebnis von reference_state – im Freilauf ist auch, wer einem Server ohne Quelle folgt."""
     if not isinstance(tracking, dict) or not tracking:
         return None
-    if test_active or tracking.get("local_reference"):
+    if test_active or tracking.get("local_reference") or state in sharedtime.FREE_RUNNING:
         return True
     if not isinstance(sources, (list, tuple)) or not sources:
         return None
@@ -1461,9 +1490,16 @@ def note_clock_extra(tracking, sources, mono: float | None = None, wall: float |
             test_active = holdover.TEST.running()
         except Exception:
             test_active = False
+        ref_state = reference_state(tracking, sources)
         with _CLOCK_EXTRA_LOCK:
-            lost = reference_lost(tracking, sources, test_active, was_lost=_CLOCK_EXTRA["lost"] is True)
+            lost = reference_lost(tracking, sources, test_active, was_lost=_CLOCK_EXTRA["lost"] is True,
+                                  state=ref_state)
             _CLOCK_EXTRA.update(t=mono, ptp_state=state)
+            if ref_state is not None:
+                _CLOCK_EXTRA.update(ref_state=ref_state, ref_synced=bool(tracking.get("synchronised")), ref_t=mono)
+            if ref_state == "partner_unknown" and not test_active:
+                _CLOCK_EXTRA.update(lost=None, since=None, lost_t=mono)   # weder Freilauf noch Quelle belegt
+                return
             if lost is None:
                 return   # keine Aussage: Der letzte Stand bleibt (samt Beginn) und altert über lost_t
             since = _CLOCK_EXTRA["since"] if lost else None
@@ -1498,6 +1534,36 @@ def clock_extra(mono: float | None = None, interval=None) -> dict:
         if seen["lost"] and seen["since"] is not None:
             out["holdover_seconds"] = max(0, int(mono - seen["since"]))
     return out
+
+
+def reference_state_now(tracking=None, mono: float | None = None, interval=None) -> str | None:
+    """Letzte Herkunft der Zeit aus note_clock_extra, None = nie beobachtet oder zu alt (Grenze wie clock_extra).
+    tracking: frischer Stand – was er allein schon belegt (Inselbetrieb, nicht synchron), gilt sofort und nicht erst
+    nach der nächsten Messung. Hat sich „synchron“ seit der Beobachtung geändert, gilt der alte Zustand nicht mehr."""
+    mono = time.monotonic() if mono is None else mono
+    if tracking is not None:
+        if not tracking:
+            return None
+        try:
+            cfg = settings.values()
+        except Exception:
+            cfg = {}
+        proven = sharedtime.reference_state(tracking, None, cfg)
+        if proven is not None:
+            return proven
+    with _CLOCK_EXTRA_LOCK:
+        seen = dict(_CLOCK_EXTRA)
+    max_age = CLOCK_EXTRA_MAX_AGE
+    if _num(interval) is not None and 0 < interval <= 3600:
+        max_age = max(max_age, 3.0 * interval)
+    if any(seen[key] is None or not 0.0 <= mono - seen[key] <= max_age for key in ("t", "ref_t")):
+        return None
+    if tracking is not None:
+        if not seen["ref_synced"]:
+            return None
+        if sharedtime.partner_is_island(seen["ref_state"], tracking):
+            return "island"
+    return seen["ref_state"]
 
 
 def clock_status(tracking: dict, cfg: dict | None = None, extra: dict | None = None) -> dict:
@@ -1587,16 +1653,18 @@ def ready_limit_ms() -> float:
     return float(value)
 
 
-def readiness(tracking: dict, limit_ms: float, holdover: bool | None = None) -> dict:
+def readiness(tracking: dict, limit_ms: float, holdover: bool | None = None, state: str | None = None) -> dict:
     """Strenge Bereitschaft für /readyz: bereit nur, wenn chronyd antwortet, synchronisiert ist (kein
     Inselbetrieb, Stratum unter 16), gerade eine Quelle ausgewählt hat (kein Holdover, kein Holdover-Test) und
     die Fehlerschranke (|Offset| + Root-Dispersion + Root-Delay/2, wie chrony sie rechnet) unter der Grenze
     liegt. Fehlt einer der drei Werte oder ist er nicht lesbar, ist der Server nicht bereit.
     holdover: aus ready_holdover() – True: keine Quelle ausgewählt; None: keine Aussage, zählt nicht dagegen.
+    state: aus ready_reference_state() – folgt chronyd einem anderen eigenen Server, muss belegt sein, dass dahinter
+    eine Quelle steht.
     Die Antwort enthält nur Wahrheitswerte – keine Zahlen, keine Quellen, keine Grenze."""
     running = bool(tracking)
     synced = bool(running and tracking.get("synchronised"))
-    selected = synced and holdover is not True
+    selected = synced and holdover is not True and state not in sharedtime.UNPROVEN
     within = False
     if synced:
         try:
@@ -1628,6 +1696,21 @@ def ready_holdover() -> bool | None:
     except Exception:
         return None
     return value if isinstance(value, bool) else None
+
+
+def ready_reference_state(tracking: dict | None = None) -> str | None:
+    """Herkunft der Zeit für /readyz (reference_state_now, tracking: frischer Stand). Sind Partner eingetragen und
+    fehlt eine Aussage (Neustart, gerade erst wieder synchron), gilt „partner_unknown“: Es könnte Freilaufzeit sein.
+    Startet keinen Prozess und wirft nie."""
+    try:
+        cfg = settings.values()
+    except Exception:
+        cfg = {}
+    try:
+        state = reference_state_now(tracking, interval=cfg.get("history_interval"))
+        return "partner_unknown" if state is None and sharedtime.partner_addresses(cfg) else state
+    except Exception:
+        return None
 
 
 def _clock_leap(cfg: dict) -> dict:
@@ -1837,8 +1920,23 @@ def check_payload(now: float | None = None) -> dict:
     return out
 
 
+def peer_summary_payload(now: float | None = None) -> dict:
+    """GET /api/v1/summary: Kurzzustand für die eigenen anderen Server – summary_payload plus summary.PEER_FIELDS."""
+    out = summary_payload(now)
+    try:
+        cfg = settings.values()
+    except Exception:
+        cfg = {}
+    tracking = _clock_tracking()
+    ready = readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
+    state = reference_state_now(tracking, interval=cfg.get("history_interval"))
+    out.update(summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg)))
+    return out
+
+
 def summary_payload(now: float | None = None) -> dict:
-    """GET /api/v1/summary: Kurzzustand für eigene andere Instanzen (summary.py, feste Allowlist)."""
+    """Kurzzustand für MQTT, /api/v1/check und als Grundlage von peer_summary_payload (summary.py, feste
+    Allowlist)."""
     try:
         cfg = settings.values()
     except Exception:
@@ -1854,7 +1952,8 @@ def summary_payload(now: float | None = None) -> dict:
         gps_state = None
     extra = clock_extra(interval=cfg.get("history_interval"))
     out = summary.build(tracking, hints, cfg, gps_state, extra, VERSION, time.time() if now is None else now,
-                        lambda ref: source_kind(ref, cfg))
+                        lambda ref: source_kind(ref, cfg),
+                        reference_state_now(tracking, interval=cfg.get("history_interval")))
     # Schlussprüfung wie bei jedem Export: Findet der egress-Filter etwas, geht der Titel nicht mit.
     if "title" in out and egress.check_no_leaks(out):
         out.pop("title", None)
@@ -3231,7 +3330,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/readyz":
             # Strenge Variante für keepalived, Load-Balancer und Uptime-Monitore: wie /healthz ohne Anmeldung
             # und für jeden Host-Namen, die Antwort enthält nur Wahrheitswerte.
-            state = readiness(_healthz_tracking(), ready_limit_ms(), ready_holdover())
+            tracking = _healthz_tracking()
+            state = readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
             if state["status"] == "ready":
                 self._send_json(state)
             else:
@@ -3296,7 +3396,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/static/"):
             self._serve_static(path[len("/static/"):])
         elif path == "/api/v1/summary":
-            self._send_json(summary_payload())
+            self._send_json(peer_summary_payload())
         elif path == "/api/v1/check":
             self._send_check(query.get("format") or "text")
         elif path == "/api/status":
@@ -3378,7 +3478,8 @@ class Handler(BaseHTTPRequestHandler):
             not_before = gpsquality.offset_not_before(cfg)
             if not_before is not None and not_before > since:
                 since = not_before
-            result = historymod.calibrate(HISTORY.snapshot(since), cfg["gps_refid"],
+            samples = sharedtime.without_partners(HISTORY.snapshot(since), cfg)
+            result = historymod.calibrate(samples, cfg["gps_refid"],
                                           float(cfg["gps_offset"]), float(cfg["gps_delay"]))
             result["since_offset_change"] = not_before
             # Im Modus „gemessen“ gilt nicht gps_delay, sondern die gemessene Schranke.

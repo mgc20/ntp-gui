@@ -63,6 +63,7 @@ from typing import Any, Callable
 
 import numfmt
 import selectctl
+import sharedtime
 import store
 
 OWNER = "holdover"
@@ -158,10 +159,10 @@ def slope_ppm(points: list[tuple[float, float]]) -> float | None:
 
 
 def references(sources: list[dict] | None, names: list[str] | None = None) -> dict[str, float]:
-    """Erreichbare Netzquellen mit Offset – die Messreferenzen."""
+    """Erreichbare Netzquellen mit Offset – die Messreferenzen. Partner zählen nicht: Sie folgen womöglich uns."""
     out = {}
     for src in sources or []:
-        if not isinstance(src, dict) or src.get("mode") not in {"^", "="}:
+        if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or sharedtime.is_partner(src):
             continue
         # Abgewählte Quellen (noselect) zeigt chrony 4.6 in „sources“ mit Zustand „?“ – gemessen
         # werden sie trotzdem. Erreichbar heißt deshalb: Erreichbarkeitsregister ≠ 0.

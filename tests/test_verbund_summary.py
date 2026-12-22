@@ -33,6 +33,7 @@ import summary  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = set(summary.FIELDS)
+PEER_FIELDS = FIELDS | {"ready", "own_source", "place"}   # nur GET /api/v1/summary
 
 TRACKING = {"synchronised": True, "stratum": 1, "ref_name": "PPS", "system_time_offset": -2.345678e-07,
             "root_delay": 1e-06, "root_dispersion": 3.2e-06, "leap_status": "Normal", "local_reference": False,
@@ -226,7 +227,7 @@ class SummaryScopeTest(unittest.TestCase):
     def test_described_in_index(self):
         entry = next(e for e in apiv1.describe()["endpoints"] if e["path"] == "/api/v1/summary")
         self.assertEqual(entry["scope"], "summary")
-        self.assertEqual(set(entry["response_keys"]), FIELDS)
+        self.assertEqual(set(entry["response_keys"]), PEER_FIELDS)
         text = json.dumps(entry, ensure_ascii=False)
         for state in summary.STATES:
             with self.subTest(state=state):
@@ -329,8 +330,7 @@ class SummaryHttpTest(unittest.TestCase):
     def test_summary_key_reads_summary(self):
         status, payload = self.request("GET", "/api/v1/summary", headers=self.bearer(self.summary_key))
         self.assertEqual(status, 200)
-        self.assertLessEqual(set(payload), FIELDS)
-        self.assertEqual(set(payload), FIELDS - {"title"}, "Titel fehlt bei ausgeschaltetem Schalter")
+        self.assertEqual(set(payload), PEER_FIELDS - {"title"}, "Titel fehlt bei ausgeschaltetem Schalter")
         self.assertEqual(payload["reference"], "PPS")
         self.assertEqual(egress.check_no_leaks(payload), [])
 

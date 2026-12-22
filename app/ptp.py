@@ -11,6 +11,7 @@ import time
 from typing import Any
 
 import providers
+import sharedtime
 
 PMC = providers.binary("pmc")
 PTP4L_LOG = os.environ.get("PTP_LOG_FILE", "/var/log/ptp4l.log")
@@ -294,11 +295,13 @@ def _estimated_error(tracking: dict) -> float | None:
 
 def grandmaster_properties(tracking: dict, sources: list, *, gps_refid: str = "GPS",
                            utc_offset: int = 37, holdover_age: float | None = None,
-                           holdover_limit: float = 900.0) -> dict | None:
+                           holdover_limit: float = 900.0, state: str | None = None) -> dict | None:
     """Reine Entscheidung: welche Zeiteigenschaften ein Grandmaster ankündigt.
 
     tracking/sources wie chrony.tracking()/chrony.detailed_sources(). holdover_age
-    = Sekunden seit dem letzten stabilen GPS+PPS-Lock (None = nie). Gibt None
+    = Sekunden seit dem letzten stabilen GPS+PPS-Lock (None = nie). state:
+    sharedtime.reference_state – steht hinter der Zeit keine belegte Quelle,
+    kündigt der Grandmaster dasselbe an wie ohne Synchronisation. Gibt None
     zurück, wenn chrony nicht antwortet – dann bleibt alles, wie es ist.
     """
     if not tracking:
@@ -313,7 +316,7 @@ def grandmaster_properties(tracking: dict, sources: list, *, gps_refid: str = "G
         "ptpTimescale": 1, "timeTraceable": 0, "frequencyTraceable": 0,
         "timeSource": TIME_SOURCE["internal"], "reason": "unsynced",
     }
-    if not synced or selected is None:
+    if not synced or selected is None or state in sharedtime.UNPROVEN:
         # Frei laufend oder nur "local stratum": Zeit ist nicht rückführbar.
         props["leap61"] = props["leap59"] = 0
         return props
@@ -391,21 +394,21 @@ def holdover_seconds() -> float:
     return float(settings.env_number("PTP_HOLDOVER_SECONDS", 900, 0, 86400))
 
 
-def update_grandmaster(cfg: dict, tracking: dict, sources: list) -> None:
+def update_grandmaster(cfg: dict, tracking: dict, sources: list, state: str | None = None) -> None:
     """Als Grandmaster clockClass, timeSource usw. an den Zustand von chrony anpassen.
 
     Wird vom Messthread des Dashboards bei jeder Messung aufgerufen. Sendet nur,
     wenn sich etwas geändert hat (oder zur Auffrischung), und wirft nie.
     """
     try:
-        _update_grandmaster(cfg, tracking, sources, time.monotonic())
+        _update_grandmaster(cfg, tracking, sources, time.monotonic(), state)
     except Exception as exc:  # darf den Messthread nie stören
         if not _GM_STATE["logged_error"]:
             print(f"[ptp] Grandmaster-Daten nicht gesetzt: {exc}", flush=True)
             _GM_STATE["logged_error"] = True
 
 
-def _update_grandmaster(cfg: dict, tracking: dict, sources: list, now: float) -> None:
+def _update_grandmaster(cfg: dict, tracking: dict, sources: list, now: float, state: str | None = None) -> None:
     if not (cfg.get("ptp_enable") and cfg.get("ptp_interface") and cfg.get("ptp_mode") == "master"):
         _GM_STATE.update(key=None, accuracy=None, sent=float("-inf"))
         return
@@ -414,7 +417,7 @@ def _update_grandmaster(cfg: dict, tracking: dict, sources: list, now: float) ->
         tracking, sources, gps_refid=str(cfg.get("gps_refid") or "GPS"),
         utc_offset=utc_offset(),
         holdover_age=None if last_locked is None else now - last_locked,
-        holdover_limit=holdover_seconds())
+        holdover_limit=holdover_seconds(), state=state)
     if props is None:
         return
     if props["reason"] == "gps_pps":

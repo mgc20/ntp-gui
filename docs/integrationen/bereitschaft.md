@@ -14,7 +14,8 @@ antwortet.
 - **chrony**: chronyd antwortet.
 - **synchronised**: Der Server ist synchron und nicht im Inselbetrieb.
 - **source_selected**: chrony folgt gerade einer Quelle. Im Freilauf, auch beim Freilauf-Test, meldet `/readyz`
-  deshalb `503`. Das kann ein Messintervall dauern (Standard 10 s).
+  deshalb `503`. Das kann ein Messintervall dauern (Standard 10 s). `503` kommt auch, wenn der Server einem anderen
+  folgt, der selbst keine Quelle hat, zum Beispiel mit dem Schalter „Zwei Server als gegenseitiger Ersatz (Orphan)“.
 - **within_limit**: Der größte mögliche Fehler liegt unter der Grenze.
 
 Die Grenze stellst du unter **System → Einstellungen → Dashboard & Zugang → /readyz: größter erlaubter Fehler**

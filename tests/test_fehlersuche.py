@@ -177,6 +177,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(r["verdict"]["key"], "server")
         self.assertEqual(r["verdict"]["level"], "warn")
 
+    def test_folgt_server_ohne_quelle(self):
+        for state in ("island", "partner_lost"):
+            r = run(tracking=dict(SYNCED, stratum=11, reference_state=state))
+            self.assertEqual((r["verdict"]["key"], r["verdict"]["level"]), ("server", "warn"))
+        for state in (None, "own", "partner", "partner_unknown"):
+            self.assertEqual(run(tracking=dict(SYNCED, reference_state=state))["verdict"]["key"], "ok")
+
     def test_noch_nicht_synchron_mit_inselbetrieb(self):
         r = run(tracking={"synchronised": False, "stratum": 0})
         self.assertEqual(r["verdict"]["level"], "warn")

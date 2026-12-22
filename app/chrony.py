@@ -20,6 +20,8 @@ from typing import Any
 
 import certwatch
 import providers
+import settings
+import sharedtime
 
 CHRONYC = providers.binary("chronyc")
 
@@ -306,7 +308,13 @@ def error_code(kind: str | None) -> str | None:
 
 
 def sources() -> list[dict[str, Any]]:
-    return _safe(lambda: parse_sources(run("-c", "sources")), default=[])
+    """chronyc sources; eigene Server aus „Gemeinsame Zeit“ tragen partner=True (sharedtime.mark)."""
+    rows = _safe(lambda: parse_sources(run("-c", "sources")), default=[])
+    try:
+        cfg = settings.values() if rows else {}
+    except Exception:
+        cfg = {}
+    return sharedtime.mark(rows, cfg)
 
 
 def sourcestats() -> list[dict[str, Any]]:

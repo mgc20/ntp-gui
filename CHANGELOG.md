@@ -6,6 +6,22 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Status für meine Server:** `GET /api/v1/summary` nennt zusätzlich `ready` (bereit), `own_source` (eigene Quelle)
+  und `place` (Platz bei gemeinsamer Zeit). Ältere Versionen ignorieren die Felder.
+
+### Behoben
+
+- **Zwei Server als gegenseitiger Ersatz (Orphan):** Folgt ein Server dem anderen ohne echte Quelle, galt er als
+  synchron. Jetzt zeigt er Inselbetrieb, `/readyz` antwortet mit `503`, der Verlauf zeigt Freilauf und PTP gibt die
+  Zeit nicht mehr als rückführbar aus. Auch die Fehlersuche für Geräte warnt dann.
+
+### Sicherheit
+
+- **Meine Server:** Namen und Hostnamen deiner anderen Server werden im Diagnosepaket und in Benachrichtigungen
+  ersetzt. Bisher konnte ein Hostname wie `ferienhaus` im Diagnosepaket stehen bleiben.
+
 ## [1.16.1] – 2026-12-22
 
 Schwerpunkt: Fehlerbehebungen, Datenschutz und Stabilität.

@@ -11,6 +11,7 @@ from typing import Any
 
 import certwatch
 import numfmt
+import sharedtime
 
 
 def _ms(seconds: float | None) -> str:
@@ -470,13 +471,30 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
             "„cap_add: [SYS_TIME]“ in der Compose-Datei.",
             key="no_clock_control")
 
-    if tracking.get("synchronised"):
+    state = tracking.get("reference_state") if tracking.get("synchronised") else None
+    if state == "island":
+        add("warn", "Inselbetrieb – keine Quelle erreichbar",
+            "Dieser Server folgt einem anderen, der selbst keine Zeitquelle hat. Die Geräte bekommen eine "
+            f"gemeinsame, aber ungeprüfte Zeit mit Stratum {tracking.get('stratum')}. Prüfe "
+            "Internetverbindung, Quellen und GPS.",
+            action="sources", key="island")
+    elif state == "partner_lost":
+        add("warn", "Kein Server hat eine Quelle",
+            "Dieser Server folgt einem deiner Server, der gerade selbst keine Zeitquelle hat. Die Zeit wird "
+            "langsam ungenauer. Prüfe auf beiden Servern Internetverbindung, Quellen und GPS.",
+            action="sources", key="partner_lost")
+    elif tracking.get("synchronised"):
         ref = next((s for s in sources if s.get("state") == "*"), None)
         name = (ref or {}).get("hostname") or (ref or {}).get("name") or tracking.get("ref_name")
         add("ok", f"Synchron mit {name}",
             f"Stratum {tracking.get('stratum')}: Die Systemuhr folgt {name}, aktuelle "
             f"Abweichung {_ms(tracking.get('system_time_offset'))}. "
             f"Clients im LAN bekommen Stratum {tracking.get('stratum')}.", key="synced")
+        if state == "partner_unknown":
+            add("info", "Status des Partners unbekannt",
+                "Dieser Server folgt einem deiner Server. Ob der selbst eine Zeitquelle hat, ist gerade nicht "
+                "bekannt. /readyz meldet so lange „nicht bereit“. Prüfe unter „Meine Server“, ob er antwortet "
+                "und mindestens Version 1.17 hat.", key="partner_unknown")
     elif tracking.get("local_reference"):
         add("warn", "Inselbetrieb – keine Quelle erreichbar",
             "Keine Zeitquelle ist gerade nutzbar. Der Server liefert seine eigene Uhrzeit mit "
@@ -530,7 +548,8 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
             # Fix nur eine Info. Gab es vor kurzem noch einen Fix (schwacher Empfang drinnen), sagt der
             # Hinweis das, statt „noch keinen Fix“ wie nach einem Kaltstart.
             summary = status.get("gps_summary") or {}
-            net_ok = any(s.get("mode") in {"^", "="} and s.get("state") in {"*", "+"} for s in sources)
+            net_ok = any(s.get("mode") in {"^", "="} and s.get("state") in {"*", "+"}
+                         and not sharedtime.is_partner(s) for s in sources)
             level = "info" if net_ok and not gps.get("pps") else "warn"
             seen = f"{gps.get('satellites_seen', 0)} Satelliten in Sicht, {gps.get('satellites_used', 0)} genutzt."
             last_fix = summary.get("last_fix_s")

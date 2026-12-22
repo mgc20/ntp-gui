@@ -164,7 +164,8 @@ Die Antwort selbst:
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.16.1", "generated": 1790000000}
+#  "holdover": false, "version": "1.16.1", "generated": 1790000000,
+#  "ready": true, "own_source": true, "place": null}
 ```
 
 | Feld | Inhalt |
@@ -176,6 +177,9 @@ curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 | `stratum`, `offset_s`, `error_bound_s` | Stratum, Abweichung und größter möglicher Fehler in Sekunden |
 | `reference` | `GPS`, `PPS`, `PTP`, `NTP`, `DCF77`, `REFCLOCK` oder `LOCAL`, nie ein Name |
 | `gps_fix`, `holdover` | GPS-Fix und Freilauf, `null` = nicht genutzt oder unbekannt |
+| `ready` | bereit wie [`/readyz`](betrieb.md#readyz) |
+| `own_source` | Zeit aus einer eigenen Quelle, nicht von einem deiner anderen Server, `null` = unbekannt |
+| `place` | Platz bei gemeinsamer Zeit, `1` bis `5`, `null` = keiner |
 | `version`, `generated` | Version und Zeitpunkt (Unix-Zeit) |
 | `title` | Titel des Dashboards, nur mit **Titel im Status mitsenden** (`FEDERATION_TITLE`, Standard aus) und nur ohne Ortsangabe |
 

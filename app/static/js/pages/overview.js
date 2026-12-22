@@ -59,6 +59,9 @@ export function rateWindowText(seconds) {
   return `Mittel der letzten ${fmtNumber(seconds / 3600, 1)} h`;
 }
 
+// Inselbetrieb: die eigene Uhr – oder ein Server, der selbst keine Quelle hat (chronyd hält sich dann für synchron).
+const isIsland = (t) => Boolean(t.local_reference) || t.reference_state === "island";
+
 const LEAP = {
   normal: ["Normal", "good"], "insert second": ["Schaltsekunde wird eingefügt", "info"],
   "delete second": ["Schaltsekunde wird entfernt", "info"], "not synchronised": ["Nicht synchron", "warn"],
@@ -152,8 +155,8 @@ export function verdict(status, insights) {
     return finish({ tone: "crit", title: crit.length === 1 ? crit[0].title : tr("overview.verdict.crit_title", { count: crit.length }), text: more,
       pill: tr("overview.verdict.crit_pill"), pillShort: tr("overview.verdict.crit_pill_short") });
   }
-  if (!t.synchronised) {
-    return finish(t.local_reference
+  if (!t.synchronised || isIsland(t)) {
+    return finish(isIsland(t)
       ? { tone: "warn", title: tr("overview.verdict.island_title"), text: `${tr("overview.verdict.island_text")} · ${more}`,
         pill: tr("overview.verdict.island_title"), pillShort: tr("overview.verdict.island_pill_short") }
       : { tone: "warn", title: tr("overview.verdict.syncing_title"), text: `${tr("overview.verdict.syncing_text")} · ${more}`,
@@ -172,7 +175,8 @@ export function verdict(status, insights) {
 // und die Hinweiszeile nennt den Bereich.
 const PANEL_NAME_KEY = { clock: "overview.area.clock", sources: "overview.area.sources", gps: "overview.area.gps",
   ptp: "overview.area.ptp", clients: "overview.area.clients", services: "overview.area.services" };
-const CLOCK_KEYS = new Set(["chrony_down", "no_clock_control", "island", "syncing", "synced", "holdover_running"]);
+const CLOCK_KEYS = new Set(["chrony_down", "no_clock_control", "island", "syncing", "synced", "partner_lost",
+  "partner_unknown", "holdover_running"]);
 
 export function panelOf(item) {
   const key = String(item.key || "");
@@ -316,11 +320,13 @@ function syncPanel(status, ref, rootDistance, issues, temp) {
       valueNote: "chronyd läuft nicht", body: emptyState("Ohne chronyd verteilt der Server keine Zeit. Den Grund nennt meist das Log auf der Diagnose-Seite."),
       href: "#/system/diagnose", linkLabel: "Zur Diagnose" });
   }
-  const local = t.local_reference && !t.synchronised;
-  const tone = t.synchronised ? offsetTone(t.system_time_offset) : "warn";
+  const local = isIsland(t);
+  const synced = t.synchronised && !local;
+  const lost = synced && t.reference_state === "partner_lost";
+  const tone = synced && !lost ? offsetTone(t.system_time_offset) : "warn";
   return panel({
     title: "Systemuhr", help: "system_offset", tone, issues,
-    state: t.synchronised ? "synchron" : local ? "Inselbetrieb" : "synchronisiert …",
+    state: lost ? "ohne Quelle" : synced ? "synchron" : local ? "Inselbetrieb" : "synchronisiert …",
     value: fmtSeconds(t.system_time_offset, 3, true), valueNote: "Abweichung jetzt",
     body: kv([
       ["Max. Fehler", rootDistance === null ? "–" : `± ${fmtSeconds(rootDistance)}`, "uncertainty"],

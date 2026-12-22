@@ -101,7 +101,7 @@ Node-RED. Standard ist aus.
 
 | Topic | Inhalt |
 |---|---|
-| `<präfix>/state` | alle 60 s dieselben Felder wie [`/api/v1/summary`](api.md#status-für-meine-server) |
+| `<präfix>/state` | alle 60 s die Felder von [`/api/v1/summary`](api.md#status-für-meine-server) ohne `ready`, `own_source` und `place` |
 | `<präfix>/availability` | `online` oder `offline` |
 | `<präfix>/event` | optional: neue Ereignisse |
 

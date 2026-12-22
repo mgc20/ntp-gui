@@ -22,7 +22,7 @@ Uptime-Monitore.
 | Antwort | Wann |
 |---|---|
 | `200` | synchron, eine Quelle ausgewählt und der größte mögliche Fehler unter der Grenze |
-| `503` | chronyd antwortet nicht (`CHRONY_UNREACHABLE`), nicht synchron, Inselbetrieb, Freilauf oder über der Grenze (`UNAVAILABLE`) |
+| `503` | chronyd antwortet nicht (`CHRONY_UNREACHABLE`), nicht synchron, Inselbetrieb (auch der eines Servers, dem dieser folgt), Freilauf oder über der Grenze (`UNAVAILABLE`) |
 
 Die Grenze heißt **/readyz: größter erlaubter Fehler** (`READY_MAX_ERROR_MS`, Standard 100 ms, mit PPS etwa `1`). Beide Adressen
 gehen ohne Anmeldung und nennen keine Messwerte. Beispiele: [Bereitschaft](../integrationen/bereitschaft.md).

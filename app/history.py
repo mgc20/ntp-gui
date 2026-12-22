@@ -648,9 +648,11 @@ class History:
 
     def report_rows(self, start: float, end: float) -> list[tuple]:
         """Messpunkte in [start, end) für den Tagesbericht, zeitlich sortiert, ohne JSON zu dekodieren:
-        (t, offset, Quelle ausgewählt, clients, GPS-Feld vorhanden, GPS-Fix-Modus, pi_state)."""
+        (t, offset, Quelle ausgewählt und kein Freilauf („hold“), clients, GPS-Feld vorhanden, GPS-Fix-Modus,
+        pi_state)."""
         if self._sql:
             sql = (_cte("samples") + "SELECT t, " + _num_expr("j", "$.offset") + ", "
+                   "coalesce(json_extract(j, '$.hold'), 0) = 0 AND "
                    "EXISTS (SELECT 1 FROM json_each(j, '$.sources') e WHERE json_extract(e.value, '$.s') = '*'), "
                    + _num_expr("j", "$.clients") + ", json_type(j, '$.gps') = 'object', "
                    + _num_expr("j", "$.gps.mode") + ", " + _num_expr("j", "$.pi_state") + " FROM d ORDER BY t")
@@ -663,7 +665,8 @@ class History:
                 continue
             gps = s.get("gps")
             num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
-            out.append((s["t"], num(s.get("offset")), timeline.selected_source(s) is not None, num(s.get("clients")),
+            selected = timeline.selected_source(s) is not None and not s.get("hold")
+            out.append((s["t"], num(s.get("offset")), selected, num(s.get("clients")),
                         isinstance(gps, dict), num(gps.get("mode")) if isinstance(gps, dict) else None,
                         num(s.get("pi_state"))))
         return out

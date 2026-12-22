@@ -113,6 +113,7 @@ from typing import Any, Callable
 
 import numfmt
 import settings
+import sharedtime
 
 STATE_FILE = "autocal.json"
 STATE_VERSION = 1
@@ -254,11 +255,11 @@ def _is_nts(source: dict) -> bool:
 
 
 def summarize_sources(sources: list[dict] | None, gps_name: str) -> dict:
-    """Aktuelle Lage aus chrony.detailed_sources(): genutzte Netz- und NTS-Quellen."""
+    """Aktuelle Lage aus chrony.detailed_sources(): genutzte Netz- und NTS-Quellen, ohne Partner."""
     network = nts = 0
     gps_used = False
     for source in sources or []:
-        if not isinstance(source, dict):
+        if not isinstance(source, dict) or sharedtime.is_partner(source):
             continue
         used = source.get("state") in _USED_STATES
         if source.get("mode") in _NETWORK_MODES:
@@ -792,7 +793,7 @@ def make_calibration_getter(history, cfg_getter: Callable[[], dict] | None = Non
             window = MAX_WINDOW
         if not window > 0:
             window = MAX_WINDOW
-        samples = history.snapshot(clock() - min(window, MAX_WINDOW))
+        samples = sharedtime.without_partners(history.snapshot(clock() - min(window, MAX_WINDOW)), cfg)
         result = historymod.calibrate(samples, refid, float(cfg.get("gps_offset") or 0.0),
                                       float(cfg.get("gps_delay") or 0.2))
         result.pop("series", None)

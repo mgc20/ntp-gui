@@ -7,7 +7,8 @@ Ereignisprotokoll (events.py) liegen schon vor – dieses Modul legt sie überei
   Offset der Systemuhr und der Frage, ob chrony gerade einer Quelle folgt (Zustand „*“).
   - Fehler: chronyd hat keinen Offset geliefert, oder |Offset| ≥ 50 ms (die rote Schwelle der
     Übersicht),
-  - Holdover: keine Quelle ausgewählt – die Uhr läuft mit der zuletzt gelernten Frequenz frei,
+  - Holdover: keine Quelle ausgewählt – die Uhr läuft mit der zuletzt gelernten Frequenz frei – oder der Messpunkt
+    trägt „hold“: chronyd folgt zwar einem Server, dahinter steht aber keine Quelle (sharedtime.py),
   - Warnung: |Offset| ≥ 5 ms (die gelbe Schwelle der Übersicht),
   - sonst synchron.
 * **Zustandsband** (build): 24 h in Fenstern zu 5 Minuten (BUCKET), **vorverdichtet** – die Zähler je
@@ -79,7 +80,7 @@ def sample_state(sample: dict) -> str:
     offset = sample.get("offset") if isinstance(sample, dict) else None
     if not _num(offset) or abs(offset) >= CRIT_OFFSET:
         return "crit"
-    if selected_source(sample) is None:
+    if selected_source(sample) is None or sample.get("hold"):
         return "holdover"
     if abs(offset) >= WARN_OFFSET:
         return "warn"
