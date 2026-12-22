@@ -5,7 +5,7 @@
 //  * A: Tabelle „Zeugnis“ mit Note je Quelle; 198.51.100.7 (um +5 ms verstellt) hat eine schlechte Note mit
 //    „systematischer Versatz“ und einen Versatz um +5 ms; Pool-Mitglieder unter pool.example.org; Umschalter
 //    7/30 Tage lädt das 30-Tage-Zeugnis; die Übersicht zeigt den Hinweis „… liegt systematisch daneben“,
-//  * B: „Noch keine Daten, erste Auswertung nach 1 h.“,
+//  * B: „Noch keine Daten. Die erste Bewertung kommt nach einer Stunde.“,
 //  * ein Schlüssel mit Recht „summary“ bekommt 403 auf /api/v1/sources/report,
 //  * kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite – bei 390 und 1440 px.
 // Aufruf: node tests/ui/zeugnis.js <Basis A> <Basis B>
@@ -84,7 +84,7 @@ async function main() {
       const { page } = view;
       await page.waitForSelector(".report-table tbody tr.report-row", { timeout: 20000 });
       const row = await page.$eval(`.report-table tr.report-row[data-source="${SHIFTED}"]`, (tr) => tr.innerText);
-      if (!/schwach|mangelhaft/.test(row) || !row.includes("systematischer Versatz") || !/\+[45][,.]\d+ ms/.test(row)) {
+      if (!/schwach|mangelhaft/.test(row) || !row.includes("dauerhafter Versatz") || !/\+[45][,.]\d+ ms/.test(row)) {
         found.push(`A ${width}: Zeile ${SHIFTED}: ${row.replace(/\s+/g, " ")}`);
       }
       const group = await page.$$eval(".report-table tr.report-group", (rows) => rows.map((r) => r.innerText));
@@ -98,10 +98,10 @@ async function main() {
       // Umschalter: 30 Tage
       await Promise.all([page.waitForResponse((r) => r.url().includes("/api/sources/report?days=30")),
         page.click('[data-focus-key="reportdays:2592000"]')]);
-      await page.waitForFunction(() => /deckt 2\d %/.test(document.querySelector(".report-note")?.textContent || ""), null,
+      await page.waitForFunction(() => /Verlauf für 2\d %/.test(document.querySelector(".report-note")?.textContent || ""), null,
         { timeout: 20000 }).catch(() => {});
       const note = await page.$eval(".report-note", (p) => p.textContent);
-      if (!/deckt 2\d %/.test(note)) found.push(`A ${width}: 30 Tage, Abdeckung unerwartet: ${note}`);
+      if (!/Verlauf für 2\d %/.test(note)) found.push(`A ${width}: 30 Tage, Abdeckung unerwartet: ${note}`);
       if (SHOTS && width === 390) await page.screenshot({ path: `${SHOTS}/zeugnis_30_${width}.png`, fullPage: true });
       await view.done();
 
@@ -119,7 +119,7 @@ async function main() {
       await overview.done();
 
       const empty = await openPage(browser, B, "#/quellen", width, found, `B ${width}`);
-      await empty.page.waitForSelector("text=Noch keine Daten, erste Auswertung nach 1 h.", { timeout: 20000 })
+      await empty.page.waitForSelector("text=Noch keine Daten. Die erste Bewertung kommt nach einer Stunde.", { timeout: 20000 })
         .catch(() => found.push(`B ${width}: Leerzustand fehlt`));
       if (SHOTS) await empty.page.screenshot({ path: `${SHOTS}/zeugnis_leer_${width}.png`, fullPage: true });
       await empty.done();

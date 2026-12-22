@@ -5,12 +5,12 @@ import { card, kv, infoButton, badge, emptyState, loadingOr, toast, explainLine,
 import { lineChart, stepDecimals } from "../charts.js";
 
 const STAGE = { ok: ["unauffällig", "good"], hinweis: ["Hinweis", "info"], warnung: ["Warnung", "warn"], stoerung: ["Störung", "crit"] };
-const MODE = { off: "aus – es wird nicht geprüft", report: "nur melden (Standard)", lock: "automatisch sperren" };
+const MODE = { off: "aus, es wird nicht geprüft", report: "nur melden (Standard)", lock: "automatisch sperren" };
 const STAGE_TEXT = {
-  ok: "Kein Befund: Signale, Zeit und Position des GPS sehen normal aus.",
-  hinweis: "Ein schwaches Signal schlägt an – oft harmlos (Schnee, Flugzeug, Fahrzeug vor dem Fenster). Nur im Protokoll.",
-  warnung: "Zwei schwache Signale zugleich – das GPS genau beobachten.",
-  stoerung: "Starker Befund: Das GPS liefert vermutlich falsche Zeit oder Position (Spoofing). chrony sollte sich auf die Netzquellen stützen.",
+  ok: "Alles normal: Signale, Zeit und Position des GPS passen.",
+  hinweis: "Ein schwaches Anzeichen, oft harmlos (Schnee, Flugzeug, Fahrzeug vor dem Fenster). Es steht nur im Protokoll.",
+  warnung: "Zwei schwache Anzeichen zugleich. Beobachte das GPS genau.",
+  stoerung: "Das GPS liefert vermutlich falsche Zeit oder Position (Spoofing). chrony sollte die Netzquellen nutzen.",
 };
 
 function ms(value, digits) {
@@ -65,7 +65,7 @@ function signalValue(signal, quiet) {
 
 export function gnssCard(ctx) {
   const g = ctx.data("gnss", "/api/gnss", 10);
-  const head = { help: "gnss_guard", sub: "Jamming und Spoofing erkennen – nur aus gpsd und chrony, auf den Empfänger wird nichts geschrieben." };
+  const head = { help: "gnss_guard", sub: "Erkennt gestörte (Jamming) und gefälschte (Spoofing) GPS-Signale. Am Empfänger wird nichts verändert." };
   if (!g) return card("Störungserkennung", head, loadingOr(ctx, "gnss", "/api/gnss", "die Störungserkennung"));
   if (!g.enabled) {
     return card("Störungserkennung", { ...head, badge: badge("aus", "muted") },
@@ -79,13 +79,13 @@ export function gnssCard(ctx) {
   const pos = g.position || {};
   const cn0 = g.cn0 || {};
   const refs = t.ref_kind === "nts" ? `${fmtNumber(t.references, 0)} NTS-Quellen` : t.ref_kind === "ntp" ? `${fmtNumber(t.references, 0)} Netzquellen` : null;
-  const timeQuiet = !refs ? "kein Abgleich – weniger als 2 NTS- bzw. 3 Netzquellen erreichbar"
-    : `${ms(t.deviation_ms)} gegen ${refs} (Schwelle ± ${ms(t.threshold_ms)}${t.baseline ? "" : ", Grundlinie wird noch gelernt"})`;
+  const timeQuiet = !refs ? "kein Vergleich: weniger als 2 NTS- oder 3 Netzquellen erreichbar"
+    : `${ms(t.deviation_ms)} gegen ${refs} (Schwelle ± ${ms(t.threshold_ms)}${t.baseline ? "" : ", Normalwert wird noch gelernt"})`;
   const posCheck = pos.reception === "schwach"
-    ? (pos.strict_geometry ? "; Empfang schwach – strengere Prüfung" : "; Empfang schwach – Sprung muss länger anhalten")
-    : pos.reception === "unbekannt" ? "; Empfang wird noch eingestuft – Sprung muss länger anhalten" : "";
+    ? (pos.strict_geometry ? "; Empfang schwach, darum strengere Prüfung" : "; Empfang schwach, Sprung muss länger anhalten")
+    : pos.reception === "unbekannt" ? "; Empfang noch nicht bewertet, Sprung muss länger anhalten" : "";
   const posQuiet = (pos.learned ? `${fmtNumber(pos.deviation_m, 0)} m von der gelernten Position (Schwelle 100 m)`
-    : "wird noch gelernt (braucht rund 5 Minuten 3D-Fix mit ≥ 5 Satelliten und HDOP ≤ 4 innerhalb einer Stunde)") + posCheck;
+    : "wird noch gelernt: braucht in einer Stunde rund 5 Minuten 3D-Fix mit ≥ 5 Satelliten und HDOP ≤ 4") + posCheck;
   const cn0Quiet = isNum(cn0.drop_db) ? `Änderung in 60 s: ${fmtNumber(-cn0.drop_db, 1)} dB (${fmtNumber(cn0.satellites, 0)} Satelliten)`
     : "noch zu wenige starke Satelliten zum Vergleichen";
   return card("Störungserkennung", { ...head, badge: badge(label, tone) },
@@ -96,7 +96,7 @@ export function gnssCard(ctx) {
     kv([
       ["Signaleinbruch (C/N0)", signalValue(sig.cn0_drop, cn0Quiet), "gnss_cn0_drop"],
       ["Gleichmäßige Signale", signalValue(sig.uniform, isNum(cn0.stdev_db) ? `unauffällig (Streuung ${fmtNumber(cn0.stdev_db, 1)} dB)` : "unauffällig"), "gnss_uniform"],
-      ["Urteil von chrony", signalValue(sig.falseticker, "kein Falseticker"), "gnss_falseticker"],
+      ["Urteil von chrony", signalValue(sig.falseticker, "Quelle ist glaubwürdig"), "gnss_falseticker"],
       ["Zeit gegen Netzquellen", signalValue(sig.time, timeQuiet), "gnss_time"],
       ["Position", signalValue(sig.position, posQuiet), "gnss_position"],
       ["Verhalten bei Störung", MODE[g.mode] || g.mode, "gnss_mode"],
@@ -116,7 +116,7 @@ function lockBlock(ctx, g) {
     if (lock.reason) rows.push(["Grund", lock.reason, "gnss_lock_reason"]);
     if (lock.other_sources === 0) {
       rows.push(["Andere Quellen", el("span", {}, badge("keine", "crit"),
-        " Die Uhr läuft frei und driftet – nach 6 h kommt eine Störungsmeldung"), "gnss_freerun"]);
+        " Die Uhr läuft frei und wird ungenau. Nach 6 h kommt eine Störungsmeldung"), "gnss_freerun"]);
     }
   } else {
     rows.push(["GPS-Sperre", el("span", {}, badge("frei", "good"), " chrony darf das GPS auswählen"), "gnss_lock"]);
@@ -136,8 +136,8 @@ function lockBlock(ctx, g) {
       // Ohne andere auswählbare Quelle liefe die Uhr frei – dann ausdrücklich bestätigen (force).
       const alone = lock.other_sources === 0;
       const question = alone
-        ? "Keine andere auswählbare Zeitquelle! Ohne GPS läuft die Uhr frei (Holdover) und driftet mit der Zeit weg. Trotzdem sperren?"
-        : "GPS sperren? chrony nutzt es dann nicht mehr (selectopts noselect) und hält sich an die Netzquellen – bis du es wieder freigibst.";
+        ? "Es gibt keine andere nutzbare Zeitquelle! Ohne GPS läuft die Uhr frei und wird immer ungenauer. Trotzdem sperren?"
+        : "GPS sperren? chrony nutzt dann nur noch die Netzquellen, bis du es wieder freigibst.";
       if (!window.confirm(question)) return;
       post(ctx, "/api/gnss", alone ? { action: "lock", force: true } : { action: "lock" }, lockBtn, "GPS gesperrt", "gnss");
     });
@@ -145,9 +145,9 @@ function lockBlock(ctx, g) {
   }
   if (g.enabled) {
     const relearn = el("button", { type: "button", class: "button", text: "Neu lernen", disabled,
-      title: "Referenzposition und gewohnten Zeitabstand vergessen – nach einem Umzug des Empfängers" });
+      title: "Gelernte Position und Zeitabstand vergessen, z. B. nach einem Umzug des Empfängers" });
     relearn.addEventListener("click", () => {
-      if (!window.confirm("Position und Zeitabstand neu lernen? Nötig, wenn du Empfänger, Antenne oder USB-Port gewechselt oder den Empfänger umgestellt hast. Die automatische GPS-Kalibrierung misst danach ebenfalls neu und übernimmt den neuen Abstand selbst – bei einer echten Störung (Spoofing) deshalb nicht drücken.")) return;
+      if (!window.confirm("Position und Zeitabstand neu lernen? Das ist nötig, wenn du Empfänger, Antenne oder USB-Port gewechselt oder den Empfänger umgestellt hast. Bei einer echten Störung (Spoofing) brich hier ab: Die automatische GPS-Kalibrierung misst sonst neu und übernimmt den falschen Abstand.")) return;
       post(ctx, "/api/gnss", { action: "relearn" }, relearn, "Wird neu gelernt", "gnss");
     });
     buttons.push(relearn, infoButton("gnss_relearn", "Neu lernen"), infoButton("gnss_moved", "Empfänger umgezogen?"));
@@ -175,20 +175,20 @@ function startForm(ctx, data, reason) {
   network.addEventListener("change", () => { ui.hoNetwork = network.checked; });
   const networkSwitch = el("span", { class: "diag-switch" },
     el("label", { class: "switch" }, network, el("span", { class: "switch-track", "aria-hidden": "true" }),
-      el("span", { class: "switch-text", text: "auch Netzquellen abschalten (echter Holdover)" })),
+      el("span", { class: "switch-text", text: "auch Netzquellen abschalten (echter Freilauf)" })),
     infoButton("holdover_network", "Netzquellen"));
   const limit = el("input", { type: "number", min: String(d.limit_min_ms || 1), max: String(d.limit_max_ms || 1000), step: "1",
     value: String(ui.hoLimit), "aria-label": "Abbruchgrenze in Millisekunden", style: "width: 6em" });
   limit.addEventListener("input", () => { ui.hoLimit = Number(limit.value); });
   const check = data.check || {};
-  const start = el("button", { type: "button", class: "button primary", text: "Holdover-Test starten",
+  const start = el("button", { type: "button", class: "button primary", text: "Freilauf-Test starten",
     disabled: ctx.readonly || check.ok === false ? true : null });
   start.addEventListener("click", () => {
     const what = network.checked ? "GPS/PPS und alle Netzquellen" : "GPS/PPS";
-    if (!window.confirm(`${what} für ${hours.value} h abwählen? chrony stellt die Uhr in der Zeit ${network.checked ? "nicht nach" : "nur noch nach dem Netz"} – `
-      + "Clients bekommen eine ungenauere Zeit. Der Test endet automatisch und bricht bei Überschreiten der Grenze ab.")) return;
+    if (!window.confirm(`${what} für ${hours.value} h abwählen? chrony stellt die Uhr in der Zeit ${network.checked ? "nicht nach" : "nur noch nach dem Netz"}. `
+      + "Clients bekommen eine ungenauere Zeit. Der Test endet von selbst und bricht ab, wenn der Fehler die Grenze überschreitet.")) return;
     post(ctx, "/api/holdover", { action: "start", hours: Number(hours.value), include_network: network.checked, limit_ms: Number(limit.value) },
-      start, "Holdover-Test läuft", "holdover");
+      start, "Freilauf-Test läuft", "holdover");
   });
   return el("div", {},
     el("div", { class: "toolbar" },
@@ -197,27 +197,27 @@ function startForm(ctx, data, reason) {
     networkSwitch,
     check.ok === false ? el("div", { class: "callout holdover-check", "data-tone": "warn", text: reason ? reason(check) : check.reason }) : null,
     kv([["Messreferenzen", isNum(check.references) ? `${fmtNumber(check.references, 0)} erreichbare Netzquellen (mindestens ${fmtNumber(d.min_references || 2, 0)})` : "–", "holdover_refs"]]),
-    explainLine("**Achtung:** Während des Tests stellt chrony die Uhr nicht nach – Clients bekommen eine ungenauere Zeit. "
-      + "Am besten nachts oder wenn nichts Zeitkritisches läuft.", { class: "card-sub" }),
+    explainLine("**Achtung:** Während des Tests stellt chrony die Uhr nicht nach. Clients bekommen eine ungenauere Zeit. "
+      + "Teste am besten nachts.", { class: "card-sub" }),
     el("div", { class: "button-row" }, start));
 }
 
 function runningBlock(ctx, run) {
   const abort = el("button", { type: "button", class: "button", text: "Test abbrechen", disabled: ctx.readonly ? true : null });
   abort.addEventListener("click", () => {
-    if (!window.confirm("Holdover-Test abbrechen? Alle Quellen werden sofort wieder auswählbar.")) return;
-    post(ctx, "/api/holdover", { action: "abort" }, abort, "Abgebrochen – Quellen wieder auswählbar", "holdover");
+    if (!window.confirm("Freilauf-Test abbrechen? chrony kann sofort wieder alle Quellen nutzen.")) return;
+    post(ctx, "/api/holdover", { action: "abort" }, abort, "Abgebrochen, alle Quellen wieder nutzbar", "holdover");
   });
   const host = el("div", { class: "chart-host" });
   const points = run.points || [];
   ctx.afterRender(() => lineChart(host, { height: 170, key: "holdover-run", zeroLine: true, stats: false,
     series: [{ id: "dev", label: "ms", color: "var(--accent)", points: points.map(([t, v]) => [t, v]) }],
     format: (v) => ms(v), axisFormat: (v, step) => `${fmtNumber(v, stepDecimals(step), { group: false })} ms`,
-    ariaLabel: "Zeitfehler während des Holdover-Tests", emptyText: "Erster Messpunkt nach einer Minute" }));
+    ariaLabel: "Zeitfehler während des Freilauf-Tests", emptyText: "Erster Messpunkt nach einer Minute" }));
   return el("div", {},
     el("div", { class: "verdict", "data-tone": "warn" },
       el("span", { class: "verdict-label" }, "Test läuft ", infoButton("holdover_progress", "Fortschritt")),
-      el("p", { text: `Bisher ${ms(run.deviation_ms)} in ${span(run.elapsed_s)} – noch ${span(run.remaining_s)}.` }),
+      el("p", { text: `Bisher ${ms(run.deviation_ms)} in ${span(run.elapsed_s)}, noch ${span(run.remaining_s)}.` }),
       el("progress", { max: String((run.hours || 1) * 3600), value: String(run.elapsed_s || 0), "aria-label": "Fortschritt des Tests" })),
     kv([
       ["Zeitfehler bisher", `${ms(run.deviation_ms)} (größter Betrag ${ms(run.max_abs_ms)})`, "holdover_deviation"],
@@ -227,7 +227,7 @@ function runningBlock(ctx, run) {
       ["Endet", when((run.started || 0) + (run.hours || 0) * 3600), "holdover_hours"],
     ]),
     (run.deferred || []).length
-      ? el("p", { class: "muted", text: `Zurückgestellt bis zum Ende des Tests (ein Neustart von chronyd bräche ihn ab): ${run.deferred.join("; ")}.` })
+      ? el("p", { class: "muted", text: `Wartet bis zum Ende des Tests, weil ein Neustart von chronyd ihn abbräche: ${run.deferred.join("; ")}.` })
       : null,
     host,
     el("div", { class: "button-row" }, abort));
@@ -256,15 +256,15 @@ function resultsBlock(results) {
 export function holdoverCard(ctx, opts = {}) {
   const running = ctx.uiState.hoRunning;
   const data = ctx.data("holdover", "/api/holdover", running ? 15 : 60);
-  const head = { help: "holdover", sub: "Wie lange hält die Uhr ohne Zeitquelle? Gemessen statt geschätzt: chrony misst die Netzquellen weiter, nutzt sie aber nicht." };
-  if (!data) return card("Holdover-Test", head, loadingOr(ctx, "holdover", "/api/holdover", "den Holdover-Test"));
+  const head = { help: "holdover", sub: "Misst, wie genau die Uhr ohne Zeitquelle bleibt. chrony misst die Netzquellen weiter, nutzt sie aber nicht." };
+  if (!data) return card("Freilauf-Test", head, loadingOr(ctx, "holdover", "/api/holdover", "den Freilauf-Test"));
   ctx.uiState.hoRunning = Boolean(data.active);
   const results = data.results || [];
   // Kopfzeile: nur echte Holdover-Läufe (alle Quellen abgewählt) mit Messergebnis (fertig oder Grenze).
   const last = results.find((r) => r.include_network !== false && (r.outcome === "done" || r.outcome === "limit"));
   const headBadge = data.active ? badge("läuft", "warn") : last ? badge(`${ms(Math.abs(last.deviation_ms))} in ${span(last.duration_s)}`, "muted") : null;
   const failed = ctx.uiState.actionFailures?.holdover;
-  return card("Holdover-Test", { ...head, badge: headBadge },
+  return card("Freilauf-Test", { ...head, badge: headBadge },
     failed ? notice(failed, { compact: true }) : null,
     data.active && data.run ? runningBlock(ctx, data.run) : startForm(ctx, data, opts.reason),
     el("h3", { class: "mini-head" }, "Ergebnisse ", infoButton("holdover_result", "Ergebnisse")),

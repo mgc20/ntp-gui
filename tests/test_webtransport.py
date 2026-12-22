@@ -280,7 +280,7 @@ class WatchTest(unittest.TestCase):
                 watch.note(wt.resolve("192.168.1.50", hdrs({"X-Forwarded-Proto": proto}), []), "basic")
                 [item] = watch.insights(now=1000.0)
                 self.assertEqual((item["key"], item["level"]), ("web_proxy_untrusted", "warn"))
-                self.assertIn("Strecke Proxy → ntp-gui per HTTP", item["text"])
+                self.assertIn("vom Proxy zu ntp-gui per HTTP", item["text"])
 
     def test_untrusted_proxy_on_loopback_only_info(self):
         self.watch.note(wt.resolve("127.0.0.1", hdrs({"X-Forwarded-For": "192.168.1.50"}), []), "basic")
@@ -330,7 +330,7 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(item["key"], "web_plain_http")
         self.assertIn("ein API-Schlüssel von 192.168.1.30 direkt per HTTP", item["text"])
         self.assertIn("zuletzt vor 3 h", item["text"])
-        self.assertIn("Home-Assistant", item["text"])
+        self.assertIn("Home Assistant", item["text"])
         self.assertIn("1 Stunde", item["text"])
         self.assertIn("24 Stunden", item["text"])
 
@@ -467,7 +467,7 @@ class WatchTest(unittest.TestCase):
         # Eine Sicherheitswarnung: Titel und erster (eingeklappt sichtbarer) Satz sagen das, mit Adresse.
         self.assertEqual(item["title"], "Anmeldung unverschlüsselt über nicht eingetragenen Proxy")
         self.assertIn("Als vertrauenswürdigen Proxy eintragen (192.0.2.10/32)", item["fixes"][0]["label"])
-        self.assertTrue(item["text"].startswith("Anmeldedaten kamen unverschlüsselt über 192.0.2.10 an – ist das "
+        self.assertTrue(item["text"].startswith("Anmeldedaten kamen unverschlüsselt über 192.0.2.10 an. Ist das "
                                                 "dein Proxy, trag ihn mit dem Knopf ein."), item["text"])
         self.assertIn("mitlesen", item["text"])
 

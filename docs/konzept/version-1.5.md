@@ -62,7 +62,7 @@ Aufwand: ◆ ≈ 1–3 Abende, ◆◆ ≈ 1–2 Wochenenden, ◆◆◆ mehrere W
 | **1.5.3+** | 6 (tempcomp anwenden, braucht ≥ 4 Wochen Daten aus 1.5.1), 12 experimentell, 14 bei Nachfrage | je 2–4 Wochen |
 
 **Gegenprüfung des Aufwands:** Alles zusammen sind 7 × ◆◆ + 1 × ◆◆◆ + 6 × ◆ – also **5–7 Monate**
-für einen Maintainer neben dem Beruf, auch mit KI-Hilfe. Unterschätzt werden erfahrungsgemäß:
+für einen Maintainer neben dem Beruf. Unterschätzt werden erfahrungsgemäß:
 Replay-Aufzeichnungen echter Störungen (man braucht sie, bevor man Schwellwerte festlegt),
 ⓘ-Texte (jede neue Anzeige, und ab 1.5 zweisprachig) und die Fehlerberichte nach 1.4.
 **Wenn die Zeit knapp wird:** Reihenfolge nach Wert **3 → 10 → 1 → 9 → 15 → 2 → 8**, der Rest
@@ -391,8 +391,8 @@ und Actions (Bau, Deploy), nmap-NSE nur als Test-Orakel in CI. Uptime Kuma optio
 Überwachung. **Kein** Analytics, keine Datenbank (Limit-Zähler im Speicher).
 
 **Aufwand:** Website + Zeit-Check 2–3 PT; Server-Test (Selbsttest, ein Standort) 7–10 PT; zweiter
-Standort + WireGuard +1 PT; Rechtstexte 0,5–1 PT. Zusammen **≈ 10–14 PT**, für einen Maintainer mit
-KI-Hilfe realistisch **6–10 Wochenenden**, weil Go eine zweite Toolchain ist. Danach ≈ 1–2 h/Monat
+Standort + WireGuard +1 PT; Rechtstexte 0,5–1 PT. Zusammen **≈ 10–14 PT**, für einen Maintainer
+realistisch **6–10 Wochenenden**, weil Go eine zweite Toolchain ist. Danach ≈ 1–2 h/Monat
 (Updates per Digest + Dependabot, Abuse-Mails, Zertifikate laufen automatisch).
 
 **Datenschutz:**

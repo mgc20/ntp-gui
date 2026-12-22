@@ -317,7 +317,7 @@ class PickupHttpTest(_DataDir, unittest.TestCase):
         finally:
             server.BACKUP_DOWNLOAD_SLOT.release()
         self.assertEqual(status, 429)
-        self.assertIn("gerade schon", json.loads(raw)["error"])
+        self.assertIn("schon eine Sicherung", json.loads(raw)["error"])
         self.assertEqual(self.request("GET", "/api/v1/backup", self.bearer("backup"))[0], 200)
 
     def test_admin_key_also_throttled_for_stored(self):
@@ -404,10 +404,11 @@ class UiAndDocsTest(unittest.TestCase):
         self.assertIn("backup_pickup: {", helptext)
         self.assertIn('"backup_pickup"', helptext)
         self.assertIn("„backup“", (JS / "help-fehler.js").read_text(encoding="utf-8"))
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("### Sicherung abholen lassen", readme)
-        self.assertIn("docs/integrationen/sicherung-abholen.md", readme)
-        self.assertIn("| **nur Sicherung abholen** (`backup`) |", readme)
+        handbook = (ROOT / "docs" / "handbuch" / "sichern.md").read_text(encoding="utf-8")
+        api = (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8")
+        self.assertIn("### Sicherung abholen lassen", handbook)
+        self.assertIn("docs/integrationen/sicherung-abholen.md", handbook)
+        self.assertIn("| **nur Sicherung abholen** (`backup`) |", api)
 
     def test_doc_recipes(self):
         text = DOC.read_text(encoding="utf-8")
@@ -459,7 +460,7 @@ class UiAndDocsTest(unittest.TestCase):
         text = (ROOT / "docs" / "messblatt-pi.md").read_text(encoding="utf-8")
         self.assertIn("„nur Sicherung abholen“", text.replace("\n", " ").replace("Sicherung\nabholen", "Sicherung abholen"))
         self.assertIn("Retry-After", text)
-        self.assertIn("höchstens eine Abholung pro\nMinute", text)
+        self.assertIn("höchstens eine Abholung pro Minute", " ".join(text.split()))
 
     def test_doc_checker_rejects_damage(self):
         with tempfile.TemporaryDirectory() as tmp:

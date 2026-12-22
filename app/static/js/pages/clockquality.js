@@ -13,14 +13,14 @@ const RANGES = [[86400, "1 Tag"], [3 * 86400, "3 Tage"], [7 * 86400, "7 Tage"], 
 const READY_DAYS = 3;
 
 const NO_SENSOR = {
-  none: "Dieses System stellt keinen Temperatursensor bereit – typisch für virtuelle Maschinen und Docker Desktop. "
-    + "Ohne Messwert gibt es hier nichts aufzuzeichnen; die Uhr funktioniert trotzdem.",
+  none: "Dieses System hat keinen Temperatursensor. Das ist normal bei virtuellen Maschinen und Docker Desktop. "
+    + "Die Uhr läuft trotzdem.",
   off: "Die Aufzeichnung ist abgeschaltet (System → Einstellungen → Dashboard & Zugang → Erweitert → Temperatursensor = „off“).",
-  missing: "Der eingestellte Sensor ist nicht (mehr) da – abgesteckt oder umbenannt? Der Hardware-Check zeigt, "
-    + "welche Sensoren es gibt; „auto“ wählt selbst einen.",
-  no_value: "Es gibt Sensoren, aber keiner liefert gerade einen plausiblen Wert (−40 bis 125 °C). Der Hardware-Check "
+  missing: "Der eingestellte Sensor fehlt. Ist er abgesteckt oder umbenannt? Der Hardware-Check zeigt, "
+    + "welche Sensoren es gibt. „auto“ wählt selbst einen.",
+  no_value: "Es gibt Sensoren, aber keiner liefert einen sinnvollen Wert (−40 bis 125 °C). Der Hardware-Check "
     + "zeigt die Kandidaten.",
-  error: "Die Sensoren ließen sich nicht lesen. Details stehen im Container-Log.",
+  error: "ntp-gui konnte die Sensoren nicht lesen. Details stehen im Container-Log.",
 };
 
 const fmtC = (v) => (isNum(v) ? `${fmtNumber(v, 1)} °C` : "–");
@@ -42,10 +42,10 @@ function readiness(summary) {
   if (summary.days < summary.need_days) missing.push(`${fmtDays(summary.days)} von ${fmtNumber(summary.need_days, 0)} Tagen`);
   if (summary.span_k < summary.need_span_k) missing.push(`${fmtNumber(summary.span_k, 1)} K von ${fmtNumber(summary.need_span_k, 0)} K Spanne`);
   if (!missing.length) {
-    return "Genug Daten für eine Auswertung: mindestens 3 Tage und 4 K Spanne. Das Streudiagramm zeigt, "
-      + "wie stark die Frequenz mit der Temperatur wandert.";
+    return "Genug Daten für eine Auswertung. Das Streudiagramm zeigt, "
+      + "wie stark sich die Frequenz mit der Temperatur ändert.";
   }
-  return `Es wird weiter gesammelt (bisher ${missing.join(", ")}). Für eine Aussage braucht es **1–3 Tage mit Tag-/Nacht-Wechsel**.`;
+  return `ntp-gui sammelt noch (bisher ${missing.join(", ")}).`;
 }
 
 // Der Zeitraum gilt nur für die Temperaturauswertung – deshalb sitzen die Knöpfe in dieser Karte und
@@ -82,31 +82,31 @@ function temperatureSection(ctx, data, loading) {
   const tone = summary.ready ? "good" : "muted";
   const enoughRange = (ui.uqRange || 0) >= READY_DAYS * 86400;
   out.push(card("Temperatur und Frequenz", { help: "temp_freq", actions: rangeActions(ctx),
-    sub: "Zu jedem Messpunkt speichert ntp-gui die Temperatur. So zeigt sich, wie stark der Quarz mit ihr wandert – "
-      + "die Grundlage für einen Temperaturausgleich. Hier wird nur gemessen, nichts verstellt." },
+    sub: "ntp-gui speichert zu jedem Messpunkt die Temperatur. So siehst du, wie stark sie die Uhr beeinflusst. "
+      + "Es wird nur gemessen, nichts verstellt." },
   el("div", { class: "stat-row" },
     statCard({ label: "Sensor", help: "temp_sensor", value: sensor.name || "–", note: data.setting === "auto" ? "automatisch gewählt" : "eingestellt", tone: "muted" }),
     statCard({ label: "Temperatur jetzt", help: "temp_now", value: fmtNumber(data.celsius, 1), unit: "°C",
-      note: data.reason === "no_value" ? "kein Wert – wird nicht aufgezeichnet" : null, tone: data.reason === "no_value" ? "warn" : "muted" }),
+      note: data.reason === "no_value" ? "kein Wert, keine Aufzeichnung" : null, tone: data.reason === "no_value" ? "warn" : "muted" }),
     statCard({ label: "Spanne", help: "temp_span", value: fmtNumber(summary.span_k, 1), unit: "K",
       note: isNum(summary.temp_min) ? `${fmtC(summary.temp_min)} … ${fmtC(summary.temp_max)}` : null, tone }),
     statCard({ label: "Messdauer", help: "temp_duration", value: fmtDays(summary.days), note: `${fmtNumber(summary.count || 0, 0)} Punkte`, tone }),
     statCard({ label: "Zusammenhang r", help: "temp_correlation", value: fmtNumber(r, 2),
       note: !isNum(r) ? "zu wenige Punkte" : Math.abs(r) >= 0.5 ? "deutlich" : Math.abs(r) >= 0.2 ? "schwach" : "kaum", tone: "muted" })),
   data.reason === "no_value"
-    ? explainLine("Der gewählte Sensor liefert gerade **keinen plausiblen Wert** (−40 bis 125 °C) – "
-      + "neue Messpunkte bekommen keine Temperatur. Der **Hardware-Check** zeigt alle Sensoren und ihre Werte.", { class: "hw-note" })
+    ? explainLine("Der gewählte Sensor liefert **keinen sinnvollen Wert** (−40 bis 125 °C). "
+      + "Neue Messpunkte bekommen keine Temperatur. Der **Hardware-Check** zeigt alle Sensoren und ihre Werte.", { class: "hw-note" })
     : null,
   explainLine(enoughRange ? readiness(summary)
-    : `Für die Bewertung braucht es einen Zeitraum von mindestens ${READY_DAYS} Tagen – wähle oben in dieser Karte `
-      + "**3 Tage** oder mehr. Der kürzere Zeitraum zeigt nur den Verlauf.", { class: "hw-note" })));
+    : `Die Bewertung braucht mindestens ${READY_DAYS} Tage. Wähle oben in dieser Karte `
+      + "**3 Tage** oder mehr.", { class: "hw-note" })));
 
   const scatter = el("div", { class: "chart-host" });
   const tempChart = el("div", { class: "chart-host" });
   const freqChart = el("div", { class: "chart-host" });
   out.push(el("div", { class: "grid-2" },
     card("Temperatur ↔ Frequenz", { help: "temp_scatter", class: "chart-card",
-      sub: "x: Temperatur, y: Frequenzfehler von chrony. Blasse Punkte sind älter." }, scatter),
+      sub: "Waagerecht: Temperatur. Senkrecht: Frequenzfehler. Blasse Punkte sind älter." }, scatter),
     card("Temperaturverlauf", { help: "temp_history", class: "chart-card", sub: "Darunter der Frequenzfehler im selben Zeitraum." },
       tempChart, el("div", { class: "uq-subchart" }, el("h3", { class: "mini-head" }, "Frequenzfehler ", infoButton("frequency", "Frequenzfehler")), freqChart))));
   const range = data.range;
@@ -148,10 +148,10 @@ const ADEV_TICKS = [1, 10, 60, 600, 3600, 6 * 3600, 86400, 7 * 86400, 30 * 86400
 const ADEV_LEVEL = { very_quiet: "good", quiet: "good", typical: "muted", restless: "warn" };
 const ADEV_REASON = {
   no_history: "Noch kein Verlauf mit Frequenzwerten von chrony.",
-  few: "Noch zu kurz: Die Kurve braucht mindestens 2 Stunden Verlauf (ohne die ersten 45 min nach jedem Start "
-    + "von chronyd – da läuft die Frequenz erst ein), für eine Aussage über einen Tag "
-    + "mindestens 4 Tage (τ reicht bis zu einem Viertel der Messdauer).",
-  error: "Der Verlauf ließ sich gerade nicht auswerten – Details im Container-Log.",
+  few: "Noch zu kurz: Die Kurve braucht mindestens 2 Stunden Verlauf, für einen Tageswert mindestens 4 Tage. "
+    + "Die ersten 45 min nach jedem Start von chronyd "
+    + "zählen nicht mit.",
+  error: "ntp-gui konnte den Verlauf nicht auswerten. Details stehen im Container-Log.",
 };
 
 const driftOf = (p) => (p ? fmtSeconds(p.adev * p.tau, 1) : "–");
@@ -159,9 +159,9 @@ const driftOf = (p) => (p ? fmtSeconds(p.adev * p.tau, 1) : "–");
 function adevLine(data) {
   const s = data.summary || {};
   if (!s.text || !s.ref) return null;
-  let line = `Um ${fmtTau(s.ref.tau)} etwa **${fmtPpb(s.ref.adev)}** – ${s.text}.`;
+  let line = `Um ${fmtTau(s.ref.tau)} etwa **${fmtPpb(s.ref.adev)}**: ${s.text}.`;
   if (isNum(s.rising_after)) {
-    line += ` Ab etwa ${fmtTau(s.rising_after)} steigt die Kurve wieder: Dort wirken Temperatur (Tag/Nacht) und Last.`;
+    line += ` Ab etwa ${fmtTau(s.rising_after)} steigt die Kurve: Dort wirken Temperatur und Last.`;
   }
   return line;
 }
@@ -188,8 +188,8 @@ function allanSection(data, loading) {
         el("td", { text: fmtNumber(p.n, 0) })))))));
   const node = card(title, { help: "adev", class: "chart-card", badge: s.level ? badge(
     { very_quiet: "sehr ruhig", quiet: "ruhig", typical: "üblich", restless: "unruhig" }[s.level], ADEV_LEVEL[s.level]) : null,
-  sub: "Wie stabil ist der Quarz über 10 s … 1 Tag? Je kleiner, desto ruhiger. Grob übersetzt: Liefe die Uhr frei, "
-    + "sammelte sie in der Zeit τ etwa **Wert × τ** Zeitfehler (1 ppb über 1 h ≈ 3,6 µs)." },
+  sub: "Wie gleichmäßig läuft die Uhr über 10 s bis 1 Tag? Kleiner ist besser. Ohne Zeitquelle "
+    + "käme in der Zeit τ etwa **Wert × τ** Fehler zusammen (1 ppb über 1 h ≈ 3,6 µs)." },
   el("div", { class: "stat-row" },
     statCard({ label: "Bestwert", help: "adev_best", value: fmtPpb(s.best?.adev), note: s.best ? `bei τ ≈ ${fmtTau(s.best.tau)}` : null, tone: "muted" }),
     statCard({ label: "Über 1 Stunde", help: "adev_hour", value: fmtPpb(s.hour?.adev),
@@ -202,8 +202,8 @@ function allanSection(data, loading) {
       tone: "muted" })),
   adevLine(data) ? explainLine(adevLine(data), { class: "hw-note" }) : null,
   host,
-  explainLine(`Blasse Punkte (τ unter ${fmtTau(data.short_tau)}) zeigen vor allem, wie chrony die Frequenz `
-    + "nachführt, nicht den Quarz. Senkrechte Striche: Bereich, in dem der wahre Wert mit 68 % liegt.", { class: "card-sub" }),
+  explainLine(`Blasse Punkte (τ unter ${fmtTau(data.short_tau)}) zeigen vor allem, wie chrony `
+    + "nachregelt, nicht die Uhr selbst. Im senkrechten Strich liegt der wahre Wert mit 68 % Wahrscheinlichkeit.", { class: "card-sub" }),
   table);
   return { node, draw: () => logLogChart(host, {
     height: 260, ariaLabel: "Allan-Abweichung über τ", emptyText: "Noch zu wenige Punkte",
@@ -225,16 +225,16 @@ function leapSection(info_, status, loading) {
   const chronyRow = ["Leap-Status von chrony", CHRONY_LEAP[chrony] || chrony || "–", "leap"];
   if (info_.reason === "disabled") {
     return card("Schaltsekunden", { help: "leap_overview", badge: badge("abgeschaltet", "warn") },
-      emptyState("chrony kennt keine Schaltsekunden – die Einstellung „Schaltsekunden-Liste“ ist leer. Der Server kündigt "
-        + "dann keine Schaltsekunde an und fügt sie nicht ein; er und seine Clients lägen danach eine Sekunde daneben, "
-        + "bis sie nachregeln. Standard ist /usr/share/zoneinfo/leap-seconds.list (System → Einstellungen → Quellen → „Zeitquellen (NTP)“ → Erweitert → „Schaltsekunden-Liste“)."),
+      emptyState("chrony kennt keine Schaltsekunden: Die Einstellung „Schaltsekunden-Liste“ ist leer. Nach einer Schaltsekunde "
+        + "gehen Server und Clients eine Sekunde falsch, "
+        + "bis sie nachregeln. Trag unter System → Einstellungen → Quellen → „Zeitquellen (NTP)“ → Erweitert den Standard ein: /usr/share/zoneinfo/leap-seconds.list."),
       kv([chronyRow, ["Datei", "keine", "leap_source"]]));
   }
   const tz = info_.reason === "tz" ? info_.leapsectz : null;
   if (!info_.available) {
     if (tz) {
       return card("Schaltsekunden", { help: "leap_overview", badge: badge(`Zeitzone ${tz}`, "muted") },
-        emptyState(`chrony liest Schaltsekunden aus der Zeitzone ${tz}. Die Liste ${info_.path} wäre nur zur Information da `
+        emptyState(`chrony liest Schaltsekunden aus der Zeitzone ${tz}. Die Liste ${info_.path} dient nur zur Information `
           + `und ist nicht lesbar: ${info_.error || "unbekannter Fehler"}.`),
         kv([chronyRow, ["Datei", `Zeitzone ${tz}`, "leap_source"]]));
     }
@@ -252,8 +252,8 @@ function leapSection(info_, status, loading) {
   const headBadge = tz ? badge(`Zeitzone ${tz}`, "muted")
     : info_.level === "warn" ? badge(info_.reason === "hash" ? "Prüfsumme falsch" : "Image zu alt", "warn") : badge("aktuell", "good");
   const sub = tz
-    ? `chrony liest Schaltsekunden aus der Zeitzone ${tz} – die Liste unten ist nur zur Information; ihr Ablaufdatum spielt für chrony keine Rolle.`
-    : "Aus der leap-seconds.list im Image (Paket tzdata) – ntp-gui lädt sie nicht selbst nach.";
+    ? `chrony liest Schaltsekunden aus der Zeitzone ${tz}. Die Liste unten dient nur zur Information, ihr Ablaufdatum ist für chrony egal.`
+    : "Die Liste steckt im Image (Paket tzdata). ntp-gui lädt sie nicht selbst nach.";
   return card("Schaltsekunden", { help: "leap_overview", badge: headBadge, sub },
   kv([
     ["TAI − UTC", isNum(info_.tai_utc) ? `${info_.tai_utc} s` : "–", "leap_tai_utc"],
@@ -270,15 +270,15 @@ function leapSection(info_, status, loading) {
 function clockSection(ctx) {
   const schema = ctx.data("uq-settings", "/api/settings", 120);
   const field = (schema?.fields || []).find((f) => f.key === "clock_public");
-  const publicText = !field ? "–" : field.value ? "ja – Uhr und /api/v1/time ohne Passwort" : "nein – wie das Dashboard geschützt";
+  const publicText = !field ? "–" : field.value ? "ja, Uhr und /api/v1/time ohne Passwort" : "nein, geschützt wie das Dashboard";
   return card("Vollbild-Uhr", { help: "clock_page",
     actions: [el("a", { class: "button", href: route("displays"), text: tr("pages.displays.setup_link") }),
       el("a", { class: "button primary", href: "/clock", text: "Uhr öffnen" })] },
-  explainLine("Große Uhrzeit (Ortszeit und UTC), Datum und Kalenderwoche für Wandmonitor oder Tablet – "
-    + "abgeglichen mit der Serveruhr statt mit der Uhr des Geräts. Taste **F** für Vollbild.", { class: "card-sub" }),
+  explainLine("Große Uhr mit Datum und Kalenderwoche für Wandmonitor oder Tablet. "
+    + "Sie zeigt die Zeit des Servers, nicht die des Geräts. Taste **F** schaltet auf Vollbild.", { class: "card-sub" }),
   kv([
     ["Ohne Anmeldung erreichbar", publicText, "clock_public"],
-    ["Genauigkeit der Anzeige", "± halbe Laufzeit (RTT), wird auf der Uhr angezeigt", "clock_sync"],
+    ["Genauigkeit der Anzeige", "± halbe Laufzeit (RTT), steht auf der Uhr", "clock_sync"],
   ]));
 }
 

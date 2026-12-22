@@ -166,7 +166,7 @@ class ComputeTest(unittest.TestCase):
             return allan.interpret([{"tau": 3600.0, "adev": value, "short": False}])
         self.assertEqual(at_hour(5e-10)["level"], "very_quiet")
         self.assertEqual(at_hour(4e-9)["level"], "quiet")
-        self.assertIn("Pi-Quarz", at_hour(4e-9)["text"])
+        self.assertIn("Quarz eines Raspberry Pi", at_hour(4e-9)["text"])
         self.assertEqual(at_hour(3e-8)["level"], "typical")
         self.assertEqual(at_hour(3e-7)["level"], "restless")
 

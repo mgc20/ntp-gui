@@ -29,11 +29,11 @@
       </select>
     </label>
     <button type="button" class="clock-tool" id="mode-theme" title="Hell oder dunkel" data-i18n-title="clock.theme_title">Hell</button>
-    <button type="button" class="clock-tool" id="mode-red" aria-pressed="false" title="Rotlicht: schont die Dunkeladaption der Augen (Sternwarte, Schlafzimmer, Serverraum bei Nacht)" data-i18n-title="clock.red_title" data-i18n="clock.red">Rotlicht</button>
+    <button type="button" class="clock-tool" id="mode-red" aria-pressed="false" title="Rotlicht: schont die Augen im Dunkeln" data-i18n-title="clock.red_title" data-i18n="clock.red">Rotlicht</button>
     <button type="button" class="clock-tool" id="mode-tone" aria-expanded="false" aria-controls="tone-panel" data-i18n="clock.tone">Ton</button>
     <button type="button" class="clock-tool" id="mode-timer" aria-expanded="false" aria-controls="timer-panel" hidden data-i18n="clock.timer">Timer</button>
     <button type="button" class="clock-tool" id="mode-game" aria-expanded="false" aria-controls="game-panel" hidden data-i18n="clock.game">Spiel</button>
-    <button type="button" class="clock-tool" id="mode-night" aria-pressed="false" hidden title="Nachtmodus: gedimmt (mit dimred=1 in Rot); mit dim=22-6 in der Adresse auch nach Uhrzeit (Ortszeit dieses Geräts). Taste N" data-i18n-title="clock.night_title" data-i18n="clock.night">Nacht</button>
+    <button type="button" class="clock-tool" id="mode-night" aria-pressed="false" hidden title="Nachtmodus: gedimmte Uhr (Taste N). Mit dim=22-6 in der Adresse schaltet er von selbst, mit dimred=1 in Rot." data-i18n-title="clock.night_title" data-i18n="clock.night">Nacht</button>
     <button type="button" class="clock-tool" id="mode-device" aria-expanded="false" aria-controls="device-panel" data-i18n="clock.device">Mein Gerät</button>
     <button type="button" class="clock-tool clock-tool-icon" id="mode-custom" aria-expanded="false" aria-controls="custom-panel" title="Anpassen" aria-label="Anpassen" data-i18n-title="clock.custom" data-i18n-aria-label="clock.custom"><span aria-hidden="true">⚙</span></button>
     <button type="button" class="clock-tool" id="mode-full" title="Vollbild ein oder aus (Taste F)" data-i18n-title="clock.full_title" data-i18n="clock.full">Vollbild</button>
@@ -89,7 +89,7 @@
   </main>
   <section class="clock-test" id="sync-test" aria-labelledby="sync-test-title" hidden>
     <h2 class="clock-test-title" id="sync-test-title" data-i18n="clock.test_title">Prüfbild: Sekundenblitz</h2>
-    <p class="clock-test-warn" id="sync-test-warn"><span class="clock-test-warn-icon" aria-hidden="true">⚠</span> <span id="sync-test-warn-text" data-i18n="clock.test_warn">Achtung: Die Fläche wechselt jede Sekunde zwischen hell und dunkel. Nicht ins Sendebild und nicht vor Publikum zeigen. Esc beendet.</span></p>
+    <p class="clock-test-warn" id="sync-test-warn"><span class="clock-test-warn-icon" aria-hidden="true">⚠</span> <span id="sync-test-warn-text" data-i18n="clock.test_warn">Achtung: Die Fläche blitzt jede Sekunde hell und dunkel. Nicht auf Sendung und nicht vor Publikum zeigen. Esc beendet.</span></p>
     <div class="clock-test-flash" id="sync-test-flash" data-on="0" aria-hidden="true"><span class="clock-test-sec" id="sync-test-sec">--</span></div>
     <p class="clock-test-note" id="sync-test-note"></p>
     <p class="clock-test-lead" id="sync-test-lead"></p>
@@ -113,8 +113,8 @@
     <dt><kbd>D</kbd></dt><dd data-i18n="clock.keys.d">nächstes Design</dd>
     <dt><kbd>L</kbd></dt><dd data-i18n="clock.keys.l">nächstes Layout</dd>
     <dt><kbd>U</kbd></dt><dd data-i18n="clock.keys.u">UTC groß oder Ortszeit groß</dd>
-    <dt><kbd>T</kbd></dt><dd data-i18n="clock.keys.t">Zehntel bei Stoppuhr und Timer; im Design Timecode Zehntel oder Frames</dd>
-    <dt><kbd>O</kbd></dt><dd data-i18n="clock.keys.o">On Air an oder aus – nur auf diesem Gerät</dd>
+    <dt><kbd>T</kbd></dt><dd data-i18n="clock.keys.t">Zehntel bei Stoppuhr und Timer (Timecode: Zehntel oder Frames)</dd>
+    <dt><kbd>O</kbd></dt><dd data-i18n="clock.keys.o">On Air an oder aus, nur auf diesem Gerät</dd>
     <dt id="keys-n-key"><kbd>N</kbd></dt><dd id="keys-n" data-i18n="clock.keys.n">Nachtmodus an oder aus</dd>
     <dt><kbd>Leertaste</kbd></dt><dd data-i18n="clock.keys.space">Timer oder Stoppuhr starten und anhalten</dd>
     <dt><kbd>R</kbd></dt><dd data-i18n="clock.keys.r">Timer oder Stoppuhr zurücksetzen</dd>
@@ -122,13 +122,13 @@
     <dt><kbd>A</kbd></dt><dd data-i18n="clock.keys.a">Uhrzeit für den Screenreader ansagen</dd>
     <dt><kbd>?</kbd></dt><dd data-i18n="clock.keys.help">diese Übersicht</dd>
   </dl>
-  <p class="clock-panel-note" data-i18n="clock.keys_note">Mit lock=1 in der Adresse sind die Kürzel aus. Esc schließt.</p>
+  <p class="clock-panel-note" data-i18n="clock.keys_note">Mit lock=1 in der Adresse sind die Kürzel aus.</p>
   <button type="button" class="clock-tool" id="keys-close" data-i18n="clock.keys_close">Schließen</button>
 </section>
 
 <section class="clock-panel" id="tone-panel" hidden aria-labelledby="tone-title">
   <h2 class="clock-panel-title" id="tone-title"><span data-i18n="clock.tone_title">Ton auf der Sekunde</span> <span id="tone-info"></span></h2>
-  <p class="clock-panel-line" data-i18n="clock.tone_line">Zum Stellen von Uhren ohne Funk oder Netz: Piep auf jeder vollen Sekunde, langer Ton zur Minute.</p>
+  <p class="clock-panel-line" data-i18n="clock.tone_line">Zum Stellen anderer Uhren: kurzer Piep jede Sekunde, langer Ton zur vollen Minute.</p>
   <div class="clock-panel-actions" role="group" aria-label="Ton" data-i18n-aria-label="clock.tone">
     <button type="button" class="clock-tool" id="tone-seconds" aria-pressed="false" data-i18n="clock.tone_seconds">Sekundenpiep</button>
     <button type="button" class="clock-tool" id="tone-countdown" aria-pressed="false" data-i18n="clock.tone_countdown">Uhr stellen</button>
@@ -136,7 +136,7 @@
     <button type="button" class="clock-tool" id="tone-pips-minute" aria-pressed="false" hidden data-i18n="clock.tone_pips_minute">Zeitzeichen jede Minute</button>
     <button type="button" class="clock-tool" id="tone-off" data-i18n="clock.tone_off">Aus</button>
   </div>
-  <p class="clock-panel-note" id="tone-pips-line" hidden data-i18n="clock.tone_pips_line">Zeitzeichen wie im Radio: fünf kurze Töne, der lange Ton ist die volle Stunde bzw. Minute. Zum Spaß, keine Referenz: Browser und Lautsprecher verzögern den Ton um einige bis weit über 100 ms.</p>
+  <p class="clock-panel-note" id="tone-pips-line" hidden data-i18n="clock.tone_pips_line">Fünf kurze Töne und ein langer zur vollen Stunde oder Minute, wie im Radio. Nur zum Spaß und keine Referenz: Der Ton kann mehr als 100 ms verspätet sein.</p>
   <p class="clock-countdown" id="tone-count" aria-live="off" hidden></p>
   <p class="clock-panel-note" id="tone-status" aria-live="polite"></p>
 </section>
@@ -144,8 +144,8 @@
 <!-- Spielereien (Etappe C): Eieruhr, Pomodoro, eigene und eingebaute Countdowns. Alles nur in diesem Browser. -->
 <section class="clock-panel clock-timer" id="timer-panel" hidden aria-labelledby="timer-title">
   <h2 class="clock-panel-title" id="timer-title"><span data-i18n="clock.timer_title">Eieruhr, Pomodoro und Countdowns</span> <span id="timer-info"></span></h2>
-  <p class="clock-panel-line" data-i18n="clock.timer_line">Läuft nur in diesem Browser. Start, Anhalten und Zurücksetzen auch per Leertaste und R.</p>
-  <p class="clock-panel-note" id="timer-blocked" hidden data-i18n="clock.timer_blocked">Diese Uhr zählt auf ein festes Ziel aus der Adresse oder dem Profil. Für Eieruhr und Pomodoro öffne /clock ohne Ziel.</p>
+  <p class="clock-panel-line" data-i18n="clock.timer_line">Läuft nur in diesem Browser. Leertaste startet und hält an, R setzt zurück.</p>
+  <p class="clock-panel-note" id="timer-blocked" hidden data-i18n="clock.timer_blocked">Diese Uhr zählt schon auf ein festes Ziel. Öffne /clock ohne Zusätze für Eieruhr und Pomodoro.</p>
   <h3 class="clock-timer-head" data-i18n="clock.egg_title">Eieruhr</h3>
   <div class="clock-panel-actions" id="egg-presets" role="group" aria-label="Eieruhr" data-i18n-aria-label="clock.egg_group"></div>
   <div class="clock-timer-row">
@@ -160,14 +160,14 @@
   </div>
   <label class="clock-timer-check" for="timer-tone"><input type="checkbox" id="timer-tone"> <span data-i18n="clock.timer_tone">Ton am Ende</span></label>
   <h3 class="clock-timer-head" data-i18n="clock.own_title">Eigene Countdowns</h3>
-  <p class="clock-panel-note" data-i18n="clock.own_line">Bis zu fünf, gemerkt nur in diesem Browser. Für viele Bildschirme gehört das Ziel in den Link oder ein Profil (Dashboard, Reiter „Anzeigen“).</p>
+  <p class="clock-panel-note" data-i18n="clock.own_line">Bis zu fünf, nur in diesem Browser gespeichert. Für mehrere Bildschirme nimm einen Link oder ein Profil aus dem Dashboard („Anzeigen“).</p>
   <ul class="clock-timer-list" id="own-list"></ul>
   <div class="clock-timer-row">
     <label class="clock-timer-field" for="own-label"><span data-i18n="clock.own_label">Beschriftung</span>
       <input type="text" id="own-label" maxlength="24" autocomplete="off"></label>
     <label class="clock-timer-field" for="own-until"><span data-i18n="clock.own_until">Ziel</span>
       <input type="text" id="own-until" maxlength="19" autocomplete="off" spellcheck="false" placeholder="20:15 oder 2026-12-31T23:59"></label>
-    <button type="button" class="clock-tool" id="own-save" data-i18n="clock.own_save">Merken</button>
+    <button type="button" class="clock-tool" id="own-save" data-i18n="clock.own_save">Speichern</button>
   </div>
   <h3 class="clock-timer-head" data-i18n="clock.goal_title">Eingebaut</h3>
   <ul class="clock-timer-list clock-timer-goals" id="goal-list"></ul>
@@ -200,8 +200,8 @@
 
 <section class="clock-panel clock-custom" id="custom-panel" hidden aria-labelledby="custom-title">
   <h2 class="clock-panel-title" id="custom-title" data-i18n="clock.custom_title">Uhr anpassen</h2>
-  <p class="clock-panel-line" data-i18n="clock.custom_line">Gilt auf diesem Gerät, wenn du /clock ohne Parameter aufrufst. Leere Felder stehen auf Standard. Kiosk, Bedienungssperre und das Layout Kachel gehören in den Link (Dashboard, Reiter „Anzeigen“), damit du hier immer zurückkommst.</p>
-  <p class="clock-panel-note" id="custom-url-note" data-i18n="clock.custom_url_note" hidden>Diese Adresse bringt eigene Werte mit. Übernehmen öffnet /clock ohne sie.</p>
+  <p class="clock-panel-line" data-i18n="clock.custom_line">Gilt auf diesem Gerät, wenn du /clock ohne Zusätze öffnest. Leere Felder stehen auf Standard. Kiosk, Sperre und Kachel stellst du im Dashboard unter „Anzeigen“ ein.</p>
+  <p class="clock-panel-note" id="custom-url-note" data-i18n="clock.custom_url_note" hidden>Diese Adresse hat eigene Einstellungen. „Übernehmen“ öffnet die Uhr ohne sie.</p>
   <div id="custom-form"></div>
   <div class="clock-panel-actions" role="group" aria-label="Anpassen" data-i18n-aria-label="clock.custom">
     <button type="button" class="clock-tool" id="custom-apply" data-i18n="clock.custom_apply">Übernehmen</button>

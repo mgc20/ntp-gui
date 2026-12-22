@@ -152,7 +152,7 @@ class LauschenTest(unittest.TestCase):
         r = run(cfg={"ntp_port": 1123}, chrony_row=dict(ROW, ntp_packets=500),
                 entry=dict(ENTRY, requests=500, ewma=0.001))
         self.assertEqual(check(r, "listen")["status"], "ok")
-        self.assertIn("fragt bereits Port 1123", check(r, "listen")["text"])
+        self.assertIn("fragt schon Port 1123", check(r, "listen")["text"])
         self.assertEqual(r["verdict"]["key"], "ok")
         self.assertEqual([c["status"] for c in r["checks"]], ["ok"] * 7)
 
@@ -235,7 +235,7 @@ class AnfragenTest(unittest.TestCase):
         r = run(chrony_row=None, entry=entry)
         self.assertEqual(r["verdict"]["key"], "seen")
         self.assertEqual(r["verdict"]["level"], "warn")
-        self.assertIn("verstummt", r["verdict"]["text"])
+        self.assertIn("jetzt nicht mehr", r["verdict"]["text"])
 
 
 class BegrenzungTest(unittest.TestCase):
@@ -262,7 +262,7 @@ class BegrenzungTest(unittest.TestCase):
                 self.assertEqual(r["verdict"]["key"], "ratelimit")
                 nxt = r["verdict"]["next"]
                 self.assertIn("Abfrageintervall", nxt)
-                self.assertIn("nicht lockern", nxt)
+                self.assertIn("Lockere „Anfragen begrenzen“ (NTP_RATELIMIT) nicht", nxt)
                 self.assertNotIn("schonend", nxt)
                 self.assertNotIn("„aus“", nxt)
 

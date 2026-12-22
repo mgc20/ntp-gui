@@ -291,36 +291,36 @@ def ptp_readiness(cfg: dict) -> list[dict[str, Any]]:
         "title": "Container im Host-Netzwerk",
         "detail": ("Der Container sieht die Netzwerkkarten des Hosts."
                    if host_net else
-                   "Der Container sieht nur ein virtuelles Docker-Interface. PTP braucht "
-                   "„network_mode: host“, weil es Multicast und die echte Netzwerkkarte nutzt."
+                   "Der Container sieht nur eine virtuelle Docker-Netzwerkkarte. PTP braucht die echte: "
+                   "Setz in der Compose-Datei „network_mode: host“."
                    if host_net is False else
-                   "Nicht sicher erkennbar, ob der Container im Host-Netz läuft. Für PTP muss "
+                   "Unklar ist, ob der Container im Host-Netz läuft. Für PTP muss "
                    "in der Compose-Datei „network_mode: host“ stehen."),
     })
     checks.append({
         "key": "interface", "ok": bool(chosen),
-        "title": "Interface gewählt und vorhanden",
+        "title": "Netzwerkkarte gewählt und vorhanden",
         "detail": (f"{chosen['name']} ({chosen['driver'] or 'Treiber unbekannt'}, "
                    f"{chosen['operstate'] or 'Zustand unbekannt'})" if chosen else
-                   "In den Einstellungen ein Interface wählen, über das PTP laufen soll."),
+                   "Wähle in den Einstellungen eine Netzwerkkarte für PTP."),
     })
     if chosen:
         hw = chosen.get("ptp_hardware")
         if chosen.get("virtual_nic"):
-            detail = ("Das ist eine virtuelle Netzwerkkarte (VM). Virtuelle Karten haben keine "
-                      "Hardware-Zeitstempel – PTP läuft hier höchstens mit Software-Zeitstempeln "
-                      "und ist dann nicht genauer als NTP. Für echtes PTP: Container auf echter "
-                      "Hardware oder die Karte per PCI-Passthrough an die VM geben.")
+            detail = ("Das ist eine virtuelle Netzwerkkarte (VM) ohne "
+                      "Hardware-Zeitstempel. PTP ist damit "
+                      "nicht genauer als NTP. Für genaues PTP braucht der Container echte "
+                      "Hardware oder die Karte per PCI-Passthrough.")
         elif hw:
             detail = (f"Die Karte setzt Zeitstempel selbst und hat eine PTP-Hardwareuhr "
-                      f"({chosen['phc']}). Das ist die Voraussetzung für Genauigkeit im "
-                      f"Nanosekundenbereich.")
+                      f"({chosen['phc']}). Damit ist PTP auf "
+                      f"Nanosekunden genau.")
         elif not chosen.get("ethtool"):
-            detail = "ethtool fehlt im Container – Fähigkeiten können nicht geprüft werden."
+            detail = "ethtool fehlt im Container. ntp-gui kann die Karte nicht prüfen."
         else:
             detail = ("Laut „ethtool -T“ kann diese Karte keine Hardware-Zeitstempel. PTP geht "
-                      "dann nur mit „Zeitstempel: Software“. Gute Karten fürs Homelab: Intel "
-                      "i210, i211, i225, i226, X550; Raspberry Pi CM4/CM5.")
+                      "nur mit „Zeitstempel: Software“. Gut geeignet sind z. B. Intel "
+                      "i210, i211, i225, i226, X550 und Raspberry Pi CM4/CM5.")
         checks.append({"key": "hardware_timestamps", "ok": bool(hw),
                        "warn": not hw and cfg.get("ptp_time_stamping") == "software",
                        "title": "Hardware-Zeitstempel (ethtool -T)", "detail": detail})
@@ -330,8 +330,8 @@ def ptp_readiness(cfg: dict) -> list[dict[str, Any]]:
             "key": "phc_device", "ok": phc_there,
             "title": "PTP-Hardwareuhr im Container",
             "detail": (f"{phc} ist im Container vorhanden." if phc_there else
-                       f"Die Karte hat {phc}, aber das Gerät fehlt im Container – unter "
-                       f"„devices:“ eintragen: - {phc}:{phc}" if phc else
+                       f"Die Karte hat {phc}, aber das Gerät fehlt im Container. Trag in der Compose-Datei "
+                       f"unter „devices:“ ein: - {phc}:{phc}" if phc else
                        "Keine PTP-Hardwareuhr an dieser Karte."),
         })
     elif physical:
@@ -345,7 +345,7 @@ def ptp_readiness(cfg: dict) -> list[dict[str, Any]]:
     import settings  # spät importieren: devices.py bleibt ohne settings testbar
     need_raw = settings.ptp_profile_values(cfg)[0].get("ptp_transport") == "L2"
     if caps is None:
-        cap_ok, cap_detail = None, ("Die Rechte des Containers sind nicht lesbar. ptp4l braucht "
+        cap_ok, cap_detail = None, ("ntp-gui kann die Berechtigungen des Containers nicht lesen. ptp4l braucht "
                                     "„cap_add: [NET_ADMIN, NET_RAW]“.")
     elif net_admin and (net_raw or not need_raw):
         cap_ok, cap_detail = True, ("NET_ADMIN ist vorhanden: ptp4l darf die Hardware-Zeitstempel "
@@ -355,9 +355,9 @@ def ptp_readiness(cfg: dict) -> list[dict[str, Any]]:
     else:
         missing = [n for n, ok in (("NET_ADMIN", net_admin), ("NET_RAW", net_raw)) if not ok]
         cap_ok, cap_detail = False, (
-            f"Es fehlt {' und '.join(missing)}. ptp4l schaltet Hardware-Zeitstempel ein und "
-            "braucht dafür in der Compose-Datei unter „cap_add:“ die Zeilen „- NET_ADMIN“ und "
-            "„- NET_RAW“. Ohne sie meldet das PTP-Log „ioctl SIOCSHWTSTAMP failed“.")
+            f"Es fehlt {' und '.join(missing)}. Ergänze in der Compose-Datei unter „cap_add:“ "
+            "die Zeilen „- NET_ADMIN“ und „- NET_RAW“. "
+            "Sonst meldet das PTP-Log „ioctl SIOCSHWTSTAMP failed“.")
     checks.append({
         "key": "capability", "ok": cap_ok,
         "title": "Rechte: NET_ADMIN",
@@ -374,17 +374,17 @@ def ptp_readiness(cfg: dict) -> list[dict[str, Any]]:
     checks.append({
         "key": "network", "ok": None,
         "title": "Netzwerk zwischen den Teilnehmern",
-        "detail": "Jeder Switch dazwischen verzögert Pakete unterschiedlich lang. Einfache "
-                  "Switches funktionieren, kosten aber Genauigkeit (Mikrosekunden). Für "
+        "detail": "Einfache Switches verzögern Pakete unterschiedlich lang. PTP ist dann nur auf "
+                  "Mikrosekunden genau. Für "
                   "Nanosekunden braucht es Switches mit PTP-Unterstützung (Transparent oder "
-                  "Boundary Clock) – oder eine direkte Verbindung.",
+                  "Boundary Clock) oder eine direkte Verbindung.",
     })
     checks.append({
         "key": "clients", "ok": None,
         "title": "Clients, die PTP sprechen",
-        "detail": "Linux mit linuxptp (ptp4l + phc2sys) und viele Netzwerkgeräte können es. "
-                  "Windows nur eingeschränkt, macOS gar nicht – diese Geräte bleiben bei NTP, "
-                  "das dieser Server parallel anbietet.",
+        "detail": "Linux (ptp4l und phc2sys) und viele Netzwerkgeräte können es, "
+                  "Windows nur eingeschränkt, macOS gar nicht. Diese Geräte nutzen weiter NTP, "
+                  "das dieser Server gleichzeitig anbietet.",
     })
     return checks
 

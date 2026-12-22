@@ -528,7 +528,7 @@ export function statsHeader(stats, format, clip, opts) {
     el("span", { class: "chart-stat-group" },
       item("min", format(stats.min)), item("max", format(stats.max)), item("Ø", format(stats.mean), "Mittelwert im Zeitraum")),
     liveOutside(opts.current, stats, format)
-      ? el("span", { class: "chart-scale-note", title: "Der Verlauf speichert Mittelwerte je Zeitabschnitt, „jetzt“ ist der Rohwert.",
+      ? el("span", { class: "chart-scale-note", title: "Der Verlauf speichert Mittelwerte. „jetzt“ ist der Rohwert.",
         text: "min/max aus Mittelwerten" }) : null,
     clip ? clipChip(clip) : null,
     opts.scale === "log" ? el("span", { class: "chart-scale-note", text: "log. Skala" }) : null,
@@ -547,7 +547,7 @@ function liveOutside(current, stats, format) {
 
 function clipChip(clip) {
   return el("span", { class: "chart-clip-note",
-    title: "Spitzen sind abgeschnitten, damit der normale Verlauf lesbar bleibt. Min, Max und Ø zählen sie nicht mit – der Tooltip zeigt den echten Wert." },
+    title: "Spitzen sind abgeschnitten, damit der normale Verlauf lesbar bleibt. Min, Max und Ø lassen sie weg. Der Tooltip zeigt den echten Wert." },
   el("span", { "aria-hidden": "true", text: `${clip.up ? "⤒" : "⤓"} ` }), clip.text);
 }
 

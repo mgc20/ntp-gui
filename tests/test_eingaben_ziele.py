@@ -470,7 +470,7 @@ class NotifyZieleTest(unittest.TestCase):
         connects = []
         with mock.patch.object(notify.socket, "getaddrinfo", self.fake_resolve("9.9.9.9")), \
                 mock.patch.object(notify.socket.socket, "connect", lambda s, a: connects.append(a)), \
-                self.assertRaisesRegex(notify.DeliveryError, "nicht ins eigene Netz.*https://"):
+                self.assertRaisesRegex(notify.DeliveryError, "Dieser Name zeigt ins Internet.*https://"):
             self.deliver(channel)
         self.assertEqual(connects, [])
 

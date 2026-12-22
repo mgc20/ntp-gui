@@ -9,7 +9,7 @@ export const STATE = {
   "*": ["ausgewählt", "good", "state_best"],
   "+": ["kombiniert", "good", "state_combined"],
   "-": ["nicht kombiniert", "info", "state_not_combined"],
-  x: ["Falseticker", "crit", "state_falseticker"],
+  x: ["geht falsch", "crit", "state_falseticker"],
   "~": ["zu unruhig", "warn", "state_jittery"],
   "?": ["nicht erreichbar", "crit", "state_unreachable"],
 };
@@ -115,11 +115,11 @@ function details(source) {
   if (source.auth) {
     const nts = auth.mode === "NTS";
     blocks.push(el("div", { class: "detail-block" }, el("h3", {}, "NTS ", infoButton("nts", "NTS")), nts ? kv([
-      ["Authentifiziert", source.authenticated ? "ja – Antworten sind signiert" : "nein", "nts_authenticated"],
+      ["Authentifiziert", source.authenticated ? "ja, Antworten sind signiert" : "nein", "nts_authenticated"],
       ["Letzter Schlüsselaustausch", auth.last_ke_ago === null ? "noch keiner" : `vor ${fmtDuration(auth.last_ke_ago)}`, "nts_ke"],
       ["Versuche / NAK", `${auth.ke_attempts ?? 0} / ${auth.nak ?? 0}`, "nts_ke"],
       ["Cookies", `${auth.cookies ?? 0} von 8`, "nts_cookies"],
-    ]) : el("p", { class: "muted" }, rich("Diese Quelle nutzt kein NTS. In den Einstellungen lässt es sich je Quelle einschalten, wenn der Server es anbietet (z. B. `ptbtime1.ptb.de`)."))));
+    ]) : el("p", { class: "muted" }, rich("Diese Quelle nutzt kein NTS. Bietet der Server es an (z. B. `ptbtime1.ptb.de`), schaltest du es in den Einstellungen ein."))));
   }
   return el("div", { class: "detail-grid" }, blocks);
 }
@@ -132,7 +132,7 @@ function fileState(exists, readable) {
 function expiry(nts) {
   if (!nts.cert_readable) return "–";
   if (!isNum(nts.not_after)) {
-    return nts.openssl === false ? "unbekannt – openssl fehlt im Image" : `unbekannt${nts.cert_error ? ` (${nts.cert_error})` : ""}`;
+    return nts.openssl === false ? "unbekannt, openssl fehlt im Image" : `unbekannt${nts.cert_error ? ` (${nts.cert_error})` : ""}`;
   }
   const days = nts.days_left;
   const warnDays = isNum(nts.warn_days) ? nts.warn_days : 21;
@@ -163,7 +163,7 @@ function serverName(nts) {
 export function ntsServerCard(nts) {
   if (!nts || !nts.enabled) return null;
   return card("Eigener NTS-Server", { help: "nts_server",
-    sub: "Bietet den Clients im LAN abgesicherte Zeit an: Schlüsselaustausch über TCP-Port 4460, danach signierte NTP-Pakete. Normales NTP läuft parallel weiter." },
+    sub: "Gibt den Clients im LAN gesicherte Zeit: Schlüsselaustausch über TCP-Port 4460, danach signierte NTP-Pakete. Normales NTP läuft weiter." },
   el("div", { class: "grid-2" },
     kv([
       ["Zertifikat", el("span", {}, el("span", { class: "mono", text: `${nts.cert || "–"} ` }), fileState(nts.cert_exists, nts.cert_readable)), "nts_server_files"],
@@ -335,7 +335,7 @@ export function render(ctx) {
   // Offsets mehrerer Quellen sind auch bei kleiner Spannweite aussagekräftig.
   const offsetCard = chartCard(ctx, {
     title: "Offset je Quelle", help: "source_offset", key: "sources-offset", series: offsetSeries, flat: false,
-    sub: "Wie weit jede Quelle von der Systemuhr entfernt ist. Liegen alle Netzwerkquellen beieinander und eine weicht konstant ab, ist das ein Kalibrierfall (typisch: USB-GPS). Klick auf die Legende blendet Quellen aus.",
+    sub: "Wie weit jede Quelle von der Systemuhr abweicht. Weicht nur das USB-GPS konstant ab, kalibriere es. Ein Klick auf die Legende blendet Quellen aus.",
     actions: rangeButtons(ctx.range, ctx.setRange), since: history.length ? history[0].t : null,
     zone: ctx.status.system?.tz_name || isNum(ctx.status.system?.utc_offset) ? ctx.status.system : null,
     draw: (host) => lineChart(host, {
@@ -343,25 +343,25 @@ export function render(ctx) {
       format: (v) => fmtSeconds(v, 3, true), axisFormat: axisSeconds, height: 260, hidden, range: ctx.range, end: ctx.status.system?.time,
       ariaLabel: "Offset je Quelle",
       onToggle: (id) => { if (hidden.has(id)) hidden.delete(id); else hidden.add(id); ctx.rerender(); },
-      emptyText: "Noch zu wenige Messwerte – der Verlauf füllt sich alle paar Sekunden",
+      emptyText: "Noch zu wenige Messwerte",
       emptyLabel: tr("pages.sources.no_measurement"),
     }),
   });
 
   return [
-    card("Zeitquellen", { help: "source_type", sub: "Klick auf eine Zeile zeigt alles, was chrony über die Quelle weiß." },
+    card("Zeitquellen", { help: "source_type", sub: "Ein Klick auf eine Zeile zeigt alle Werte der Quelle." },
       down ? notice(down) : null, down && !rows.length ? null : table),
     ntsServerCard(status.nts_server),
     reportCard(ctx),
     offsetCard,
-    card("So wählt chrony seine Quellen", { class: "explain", help: "select_reason",
+    card("So wählt chrony", { class: "explain", help: "select_reason",
       sub: tr("pages.sources.steps_line") },
       el("details", { class: "explain-more" }, el("summary", { text: tr("pages.sources.steps") }),
       el("ol", { class: "steps" },
-        el("li", {}, rich("**Messen**: Jede Quelle wird regelmäßig gefragt. Aus Offset, Laufzeit und Streuung entsteht ein **Vertrauensbereich**, in dem die echte Zeit laut dieser Quelle liegt.")),
-        el("li", {}, rich("**Mehrheit finden**: chrony sucht den Bereich, in dem sich die meisten Vertrauensbereiche überschneiden. Wer nicht dazugehört, ist **Falseticker (x)** und wird ignoriert.")),
-        el("li", {}, rich("**Beste wählen**: Unter den übrigen wird die beste Quelle **ausgewählt** (Zeichen `*`) – kleinste Unsicherheit, stabil, ohne Hin-und-her-Springen.")),
-        el("li", {}, rich("**Kombinieren**: Quellen, die fast so gut sind, werden **kombiniert (+)** und mitgemittelt. Deutlich schlechtere bleiben **nicht kombiniert (−)** – sie stehen als Reserve bereit."))),
-      emptyState("Bevorzugte Quellen („prefer“) gewinnen, solange sie plausibel sind. „Nur beobachten“ („noselect“) misst ohne zu nutzen."))),
+        el("li", {}, rich("**Messen**: chrony fragt jede Quelle regelmäßig. Daraus entsteht ein **Vertrauensbereich**, in dem laut dieser Quelle die echte Zeit liegt.")),
+        el("li", {}, rich("**Mehrheit finden**: chrony sucht, wo sich die meisten Bereiche überschneiden. Eine Quelle außerhalb **geht falsch (x)** und wird ignoriert.")),
+        el("li", {}, rich("**Beste wählen**: Von den übrigen wird die genaueste Quelle **ausgewählt** (`*`). chrony wechselt nur, wenn eine andere deutlich besser ist.")),
+        el("li", {}, rich("**Kombinieren**: Fast so gute Quellen werden **kombiniert (+)** und fließen in den Mittelwert ein. Schlechtere bleiben als Reserve **nicht kombiniert (−)**."))),
+      emptyState("Bevorzugte Quellen („prefer“) nimmt chrony zuerst, solange sie nicht falsch gehen. Quellen auf „Nur beobachten“ („noselect“) misst es, nutzt sie aber nie."))),
   ].filter(Boolean);
 }

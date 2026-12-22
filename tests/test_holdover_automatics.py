@@ -95,12 +95,12 @@ class BoundWaitsForHoldoverTest(Case):
         decision = gpsquality.tick(gq_cfg(), gq_now, samples)
         self.assertFalse(decision["apply"], decision)
         self.assertEqual(decision["deferred"], "holdover")
-        self.assertIn("Zurückgestellt bis zum Ende des Holdover-Tests", decision["reason"])
+        self.assertIn("Zurückgestellt bis zum Ende des Freilauf-Tests", decision["reason"])
         self.assertEqual(self.reloads, [])
         self.assertIsNone(gpsquality.read_applied())
-        deferred = [t for t in self.titles() if "zurückgestellt bis zum Ende des Holdover-Tests" in t]
+        deferred = [t for t in self.titles() if "zurückgestellt bis zum Ende des Freilauf-Tests" in t]
         self.assertEqual(len(deferred), 1)
-        self.assertTrue(deferred[0].startswith("GPS-Fehlerschranke ± 100 ms → ± "), deferred[0])
+        self.assertTrue(deferred[0].startswith("GPS: max. Fehler ± 100 ms → ± "), deferred[0])
         # Eine Stunde später derselbe Wunsch: wieder zurückgestellt, aber kein zweites Ereignis.
         self.assertIsNone(self.run_until(self.wall[0] + 1 * H))
         self.assertFalse(gpsquality.tick(gq_cfg(), gq_now + H, samples)["apply"])
@@ -115,7 +115,7 @@ class BoundWaitsForHoldoverTest(Case):
         self.assertEqual(result["duration_s"], 6 * 3600)
         self.assertIsNone(self.holds[-1])                              # Supervisor-Sperre aufgehoben
         self.assertEqual(self.chrony.effective, set())
-        self.assertIn("Zurückgestellt, wird jetzt erneut geprüft: GPS-Fehlerschranke", self.events_of("source")[-1][2])
+        self.assertIn("Zurückgestellt, wird jetzt erneut geprüft: GPS: max. Fehler", self.events_of("source")[-1][2])
 
         # Nächster Durchgang der Messschleife: gpsquality prüft sofort (nicht erst nach einer Stunde).
         calls = []
@@ -142,7 +142,7 @@ class BoundWaitsForHoldoverTest(Case):
 
     def test_user_abort_also_resumes(self):
         self.start(hours=2)
-        self.assertTrue(holdover.defer("gps_bound", "GPS-Fehlerschranke ± 16 ms → ± 22 ms"))
+        self.assertTrue(holdover.defer("gps_bound", "GPS: max. Fehler ± 16 ms → ± 22 ms"))
         self.assertFalse(holdover.resume("gps_bound"))           # läuft noch
         self.test.abort(self.chrony.select())
         self.assertTrue(holdover.resume("gps_bound"))
@@ -245,7 +245,7 @@ class ReviewFindingsTest(Case):
 
     def test_back_to_back_tests_keep_deferred_changes(self):
         self.start(hours=1)
-        holdover.defer("gps_bound", "GPS-Fehlerschranke ± 16 ms → ± 22 ms")
+        holdover.defer("gps_bound", "GPS: max. Fehler ± 16 ms → ± 22 ms")
         self.test.abort(self.chrony.select())
         with self.assertRaises(holdover.HoldoverError):          # sofort danach: Pause
             self.start(hours=1)
@@ -265,7 +265,7 @@ class ReviewFindingsTest(Case):
         fresh = holdover.HoldoverTest(emit=lambda *a: self.events.append(a), wall=lambda: self.wall[0],
                                       hold=self.holds.append)
         with mock.patch.object(holdover, "TEST", fresh):
-            self.assertTrue(holdover.defer("gps_bound", "GPS-Fehlerschranke ± 16 ms → ± 22 ms"))
+            self.assertTrue(holdover.defer("gps_bound", "GPS: max. Fehler ± 16 ms → ± 22 ms"))
             self.assertEqual([t for t in self.titles() if "zurückgestellt" in t], [])
             self.assertEqual(fresh.tick({}, self.chrony.select())["outcome"], "restart")
             self.assertTrue(holdover.resume("gps_bound"))
@@ -343,7 +343,7 @@ class NoWarningFromOwnTestTest(Case):
         no_source = [e for e in self.stored() if e["title"].startswith("Keine Zeitquelle")]
         self.assertEqual(len(no_source), 1)
         self.assertEqual(no_source[0]["level"], "info")
-        self.assertTrue(no_source[0]["title"].endswith("(Holdover-Test)"))
+        self.assertTrue(no_source[0]["title"].endswith("(Freilauf-Test)"))
         self.assertIs(no_source[0]["data"]["notify"], False)
         self.assertEqual(no_source[0]["data"]["original_level"], "warn")
         self.assertEqual([e for e in self.stored() if e["level"] != "info"], [])
@@ -381,8 +381,8 @@ class NoWarningFromOwnTestTest(Case):
                                {"state": "resolved"})
         self.assertEqual((level, data["notify"]), ("info", False))
         own = {"subject": "holdover", "notify": False}
-        self.assertEqual(f("source", "warn", "Holdover-Test abgebrochen (Grenze)", own),
-                         ("warn", "Holdover-Test abgebrochen (Grenze)", own))
+        self.assertEqual(f("source", "warn", "Freilauf-Test abgebrochen (Grenze)", own),
+                         ("warn", "Freilauf-Test abgebrochen (Grenze)", own))
 
     def test_gps_only_test_keeps_real_network_loss(self):
         """Prüfbefund: Test nur ohne GPS – die Netzquellen stellen weiter die Uhr. Fallen sie aus, ist
@@ -428,7 +428,7 @@ class WiringTest(unittest.TestCase):
         js = (Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "pages" / "settings.js").read_text(
             encoding="utf-8")
         self.assertIn("holdover_active", js)
-        self.assertIn("bricht den Test ab", js)
+        self.assertIn("startet chronyd neu und bricht ihn ab", js)
 
 
 class HoldFileTest(unittest.TestCase):

@@ -60,12 +60,12 @@ COMMANDS = ["w32tm /query /status /verbose", "w32tm /query /peers", "timedatectl
 
 THIS = "ntp-gui"
 GEN_HINT = "Passende Einstellungen erzeugt „Clients einrichten“."
-NOT_OURS_HINT = ("Ist das doch diese Instanz (z. B. über die Adresse des Docker-Hosts), trage diese Adresse unter "
-                 "„Eigene Geräte“ als Adresse dieser Instanz ein – dann erkennt die Prüfung sie.")
-NOT_OURS_NAME_HINT = ("Ist das doch diese Instanz (über einen weiteren Namen aus deinem DNS): Öffne das Dashboard über "
-                      "diesen Namen und prüfe erneut – der Name in der Adresszeile gilt als Name dieser Instanz. Oder "
-                      "füge eine Ausgabe ein, die die Adresse zeigt (z. B. „w32tm /query /status“, „chronyc -n "
-                      "sources“ oder „ntpq -pn“); „Eigene Geräte“ nimmt nur IP-Adressen.")
+NOT_OURS_HINT = ("Ist das doch dieser Server, z. B. über die Adresse des Docker-Hosts? Dann trage sie unter "
+                 "„Eigene Geräte“ als „Adresse dieses Servers“ ein.")
+NOT_OURS_NAME_HINT = ("Ist das doch dieser Server, nur unter einem anderen Namen? Öffne das Dashboard über "
+                      "diesen Namen und prüfe erneut. Oder füge eine Ausgabe mit der Adresse "
+                      "ein (z. B. „w32tm /query /status“, „chronyc -n "
+                      "sources“ oder „ntpq -pn“). „Eigene Geräte“ nimmt nur IP-Adressen.")
 # Lokale Namen aus der Liste der Werkseinstellungen (egress.PUBLIC_TIME_HOSTS): der eigene Router, kein öffentlicher
 # Zeitdienst.
 ROUTER_NAMES = frozenset({"fritz.box"})
@@ -170,14 +170,14 @@ def _shown(value: Any) -> str:
 def prepare(text: Any) -> list[str]:
     """Zeilen des eingefügten Texts – wirft OutputError bei leerem, binärem oder zu großem Text."""
     if not isinstance(text, str):
-        raise OutputError("VALIDATION", "Feld „text“ fehlt (die eingefügte Ausgabe als Text).")
+        raise OutputError("VALIDATION", "Feld „text“ fehlt: Hier gehört die eingefügte Ausgabe hin.")
     size = len(text.encode("utf-8", "surrogatepass"))
     if size > MAX_TEXT:
-        raise OutputError("TOO_LARGE", f"Der Text ist zu groß ({math.ceil(size / 1024)} KB) – höchstens 32 KB. "
+        raise OutputError("TOO_LARGE", f"Der Text ist zu groß ({math.ceil(size / 1024)} KB, höchstens 32 KB). "
                                        "Füge nur die Ausgabe eines einzelnen Befehls ein.", 413)
     text = text.lstrip("﻿")
     if not text.strip():
-        raise OutputError("OUTPUT_EMPTY", "Der Text ist leer – füge die Ausgabe eines der Befehle ein.")
+        raise OutputError("OUTPUT_EMPTY", "Der Text ist leer. Füge die Ausgabe eines der Befehle ein.")
     bad = 0
     for ch in text:
         if ch in "\t\n\r":
@@ -189,7 +189,7 @@ def prepare(text: Any) -> list[str]:
         if cat == "Cc" or ch == "�":
             bad += 1
     if bad > 8 or bad * 100 > len(text):
-        raise OutputError("OUTPUT_BINARY", "Das sieht nach Binärdaten aus, nicht nach der Textausgabe eines Befehls.")
+        raise OutputError("OUTPUT_BINARY", "Das ist keine Textausgabe eines Befehls, sondern sieht nach Binärdaten aus.")
     return text.splitlines()
 
 
@@ -389,7 +389,7 @@ def _foreign(host: str, kind: str, platform_next: str, facts: list, extra: str =
 
 # --- Windows --------------------------------------------------------------------------------------------------
 
-W32_NEXT = ("Als Administrator den Zeitserver eintragen (w32tm /config /manualpeerlist:… /syncfromflags:manual "
+W32_NEXT = ("Trage als Administrator den Zeitserver ein (w32tm /config /manualpeerlist:… /syncfromflags:manual "
             "/update), danach w32tm /resync /force.")
 W32_LOCAL = ("local cmos clock", "free-running system clock", "lokale cmos-uhr", "freilaufende systemuhr")
 
@@ -414,15 +414,15 @@ def _w32_error(text_lines: list[str]) -> dict | None:
     joined = " ".join(line for line in text_lines if len(line) <= MAX_LINE).lower()
     if "0x80070426" in joined:
         return _finding(CRIT, "Windows-Zeitdienst läuft nicht",
-                        "w32tm meldet, dass der Dienst „Windows-Zeitgeber“ (w32time) nicht gestartet ist – Windows "
+                        "Der Dienst „Windows-Zeitgeber“ (w32time) läuft nicht. Windows "
                         "stellt die Uhr gerade gar nicht.",
-                        "Als Administrator „net start w32time“ und „sc config w32time start= auto“ ausführen, danach "
-                        "den Zeitserver eintragen. " + GEN_HINT)
+                        "Führe als Administrator „net start w32time“ und „sc config w32time start= auto“ aus. Trage danach "
+                        "den Zeitserver ein. " + GEN_HINT)
     if "0x80070005" in joined:
         return _finding(WARN, "Keine Berechtigung",
-                        "w32tm wurde ohne Administratorrechte ausgeführt und zeigt deshalb nichts an.",
-                        "Die Eingabeaufforderung bzw. PowerShell „Als Administrator ausführen“ und den Befehl "
-                        "wiederholen.")
+                        "w32tm lief ohne Administratorrechte und zeigt deshalb nichts an.",
+                        "Öffne die Eingabeaufforderung oder PowerShell mit „Als Administrator ausführen“ und wiederhole den "
+                        "Befehl.")
     return None
 
 
@@ -445,17 +445,17 @@ def check_w32tm_status(kv: dict, own: dict, now: float) -> dict:
     lower = source_raw.lower().strip()
     if any(lower.startswith(name) for name in W32_LOCAL):
         return _finding(CRIT, f"Quelle: {_shown(source_raw)} – Windows synchronisiert nicht",
-                        "Windows nimmt die eigene Hardware-Uhr als Quelle: Die Uhr läuft frei und driftet.",
+                        "Windows nutzt nur die eigene Hardware-Uhr. Sie läuft frei und wird ungenau.",
                         W32_NEXT + " " + GEN_HINT, follows=False, facts=facts)
     if lower.startswith("vm ic time"):
         return _finding(WARN, "Quelle: Zeitsynchronisierung des Hyper-V-Hosts",
                         "Die virtuelle Maschine übernimmt die Zeit vom Hyper-V-Host, nicht von einem Zeitserver.",
-                        "Entweder den Host auf ntp-gui stellen oder in den Integrationsdiensten der VM „Zeitsynchronisierung“ "
-                        "abschalten und den Zeitserver eintragen. " + GEN_HINT, follows=False, facts=facts)
+                        "Stelle entweder den Host auf ntp-gui ein. Oder schalte in den Integrationsdiensten der VM „Zeitsynchronisierung“ "
+                        "ab und trage den Zeitserver ein. " + GEN_HINT, follows=False, facts=facts)
     if leap == 3 or not host:
         title = "Windows ist nicht synchronisiert"
-        return _finding(CRIT, title, "Der Windows-Zeitdienst meldet keine gültige Zeitquelle (Leap Indicator 3).",
-                        W32_NEXT + " Danach den Befehl wiederholen. " + GEN_HINT, follows=False, facts=facts)
+        return _finding(CRIT, title, "Der Windows-Zeitdienst hat keine gültige Zeitquelle (Leap Indicator 3).",
+                        W32_NEXT + " Wiederhole dann den Befehl. " + GEN_HINT, follows=False, facts=facts)
     kind = classify(host, own)
     if kind != "ours" and ref_ip and classify(ref_ip, own) == "ours":
         kind = "ours"  # Name aus dem eigenen DNS, die Quell-IP ist diese Instanz
@@ -466,38 +466,38 @@ def check_w32tm_status(kv: dict, own: dict, now: float) -> dict:
     if never:
         return _finding(CRIT, f"{THIS} eingetragen, aber noch nie synchronisiert",
                         f"Windows fragt {THIS}, hat aber noch keine Antwort übernommen.",
-                        "„w32tm /resync /force“ ausführen. Hilft das nicht: die Fehlersuche „Mein Gerät bekommt keine "
-                        "Zeit“ mit der IP-Adresse des Geräts starten (Firewall, erlaubte Netze, UDP-Port 123).",
+                        "Führe „w32tm /resync /force“ aus. Hilft das nicht, starte die Fehlersuche „Mein Gerät bekommt keine "
+                        "Zeit“ mit der IP-Adresse des Geräts (Firewall, erlaubte Netze, UDP-Port 123).",
                         follows=False, facts=facts)
     ahead = None if never else future_from_date(last_raw, now)
     if ahead is not None:
         days = int(ahead // 86400)
         return _finding(WARN, "Gerätezeit liegt in der Zukunft",
-                        f"Die letzte Synchronisierung steht auf {_shown(last_raw)} – {days} "
-                        f"{'Tag' if days == 1 else 'Tage'} nach der Uhrzeit dieser Instanz. Die Uhr des Geräts geht "
+                        f"Die letzte Synchronisierung steht auf {_shown(last_raw)}, {days} "
+                        f"{'Tag' if days == 1 else 'Tage'} nach der Uhrzeit dieses Servers. Die Uhr des Geräts geht "
                         "offenbar falsch.",
-                        "„w32tm /resync /force“ ausführen und mit „w32tm /query /status /verbose“ die Abweichung "
-                        "prüfen.", follows=False, facts=facts)
+                        "Führe „w32tm /resync /force“ aus. Prüfe dann mit „w32tm /query /status /verbose“ die "
+                        "Abweichung.", follows=False, facts=facts)
     if error_code not in (None, 0):
         return _finding(WARN, f"{THIS} eingetragen, letzte Synchronisierung mit Fehler",
                         f"w32tm meldet einen Fehler bei der letzten Synchronisierung ({_shown(error)}).",
-                        "„w32tm /resync /force“ ausführen; bleibt der Fehler, die Fehlersuche mit der IP-Adresse des "
-                        "Geräts starten.", follows=True, facts=facts)
+                        "Führe „w32tm /resync /force“ aus. Bleibt der Fehler, starte die Fehlersuche mit der IP-Adresse des "
+                        "Geräts.", follows=True, facts=facts)
     if stale:
         return _finding(WARN, f"letzte Synchronisierung {fmt_age(age)}",
                         f"Windows fragt {THIS}, hat die Zeit aber seit {fmt_age(age)[4:]} nicht mehr übernommen.",
-                        "„w32tm /resync /force“ ausführen und prüfen, ob der Dienst „Windows-Zeitgeber“ läuft. "
-                        "Hilft das nicht: Fehlersuche mit der IP-Adresse des Geräts.", follows=True, facts=facts)
+                        "Führe „w32tm /resync /force“ aus und prüfe, ob der Dienst „Windows-Zeitgeber“ läuft. "
+                        "Hilft das nicht, starte die Fehlersuche mit der IP-Adresse des Geräts.", follows=True, facts=facts)
     if phase is not None and abs(phase) >= OFFSET_WARN:
         return _finding(WARN, f"folgt {THIS}, aber Abweichung {fmt_offset(phase)}",
-                        "Windows fragt diese Instanz, liegt aber deutlich daneben.",
-                        "„w32tm /resync /force“ ausführen und den Befehl wiederholen.", follows=True, facts=facts)
+                        "Windows fragt diesen Server, die Uhr geht aber deutlich falsch.",
+                        "Führe „w32tm /resync /force“ aus und wiederhole den Befehl.", follows=True, facts=facts)
     if phase is not None:
         return _finding(OK, f"folgt {THIS}, Abweichung {fmt_offset(phase)}",
-                        "Windows übernimmt die Zeit von dieser Instanz.", "Nichts zu tun.", follows=True, facts=facts)
+                        "Windows übernimmt die Zeit von diesem Server.", "Nichts zu tun.", follows=True, facts=facts)
     when = f" Letzte Synchronisierung {fmt_age(age)}." if age is not None else ""
-    return _finding(OK, f"folgt {THIS}", "Windows übernimmt die Zeit von dieser Instanz." + when,
-                    "Nichts zu tun. Mit „w32tm /query /status /verbose“ zeigt Windows auch die Abweichung.",
+    return _finding(OK, f"folgt {THIS}", "Windows übernimmt die Zeit von diesem Server." + when,
+                    "Nichts zu tun. Die Abweichung zeigt „w32tm /query /status /verbose“.",
                     follows=True, facts=facts)
 
 
@@ -528,7 +528,7 @@ def check_w32tm_peers(lines: list[str], own: dict) -> dict:
     facts = [("Peers", count if count is not None else len(peers)), ("Server", names)]
     if not peers:
         return _finding(CRIT, "kein Zeitserver eingetragen",
-                        "Windows hat keinen Zeitserver (Peer) – die Uhr läuft frei.", W32_NEXT + " " + GEN_HINT,
+                        "Windows hat keinen Zeitserver (Peer), die Uhr läuft frei.", W32_NEXT + " " + GEN_HINT,
                         follows=False, facts=facts)
     ours = [p for p in peers if classify(p["host"], own) == "ours"]
     if not ours:
@@ -544,18 +544,18 @@ def check_w32tm_peers(lines: list[str], own: dict) -> dict:
                         facts=facts)
     peer = ours[0]
     return _finding(CRIT, f"{THIS} eingetragen, aber keine gültige Antwort",
-                    f"Windows hat {_shown(peer['host'])} eingetragen, der Eintrag steht aber auf "
-                    f"„{_shown(peer['state']) or '?'}“ mit Stratum {peer['stratum'] if peer['stratum'] is not None else '?'} "
-                    "– es kommt keine Antwort an.",
-                    "Die Fehlersuche „Mein Gerät bekommt keine Zeit“ mit der IP-Adresse des Geräts starten "
-                    "(Firewall, erlaubte Netze, UDP-Port 123), danach „w32tm /resync /force“.", follows=False,
+                    f"Windows hat {_shown(peer['host'])} eingetragen, bekommt aber keine Antwort. Der Eintrag steht auf "
+                    f"„{_shown(peer['state']) or '?'}“ mit Stratum {peer['stratum'] if peer['stratum'] is not None else '?'}"
+                    ".",
+                    "Starte die Fehlersuche „Mein Gerät bekommt keine Zeit“ mit der IP-Adresse des Geräts "
+                    "(Firewall, erlaubte Netze, UDP-Port 123). Führe danach „w32tm /resync /force“ aus.", follows=False,
                     facts=facts)
 
 
 # --- systemd --------------------------------------------------------------------------------------------------
 
-TSD_NEXT = ("In /etc/systemd/timesyncd.conf.d/ den Zeitserver eintragen und „sudo systemctl restart "
-            "systemd-timesyncd“ ausführen.")
+TSD_NEXT = ("Trage den Zeitserver in /etc/systemd/timesyncd.conf.d/ ein und führe „sudo systemctl restart "
+            "systemd-timesyncd“ aus.")
 
 
 def check_timesync_status(kv: dict, own: dict) -> dict:
@@ -578,7 +578,7 @@ def check_timesync_status(kv: dict, own: dict) -> dict:
             if kind == "ours":
                 return _finding(CRIT, f"{THIS} eingetragen, aber keine Antwort",
                                 f"timesyncd kennt {_shown(name)}, hat aber noch keine Antwort bekommen.",
-                                "Die Fehlersuche mit der IP-Adresse des Geräts starten (Firewall, erlaubte Netze).",
+                                "Starte die Fehlersuche mit der IP-Adresse des Geräts (Firewall, erlaubte Netze).",
                                 follows=False, facts=facts)
             return _foreign(name, kind, TSD_NEXT, facts, " Eine Antwort hat das Gerät noch nicht bekommen.")
         return _finding(CRIT, "timesyncd hat keinen Server",
@@ -592,16 +592,16 @@ def check_timesync_status(kv: dict, own: dict) -> dict:
         return _foreign(address, kind, TSD_NEXT, facts)
     if packets == 0 or stratum == 0 or "not" in leap:
         return _finding(CRIT, f"{THIS} eingetragen, aber keine gültige Antwort",
-                        "timesyncd fragt diese Instanz, hat aber noch keine gültige Zeit übernommen.",
-                        "Die Fehlersuche mit der IP-Adresse des Geräts starten; ist der Server nicht synchron, "
-                        "die Seite Zeitquellen prüfen.", follows=False, facts=facts)
+                        "timesyncd fragt diesen Server, hat aber noch keine gültige Zeit übernommen.",
+                        "Starte die Fehlersuche mit der IP-Adresse des Geräts. Ist dieser Server nicht synchron, "
+                        "prüfe die Seite Zeitquellen.", follows=False, facts=facts)
     if offset is not None and abs(offset) >= OFFSET_WARN:
         return _finding(WARN, f"folgt {THIS}, aber Abweichung {fmt_offset(offset)}",
-                        "timesyncd fragt diese Instanz, die Uhr liegt aber deutlich daneben.",
-                        "„sudo systemctl restart systemd-timesyncd“ und den Befehl wiederholen.", follows=True,
+                        "timesyncd fragt diesen Server, die Uhr geht aber deutlich falsch.",
+                        "Führe „sudo systemctl restart systemd-timesyncd“ aus und wiederhole den Befehl.", follows=True,
                         facts=facts)
     shown = f", Abweichung {fmt_offset(offset)}" if offset is not None else ""
-    return _finding(OK, f"folgt {THIS}{shown}", "systemd-timesyncd übernimmt die Zeit von dieser Instanz.",
+    return _finding(OK, f"folgt {THIS}{shown}", "systemd-timesyncd übernimmt die Zeit von diesem Server.",
                     "Nichts zu tun.", follows=True, facts=facts)
 
 
@@ -621,32 +621,32 @@ def check_timedatectl_status(kv: dict) -> dict:
     rtc_local = _yes(_get(kv, "rtc in local tz"))
     facts = [("Uhr synchronisiert", {True: "ja", False: "nein"}.get(synced)),
              ("NTP-Dienst", {True: "an", False: "aus"}.get(service, "nicht vorhanden" if service_raw == "n/a" else None))]
-    rtc = (" Die Hardware-Uhr läuft in Ortszeit (RTC in local TZ) – das führt bei Zeitumstellung und Dual-Boot "
-           "zu Sprüngen; besser „sudo timedatectl set-local-rtc 0“.") if rtc_local else ""
+    rtc = (" Die Hardware-Uhr läuft in Ortszeit (RTC in local TZ). Bei Zeitumstellung und Dual-Boot "
+           "springt sie dann. Besser: „sudo timedatectl set-local-rtc 0“.") if rtc_local else ""
     if service_raw == "n/a":
         return _finding(CRIT, "kein NTP-Dienst installiert",
-                        "timedatectl findet keinen NTP-Dienst – die Uhr wird nicht gestellt." + rtc,
-                        "chrony oder systemd-timesyncd installieren und den Zeitserver eintragen. " + GEN_HINT,
+                        "timedatectl findet keinen NTP-Dienst. Niemand stellt die Uhr." + rtc,
+                        "Installiere chrony oder systemd-timesyncd und trage den Zeitserver ein. " + GEN_HINT,
                         follows=None, facts=facts)
     if service is False:
-        return _finding(CRIT, "NTP aus", "Der NTP-Dienst ist abgeschaltet – die Uhr wird nicht gestellt." + rtc,
-                        "„sudo timedatectl set-ntp true“ ausführen und den Zeitserver eintragen. " + GEN_HINT,
+        return _finding(CRIT, "NTP aus", "Der NTP-Dienst ist abgeschaltet. Niemand stellt die Uhr." + rtc,
+                        "Führe „sudo timedatectl set-ntp true“ aus und trage den Zeitserver ein. " + GEN_HINT,
                         follows=None, facts=facts)
     if synced is False:
         return _finding(WARN, "NTP an, aber Uhr nicht synchronisiert",
-                        "Der NTP-Dienst läuft, hat die Uhr aber (noch) nicht gestellt." + rtc,
-                        "Kurz warten oder „timedatectl timesync-status“ bzw. „chronyc -n sources“ einfügen – das zeigt, "
+                        "Der NTP-Dienst läuft, hat die Uhr aber noch nicht gestellt." + rtc,
+                        "Warte kurz. Oder füge „timedatectl timesync-status“ bzw. „chronyc -n sources“ ein: Das zeigt, "
                         "welchen Server das Gerät fragt.", follows=None, facts=facts)
     return _finding(INFO, "NTP an und synchronisiert",
-                    "Die Uhr wird per NTP gestellt. Welchen Server das Gerät fragt, zeigt diese Ausgabe nicht." + rtc,
-                    "„timedatectl timesync-status“ (systemd-timesyncd) oder „chronyc -n sources“ (chrony) einfügen, "
-                    f"um zu sehen, ob es {THIS} folgt.", follows=None, facts=facts)
+                    "Die Uhr wird per NTP gestellt. Von welchem Server, zeigt diese Ausgabe nicht." + rtc,
+                    "Füge „timedatectl timesync-status“ (systemd-timesyncd) oder „chronyc -n sources“ (chrony) ein. "
+                    f"Dann siehst du, ob das Gerät {THIS} folgt.", follows=None, facts=facts)
 
 
 # --- chrony ---------------------------------------------------------------------------------------------------
 
-CHRONY_NEXT = ("Den Zeitserver als Drop-in eintragen (/etc/chrony/sources.d/) und „sudo chronyc reload sources“ "
-               "ausführen.")
+CHRONY_NEXT = ("Lege den Zeitserver als Datei in /etc/chrony/sources.d/ an und führe „sudo chronyc reload sources“ "
+               "aus.")
 
 
 def check_chrony_tracking(kv: dict, own: dict, now: float) -> dict:
@@ -668,12 +668,12 @@ def check_chrony_tracking(kv: dict, own: dict, now: float) -> dict:
              ("Letzte Aktualisierung", fmt_age(age) if age is not None and age >= -60 else None)]
     if refid in ("", "00000000") or "not synchron" in leap:
         return _finding(CRIT, "chrony hat keine Quelle gewählt",
-                        "chronyd ist nicht synchron – keine Quelle ist erreichbar oder brauchbar.",
-                        "„chronyc -n sources“ einfügen: Das zeigt, welche Quellen eingetragen sind und warum keine "
+                        "chronyd ist nicht synchron. Keine Quelle ist erreichbar oder brauchbar.",
+                        "Füge „chronyc -n sources“ ein: Das zeigt, welche Quellen eingetragen sind und warum keine "
                         "gewählt ist.", follows=False, facts=facts[:2])
     if refid == "7F7F0101" or ref_name.upper() in ("LOCAL", "LOCL"):
         return _finding(WARN, "Inselbetrieb (eigene Uhr)",
-                        "chronyd liefert nur seine eigene Uhrzeit (local), weil keine Quelle erreichbar ist.",
+                        "chronyd liefert nur die eigene Uhrzeit (local), weil keine Quelle erreichbar ist.",
                         CHRONY_NEXT + " " + GEN_HINT, follows=False, facts=facts)
     if ref_name and _refclock_name(ref_name, refid):
         return _refclock_finding(ref_name, "chronyd", CHRONY_NEXT, facts)
@@ -684,20 +684,20 @@ def check_chrony_tracking(kv: dict, own: dict, now: float) -> dict:
     if kind == "none":
         return _finding(INFO, "Referenz ohne Adresse",
                         "Die Referenz ist eine lokale Quelle (z. B. GPS/PPS) oder chronyc lief ohne Namen.",
-                        "„chronyc -n sources“ einfügen, um alle Quellen zu sehen.", follows=None, facts=facts)
+                        "Füge „chronyc -n sources“ ein, um alle Quellen zu sehen.", follows=None, facts=facts)
     if kind != "ours":
         return _foreign(ref_name, kind, CHRONY_NEXT, facts)
     if age is not None and age > STALE_SECONDS:
         return _finding(WARN, f"letzte Aktualisierung {fmt_age(age)}",
                         f"chronyd folgte {THIS}, hat aber seit {fmt_age(age)[4:]} nichts mehr übernommen.",
-                        "„chronyc -n sources“ einfügen bzw. die Fehlersuche mit der IP-Adresse des Geräts starten.",
+                        "Füge „chronyc -n sources“ ein oder starte die Fehlersuche mit der IP-Adresse des Geräts.",
                         follows=True, facts=facts)
     if offset is not None and abs(offset) >= OFFSET_WARN:
         return _finding(WARN, f"folgt {THIS}, aber Abweichung {fmt_offset(offset)}",
-                        "chronyd folgt dieser Instanz, die Uhr wird aber gerade erst nachgeführt.",
-                        "Kurz warten; für einen Sprung „sudo chronyc makestep“.", follows=True, facts=facts)
+                        "chronyd folgt diesem Server und gleicht die Uhr gerade erst an.",
+                        "Warte kurz. Sofort geht es mit „sudo chronyc makestep“.", follows=True, facts=facts)
     shown = f", Abweichung {fmt_offset(offset)}" if offset is not None else ""
-    return _finding(OK, f"folgt {THIS}{shown}", "chronyd hat diese Instanz als Referenz gewählt.", "Nichts zu tun.",
+    return _finding(OK, f"folgt {THIS}{shown}", "chronyd hat diesen Server als Quelle gewählt.", "Nichts zu tun.",
                     follows=True, facts=facts)
 
 
@@ -729,9 +729,9 @@ def _refclock_name(name: str, refid: str) -> bool:
 
 def _refclock_finding(name: str, label: str, platform_next: str, facts: list) -> dict:
     return _finding(INFO, "eigene Referenzuhr, keine Netzquelle",
-                    f"{label} folgt einer eigenen Referenzuhr ({_shown(name)}, z. B. GPS/PPS) – nicht einer "
-                    f"Netzquelle wie {THIS}.",
-                    "Nichts zu tun, wenn das so gewollt ist (etwa ein eigener Zeitserver mit GPS). Soll das Gerät "
+                    f"{label} folgt einer eigenen Referenzuhr ({_shown(name)}, z. B. GPS/PPS), nicht "
+                    f"{THIS}.",
+                    "Nichts zu tun, wenn das so gewollt ist, etwa bei einem Zeitserver mit GPS. Soll das Gerät "
                     f"{THIS} folgen: " + platform_next + " " + GEN_HINT, follows=False, facts=facts)
 
 
@@ -771,10 +771,10 @@ def _sources_finding(sources: list[dict], own: dict, platform_next: str, label: 
         off = selected["offset"]
         if off is not None and abs(off) >= OFFSET_WARN:
             return _finding(WARN, f"folgt {THIS}, aber Abweichung {fmt_offset(off)}",
-                            f"{label} folgt dieser Instanz, die Uhr wird aber gerade erst nachgeführt.",
-                            "Kurz warten und den Befehl wiederholen.", follows=True, facts=facts)
+                            f"{label} folgt diesem Server und gleicht die Uhr gerade erst an.",
+                            "Warte kurz und wiederhole den Befehl.", follows=True, facts=facts)
         shown = f", Abweichung {fmt_offset(off)}" if off is not None else ""
-        return _finding(OK, f"folgt {THIS}{shown}", f"{label} hat diese Instanz als Quelle gewählt.",
+        return _finding(OK, f"folgt {THIS}{shown}", f"{label} hat diesen Server als Quelle gewählt.",
                         "Nichts zu tun.", follows=True, facts=facts)
     if ours:
         mine = ours[0]
@@ -784,17 +784,17 @@ def _sources_finding(sources: list[dict], own: dict, platform_next: str, label: 
         if unreachable:
             return _finding(CRIT, f"{THIS} eingetragen, aber nicht erreichbar",
                             f"{_shown(mine['host'])} steht in der Liste, hat aber noch nie geantwortet (Reach 0).",
-                            "Die Fehlersuche „Mein Gerät bekommt keine Zeit“ mit der IP-Adresse des Geräts starten "
+                            "Starte die Fehlersuche „Mein Gerät bekommt keine Zeit“ mit der IP-Adresse des Geräts "
                             "(Firewall, erlaubte Netze, UDP-Port 123).", follows=False, facts=facts)
         if mine["state"] == "?":
             return _finding(WARN, f"{THIS} antwortet, wird aber (noch) nicht verwendet",
-                            f"{_shown(mine['host'])} antwortet, chrony nutzt die Quelle aber (noch) nicht.",
-                            "Nach einem Neustart kurz warten und den Befehl wiederholen. Bleibt es so, in der "
-                            "chrony.conf die Option noselect bei dieser Quelle entfernen.", follows=False, facts=facts)
+                            f"{_shown(mine['host'])} antwortet, chrony nutzt die Quelle aber noch nicht.",
+                            "Warte nach einem Neustart kurz und wiederhole den Befehl. Bleibt es so, entferne in der "
+                            "chrony.conf die Option noselect bei dieser Quelle.", follows=False, facts=facts)
         other = f"; gewählt ist {_shown(selected['host'])}" if selected else ""
         return _finding(WARN, f"{THIS} eingetragen, aber nicht gewählt",
                         f"{_shown(mine['host'])} antwortet, ist aber „{state}“{other}.",
-                        f"Weitere Quellen entfernen oder {THIS} bevorzugen (Option prefer). " + GEN_HINT,
+                        f"Entferne weitere Quellen oder bevorzuge {THIS} (Option prefer). " + GEN_HINT,
                         follows=False, facts=facts)
     if selected and selected["kind"] == "refclock":
         return _refclock_finding(selected["host"], label, platform_next, facts)
@@ -802,7 +802,7 @@ def _sources_finding(sources: list[dict], own: dict, platform_next: str, label: 
         return _foreign(selected["host"], selected["kind"], platform_next, facts)
     if sources:
         return _finding(CRIT, f"keine Quelle gewählt, {THIS} nicht eingetragen",
-                        f"{label} hat {len(sources)} Quelle(n), wählt aber keine – und {THIS} ist nicht dabei.",
+                        f"{label} hat {len(sources)} Quelle(n), wählt aber keine. {THIS} ist nicht dabei.",
                         platform_next + " " + GEN_HINT, follows=False, facts=facts)
     return _finding(CRIT, "keine Quellen",
                     f"{label} hat keine Zeitquelle eingetragen.", platform_next + " " + GEN_HINT, follows=False,
@@ -811,7 +811,7 @@ def _sources_finding(sources: list[dict], own: dict, platform_next: str, label: 
 
 # --- ntpd -----------------------------------------------------------------------------------------------------
 
-NTPQ_NEXT = "In /etc/ntp.conf (bzw. /etc/ntpsec/ntp.conf) „server <Adresse> iburst“ eintragen und ntpd neu starten."
+NTPQ_NEXT = "Trage in /etc/ntp.conf (oder /etc/ntpsec/ntp.conf) „server <Adresse> iburst“ ein und starte ntpd neu."
 NTPQ_STATE = {" ": "verworfen", "x": "verworfen (falsche Zeit)", ".": "verworfen", "-": "Ausreißer",
               "+": "Kandidat", "#": "Reserve", "*": "gewählt", "o": "gewählt (PPS)"}
 

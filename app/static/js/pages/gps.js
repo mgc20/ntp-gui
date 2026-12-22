@@ -24,12 +24,12 @@ function receiverCard(ctx, report) {
   const receiver = pickReceiver(report);
   if (!receiver) {
     return card("Dein Empfänger", { help: "gps_receiver_card" },
-      el("div", { class: "verdict", "data-tone": "info" }, el("p", { text: "Kein GPS-Empfänger gefunden – weder am Host noch im Container." })),
-      emptyState("USB-Sticks erscheinen als `/dev/ttyACM0` oder `/dev/ttyUSB0`, GPS-HATs am Raspberry Pi als `/dev/ttyAMA0` bzw. `/dev/serial0`."),
+      el("div", { class: "verdict", "data-tone": "info" }, el("p", { text: "Kein GPS-Empfänger gefunden, weder am Host noch im Container." })),
+      emptyState("USB-Sticks erscheinen als `/dev/ttyACM0` oder `/dev/ttyUSB0`, GPS-HATs am Raspberry Pi als `/dev/ttyAMA0` oder `/dev/serial0`."),
       link);
   }
   const path = PPS_PATH[receiver.pps_path] || PPS_PATH.unknown;
-  return card("Dein Empfänger", { help: "gps_receiver_card", badge: receiver.configured ? null : badge("nicht eingetragen", "muted", "Erster gefundener Empfänger – in den Einstellungen ist ein anderes Gerät eingetragen") },
+  return card("Dein Empfänger", { help: "gps_receiver_card", badge: receiver.configured ? null : badge("nicht eingetragen", "muted", "Erster gefundener Empfänger. In den Einstellungen steht ein anderes Gerät") },
     el("div", { class: "verdict", "data-tone": receiver.tone || "info" },
       el("span", { class: "verdict-label" }, receiver.product || receiver.dev || "Empfänger", " ", infoButton("hw_verdict", "Urteil")),
       el("p", { text: receiver.verdict || "–" })),
@@ -52,7 +52,7 @@ function ppsTile(gps, cfg, report) {
   if (source) {
     if (source.state === "live") {
       return statCard({ label: "PPS", help: "hw_pps_state", value: "live", unit: isNum(source.rate_hz) ? `${fmtNumber(source.rate_hz, 1)} Hz` : "",
-        tone: source.configured ? "good" : "warn", note: source.configured ? source.dev : `${source.dev} – nicht eingetragen` });
+        tone: source.configured ? "good" : "warn", note: source.configured ? source.dev : `${source.dev}, nicht eingetragen` });
     }
     return statCard({ label: "PPS", help: "hw_pps_state", value: "keine Impulse", tone: source.configured ? "crit" : "warn",
       note: `${source.dev} · ${source.state === "never" ? "noch nie ein Impuls" : "kein Fix? Kabel/Pin?"}` });
@@ -71,18 +71,18 @@ function disabledView(ctx) {
   return [
     receiverCard(ctx, hardwareData(ctx)),
     card("GPS ist nicht eingeschaltet", { help: "gps" },
-      el("p", {}, rich("Ein GPS-Empfänger macht diesen Server zum **Stratum-1-Server** mit eigener Referenz – unabhängig vom Internet.")),
+      el("p", {}, rich("Mit einem GPS-Empfänger hat dieser Server eine eigene Zeitquelle, unabhängig vom Internet (**Stratum 1**).")),
       el("div", { class: "compare" },
         el("div", { class: "compare-col" }, el("h3", { text: "USB-GPS ohne PPS (z. B. VK-162)" }),
           el("ul", {},
-            el("li", {}, rich("Genauigkeit nach Kalibrierung **1–10 ms** – nicht genauer als die PTB über eine gute Festnetzleitung.")),
-            el("li", {}, rich("**Lohnt sich bei**: Mobilfunk/LTE, Starlink, Satellit (dort hat NTP 10–50 ms Fehler), häufigen Internetausfällen, isolierten Netzen ohne Internet.")),
-            el("li", {}, rich("**Und**: als unabhängige Kontrolle gegen falsche Internetzeit.")))),
+            el("li", {}, rich("Nach der Kalibrierung auf **1–10 ms** genau. Das schafft auch NTP über gutes Festnetz.")),
+            el("li", {}, rich("**Lohnt sich bei**: Mobilfunk, Starlink und Satellit (dort hat NTP 10–50 ms Fehler), häufigen Ausfällen und Netzen ohne Internet.")),
+            el("li", {}, rich("**Außerdem**: GPS deckt falsche Internetzeit auf.")))),
         el("div", { class: "compare-col" }, el("h3", { text: "GPS mit PPS (HAT, GPIO, seriell)" }),
           el("ul", {},
-            el("li", {}, rich("Genauigkeit **unter 1 µs** – tausendfach besser.")),
-            el("li", {}, rich("Voraussetzung für einen sinnvollen **PTP-Grandmaster**.")),
-            el("li", {}, rich("Am Raspberry Pi über GPIO (`dtoverlay=pps-gpio`), Beispiel: Jeff Geerlings time-pi."))))),
+            el("li", {}, rich("**Unter 1 µs** genau, also über tausendmal besser.")),
+            el("li", {}, rich("Nötig für einen sinnvollen **PTP-Grandmaster**.")),
+            el("li", {}, rich("Am Raspberry Pi über GPIO (`dtoverlay=pps-gpio`)."))))),
       el("p", {}, el("a", { href: "#/system/einstellungen?s=gps", class: "button", text: "GPS in den Einstellungen einschalten" }))),
   ];
 }
@@ -126,8 +126,8 @@ async function rollbackAutocal(ctx, button, change) {
   button.disabled = true;
   try {
     const result = await apiPost("/api/gps/autocal/rollback", { steps: 1 });
-    toast(result.reload_triggered ? `Zurückgenommen – Offset ${configSeconds(result.restored_offset)}, Zeitdienste starten neu`
-      : `Zurückgenommen – Offset ${configSeconds(result.restored_offset)}`);
+    toast(result.reload_triggered ? `Zurückgenommen: Offset ${configSeconds(result.restored_offset)}, Zeitdienste starten neu`
+      : `Zurückgenommen: Offset ${configSeconds(result.restored_offset)}`);
     ctx.watchReload();
     ctx.invalidate("autocal");
     ctx.invalidate("calibration");
@@ -235,10 +235,10 @@ function autocalSection(ctx, applyOffer = null) {
     if (plan) parts.push(plan);
     if (texts.held) {
       if (texts.holdCallout) parts.push(el("div", { class: "callout", "data-tone": "crit" },
-        el("p", { text: "Gesperrt wegen GNSS-Störung – hier entscheidest du. Empfänger, Antenne oder USB-Port gewechselt? Dann Karte „GNSS-Störungen“ → „Neu lernen“: Die Automatik misst danach neu und korrigiert selbst. Sonst den gemessenen Versatz bitte nicht von Hand übernehmen, sondern Antenne und Umgebung prüfen – während einer Störung könnte er von einem Spoofer stammen." })));
+        el("p", { text: "Gesperrt wegen GNSS-Störung. Hast du Empfänger, Antenne oder USB-Port gewechselt? Dann klick in der Karte „GNSS-Störungen“ auf „Neu lernen“. ntp-gui misst danach neu und korrigiert selbst. Sonst prüfe Antenne und Umgebung. Übernimm den Versatz nicht von Hand: Er könnte von einem gefälschten Signal stammen." })));
     } else if (decision.action === "suggest" && isNum(decision.new_offset)) {
       const delay = isNum(decision.new_delay) ? `, Delay ${configSeconds(decision.new_delay)}` : "";
-      parts.push(emptyState(`Vorschlag: Offset ${configSeconds(decision.new_offset)}${delay} – übernimm ihn oben mit „Vorschlag übernehmen“, wenn der Messzeitraum passt.`));
+      parts.push(emptyState(`Vorschlag: Offset ${configSeconds(decision.new_offset)}${delay}. Übernimm ihn oben mit „Vorschlag übernehmen“, wenn der Messzeitraum passt.`));
     }
   }
   parts.push(el("h3", { class: "mini-head" }, "Letzte automatische Änderungen ", infoButton("autocal_changes", "Änderungen")));
@@ -258,7 +258,7 @@ function calibrationCard(ctx, gpsSource) {
   const body = [];
   let applyOffer = null;   // „Vorschlag übernehmen“ auch im Hinweis der automatischen Kalibrierung
 
-  body.push(el("p", {}, rich("Ein USB-Empfänger meldet die Zeit mit einer festen **Verspätung** (NMEA-Zeile + serielle Übertragung + USB-Puffer, typisch 20–150 ms). Der Assistent vergleicht das GPS laufend mit den genutzten Netzwerkquellen und schlägt den passenden Korrekturwert vor."), " ", infoButton("gps_offset", "Warum ein Offset?")));
+  body.push(el("p", {}, rich("Ein USB-Empfänger meldet die Zeit immer etwas **zu spät**, meist 20–150 ms. ntp-gui vergleicht das GPS mit den Netzquellen und schlägt den passenden Korrekturwert vor."), " ", infoButton("gps_offset", "Warum ein Offset?")));
   body.push(el("div", { class: "toolbar" }, el("span", { class: "toolbar-label", text: "Messzeitraum" }),
     el("div", { class: "range-group" }, WINDOWS.map(([seconds, label]) => el("button", {
       type: "button", class: `range${windowSeconds === seconds ? " is-active" : ""}`, text: label,
@@ -275,10 +275,10 @@ function calibrationCard(ctx, gpsSource) {
     badge({ ready: "Vorschlag bereit", calibrated: "bereits kalibriert", preliminary: "vorläufig", insufficient: "zu wenig Daten" }[cal.status] || cal.status, tone),
     el("span", { text: cal.message })));
   if (autoNow?.mode === "auto" && cal.status === "ready" && !autoNow.decision?.guard_hold) {
-    body.push(emptyState("Du musst nichts tun: Die automatische Kalibrierung übernimmt den Wert selbst (Stand unten unter „Automatische Kalibrierung“). „Vorschlag übernehmen“ brauchst du nur, wenn du nicht warten willst."));
+    body.push(emptyState("Du musst nichts tun: Die automatische Kalibrierung (siehe unten) übernimmt den Wert selbst. „Vorschlag übernehmen“ brauchst du nur, wenn du nicht warten willst."));
   }
   if (isNum(cal.since_offset_change)) {
-    body.push(emptyState(`Gemessen wird nur seit der letzten Offset-Änderung (ab ${fmtWhen(cal.since_offset_change)}) – ältere Werte passen nicht mehr zum eingestellten Offset.`));
+    body.push(emptyState(`Es zählen nur Werte seit der letzten Offset-Änderung (ab ${fmtWhen(cal.since_offset_change)}). Ältere passen nicht mehr.`));
   }
 
   if (isNum(cal.bias)) {
@@ -309,7 +309,7 @@ function calibrationCard(ctx, gpsSource) {
     const pick = ctx.uiState.calRole;
     const roleValue = pick && pick.base === savedRole ? pick.value : savedRole;
     const role = el("select", { id: "cal-role", "aria-label": "Rolle des GPS" },
-      [["auto", "automatisch – chrony entscheidet"], ["prefer", "bevorzugen – GPS ist erste Wahl"]].map(([value, label]) =>
+      [["auto", "automatisch: chrony entscheidet"], ["prefer", "bevorzugen: GPS ist erste Wahl"]].map(([value, label]) =>
         el("option", { value, selected: roleValue === value ? true : null, text: label })));
     role.addEventListener("change", () => { ctx.uiState.calRole = { value: role.value, base: savedRole }; });
     const applyButton = (label) => {
@@ -319,9 +319,9 @@ function calibrationCard(ctx, gpsSource) {
       button.addEventListener("click", async () => {
         const hold = autoNow?.decision?.guard_hold;
         const disturbed = gnssNow && (["warnung", "stoerung"].includes(gnssNow.stage) || gnssNow.lock?.locked);
-        if ((hold || disturbed) && !window.confirm("Die GNSS-Störungserkennung meldet gerade eine Warnung oder Störung"
-          + (hold ? " (die automatische Kalibrierung ist deshalb gesperrt)" : "") + ". Ein Versatz während einer möglichen "
-          + "Störung kann von einem Spoofer stammen. Prüfe zuerst Antenne und Umgebung. Trotzdem übernehmen?")) return;
+        if ((hold || disturbed) && !window.confirm("Die Störungserkennung meldet gerade eine Warnung oder Störung beim GPS"
+          + (hold ? " (die automatische Kalibrierung ist deshalb gesperrt)" : "") + ". Der Versatz kann jetzt von einem "
+          + "gefälschten Signal stammen. Prüfe zuerst Antenne und Umgebung. Trotzdem übernehmen?")) return;
         if (holdoverNote(ctx) && !window.confirm(`Offset ${configSeconds(cal.suggested_offset)} übernehmen? chrony startet dafür kurz neu.${holdoverNote(ctx)}`)) return;
         button.disabled = true;
         try {
@@ -329,7 +329,7 @@ function calibrationCard(ctx, gpsSource) {
           if (!delayManaged) changes.gps_delay = cal.suggested_delay;
           const result = await apiPost("/api/settings", { changes });
           ctx.uiState.calRole = null;
-          toast(result.reload_triggered ? "Übernommen – Zeitdienste starten neu" : (result.reload_note || "Gespeichert"));
+          toast(result.reload_triggered ? "Übernommen, Zeitdienste starten neu" : (result.reload_note || "Gespeichert"));
           ctx.watchReload();
           ctx.invalidate("calibration");
           ctx.invalidate("autocal");
@@ -347,11 +347,11 @@ function calibrationCard(ctx, gpsSource) {
     body.push(el("div", { class: "cal-apply" },
       el("label", { class: "inline-field" }, el("span", {}, "Rolle ", infoButton("gps_role", "Rolle")), role), apply));
     if (delayManaged) {
-      body.push(emptyState("Den Delay (die Fehlerschranke) misst ntp-gui im Modus „gemessen“ selbst – „Übernehmen“ setzt nur Offset und Rolle. Delay von Hand: System → Einstellungen → GPS → „Fehlerschranke ohne PPS: von Hand“."));
+      body.push(emptyState("Den Delay (größter möglicher Fehler) misst ntp-gui im Modus „gemessen“ selbst. „Übernehmen“ setzt nur Offset und Rolle. Den Delay stellst du von Hand ein unter System → Einstellungen → GPS → „Max. Fehler ohne PPS“."));
     }
     body.push(emptyState(autoNow?.mode === "auto"
-      ? "Nach dem Übernehmen startet chrony neu (die Messhistorie bleibt erhalten). Die Abweichung im Diagramm sollte danach um 0 schwanken. Nach einem Wechsel von Empfänger, USB-Port oder Firmware misst die Automatik neu und korrigiert selbst."
-      : "Nach dem Übernehmen startet chrony neu (die Messhistorie bleibt erhalten). Die Abweichung im Diagramm sollte danach um 0 schwanken. Neu kalibrieren nach einem Wechsel von Empfänger, USB-Port oder Firmware."));
+      ? "Nach dem Übernehmen startet chrony neu, die Messwerte bleiben erhalten. Die Abweichung sollte danach um 0 schwanken. Wechselst du Empfänger, USB-Port oder Firmware, misst ntp-gui neu und korrigiert selbst."
+      : "Nach dem Übernehmen startet chrony neu, die Messwerte bleiben erhalten. Die Abweichung sollte danach um 0 schwanken. Wechselst du Empfänger, USB-Port oder Firmware, kalibriere neu."));
 
     const host = el("div", { class: "chart-host" });
     body.push(host);
@@ -368,14 +368,14 @@ function calibrationCard(ctx, gpsSource) {
   const fallback = !bound.pps && (cfg.gps_bound_mode || "measured") === "measured" && cfg.gps_select !== "prefer";
   const delayNow = isNum(bound.delay) ? bound.delay : cfg.gps_delay;
   if (gpsSource && gpsSource.select_state === "large_distance" && fallback) {
-    body.push(el("div", { class: "callout" }, rich("**Darum steht das GPS auf „Unsicherheit zu groß“:** Das ist so gewollt. "
-      + "Ohne PPS ist das GPS die **Rückfallebene** mit ehrlicher Fehlerschranke (siehe „Rolle des GPS“): Solange die "
-      + "Netzwerkquellen genauer sind, nimmt chrony sie; wird das Internet schlecht oder fällt aus, übernimmt das GPS von selbst."),
+    body.push(el("div", { class: "callout" }, rich("**Darum steht das GPS auf „Unsicherheit zu groß“:** Das ist gewollt. "
+      + "Ohne PPS ist das GPS die **Rückfallebene** (siehe „Rolle des GPS“). chrony nimmt die Netzquellen, solange sie genauer "
+      + "sind. Wird das Internet schlecht oder fällt aus, übernimmt das GPS von selbst."),
       " ", infoButton("gpsq_role", "Rolle des GPS")));
   } else if (gpsSource && gpsSource.select_state === "large_distance") {
     body.push(el("div", { class: "callout" }, rich("**Darum steht das GPS auf „Unsicherheit zu groß“:** Mit Delay "
-      + `${delayNow} s nimmt chrony an, die GPS-Zeit könne bis zu ${fmtSeconds(delayNow / 2)} daneben liegen – die Netzwerkquellen sind viel genauer. `
-      + "Der vorgeschlagene kleinere Delay macht das GPS konkurrenzfähig.")));
+      + `${delayNow} s rechnet chrony mit bis zu ${fmtSeconds(delayNow / 2)} Fehler. Die Netzquellen sind viel genauer. `
+      + "Mit dem kleineren Delay aus dem Vorschlag kann chrony das GPS wählen.")));
   }
   body.push(autocalSection(ctx, applyOffer));
   return card("GPS kalibrieren", { help: "gps_offset", id: "kalibrierung" }, body);
@@ -427,7 +427,7 @@ export function render(ctx) {
       tone: isNum(gps.snr_avg) ? (gps.snr_avg >= 35 ? "good" : gps.snr_avg >= 25 ? "warn" : "crit") : "muted",
       note: `Ø der genutzten · max. ${gps.snr_max ?? "–"}` }),
     ppsTile(gps, cfg, report),
-    statCard({ label: "In chrony", help: "gps_role", value: gpsSource ? ({ "*": "ausgewählt", "+": "kombiniert", "-": "beobachtet", x: "Falseticker", "?": "keine Daten" }[gpsSource.state] || gpsSource.state) : "–",
+    statCard({ label: "In chrony", help: "gps_role", value: gpsSource ? ({ "*": "ausgewählt", "+": "kombiniert", "-": "beobachtet", x: "geht falsch", "?": "keine Daten" }[gpsSource.state] || gpsSource.state) : "–",
       tone: gpsSource ? ({ "*": "good", "+": "good", "-": "muted", x: "crit", "?": "crit" }[gpsSource.state] || "muted") : "muted",
       note: gpsSource ? `Offset ${gpsOffset}` : "Refclock nicht aktiv" }));
 
@@ -440,7 +440,7 @@ export function render(ctx) {
       ["Eingestellter Offset", `${configSeconds(cfg.gps_offset)}`, "gps_offset"],
       ["Delay in chrony", delayCell(cfg, status.system || {}), "gps_delay"],
       ["Rolle", { auto: "automatisch", prefer: "bevorzugt", noselect: "nur beobachten" }[cfg.gps_select] || cfg.gps_select, "gps_role"],
-    ]) : emptyState("Die GPS-Zeile fehlt in chrony – meist weil das Gerät beim Start nicht vorhanden war. Der Hinweis oben auf der Übersicht nennt den Grund."));
+    ]) : emptyState("chrony kennt das GPS nicht, meist weil das Gerät beim Start fehlte. Den Grund nennt der Hinweis oben auf der Übersicht."));
 
   const sky = el("div", { class: "chart-host" });
   const bars = el("div", { class: "chart-host" });
@@ -448,7 +448,7 @@ export function render(ctx) {
   ctx.afterRender(() => { skyPlot(sky, sats); snrBars(bars, sats); });
 
   const systems = Object.entries(gps.systems || {});
-  const satCard = card("Satelliten", { help: "skyplot", sub: "Ausgefüllt = für den Fix genutzt. Fehlen ganze Himmelsrichtungen, verdeckt dort etwas die Sicht." },
+  const satCard = card("Satelliten", { help: "skyplot", sub: "Ausgefüllte Satelliten nutzt der Empfänger. Fehlt eine ganze Himmelsrichtung, verdeckt dort etwas die Sicht." },
     el("div", { class: "sky-layout" }, sky,
       el("div", {}, el("h3", { class: "mini-head" }, "Signalstärke je Satellit ", infoButton("snr", "Signalstärke")), bars,
         systems.length ? el("table", { class: "mini-table" },
@@ -462,7 +462,7 @@ export function render(ctx) {
   // Leer → „sammelt seit …“; gleichbleibende Zahl → eine Zeile mit Knopf „Diagramm zeigen“.
   const satHistory = chartCard(ctx, {
     title: "Satelliten im Verlauf", help: "satellites", key: "gps-sats", series: satSeries,
-    sub: "Bricht die Zahl regelmäßig ein, verdeckt zu bestimmten Zeiten etwas die Sicht.",
+    sub: "Fällt die Zahl regelmäßig ab, verdeckt zeitweise etwas die Sicht.",
     format: (v) => `${fmtNumber(v, 0)} Satelliten`, since: history.length ? history[0].t : null,
     zone: ctx.status.system?.tz_name || isNum(ctx.status.system?.utc_offset) ? ctx.status.system : null,
     draw: (host) => lineChart(host, {
@@ -492,9 +492,9 @@ export function render(ctx) {
     antennaCard(ctx),
     satHistory,
     card("Was bringt GPS hier?", { class: "explain", help: "gps_value" }, el("p", {}, rich(
-      "Ohne PPS bleibt die Genauigkeit im Millisekundenbereich – so gut wie die PTB über eine gute Festnetzleitung. "
-      + "Der Wert liegt in der **Unabhängigkeit**: Die Zeit stimmt auch ohne Internet, sie ist gegen falsche Internetzeit abgesichert, "
-      + "und bei **Mobilfunk/Starlink** ist sie deutlich besser als NTP über diese Leitung. Mehr Genauigkeit bringt erst ein **PPS-Signal**.")),
+      "Ohne PPS ist GPS auf Millisekunden genau, etwa wie NTP über gutes Festnetz. "
+      + "Der Vorteil ist die **Unabhängigkeit**: Die Zeit stimmt auch ohne Internet, und falsche Internetzeit fällt auf. "
+      + "Bei **Mobilfunk und Starlink** ist GPS deutlich besser als NTP. Genauer wird es erst mit **PPS-Signal**.")),
     ),
   ];
 }

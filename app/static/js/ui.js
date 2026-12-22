@@ -359,7 +359,7 @@ export const emptyNote = emptyState;
  */
 export function errorText(error, what, retry = true) {
   const reason = error?.message || (error?.status ? `HTTP ${error.status}` : "unbekannter Fehler");
-  return `Konnte ${what} nicht laden (${reason})${retry ? " – neuer Versuch läuft." : "."}`;
+  return `Konnte ${what} nicht laden (${reason}).${retry ? " Neuer Versuch läuft." : ""}`;
 }
 
 export function errorState(error, what, retry = true) {
@@ -536,7 +536,7 @@ export function copyButton(text, target) {
     if (await copyText(value)) { toast("Kopiert"); return; }
     const node = target || button.closest(".snippet, .apikey-token")?.querySelector("pre, code");
     const marked = selectContents(node);
-    toast(marked ? "Kopieren nicht möglich – Text ist markiert, bitte Strg+C drücken" : "Kopieren nicht möglich – bitte markieren", "warn");
+    toast(marked ? "Kopieren nicht möglich. Der Text ist markiert, drück Strg+C" : "Kopieren nicht möglich. Markier den Text selbst", "warn");
   });
   return button;
 }

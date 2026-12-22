@@ -92,8 +92,8 @@ export function trackingDetails(status, ref) {
     ["Aktualisierungsintervall", isNum(t.update_interval) ? fmtDuration(t.update_interval) : "–", "update_interval"],
     ["Referenzzeit", refAge === null ? "–"
       : `${fmtDate(t.ref_time, { time: "medium", zone: serverZone(status.system) ? status.system : null })} (vor ${fmtDuration(refAge)})`, "ref_time"],
-    ["Uhrensteuerung", control === true ? badge("aktiv – chrony stellt die Uhr", "good")
-      : control === false ? badge("aus (-x) – nur messen und verteilen", "warn") : "unbekannt", "clock_control"],
+    ["Uhrensteuerung", control === true ? badge("aktiv, chrony stellt die Uhr", "good")
+      : control === false ? badge("aus (-x), nur messen und verteilen", "warn") : "unbekannt", "clock_control"],
   ]));
 }
 
@@ -189,10 +189,10 @@ export function panelOf(item) {
 // Kurzer Zustand für das Badge der Kachel, wenn ein Hinweis sie einfärbt.
 const ISSUE_BADGE = {
   no_clock_control: "nicht geregelt", island: "Inselbetrieb", syncing: "synchronisiert …", chrony_down: "keine Antwort",
-  gpsd_down: "gpsd offline", gps_nofix: "kein Fix", gps_falseticker: "Falseticker", hw_gps_usb: "Empfänger fehlt",
+  gpsd_down: "gpsd offline", gps_nofix: "kein Fix", gps_falseticker: "geht falsch", hw_gps_usb: "Empfänger fehlt",
   hw_gps_pps: "PPS fehlt", ptp_down: "ptp4l aus", minsources: "zu wenige", storage: "kein Volume",
   nts_server_files: "NTS-Zertifikat", dns_loop: "Schleife", loop_nat: "Schleife", loop_self: "Schleife",
-  gnss_stage: "GNSS gestört?", gnss_lock: "GPS gesperrt", holdover_running: "Holdover-Test",
+  gnss_stage: "GNSS gestört?", gnss_lock: "GPS gesperrt", holdover_running: "Freilauf-Test",
 };
 
 function issuesFor(insights, id) {
@@ -313,7 +313,7 @@ function syncPanel(status, ref, rootDistance, issues, temp) {
   const t = status.tracking || {};
   if (!status.chrony_running) {
     return panel({ title: "Systemuhr", help: "chronyd", tone: "crit", state: "keine Antwort", value: "–",
-      valueNote: "chronyd läuft nicht", body: emptyState("Ohne chronyd verteilt der Server keine Zeit. Das Log auf der Diagnose-Seite nennt meist den Grund."),
+      valueNote: "chronyd läuft nicht", body: emptyState("Ohne chronyd verteilt der Server keine Zeit. Den Grund nennt meist das Log auf der Diagnose-Seite."),
       href: "#/system/diagnose", linkLabel: "Zur Diagnose" });
   }
   const local = t.local_reference && !t.synchronised;
@@ -403,7 +403,7 @@ function ptpPanel(status, issues) {
       ["Port-Zustand", ptp.port_state_label || ptp.portState || "–", "port_state"],
       ["Offset", fmtNs(ptp.offset_ns), "offset_from_master"],
       ["Laufzeit", fmtNs(ptp.meanPathDelay), "mean_path_delay"],
-      ["Interface", ptp.interface || ptp.ptp_interface || "–", "ptp_interface"],
+      ["Netzwerkkarte", ptp.interface || ptp.ptp_interface || "–", "ptp_interface"],
     ]),
     href: "#/uhr/ptp", linkLabel: "Zur PTP-Seite",
   });
@@ -412,7 +412,7 @@ function ptpPanel(status, issues) {
 /** Nicht genutzte Module (GPS, PTP aus): eine schmale Zeile statt leerer Kacheln. */
 function unusedStrip(status) {
   const off = [];
-  if (!(status.gps || {}).enabled) off.push({ name: "GPS", help: "gps", href: "#/gps", pitch: "macht den Server zur Stratum-1-Quelle, unabhängig vom Internet" });
+  if (!(status.gps || {}).enabled) off.push({ name: "GPS", help: "gps", href: "#/gps", pitch: "liefert die Zeit direkt, auch ohne Internet (Stratum 1)" });
   if (!(status.ptp || {}).enabled) off.push({ name: "PTP", help: "ptp", href: "#/uhr/ptp", pitch: "verteilt die Zeit im LAN auf Mikrosekunden genau" });
   if (!off.length) return null;
   return el("div", { class: "unused-strip", role: "note" },
@@ -451,7 +451,7 @@ function clientsPanel(ctx, lastRate, rate, issues, spanOpts) {
 // DNS-Modus und Benachrichtigungen: zwei Zeilen unter der Dienstliste.
 function opsRows(status) {
   const dns = status.dns || {};
-  const dnsState = { ok: ["ok", "good"], fallback: ["Rückfall", "warn"], failing: ["gestört", "crit"], down: ["läuft nicht", "crit"] };
+  const dnsState = { ok: ["ok", "good"], fallback: ["System-DNS", "warn"], failing: ["gestört", "crit"], down: ["läuft nicht", "crit"] };
   const ds = dnsState[dns.state];
   const dnsValue = !dns.mode || dns.mode === "system" ? "System-DNS"
     : el("span", {}, `${dns.mode_label || dns.mode} `, ds ? badge(ds[0], ds[1]) : null);
@@ -525,7 +525,7 @@ function servicesPanel(services, issues, status = {}) {
     title: "Dienste", help: "services", tone, issues,
     state: failed ? `${failed} ausgefallen` : restarting ? "Neustart läuft" : unclear ? `${unclear} unklar` : "alle laufen",
     value: `${running} / ${names.length - off}`, valueNote: off ? `laufen · ${off} aus` : "laufen",
-    body: el("div", {}, list, opsRows(status), el("p", { class: "panel-foot" }, "Neustarts zählt der Supervisor ", infoButton("overview_restarts", "Neustarts"))),
+    body: el("div", {}, list, opsRows(status), el("p", { class: "panel-foot" }, "Neustarts seit dem Start des Containers ", infoButton("overview_restarts", "Neustarts"))),
   });
 }
 
@@ -552,7 +552,7 @@ function eventsPanel(ctx) {
   const events = data && Array.isArray(data.events) ? data.events.slice(0, 5) : null;
   const body = events === null ? (data === undefined ? loadingOr(ctx, "overview-events", url, "Ereignisse")
     : emptyState("Ereignisse nicht verfügbar."))
-    : !events.length ? emptyState("Noch keine Ereignisse – hier erscheinen Quellenwechsel, GPS-Ausfälle, Neustarts und Änderungen.")
+    : !events.length ? emptyState("Noch keine Ereignisse. Hier erscheinen Quellenwechsel, GPS-Ausfälle, Neustarts und Änderungen.")
       : el("ol", { class: "event-list" }, events.map((event) => {
         const d = new Date((event.t || 0) * 1000);
         const time = eventTime(event.t, ctx.status.system || {});
@@ -725,11 +725,11 @@ export function render(ctx) {
   // --- Verläufe -----------------------------------------------------------------
   const charts = el("div", { class: "charts-grid" });
   const chartCards = [
-    ["Abweichung der Systemuhr", "system_offset", "Negativ: die Systemuhr geht vor.",
+    ["Abweichung der Systemuhr", "system_offset", "Negativ heißt: Die Systemuhr geht vor.",
       { series: [{ id: "offset", label: "Abweichung", color: "var(--accent)", points: offsets }], current: t.system_time_offset,
         format: (x) => fmtSeconds(x, 3, true), axisFormat: axisSeconds, bands: OFFSET_BANDS,
         ariaLabel: "Verlauf der Abweichung der Systemuhr" }],
-    ["Maximaler Fehler zu UTC", "uncertainty", "Halbe Root Delay + Root Dispersion – so weit kann die Uhr höchstens von UTC weg sein.",
+    ["Maximaler Fehler zu UTC", "uncertainty", "So weit kann die Uhr höchstens von UTC abweichen.",
       { series: [{ id: "dist", label: "± max.", color: "var(--accent)", points: distance }], current: rootDistance,
         format: (x) => `± ${fmtSeconds(x)}`, axisFormat: axisSeconds, min: 0, zeroLine: false,
         ariaLabel: "Verlauf des maximalen Fehlers zu UTC" }],
@@ -769,7 +769,7 @@ export function render(ctx) {
       el("span", { class: "toolbar-label", text: "Zeitraum" }), rangeButtons(ctx.range, ctx.setRange)),
     charts,
     status.chrony_running ? card("Details zur Systemuhr", { help: "reference", id: "systemuhr",
-      sub: "Alles, was chrony über die eigene Uhr meldet (`chronyc tracking`). Das ⓘ erklärt jeden Wert." },
+      sub: "Was chrony über die eigene Uhr meldet (`chronyc tracking`). Das ⓘ erklärt jeden Wert." },
     trackingDetails(status, ref)) : null,
   ].filter(Boolean);
 }

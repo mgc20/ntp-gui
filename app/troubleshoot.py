@@ -54,7 +54,7 @@ def clean_target(value: Any) -> str:
     addr = clientinfo.clean_ip(text)
     if addr is None:
         if any(ch.isalpha() for ch in text) and ":" not in text:
-            raise InputError("Bitte eine IP-Adresse eingeben – Namen werden hier nicht aufgelöst.")
+            raise InputError("Bitte eine IP-Adresse eingeben. Namen funktionieren hier nicht.")
         raise InputError("Das ist keine gültige IPv4- oder IPv6-Adresse.")
     ip = ipaddress.ip_address(addr)
     if ip.is_unspecified or ip.is_multicast or (ip.version == 4 and addr == "255.255.255.255"):
@@ -172,24 +172,24 @@ def _check_access(addr: str, cfg: dict) -> dict:
     result = access(addr, cfg.get("allow_networks") or [], cfg.get("deny_networks") or [])
     if result["deny"] and result["deny"].lower() == "all":
         return _check("access", title, FAIL,
-                      "„Ausgenommene Netze“ (DENY_NETWORKS) enthält „all“ – chronyd verweigert damit allen Geräten "
-                      "die Zeit, auch denen aus „Erlaubte Netze“.",
-                      "Unter System → Einstellungen → LAN-Server „all“ aus „Ausgenommene Netze“ (DENY_NETWORKS) nehmen "
-                      "und dort nur die Netze eintragen, die keine Zeit bekommen sollen.", action="settings")
+                      "„Ausgenommene Netze“ (DENY_NETWORKS) enthält „all“. Damit bekommt kein Gerät Zeit, "
+                      "auch nicht aus „Erlaubte Netze“.",
+                      "Nimm unter System → Einstellungen → LAN-Server „all“ aus „Ausgenommene Netze“ (DENY_NETWORKS). "
+                      "Trag dort nur Netze ein, die keine Zeit bekommen sollen.", action="settings")
     if result["deny"]:
         return _check("access", title, FAIL,
-                      f"{addr} liegt in „Ausgenommene Netze“ ({result['deny']}) – chronyd antwortet diesem Gerät nicht.",
-                      "Unter System → Einstellungen → LAN-Server das Netz aus „Ausgenommene Netze“ (DENY_NETWORKS) nehmen "
-                      "oder enger fassen.", action="settings")
+                      f"{addr} liegt in „Ausgenommene Netze“ ({result['deny']}). chronyd antwortet diesem Gerät nicht.",
+                      "Nimm das Netz unter System → Einstellungen → LAN-Server aus „Ausgenommene Netze“ (DENY_NETWORKS) "
+                      "oder trag es kleiner ein.", action="settings")
     if not result["allowed"]:
         listed = ", ".join(str(n) for n in cfg.get("allow_networks") or []) or "leer"
         return _check("access", title, FAIL,
-                      f"{addr} liegt in keinem der erlaubten Netze ({listed}) – chronyd antwortet diesem Gerät nicht.",
-                      "Unter System → Einstellungen → LAN-Server das Netz des Geräts zu „Erlaubte Netze“ (ALLOW_NETWORKS) "
-                      "hinzufügen.", action="settings")
+                      f"{addr} liegt in keinem erlaubten Netz ({listed}). chronyd antwortet diesem Gerät nicht.",
+                      "Trag das Netz des Geräts unter System → Einstellungen → LAN-Server in „Erlaubte Netze“ (ALLOW_NETWORKS) "
+                      "ein.", action="settings")
     text = f"{addr} ist erlaubt (passt zu {result['allow']})."
     if not clientinfo.is_lan(addr):
-        text += (" Die Adresse ist öffentlich: Dafür gelten strengere Standards – Begrenzung „streng“ und "
+        text += (" Die Adresse ist öffentlich. Dafür gilt strenger: Begrenzung „streng“ und "
                  "kein Inselbetrieb.")
     return _check("access", title, OK, text)
 
@@ -199,12 +199,12 @@ def _check_listen(addr: str, cfg: dict, listeners: list[str] | None, net_mode: s
     port = int(cfg.get("ntp_port") or 123)
     bind = str(cfg.get("bind_address") or "").strip()
     if listeners is None:
-        return _check("listen", title, INFO, "Nicht prüfbar: Die Socket-Liste des Systems ist nicht lesbar.")
+        return _check("listen", title, INFO, "Nicht prüfbar: ntp-gui kann die offenen Ports des Systems nicht lesen.")
     if not listeners:
         return _check("listen", title, FAIL,
-                      f"Auf UDP-Port {port} lauscht kein Dienst – chronyd nimmt keine NTP-Anfragen an.",
-                      "Das Container-Log auf der Diagnose-Seite nennt meist den Grund (Port belegt, "
-                      "„Nur auf dieser Adresse lauschen“ mit einer Adresse, die es hier nicht gibt).",
+                      f"Auf UDP-Port {port} lauscht kein Dienst. chronyd nimmt keine NTP-Anfragen an.",
+                      "Den Grund nennt meist das Container-Log auf der Diagnose-Seite: Port belegt, oder die Adresse in "
+                      "„Nur auf dieser Adresse lauschen“ gibt es hier nicht.",
                       action="diagnose")
     version = ipaddress.ip_address(addr).version
     wildcard = {4: "0.0.0.0", 6: "::"}[version]
@@ -212,26 +212,26 @@ def _check_listen(addr: str, cfg: dict, listeners: list[str] | None, net_mode: s
     if wildcard not in listeners and not same_family and "::" not in listeners:
         family = "IPv6" if version == 6 else "IPv4"
         return _check("listen", title, FAIL,
-                      f"chronyd lauscht nur auf {', '.join(listeners)} – für ein {family}-Gerät ist keine "
+                      f"chronyd lauscht nur auf {', '.join(listeners)}. Für ein {family}-Gerät ist keine "
                       f"Adresse offen.",
-                      "„Nur auf dieser Adresse lauschen“ (BIND_ADDRESS) leeren oder dem Gerät die Adresse geben, "
+                      "Leere „Nur auf dieser Adresse lauschen“ (BIND_ADDRESS) oder stelle im Gerät die Adresse ein, "
                       "auf der chronyd lauscht.", action="settings")
     text = f"chronyd lauscht auf UDP-Port {port}"
     bound_here = bool(bind) and clientinfo.clean_ip(bind) is not None and ipaddress.ip_address(
         clientinfo.clean_ip(bind)).version == version
-    text += f" nur auf {bind} – das Gerät muss genau diese Adresse fragen." if bound_here else " (alle Adressen)."
+    text += f" nur auf {bind}. Das Gerät muss genau diese Adresse fragen." if bound_here else " (alle Adressen)."
     if port != 123:
         if net_mode == "bridge":
-            text += (f" Im Bridge-Netz zählt der Port, den die Compose-Datei nach außen freigibt "
+            text += (f" Im Bridge-Netz zählt der Port, den die Compose-Datei freigibt "
                      f"(z. B. „123:{port}/udp“).")
         elif seen:
             # Das Gerät fragt nachweislich auf diesem Port – kein Grund, den Port zu ändern.
-            text += f" Das ist nicht der übliche Port 123, aber dieses Gerät fragt bereits Port {port}."
+            text += f" Das ist nicht der übliche Port 123, aber dieses Gerät fragt schon Port {port}."
         else:
             return _check("listen", title, WARN,
                           f"chronyd lauscht auf UDP-Port {port} statt 123. Die meisten Geräte (Windows-Zeitdienst, "
                           "systemd-timesyncd, Router) fragen nur Port 123.",
-                          "NTP-Port (NTP_PORT) auf 123 zurückstellen oder den Port im Gerät eintragen, falls es "
+                          "Stelle „NTP-Port“ (NTP_PORT) auf 123 zurück. Oder trag den Port im Gerät ein, falls es "
                           "das kann.", action="settings")
     elif net_mode == "bridge":
         text += " Im Bridge-Netz muss die Compose-Datei den Port freigeben (ports: „123:123/udp“)."
@@ -241,31 +241,31 @@ def _check_listen(addr: str, cfg: dict, listeners: list[str] | None, net_mode: s
 def _check_server(cfg: dict, tracking: dict) -> dict:
     title = "Server synchron"
     if not tracking:
-        return _check("server", title, FAIL, "chronyd läuft nicht – kein Gerät bekommt gerade Zeit.",
-                      "Das Container-Log auf der Diagnose-Seite nennt meist den Grund.", action="diagnose")
+        return _check("server", title, FAIL, "chronyd läuft nicht. Gerade bekommt kein Gerät Zeit.",
+                      "Den Grund nennt meist das Container-Log auf der Diagnose-Seite.", action="diagnose")
     if tracking.get("synchronised"):
         stratum = tracking.get("stratum")
         return _check("server", title, OK, f"Der Server ist synchron (Stratum {stratum}) und liefert gültige Zeit.")
     if tracking.get("local_reference"):
         return _check("server", title, WARN,
-                      "Inselbetrieb: Keine Quelle erreichbar, der Server liefert seine eigene Uhrzeit "
-                      f"(Stratum {tracking.get('stratum')}). Geräte mit weiteren Zeitservern bevorzugen dann diese.",
-                      "Auf der Seite Zeitquellen nachsehen, warum keine Quelle erreichbar ist.", action="sources")
+                      "Inselbetrieb: Keine Quelle ist erreichbar, der Server liefert seine eigene Uhrzeit "
+                      f"(Stratum {tracking.get('stratum')}). Geräte mit mehreren Zeitservern nehmen dann einen anderen.",
+                      "Prüfe auf der Seite Zeitquellen, warum keine Quelle erreichbar ist.", action="sources")
     if cfg.get("serve_unsynced"):
         return _check("server", title, WARN,
-                      "Der Server ist noch nicht synchron. Bis eine Quelle gewählt ist, beantwortet chronyd "
-                      "Anfragen als „nicht synchron“ – Geräte übernehmen diese Zeit nicht.",
-                      "Kurz warten (nach dem Start dauert es meist unter einer Minute) oder auf der Seite "
-                      "Zeitquellen nachsehen.", action="sources")
-    text = ("Der Server ist nicht synchron und „Auch ohne Quelle Zeit ausliefern“ (SERVE_UNSYNCED) ist aus: "
-            "chronyd markiert seine Antworten als „nicht synchron“, Geräte übernehmen diese Zeit nicht.")
-    nxt = "Auf der Seite Zeitquellen nachsehen, warum keine Quelle erreichbar ist."
+                      "Der Server ist noch nicht synchron. Bis er eine Quelle gewählt hat, antwortet er "
+                      "mit „nicht synchron“. Geräte übernehmen diese Zeit nicht.",
+                      "Warte kurz, nach dem Start dauert es meist unter einer Minute. Sonst sieh auf der Seite "
+                      "Zeitquellen nach.", action="sources")
+    text = ("Der Server ist nicht synchron, und „Auch ohne Quelle Zeit ausliefern“ (SERVE_UNSYNCED) ist aus. "
+            "Er antwortet mit „nicht synchron“, Geräte übernehmen diese Zeit nicht.")
+    nxt = "Prüfe auf der Seite Zeitquellen, warum keine Quelle erreichbar ist."
     if settings.public_networks(cfg.get("allow_networks")):
-        text += (" Weil „Erlaubte Netze“ öffentliche Adressen enthält, ist der Inselbetrieb standardmäßig aus – "
-                 "Geräte aus dem Internet sollen dann auf andere Server ausweichen.")
-        nxt += " Nur für ein reines LAN den Inselbetrieb ausdrücklich einschalten (SERVE_UNSYNCED=true)."
+        text += (" Weil „Erlaubte Netze“ öffentliche Adressen enthält, ist der Inselbetrieb standardmäßig aus. "
+                 "Geräte aus dem Internet sollen dann andere Server nehmen.")
+        nxt += " Schalte den Inselbetrieb nur für ein reines LAN ein (SERVE_UNSYNCED=true)."
     else:
-        nxt += " Soll das LAN auch ohne Quelle Zeit bekommen: SERVE_UNSYNCED=true."
+        nxt += " Soll das LAN auch ohne Quelle Zeit bekommen, setze SERVE_UNSYNCED=true."
     return _check("server", title, FAIL, text, nxt, action="sources")
 
 
@@ -274,18 +274,18 @@ def _check_bridge(addr: str, seen: bool, net_mode: str, gateway: str | None, oth
     gw_only = bool(gateway) and gateway != addr and gateway in others
     if not seen and gw_only and net_mode != "host":
         return _check("bridge", title, FAIL,
-                      f"Von {addr} kommt nichts an, aber Anfragen vom Gateway des Docker-Netzes ({gateway}). "
-                      "Im Bridge-Netz schreibt Docker die Absender oft um – das Gerät bekommt vermutlich Zeit, "
+                      f"Von {addr} kommt nichts an, aber vom Gateway des Docker-Netzes ({gateway}). "
+                      "Im Bridge-Netz ersetzt Docker oft die Absender. Das Gerät bekommt vermutlich Zeit, "
                       "erscheint hier aber als Gateway. Erlaubte Netze und Begrenzung gelten dann für diese "
                       "eine Adresse.",
-                      "Für echte Adressen den Container im Host-Netz starten (network_mode: host) oder auf "
-                      "dem Gerät selbst prüfen, ob es die Zeit übernimmt.")
+                      "Starte den Container im Host-Netz (network_mode: host), dann siehst du echte Adressen. Oder prüfe auf "
+                      "dem Gerät selbst, ob es die Zeit übernimmt.")
     if net_mode == "host":
         return _check("bridge", title, OK, "Host-Netz: chronyd sieht die echten Adressen der Geräte.")
     if net_mode == "bridge":
         return _check("bridge", title, INFO,
-                      "Bridge-Netz: Ohne Umschreibung durch Docker sieht chronyd die echten Adressen; mit "
-                      "Host-Netz (network_mode: host) ist das sicher.")
+                      "Bridge-Netz: chronyd sieht die echten Adressen nur, wenn Docker sie nicht ersetzt. Sicher ist "
+                      "das nur im Host-Netz (network_mode: host).")
     return _check("bridge", title, INFO, "Netzmodus nicht erkennbar.")
 
 
@@ -295,10 +295,10 @@ def _check_seen(addr: str, row: dict | None, entry: dict | None, now: float, por
     requests = (entry or {}).get("requests") or 0
     if not packets and not requests:
         return _check("seen", title, FAIL,
-                      f"Von {addr} ist bisher keine NTP-Anfrage angekommen – weder chronyd noch die eigene "
+                      f"Von {addr} kam bisher keine NTP-Anfrage an. Weder chronyd noch die eigene "
                       "Messung kennen das Gerät.",
-                      "Das Gerät auf diesen Server einstellen (Anleitungen unten). Fragt es schon: Firewall "
-                      f"zwischen Gerät und Server (UDP-Port {port}) prüfen und ob das Gerät wirklich diese Adresse "
+                      "Stelle das Gerät auf diesen Server ein (Anleitungen unten). Fragt es schon? Dann prüfe die Firewall "
+                      f"dazwischen (UDP-Port {port}) und ob das Gerät wirklich diese Adresse "
                       "hat (DHCP, wechselnde IPv6-Adressen).", snippets=True), False
     parts = []
     if packets:
@@ -317,8 +317,8 @@ def _check_seen(addr: str, row: dict | None, entry: dict | None, now: float, por
     silent = clientinfo.silent_reason(entry, now) if entry else None
     if silent and (age is None or age > clientinfo.SILENT_MIN):
         return _check("seen", title, WARN,
-                      f"Das Gerät hat früher gefragt, ist aber verstummt ({silent}).",
-                      "Prüfen, ob das Gerät eine neue Adresse bekommen hat oder inzwischen einen anderen "
+                      f"Das Gerät hat früher gefragt, jetzt nicht mehr ({silent}).",
+                      "Prüfe, ob das Gerät eine neue Adresse hat oder inzwischen einen anderen "
                       "Zeitserver fragt.", snippets=True), True
     return _check("seen", title, OK, text), True
 
@@ -327,25 +327,25 @@ def _check_drops(addr: str, cfg: dict, row: dict | None) -> dict:
     title = "Begrenzung (Ratelimit)"
     if not row:
         return _check("ratelimit", title, INFO,
-                      "chronyd führt für dieses Gerät gerade keine Zähler (nach jedem Neustart leer).")
+                      "chronyd hat für dieses Gerät gerade keine Zähler (nach jedem Neustart leer).")
     packets = row.get("ntp_packets") or 0
     dropped = row.get("ntp_dropped") or 0
     if not dropped:
         return _check("ratelimit", title, OK, "Keine Anfrage dieses Geräts wurde verworfen.")
     share = dropped / packets if packets else 1.0
     level = (cfg.get("ntp_ratelimit") or "")
-    text = (f"{dropped} von {packets} Anfragen wurden durch die Begrenzung verworfen "
-            f"(Stufe „{level or '?'}“). Das Gerät fragt zu oft – oder viele Geräte teilen sich diese Adresse "
+    text = (f"Die Begrenzung hat {dropped} von {packets} Anfragen verworfen "
+            f"(Stufe „{level or '?'}“). Das Gerät fragt zu oft, oder viele Geräte teilen sich diese Adresse "
             "(NAT, Docker-Gateway).")
     if not clientinfo.is_lan(addr) or settings.public_networks(cfg.get("allow_networks")):
         # Öffentlich erreichbar: Die Begrenzung bleibt (seit 1.9 „streng“), nur das Gerät fragt seltener.
-        nxt = ("Das Gerät auf ein längeres Abfrageintervall stellen (z. B. höchstens eine Anfrage je 64 s). "
-               "Weil der Server öffentlich erreichbar ist, „Anfragen begrenzen“ (NTP_RATELIMIT) nicht lockern – "
+        nxt = ("Stelle im Gerät ein längeres Abfrageintervall ein, höchstens eine Anfrage je 64 s. "
+               "Lockere „Anfragen begrenzen“ (NTP_RATELIMIT) nicht: Der Server ist öffentlich erreichbar, "
                "die Begrenzung schützt ihn vor Missbrauch.")
     else:
-        nxt = ("Unter System → Einstellungen → LAN-Server „Anfragen begrenzen“ (NTP_RATELIMIT) lockern, z. B. auf "
-               "„schonend“; hinter NAT im reinen LAN auch „aus“. Ein einzelnes Gerät auf ein längeres "
-               "Abfrageintervall stellen.")
+        nxt = ("Lockere unter System → Einstellungen → LAN-Server „Anfragen begrenzen“ (NTP_RATELIMIT), z. B. auf "
+               "„schonend“. Hinter NAT im reinen LAN geht auch „aus“. Ist es nur ein Gerät, stelle dort ein längeres "
+               "Abfrageintervall ein.")
     return _check("ratelimit", title, FAIL if share >= DROP_FAIL else WARN, text, nxt, action="settings")
 
 
@@ -353,29 +353,29 @@ def _check_clock(addr: str, entry: dict | None, probe_allowed: bool) -> dict:
     title = "Uhr des Geräts"
     if not entry or not entry.get("requests"):
         return _check("clock", title, INFO,
-                      "Die eigene Messung hat von diesem Gerät noch nichts gesehen (aus, gerade gestartet "
-                      "oder Bridge-Netz) – die Abweichung ist nicht bekannt.")
+                      "Die eigene Messung hat dieses Gerät noch nicht gesehen. Sie ist aus, gerade gestartet "
+                      "oder läuft im Bridge-Netz. Die Abweichung ist unbekannt.")
     state = entry.get("state")
     ewma = entry.get("ewma")
     if state == clientmon.WRONG_CLOCK:
         return _check("clock", title, FAIL,
-                      "Das Gerät fragt, aber seine Uhr liegt mehr als einen Tag daneben – es übernimmt die "
+                      "Das Gerät fragt, seine Uhr geht aber über einen Tag falsch. Es übernimmt die "
                       "Antworten nicht.",
-                      "Auf dem Gerät den Zeitdienst prüfen: Windows korrigiert große Sprünge nur nach "
-                      "„w32tm /resync /force“, Linux-Dienste brauchen ggf. einen Neustart (Anleitungen unten).",
+                      "Prüfe den Zeitdienst auf dem Gerät. Windows korrigiert große Sprünge nur nach "
+                      "„w32tm /resync /force“. Linux-Dienste brauchen manchmal einen Neustart (Anleitungen unten).",
                       snippets=True)
     if entry.get("measurable") and isinstance(ewma, (int, float)):
         shown = clientinfo.fmt_offset(ewma)
         if abs(ewma) >= OFFSET_WARN:
             return _check("clock", title, WARN,
-                          f"Das Gerät fragt, seine Uhr weicht aber um {shown} ab – es übernimmt die Zeit "
+                          f"Das Gerät fragt, seine Uhr weicht aber um {shown} ab. Es übernimmt die Zeit "
                           "offenbar nicht oder nur langsam.",
-                          "Auf dem Gerät den Zeitdienst neu einrichten (Anleitungen unten) und danach den "
-                          "Status abfragen.", snippets=True)
-        return _check("clock", title, OK, f"Die Uhr des Geräts weicht um {shown} ab – es bekommt Zeit.")
+                          "Richte den Zeitdienst auf dem Gerät neu ein (Anleitungen unten) und frage danach den "
+                          "Status ab.", snippets=True)
+        return _check("clock", title, OK, f"Die Uhr des Geräts weicht nur um {shown} ab. Es bekommt Zeit.")
     text = clientinfo.measurable_reason(entry)
     if probe_allowed:
-        text += " „Aktiv nachmessen“ kann es noch per NTP-Anfrage versuchen."
+        text += " Versuche es mit „Aktiv nachmessen“ per NTP-Anfrage."
     return _check("clock", title, INFO, text)
 
 
@@ -410,7 +410,7 @@ def run(ip: Any, cfg: dict, *, tracking: dict | None, chrony_row: dict | None, e
     else:
         verdict = {"key": "ok", "level": "ok", "title": "Alles in Ordnung",
                    "text": "Dieses Gerät fragt den Server und bekommt Antworten.",
-                   "next": "Nichts zu tun. Zeigt das Gerät trotzdem eine falsche Zeit, die Zeitzone im Gerät prüfen.",
+                   "next": "Nichts zu tun. Zeigt das Gerät trotzdem eine falsche Zeit, prüfe dort die Zeitzone.",
                    "snippets": False, "action": None}
     return {"address": addr, "lan": clientinfo.is_lan(addr), "known": seen, "probe_allowed": probe_allowed,
             "checks": checks, "verdict": verdict}

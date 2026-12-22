@@ -436,7 +436,7 @@ class GpsCombinedRoleTest(unittest.TestCase):
         self.assertNotIn("schlechter oder fehlen", role["text"])
         self.assertIn("mit kleinem Gewicht", role["text"])
         best = gpsquality.role(self.CFG, [{"name": "GPS", "mode": "#", "state": "*"}], {})
-        self.assertIn("schlechter oder fehlen", best["text"])
+        self.assertIn("schlechter sind oder fehlen", best["text"])
 
     def test_insight_combined_and_weak_reception(self):
         status = {

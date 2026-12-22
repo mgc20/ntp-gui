@@ -264,6 +264,7 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .panel-body { flex: 1; min-width: 0; }
 .panel .kv { padding: 4px 0; font-size: 13px; gap: 10px; }
 .panel .kv dd { min-width: 0; }
+.panel .kv dd:has(> .badge) { flex: none; }
 .panel .empty-note { margin: 2px 0 0; font-size: 13px; }
 .panel-issues { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
 .panel-issue { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; color: var(--ink); line-height: 1.35;
@@ -465,6 +466,7 @@ td .badge { margin-left: 6px; }
 .report-table .report-row.in-group td:first-child { padding-left: 22px; }
 .report-table td .badge { margin-left: 0; }
 .report-table td .sub { white-space: nowrap; }
+.report-table th { white-space: normal; vertical-align: bottom; }
 .report-note { margin-top: 10px; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; padding-top: 8px; white-space: normal; }
 .detail-block h3 { font-size: 13px; color: var(--ink-2); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
@@ -1015,7 +1017,7 @@ details.enforce-names { margin-top: 10px; }
 .notify-secret { display: grid; gap: 6px; }
 .notify-inline { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-muted); }
 .notify-foot { margin-top: 4px; }
-/* 1.14: System → Instanzen – Kacheln der eigenen anderen Instanzen (Ampel links, Name, Urteil als Badge). */
+/* 1.14: System → Meine Server – Kacheln der eigenen anderen Instanzen (Ampel links, Name, Urteil als Badge). */
 .peer-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .peer-tile { position: relative; border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 12px 10px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow: hidden; }
 .peer-tile > .button-row { margin-top: auto; }
@@ -1330,9 +1332,9 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .setup-nav-end { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 .setup-nav .button, .setup-head .button { min-height: 36px; }
 /* Übersicht: Checkliste und dezenter Hinweis nach einem Update */
-.setup-checklist-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px 18px;
+.setup-checklist-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px 10px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
-.setup-checklist-items li { display: flex; align-items: center; gap: 8px; min-height: 32px; min-width: 0; }
+.setup-checklist-items li { display: flex; align-items: center; gap: 6px; min-height: 32px; min-width: 0; }
 .setup-checklist-items a { display: inline-block; padding: 4px 0; }
 .setup-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
   border: 1px solid var(--border); color: var(--ink-muted); font-size: 12px; }

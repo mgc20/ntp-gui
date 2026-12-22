@@ -196,7 +196,7 @@ class FlapTest(unittest.TestCase):
             h.feed(status("LISTENING" if i % 2 == 0 else "SLAVE"), n=3)
         problems = [m for m in h.messages() if not m.get("resolved")]
         self.assertLessEqual(len(problems), 1)
-        self.assertEqual([e for e in h.events if e[1] == "warn"][0][2].split(":")[0], "PTP-Port flattert")
+        self.assertEqual([e for e in h.events if e[1] == "warn"][0][2].split(":")[0], "PTP-Port unstet")
         self.assertEqual(len(h.events), 1)
         h.feed(status(), n=70)                 # über 10 min ruhig und synchron
         self.assertEqual(h.kinds(), [("ptp", "warn"), ("ptp", "info")])

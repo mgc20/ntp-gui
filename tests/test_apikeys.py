@@ -191,7 +191,7 @@ class InstanceTest(TempDir):
         self.assertEqual(uuid.UUID(instance.get()).version, 4)
 
 
-ROTATED = "Instanz-Kennung neu erzeugt"
+ROTATED = "Kennung dieses Servers neu erzeugt"
 
 
 class InstanceFailureTest(TempDir):

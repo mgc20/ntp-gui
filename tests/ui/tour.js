@@ -52,7 +52,7 @@
 // gemerktem Stand, bei „weniger Bewegung“ nur der Hinweis.
 // Studiouhr B4 (clockSignalChecks, TOUR_SIGNAL_ONLY=1): On-Air/REC-Signal auf neun Flächen, auch mit Timecode und Weltzeit –
 // Rahmen und Balken mit Symbol und Text, ohne Bewegung, Zeit in der Bühne unter dem Balken, kein Scrollbalken; nur mit
-// signal=1 (dann Abfrage im Sekundentakt), Taste O lokal, fremde Werte zeigen nichts, ohne Antwort „Stand ungewiss“,
+// signal=1 (dann Abfrage im Sekundentakt), Taste O lokal, fremde Werte zeigen nichts, ohne Antwort „Stand unklar“,
 // Schalter im Reiter „Anzeigen“.
 // Dazu helpChecks (1.11, TOUR_HELP_ONLY=1): Hilfe mit Inhaltsverzeichnis, Unterseiten, tiefen und alten Links, Suche,
 // „Zurück“ im Browser und „Mehr in der Hilfe“ aus dem ⓘ bei 390 und 1440 px.
@@ -472,7 +472,7 @@ async function settingsChecks(browser) {
         const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return Boolean(hit && (hit === b || b.contains(hit))); });
       return { hidden: node.hidden, text: node.textContent, meta, bottom: r.bottom, barTop, buttons };
     });
-    if (bar.hidden || !/1 Änderung/.test(bar.text) || !/Neustart der Zeitdienste/.test(bar.text) || !/Vorschau/.test(bar.text)) found.push(`${width} Speicherleiste: ${JSON.stringify(bar)}`);
+    if (bar.hidden || !/1 Änderung/.test(bar.text) || !/startet die Zeitdienste neu/.test(bar.text) || !/Vorschau/.test(bar.text)) found.push(`${width} Speicherleiste: ${JSON.stringify(bar)}`);
     if (!/geändert/.test(bar.meta) || !/zurücksetzen/.test(bar.meta)) found.push(`${width} Abzeichen am geänderten Feld fehlt: ${bar.meta}`);
     if (bar.bottom > bar.barTop + 0.5 || bar.buttons.some((ok) => !ok)) found.push(`${width} Speicherleiste verdeckt: ${JSON.stringify(bar)}`);
     await page.click(".save-bar >> text=Vorschau");
@@ -657,7 +657,7 @@ async function pagesChecks(browser) {
       return { nested: document.querySelectorAll("#main td td, #main dd td, #main td dd, #main dd dd").length,
         value: Boolean(document.querySelector("#main .offset-value")),
         infos: list ? [...list.querySelectorAll("button.info")].map((b) => b.getAttribute("aria-label")).sort() : [],
-        star: list ? list.innerText.includes("* aus der eigenen Messung") : false,
+        star: list ? list.innerText.includes("* von ntp-gui gemessen") : false,
         cells: [...document.querySelectorAll("#main table.clients-table td.num")].filter((td) => td.querySelector(".offset-value"))
           .map((td) => { const a = td.getBoundingClientRect(); const b = td.querySelector(".offset-value").getBoundingClientRect();
             return Math.round(a.right - b.right); }) };
@@ -1141,7 +1141,7 @@ async function clockStudioChecks(browser) {
     const times = [before, ahead, aheadSettled, behind, behindSettled].map((x) => x.time);
     if (times.join(" ") !== "10:15:42 10:15:43 10:15:44 10:15:45 10:15:47") problems.push(`Anzeige folgt der Geräteuhr: ${times.join(" → ")}`);
     for (const [tag, got] of [["+1 h", ahead], ["−1 h", behind]]) {
-      if (got.sync !== "degraded" || got.seconds !== "unsure" || !/Geräteuhr gesprungen oder Standby/.test(got.text)) {
+      if (got.sync !== "degraded" || got.seconds !== "unsure" || !/Geräteuhr ist gesprungen/.test(got.text)) {
         problems.push(`Uhrsprung ${tag}: data-sync ${got.sync}, Sekunden ${got.seconds}, „${got.text}“`);
       }
       if (got.band === "good") problems.push(`Uhrsprung ${tag}: Band meldet good`);
@@ -1557,7 +1557,7 @@ async function clockCountdownChecks(browser) {
       await clock.run(1500);
     });
     note("/clock Timer lock=1", [got.text === `${M}01:30` ? "" : `Timer läuft trotz lock=1 (${got.text})`,
-      got.state === "bereit – Bedienung gesperrt (lock=1)" ? "" : `Zustand „${got.state}“`, ...errors(got, msgs)].filter(Boolean));
+      got.state === "bereit, Bedienung gesperrt (lock=1)" ? "" : `Zustand „${got.state}“`, ...errors(got, msgs)].filter(Boolean));
   }
   {
     // Kürzel-Übersicht als Dialog: Fokus hinein, Tab bleibt drin, Esc schließt und gibt den Fokus zurück.
@@ -1748,7 +1748,7 @@ async function clockTimerChecks(browser) {
     if (!egg.plus) problems.push("+1 min fehlt");
     if (plus.text !== `${M}03:59`) problems.push(`+1 min: ${plus.text}`);
     if (own.text !== `${M}07:30` || own.label !== "Timer 07:30") problems.push(`eigene Dauer: ${own.text} „${own.label}“`);
-    if (bad[0] !== "true" || !/verstehe/.test(bad[1])) problems.push(`falsche Dauer: ${bad}`);
+    if (bad[0] !== "true" || !/Dauer nicht erkannt/.test(bad[1])) problems.push(`falsche Dauer: ${bad}`);
     if (JSON.stringify(saved.own) !== JSON.stringify([["Tagesschau (20:15)", "/clock?until=20:15&label=Tagesschau"]])) problems.push(`gemerkt ${JSON.stringify(saved.own)}`);
     if (saved.stored !== JSON.stringify([{ until: "20:15", label: "Tagesschau" }])) problems.push(`localStorage ${saved.stored}`);
     if (removed.own.length || removed.stored !== null) problems.push("Entfernen wirkt nicht");
@@ -2636,12 +2636,12 @@ async function clockTimecodeChecks(browser) {
   }
   // Fehlerschranke: FF grau über ½ Frame, Zehntel grau über 50 ms, Feinstelle weg über maxerr – immer mit Text.
   for (const [name, query, accuracy, want] of [
-    ["Frames, Schranke ≈ 46 ms", "?design=tc&sub=frames", 0.03, { level: "unsure", grey: true, shown: true, note: /Frames unsicher: Anzeige ± 4\d ms, ein halbes Frame sind 20 ms$/, text: /^10:15:42:\d\d$/ }],
-    ["Frames 50 fps, Schranke ≈ 16 ms", "?design=tc&sub=frames&fps=50", 0.0004, { level: "unsure", grey: true, shown: true, note: /Frames unsicher: Anzeige ± 1\d ms, ein halbes Frame sind 10 ms$/, text: /^10:15:42:\d\d$/ }],
+    ["Frames, Schranke ≈ 46 ms", "?design=tc&sub=frames", 0.03, { level: "unsure", grey: true, shown: true, note: /Frames unsicher: Anzeige ± 4\d ms, erlaubt sind 20 ms$/, text: /^10:15:42:\d\d$/ }],
+    ["Frames 50 fps, Schranke ≈ 16 ms", "?design=tc&sub=frames&fps=50", 0.0004, { level: "unsure", grey: true, shown: true, note: /Frames unsicher: Anzeige ± 1\d ms, erlaubt sind 10 ms$/, text: /^10:15:42:\d\d$/ }],
     ["Zehntel, Schranke ≈ 46 ms", "?design=tc", 0.03, { level: "sure", grey: false, shown: true, note: /^25 fps · Zehntel$/, text: /^10:15:42,[45]$/ }],
-    ["Zehntel, Schranke ≈ 76 ms", "?design=tc", 0.06, { level: "unsure", grey: true, shown: true, note: /Zehntel unsicher: Anzeige ± 7\d ms, tragfähig bis 50 ms$/, text: /^10:15:42,[45]$/ }],
-    ["Schranke über maxerr", "?design=tc&sub=frames", 0.6, { level: "off", shown: false, note: /Feinstelle aus: Anzeige unsicher$/, text: /^10:15:42$/ }],
-    ["maxerr=20", "?design=tc&maxerr=20", 0.01, { level: "off", shown: false, note: /Feinstelle aus: Anzeige unsicher$/, text: /^10:15:42$/ }],
+    ["Zehntel, Schranke ≈ 76 ms", "?design=tc", 0.06, { level: "unsure", grey: true, shown: true, note: /Zehntel unsicher: Anzeige ± 7\d ms, erlaubt sind 50 ms$/, text: /^10:15:42,[45]$/ }],
+    ["Schranke über maxerr", "?design=tc&sub=frames", 0.6, { level: "off", shown: false, note: /Zehntel und Frames aus: Anzeige unsicher$/, text: /^10:15:42$/ }],
+    ["maxerr=20", "?design=tc&maxerr=20", 0.01, { level: "off", shown: false, note: /Zehntel und Frames aus: Anzeige unsicher$/, text: /^10:15:42$/ }],
   ]) {
     const { got, msgs } = await single(query, { reply: reply({ accuracy }) });
     note(`/clock Timecode ${name}`, [got.level === want.level ? "" : `Feinstelle ${got.level} statt ${want.level}`,
@@ -2682,7 +2682,7 @@ async function clockTimecodeChecks(browser) {
     });
     note("/clock Timecode weniger Bewegung", [out.mode === "frames" ? "" : `vorher ${out.mode}`,
       got.mode === "tenths" && /^10:15:42,\d$/.test(got.text) ? "" : `zeigt ${got.mode} „${got.text}“`,
-      /Frames aus, weil dein System weniger Bewegung wünscht$/.test(got.note) ? "" : `Zeile „${got.note}“`, errors(got, msgs)]);
+      /Frames aus: Dein System wünscht weniger Bewegung$/.test(got.note) ? "" : `Zeile „${got.note}“`, errors(got, msgs)]);
   }
   // E-Ink: weder Feinstelle noch Sekunden, auch mit sub=frames; Taste T ändert daran nichts.
   {
@@ -2691,7 +2691,7 @@ async function clockTimecodeChecks(browser) {
       await clock.run(250);
     });
     note("/clock Timecode E-Ink", [got.text === "10:15" && !got.fineShown && got.mode === "off" ? "" : `zeigt „${got.text}“ (${got.mode}, Feinstelle ${got.fineShown})`,
-      got.hint === "E-Ink zeigt keine Feinstelle." ? "" : `Hinweis „${got.hint}“`,
+      got.hint === "E-Ink zeigt weder Zehntel noch Frames." ? "" : `Hinweis „${got.hint}“`,
       got.label === LABEL && got.labelShown ? "" : "Kopfzeile fehlt", errors(got, msgs)]);
   }
   // sub=off und show ohne seconds.
@@ -2710,7 +2710,7 @@ async function clockTimecodeChecks(browser) {
       await clock.run(1500);
     });
     note("/clock Timecode grobe Zeitgeber", [got.level === "unsure" && got.grey && got.fineShown ? "" : `Feinstelle ${got.level}, grau ${got.grey}`,
-      /Feinstelle unsicher: Dein Browser rundet seine Zeitgeber auf 100 ms$/.test(got.note) ? "" : `Zeile „${got.note}“`, errors(got, msgs)]);
+      /Zehntel und Frames unsicher: Dein Browser rundet die Zeit auf 100 ms$/.test(got.note) ? "" : `Zeile „${got.note}“`, errors(got, msgs)]);
   }
   // Zeitzone des Servers (Browser: Europe/Berlin): Timecode in New York, die Zone steht darunter.
   {
@@ -2757,7 +2757,7 @@ async function clockTimecodeChecks(browser) {
   }
   {
     const { got, msgs } = await single("?design=tc&maxerr=20", { width: 480, height: 270, reply: reply({ accuracy: 0.01 }) });
-    note("/clock Timecode Grund sichtbar: Feinstelle aus", [got.whyShown && got.why === " · Feinstelle aus" ? "" : `Kopfzeile „${got.why}“ sichtbar ${got.whyShown}`,
+    note("/clock Timecode Grund sichtbar: Feinstelle aus", [got.whyShown && got.why === " · Zehntel und Frames aus" ? "" : `Kopfzeile „${got.why}“ sichtbar ${got.whyShown}`,
       errors(got, msgs)]);
   }
   // Ausgeblendete Feinstelle bei Drop-Frame: Früh am Tag (Server in Los Angeles, 01:15) läuft der Timecode der Wanduhr
@@ -2793,7 +2793,7 @@ async function clockTimecodeChecks(browser) {
   // Taste T ohne Sekunden: kein Wechsel, der Hinweis sagt warum.
   {
     const { got, msgs } = await single("?design=tc&show=time,status", {}, async (page) => { await page.keyboard.press("t"); });
-    note("/clock Timecode Taste T ohne Sekunden", [got.hint === "Ohne Sekunden gibt es keine Feinstelle." ? "" : `Hinweis „${got.hint}“`,
+    note("/clock Timecode Taste T ohne Sekunden", [got.hint === "Ohne Sekunden gibt es keine Zehntel und Frames." ? "" : `Hinweis „${got.hint}“`,
       got.mode === "off" && got.text === "10:15" ? "" : `zeigt ${got.mode} „${got.text}“`, errors(got, msgs)]);
   }
   // ?sub=off: T führt im Dreierwechsel zurück zu „aus“ (aus → Zehntel → Frames → aus).
@@ -2813,7 +2813,7 @@ async function clockTimecodeChecks(browser) {
     note("/clock Timecode Taste T mit sub=off", [
       out.join(" ") === "tenths|Timecode: Zehntel frames|Timecode: Frames (nicht genlocked)" ? "" : `Folge „${out.join(" ")}“`,
       got.mode === "off" && !got.fineShown && /^10:15:4\d$/.test(got.text) ? "" : `nach drittem T ${got.mode} „${got.text}“`,
-      got.hint === "Timecode: Feinstelle aus" ? "" : `Hinweis „${got.hint}“`, errors(got, msgs)]);
+      got.hint === "Timecode: ohne Zehntel und Frames" ? "" : `Hinweis „${got.hint}“`, errors(got, msgs)]);
   }
   // Zone des Servers weicht ab (Honolulu, dort noch Montag, der 29.): Datum unter dem Timecode gehört zu dieser Zone;
   // nach Taste U steht in der Nebenzeile die Zeit des Servers mit Zonenname, nicht die des Browsers.
@@ -3148,9 +3148,9 @@ async function clockWorldChecks(browser) {
 // Verhalten: ohne signal=1 zeigt der Bildschirm das zentrale Signal nicht und fragt weiter alle 5 s ab, mit signal=1
 // jede Sekunde; ein Wechsel erscheint nach höchstens gut einer Sekunde und wird einmal angesagt; Taste O schaltet lokal
 // („nur dieses Gerät“), mit lock=1 nicht; das zentrale Signal geht vor; fremde Werte zeigen nichts; ohne Antwort des
-// Servers bleibt der Zustand stehen, gestrichelt und mit „Stand ungewiss“; signal=1 wirkt auch aus einem Profil.
+// Servers bleibt der Zustand stehen, gestrichelt und mit „Stand unklar“; signal=1 wirkt auch aus einem Profil.
 // Dashboard: Karte „On-Air-Signal“ im Reiter „Anzeigen“ setzt den Zustand am echten Server und stellt ihn zurück.
-// Dazu: „Stand ungewiss“ auf 240×135 und 320 px Breite (Symbol und Zustand bleiben im Balken, der Hinweis steht als
+// Dazu: „Stand unklar“ auf 240×135 und 320 px Breite (Symbol und Zustand bleiben im Balken, der Hinweis steht als
 // Kurzfassung da), Größe des Balkens auf 3840×2160 und 1920×200, Taste O neben dem zentralen Signal (wirkt nicht, der
 // Kurzhinweis sagt es und verdeckt den Balken nicht, nach dem zentralen „Aus“ bleibt nichts stehen), und im Dashboard
 // bleibt die Statuszeile über mehrere Neuzeichnungen ruhig und nennt die Ablaufzeit.
@@ -3391,15 +3391,15 @@ async function clockSignalChecks(browser) {
     await ctx.close();
     note("/clock Signal ohne Antwort", [...look(before, "on_air"), before.stale || before.note ? "vorher schon ungewiss" : "",
       after.shown && after.text === "ON AIR" ? "" : "Zustand verschwindet ohne Antwort",
-      after.stale && after.border === "dashed" && /Stand ungewiss/.test(after.note) ? "" : `nicht als ungewiss markiert (${after.border}, „${after.note}“)`,
+      after.stale && after.border === "dashed" && /Stand unklar/.test(after.note) ? "" : `nicht als ungewiss markiert (${after.border}, „${after.note}“)`,
       after.clipped ? "Text abgeschnitten" : "", scroll(after),
       !back.stale && back.border === "solid" && back.note === "" ? "" : "nach neuer Antwort noch ungewiss",
       msgs.filter((m) => !/503|Failed to load resource/.test(m)).length ? `Fehler ${JSON.stringify(msgs)}` : ""]);
   }
-  // „Stand ungewiss“ auf schmalen Flächen: Symbol und Zustand bleiben ganz im Balken, der Hinweis ist nicht abgeschnitten.
-  for (const [width, height, query, state, want] of [[240, 135, "?signal=1&layout=tile", "on_air", "ungewiss"],
-    [320, 568, "?signal=1", "rec", "ungewiss"], [390, 844, "?signal=1", "on_air", "ungewiss"],
-    [480, 270, "?signal=1", "rec", "Stand ungewiss – Server antwortet nicht"]]) {
+  // „Stand unklar“ auf schmalen Flächen: Symbol und Zustand bleiben ganz im Balken, der Hinweis ist nicht abgeschnitten.
+  for (const [width, height, query, state, want] of [[240, 135, "?signal=1&layout=tile", "on_air", "unklar"],
+    [320, 568, "?signal=1", "rec", "unklar"], [390, 844, "?signal=1", "on_air", "unklar"],
+    [480, 270, "?signal=1", "rec", "Stand unklar, Server antwortet nicht"]]) {
     let failing = false;
     const good = answer({ signal: state });
     const { ctx, page, msgs, clock } = await openPausedClock(browser, { width, height, query, reply: (ms) => (failing ? null : good(ms)) });
@@ -3460,7 +3460,7 @@ async function clockSignalChecks(browser) {
       !first || (local.text === "ON AIR" && local.note === "nur dieses Gerät") ? "" : "lokales On Air fehlt am Anfang",
       !first || !local.hintOver ? "" : "Kurzhinweis liegt über dem lokalen Balken",
       ...look(got, "rec"), got.note === "" ? "" : `Hinweis im Balken „${got.note}“`,
-      /Zentrales Signal ist an/.test(got.hint) ? "" : `Kurzhinweis „${got.hint}“`, got.hintOver ? "Kurzhinweis liegt über dem Balken" : "",
+      /Signal wird gerade zentral geschaltet/.test(got.hint) ? "" : `Kurzhinweis „${got.hint}“`, got.hintOver ? "Kurzhinweis liegt über dem Balken" : "",
       gone.shown || gone.hasSignal ? `nach zentralem Aus steht „${gone.text} ${gone.note}“` : "",
       again.text === "ON AIR" && again.note === "nur dieses Gerät" ? "" : "nach zentralem Aus schaltet die Taste nicht lokal",
       scroll(got), errors(again, msgs)]);
@@ -3490,7 +3490,7 @@ async function clockSignalChecks(browser) {
       const server = async () => (await apiJson("/api/v1/time")).signal;
       await page.waitForFunction(() => /^Jetzt: /.test(document.getElementById("displays-signal-state").textContent), null, { timeout: 5000 });
       if (await stateText() !== "Jetzt: aus") problems.push(`Anfang „${await stateText()}“`);
-      for (const [state, text] of [["on_air", "Jetzt: ON AIR"], ["rec", "Jetzt: REC – geht um etwa "], ["off", "Jetzt: aus"]]) {
+      for (const [state, text] of [["on_air", "Jetzt: ON AIR"], ["rec", "Jetzt: REC, geht gegen "], ["off", "Jetzt: aus"]]) {
         if (state === "rec") await page.selectOption("#displays-signal-ttl", "300");
         await page.click(`#displays-signal-card button[data-signal="${state}"]`);
         await page.waitForFunction((want) => { const now = document.getElementById("displays-signal-state").textContent;
@@ -3502,9 +3502,9 @@ async function clockSignalChecks(browser) {
         // Mit Ablaufzeit: Statuszeile und Meldung nennen sie. Über mehrere Neuzeichnungen der Seite (alle 5 s) bleibt
         // der Text stehen – kein „Zustand unbekannt“ dazwischen – und /api/v1/time wird nicht öfter als alle 5 s gelesen.
         const shown = await stateText();
-        if (!/^Jetzt: REC – geht um etwa \d{1,2}[:.]\d{2}( [AP]M)? von selbst aus$/.test(shown)) problems.push(`Ablaufzeit fehlt: „${shown}“`);
+        if (!/^Jetzt: REC, geht gegen \d{1,2}[:.]\d{2}( [AP]M)? von selbst aus$/.test(shown)) problems.push(`Ablaufzeit fehlt: „${shown}“`);
         const toastText = await page.evaluate(() => document.body.textContent);
-        if (!/Signal: REC – aus in 5 min/.test(toastText)) problems.push("Meldung nennt die Ablaufzeit nicht");
+        if (!/Signal: REC, aus in 5 min/.test(toastText)) problems.push("Meldung nennt die Ablaufzeit nicht");
         let reads = 0;
         const count = (req) => { if (/\/api\/v1\/time(\?|$)/.test(req.url())) reads += 1; };
         page.on("request", count);
@@ -3522,7 +3522,7 @@ async function clockSignalChecks(browser) {
         if (texts.length !== 1 || texts[0] !== shown) problems.push(`Statuszeile wechselt ohne Anlass: ${JSON.stringify(texts)}`);
         if (reads < 1 || reads > 3) problems.push(`${reads} Abrufe von /api/v1/time in 11,5 s`);
         const label = await page.evaluate(() => document.querySelector('label[for="displays-signal-ttl"]').textContent);
-        if (label !== "Beim Setzen: automatisch aus nach") problems.push(`Etikett „${label}“`);
+        if (label !== "Automatisch aus nach") problems.push(`Etikett „${label}“`);
       }
       // Eine schon laufende Zustandsabfrage (alle 5 s) antwortet erst nach dem Schaltbefehl mit dem alten Zustand:
       // Die Karte bleibt beim gerade gesetzten Zustand und nennt die Ablaufzeit weiter.
@@ -3541,7 +3541,7 @@ async function clockSignalChecks(browser) {
         while (!held && Date.now() < until) await page.waitForTimeout(100);
         if (!held) problems.push("keine Zustandsabfrage in 8 s");
         await page.click('#displays-signal-card button[data-signal="on_air"]');
-        await page.waitForFunction(() => /^Jetzt: ON AIR – geht um etwa /.test(document.getElementById("displays-signal-state").textContent),
+        await page.waitForFunction(() => /^Jetzt: ON AIR, geht gegen /.test(document.getElementById("displays-signal-state").textContent),
           null, { timeout: 5000 }).catch(() => problems.push("nach dem Schalten steht nicht „ON AIR“ mit Ablaufzeit"));
         const set = await stateText();
         release();
@@ -3690,10 +3690,10 @@ async function clockStatusChecks(browser) {
       got.band && got.bandStatus ? "" : "Marken im Band nicht sichtbar",
       got.ptp && got.ptp.text === "◆ PTP eingerastet" ? "" : `PTP „${got.ptp && got.ptp.text}“`,
       got.ptp && got.ptp.icon && got.ptp.hidden === "true" && got.ptp.level === "good" && got.ptp.state === "locked" ? "" : `PTP-Symbol ${JSON.stringify(got.ptp)}`,
-      got.hold && got.hold.text === "H Holdover seit 3 min" ? "" : `Holdover „${got.hold && got.hold.text}“`,
+      got.hold && got.hold.text === "H Freilauf seit 3 min" ? "" : `Holdover „${got.hold && got.hold.text}“`,
       got.hold && got.hold.icon === "H" && got.hold.hidden === "true" && got.hold.title ? "" : "Holdover ohne Symbol oder Erklärung",
       // Die Dauer wechselt jede Minute: Im Band (Live-Region) steht sie in einem Element, das nicht angesagt wird.
-      got.holdSince.live === "off" && got.holdSince.text === "seit 3 min" && got.holdSince.main === "Holdover" ? "" : `Dauer des Holdovers ${JSON.stringify(got.holdSince)}`,
+      got.holdSince.live === "off" && got.holdSince.text === "seit 3 min" && got.holdSince.main === "Freilauf" ? "" : `Dauer des Holdovers ${JSON.stringify(got.holdSince)}`,
       got.ptp && got.hold && got.ptp.inPage && got.hold.inPage ? "" : "Marke außerhalb der Seite",
       got.ptp && got.ptp.size >= 12 ? "" : `Schrift ${got.ptp && got.ptp.size} px`,
       got.holdIcon ? "Holdover-Symbol der Kachel trotz Band" : "",
@@ -3711,10 +3711,10 @@ async function clockStatusChecks(browser) {
         : (got.ptp || got.bandStatus ? `zeigt „${got.ptp && got.ptp.text}“` : ""),
       got.hold ? "Holdover ohne Holdover" : "", got.html ? "HTML im Band" : "", scroll(got), errors(got, msgs)]);
   }
-  for (const [name, extra, want] of [["ohne Dauer", { holdover: true, holdover_seconds: null }, "H Holdover"],
-    ["unter einer Minute", { holdover: true, holdover_seconds: 12 }, "H Holdover seit < 1 min"],
-    ["Stunden", { holdover: true, holdover_seconds: 7500 }, "H Holdover seit 2 h 5 min"],
-    ["Text statt Dauer", { holdover: true, holdover_seconds: "<img src=x>" }, "H Holdover"],
+  for (const [name, extra, want] of [["ohne Dauer", { holdover: true, holdover_seconds: null }, "H Freilauf"],
+    ["unter einer Minute", { holdover: true, holdover_seconds: 12 }, "H Freilauf seit < 1 min"],
+    ["Stunden", { holdover: true, holdover_seconds: 7500 }, "H Freilauf seit 2 h 5 min"],
+    ["Text statt Dauer", { holdover: true, holdover_seconds: "<img src=x>" }, "H Freilauf"],
     ["unbekannt", { holdover: null }, null], ["Text statt Wahrheitswert", { holdover: "true" }, null]]) {
     const { ctx, page, msgs } = await openPausedClock(browser, { width: 1280, height: 720, reply: answer(extra) });
     const got = await page.evaluate(statusState);
@@ -3765,7 +3765,7 @@ async function clockStatusChecks(browser) {
         got.title && got.title.box.left < width / 2 && got.title.box.top < height / 2 ? "" : "Titel nicht oben links",
         got.syncIcon && got.syncIcon.text === "✓" && got.syncIcon.inStage ? "" : `Zustandssymbol ${JSON.stringify(got.syncIcon)}`,
         got.syncIcon && got.syncIcon.box.left > width / 2 && got.syncIcon.box.top < height / 2 ? "" : "Zustandssymbol nicht oben rechts",
-        got.holdIcon && got.holdIcon.text === "H" && got.holdIcon.inStage && got.holdIcon.label === "Holdover seit 3 min" ? "" : `Holdover-Symbol ${JSON.stringify(got.holdIcon)}`,
+        got.holdIcon && got.holdIcon.text === "H" && got.holdIcon.inStage && got.holdIcon.label === "Freilauf seit 3 min" ? "" : `Holdover-Symbol ${JSON.stringify(got.holdIcon)}`,
         main ? (got.time ? "Uhrzeit trotz cd=main groß" : "") : (got.time && got.time.inStage ? "" : "Zeit außerhalb der Bühne"),
         main || design || (got.time && got.time.text.startsWith("10:15:42")) ? "" : `Uhr zeigt ${got.time && got.time.text}`,
         // Titel und Countdown dürfen die Zeit nicht erdrücken: Sie bleibt der Hauptinhalt der Kachel.
@@ -4084,13 +4084,13 @@ async function clockStatusChecks(browser) {
       got.test.lead === "Vorlauf 30 ms · im Link: lead=30" ? "" : `Vorlauf „${got.test.lead}“`, errors(got, msgs)]);
   }
   // „Weniger Bewegung“ und E-Ink: kein Blitz, nur der Hinweistext; Esc schließt ihn.
-  for (const [name, opts, text] of [["weniger Bewegung", { query: "?test=sync", reduced: true }, /^Das Prüfbild startet nicht: Dein System wünscht weniger Bewegung/],
+  for (const [name, opts, text] of [["weniger Bewegung", { query: "?test=sync", reduced: true }, /^Kein Prüfbild: Dein System wünscht weniger Bewegung/],
     ["weniger Bewegung in der Kachel", { query: "?test=sync&layout=tile", reduced: true, width: 480, height: 270 }, /weniger Bewegung/],
     ["weniger Bewegung 480×270", { query: "?test=sync", reduced: true, width: 480, height: 270 }, /weniger Bewegung/],
     ["weniger Bewegung 1920×200", { query: "?test=sync", reduced: true, width: 1920, height: 200 }, /weniger Bewegung/],
-    ["E-Ink 480×270", { query: "?test=sync&eink=1", width: 480, height: 270 }, /^Das Prüfbild gibt es auf E-Ink nicht/],
-    ["E-Ink 1920×200", { query: "?test=sync&eink=1", width: 1920, height: 200 }, /^Das Prüfbild gibt es auf E-Ink nicht/],
-    ["E-Ink", { query: "?test=sync&eink=1" }, /^Das Prüfbild gibt es auf E-Ink nicht/]]) {
+    ["E-Ink 480×270", { query: "?test=sync&eink=1", width: 480, height: 270 }, /^Kein Prüfbild auf E-Ink/],
+    ["E-Ink 1920×200", { query: "?test=sync&eink=1", width: 1920, height: 200 }, /^Kein Prüfbild auf E-Ink/],
+    ["E-Ink", { query: "?test=sync&eink=1" }, /^Kein Prüfbild auf E-Ink/]]) {
     const { ctx, page, msgs, clock } = await openPausedClock(browser, { width: 1280, height: 720, reply: answer(), ...opts });
     const got = await page.evaluate(statusState);
     const seen = await stepFlash(page, clock, 3000);
@@ -4418,7 +4418,7 @@ async function clockLinkChecks(browser) {
       csp: window.__csp,
     }));
     if (view.profiles < 1) problems.push("Profil nicht in der Liste");
-    if (!/^Aus:/.test(view.publicText)) problems.push(`Hinweis ohne Anmeldung „${view.publicText}“`);
+    if (!/^Aus \(Standard\):/.test(view.publicText)) problems.push(`Hinweis ohne Anmeldung „${view.publicText}“`);
     if (view.iframes) problems.push("iframe auf der Seite");
     if (view.overflow > 0) problems.push(`Überbreite ${view.overflow} px`);
     problems.push(...errors(view, msgs));
@@ -4660,7 +4660,7 @@ async function timelineChecks(browser) {
     if (band.role !== "slider") found.push(`${width} Zeitleiste: Band ohne role=slider`);
     if (band.overflow > 0) found.push(`${width} Zeitleiste: Überbreite ${band.overflow}`);
     if (!band.chart) found.push(`${width} Zeitleiste: keine Marker im Diagramm`);
-    if (!/Gestern: 99,8 % synchron, schlechtester Wert ± 1,2 ms, 12 Geräte, GPS 21 h nutzbar, Pi ohne Unterspannung/.test(band.report.replace(/\s+/g, " "))) {
+    if (!/Gestern: 99,8 % synchron, größter Fehler ± 1,2 ms, 12 Geräte, GPS 21 h nutzbar, Pi ohne Unterspannung/.test(band.report.replace(/\s+/g, " "))) {
       found.push(`${width} Tagesbericht: „${band.report.replace(/\s+/g, " ")}“`);
     }
     // Tooltip eines Markers am rechten Rand (Band: 23:30 Uhr, Diagramm: „gerade eben“): lesbar breit, nicht
@@ -4910,7 +4910,7 @@ async function contrastBand(page, tag, mode, width, found, lines) {
   // Tooltip über dem Warnabschnitt (zweites Sechstel): Muster und Zustand als Wort.
   const box = await page.evaluate(() => { const r = document.querySelector(".timeline-track").getBoundingClientRect();
     return { x: r.left, y: r.top, width: r.width, height: r.height }; });
-  for (const [i, word, state] of [[1, "Warnung", "warn"], [2, "Fehler", "crit"], [3, "Holdover", "holdover"], [0, "synchron", "good"]]) {
+  for (const [i, word, state] of [[1, "Warnung", "warn"], [2, "Fehler", "crit"], [3, "Freilauf", "holdover"], [0, "synchron", "good"]]) {
     await page.mouse.move(box.x + box.width * (i + 0.5) / 6, box.y + box.height / 2);
     await page.waitForTimeout(80);
     const tip = await page.evaluate(() => {

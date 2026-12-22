@@ -601,17 +601,17 @@ class SeitenregelnTest(unittest.TestCase):
         self.assertIn("nur in diesem Browser", de["game_note"])
 
     def test_doku(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        handbook = (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8")
         help_text = (JS / "help-uhr.js").read_text(encoding="utf-8")
         doc = (ROOT / "docs" / "integrationen" / "studiouhr.md").read_text(encoding="utf-8")
-        for name, text in (("README", readme), ("help-uhr.js", help_text)):
+        for name, text in (("uhr.md", handbook), ("help-uhr.js", help_text)):
             with self.subTest(name=name):
                 for needle in ("Tippe auf :00", "Zeitzeichen", "Konami", "eggs=0", "Konfetti", "keine Referenz"):
                     self.assertIn(needle, text)
         self.assertIn("eggs=0", doc)
         self.assertIn("Schaltsekunden-Zeile", doc)
         self.assertNotIn("body.is-kiosk .clock-egg", self.css, "Kiosk hat keine Ostereier")
-        for name, text in (("README", readme), ("help-uhr.js", help_text)):
+        for name, text in (("uhr.md", handbook), ("help-uhr.js", help_text)):
             with self.subTest(name=name):
                 self.assertIn("goal=y2038", text)
                 self.assertIn("Hintergrund-Tab", text)

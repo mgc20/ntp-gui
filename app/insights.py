@@ -41,58 +41,50 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
     if missing:
         add("warn", "NTS-Server ohne Zertifikat",
             f"Der NTS-Server ist eingeschaltet, aber {' und '.join(p or '(kein Pfad)' for p in missing)} "
-            f"{'fehlen' if len(missing) > 1 else 'fehlt'}. chrony startet den NTS-Server deshalb nicht – normales NTP läuft weiter. Zertifikat "
-            "und Schlüssel nach /config legen (Volume) oder die Pfade in den Einstellungen anpassen.",
+            f"{'fehlen' if len(missing) > 1 else 'fehlt'}. Deshalb gibt es kein NTS, normales NTP läuft weiter. "
+            "Leg Zertifikat und Schlüssel nach /config oder ändere die Pfade in den Einstellungen.",
             "nts_server_files")
     elif unreadable:
         add("warn", "NTS-Zertifikat nicht lesbar",
             f"{' und '.join(unreadable)} "
             f"{'existieren, lassen sich' if len(unreadable) > 1 else 'existiert, lässt sich'} "
-            "aber nicht lesen. Meist stimmen die "
-            "Dateirechte nicht: Die Dateien müssen für den Container lesbar sein (z. B. chmod 640 "
-            "und passende Gruppe).", "nts_server_files")
+            "aber nicht lesen. Meist stimmen die Dateirechte nicht. Gib dem Container Leserechte, "
+            "z. B. mit chmod 640 und passender Gruppe.", "nts_server_files")
     name = nts.get("name") or ""
     if name and nts.get("name_matches_cert") is False:
         cert_names = ", ".join(nts.get("names") or []) or "keine"
         add("warn", "Zertifikat passt nicht zum Namen",
             f"Zertifikat passt nicht zum Namen {name}: Es gilt nur für {cert_names}. Clients, die "
-            f"„{name}“ ansprechen, brechen den TLS-Schlüsselaustausch (NTS-KE) ab, weil sie den "
-            "Namen gegen das Zertifikat prüfen. Ein Zertifikat für diesen Namen (oder ein "
-            "passendes Wildcard-Zertifikat) eintragen oder den öffentlichen Namen korrigieren.",
+            f"„{name}“ ansprechen, lehnen NTS deshalb ab. Trag ein passendes Zertifikat ein "
+            "oder ändere den öffentlichen Namen.",
             "nts_name_mismatch")
     # Nur, wenn der Status das Feld überhaupt kennt (chrony.nts_server_status ab 1.2.0)
     # und sonst alles stimmt – ein fehlendes Zertifikat ist dann wichtiger.
     elif "name" in nts and not name and not missing and not unreadable:
         add("info", "NTS-Server ohne öffentlichen Namen",
-            "Es ist kein öffentlicher Name eingetragen. Nach dem Schlüsselaustausch schicken "
-            "die Clients ihre NTP-Pakete dann an dieselbe Adresse wie den Schlüsselaustausch. "
-            "Im LAN ohne Umweg passt das. Läuft NTS-KE (TCP 4460) aber über einen Reverse "
-            "Proxy wie Nginx Proxy Manager oder Zoraxy, landen die NTP-Pakete (UDP 123) beim "
-            "Proxy, der sie meist nicht weiterreicht. Dann den öffentlichen Namen setzen – "
-            "chrony nennt ihn den Clients per „ntsntpserver“ – und UDP 123 direkt (Portfreigabe "
-            "im Router) an diesen Server leiten.", "nts_no_name")
+            "Ohne öffentlichen Namen schicken die Clients ihre NTP-Pakete an die Adresse, unter der sie den "
+            "Schlüssel geholt haben. Im LAN passt das. Hinter einem Reverse Proxy kommen die NTP-Pakete "
+            "(UDP 123) meist nicht an. Trag dann den öffentlichen Namen ein und leite UDP 123 im Router "
+            "direkt an diesen Server.", "nts_no_name")
     days = nts.get("days_left")
     if isinstance(days, (int, float)):
         if days < 0:
             add("crit", "NTS-Zertifikat abgelaufen",
                 f"Das Zertifikat des NTS-Servers ist seit {numfmt.number(abs(days))} Tagen abgelaufen. Clients "
-                "lehnen den Schlüsselaustausch ab und bekommen keine abgesicherte Zeit mehr. Ein neues "
-                "Zertifikat ablegen – ntp-gui bemerkt die geänderte Datei innerhalb von etwa einer "
-                "Minute und startet chronyd neu, damit er es lädt.",
+                "bekommen darüber keine Zeit mehr. Leg ein neues ab. ntp-gui bemerkt es nach etwa einer "
+                "Minute und startet chronyd neu.",
                 "nts_cert_expired")
         elif days < (nts.get("warn_days") if isinstance(nts.get("warn_days"), (int, float))
                      else NTS_CERT_WARN_DAYS):
             add("warn", "NTS-Zertifikat läuft bald ab",
                 f"Das Zertifikat des NTS-Servers ist nur noch {numfmt.number(days)} Tage gültig. Danach lehnen "
-                "die Clients den Schlüsselaustausch ab. Rechtzeitig erneuern – sobald sich die Datei "
-                "ändert, startet ntp-gui chronyd automatisch neu (chrony liest Zertifikate nur "
-                "beim Start). Erneuert dein ACME-Client (certbot, acme.sh, Caddy, Traefik) sonst rund 30 Tage vor "
-                "Ablauf, ist dort etwas schiefgegangen – sieh in sein Protokoll.", "nts_cert_expiring")
+                "die Clients NTS ab. Erneuere es rechtzeitig, ntp-gui startet chronyd dann selbst neu. "
+                "Erneuert es sonst ein Programm wie certbot, sieh in dessen Protokoll.", "nts_cert_expiring")
     if nts.get("cert_chain_missing") and not missing and not unreadable:
         add("warn", "Zwischenzertifikat fehlt",
-            "Die Zertifikatsdatei enthält nur das Zertifikat des Servers, nicht das Zwischenzertifikat der "
-            "ausstellenden CA. Die meisten Clients kennen nur die Wurzel-CA und lehnen den Schlüsselaustausch "
-            "dann ab. Trag die Datei mit der ganzen Kette ein – bei Let's Encrypt fullchain.pem statt cert.pem.",
+            "In der Zertifikatsdatei fehlt das Zwischenzertifikat der Zertifizierungsstelle. Die meisten "
+            "Clients lehnen NTS dann ab. Trag die Datei mit der ganzen Kette ein, "
+            "bei Let's Encrypt fullchain.pem statt cert.pem.",
             "nts_cert_chain")
     return out
 
@@ -116,27 +108,24 @@ def ptp_role_insights(cfg: dict[str, Any]) -> list[dict[str, Any]]:
 
     if mode == "master" and not software and not full.get("phc2sys_enable"):
         add("PTP-Grandmaster verteilt eine frei laufende Uhr",
-            "Dieser Server ist PTP-Grandmaster mit Hardware-Zeitstempeln, aber phc2sys ist aus. "
-            "ptp4l verteilt dann die Uhr der Netzwerkkarte, und die läuft frei – NICHT die Zeit "
-            "von chrony/GPS. Schalte in den Einstellungen „Systemuhr und PTP-Uhr koppeln "
-            "(phc2sys)“ ein (PHC2SYS_ENABLE=true).", "ptp_gm_free_running")
+            "Der PTP-Grandmaster verteilt gerade die frei laufende Uhr der Netzwerkkarte, nicht die Zeit von "
+            "chrony oder GPS. Grund: phc2sys ist aus. Schalte in den Einstellungen „Systemuhr und PTP-Uhr "
+            "koppeln (phc2sys)“ ein (PHC2SYS_ENABLE=true).", "ptp_gm_free_running")
     elif mode == "master" and plan["start"] and plan["nocontrol"]:
         add("PTP-Grandmaster folgt der Kartenuhr",
-            f"Mit den eigenen phc2sys-Optionen „{full.get('phc2sys_options')}“ stellt phc2sys die "
-            "Systemuhr nach der frei laufenden Uhr der Netzwerkkarte, chronyd läuft mit -x und "
-            "GPS/NTP werden nicht genutzt. Lass die phc2sys-Optionen leer (automatisch) oder "
-            f"trage „{confgen.PHC2SYS_AUTO['master']}“ ein.", "ptp_gm_phc2sys_options")
+            f"Mit deinen phc2sys-Optionen „{full.get('phc2sys_options')}“ folgt die Systemuhr der frei "
+            "laufenden Uhr der Netzwerkkarte. GPS und NTP werden nicht genutzt. Lass die phc2sys-Optionen "
+            f"leer oder trag „{confgen.PHC2SYS_AUTO['master']}“ ein.", "ptp_gm_phc2sys_options")
     elif mode == "auto" and software:
         add("PTP-Rolle „automatisch“ mit Software-Zeitstempeln",
-            "Wird dieser Server PTP-Slave, stellen ptp4l und chronyd dieselbe Systemuhr und "
-            "überschreiben sich gegenseitig. Stelle die Rolle fest auf „Grandmaster“ (verteilt "
-            "die Zeit von chrony) oder „Slave“ (chronyd liefert nur aus).", "ptp_auto_software")
+            "Wird dieser Server PTP-Slave, stellen ptp4l und chronyd dieselbe Systemuhr und stören sich "
+            "gegenseitig. Leg die Rolle fest: „Grandmaster“ verteilt die Zeit von chrony, bei „Slave“ "
+            "liefert chronyd die Zeit nur aus.", "ptp_auto_software")
     elif mode == "auto" and plan["start"] and plan["nocontrol"]:
         add("PTP-Rolle „automatisch“ mit phc2sys",
-            "phc2sys stellt die Systemuhr nach PTP und chronyd läuft deshalb mit -x. Gewinnt "
-            "dieser Server die PTP-Wahl und wird selbst Grandmaster, regelt niemand mehr die "
-            "Systemuhr – NTP und PTP verteilen dann eine driftende Zeit. Stelle die Rolle fest "
-            "auf „Grandmaster“ oder „Slave“.", "ptp_auto_phc2sys")
+            "Wird dieser Server selbst Grandmaster, regelt niemand mehr die Systemuhr. NTP und PTP verteilen "
+            "dann eine Zeit, die langsam falsch geht. Leg die Rolle fest: "
+            "„Grandmaster“ oder „Slave“.", "ptp_auto_phc2sys")
     return out
 
 
@@ -183,37 +172,36 @@ def source_report_insights(report: dict[str, Any] | None,
             continue
         label = _report_label(src)
         name = src.get("name")
-        pool = " Bei einem Pool-Mitglied hilft oft ein anderer Pool (z. B. ein Länder-Pool) oder mehr Server je Pool." \
+        pool = " Bei einem Pool hilft oft ein anderer, z. B. ein Länder-Pool, oder mehr Server je Pool." \
             if src.get("group") else ""
         falseticker = src.get("falseticker_pct") or 0
         if falseticker >= REPORT_FALSETICKER_PCT:
             add(REPORT_LEVEL, f"{label} widerspricht oft den anderen Quellen",
-                f"In den letzten {days} Tagen war {label} {_pct_text(falseticker)} der Zeit Falseticker (x): Ihre "
-                "Zeit passte nicht zur Mehrheit, chrony hat sie verworfen. Das ist nur ein Hinweis – ntp-gui ändert "
-                "nichts. Prüfe die Quelle im Zeugnis; liegt sie dauerhaft daneben, entferne sie oder setze sie auf "
-                "„nur beobachten“." + pool, f"report_falseticker:{name}")
+                f"In den letzten {days} Tagen ging {label} {_pct_text(falseticker)} der Zeit falsch (x): Die Quelle "
+                "widersprach der Mehrheit, chrony hat sie verworfen. Sieh in die Quellen-Bewertung. Bleibt es so, "
+                "entferne die Quelle oder setze sie auf „nur beobachten“." + pool, f"report_falseticker:{name}")
         offset = src.get("offset_median_s")
         if isinstance(offset, (int, float)) and abs(offset) > tolerance:
             add(REPORT_LEVEL, f"{label} liegt systematisch daneben",
-                f"Im Median der letzten {days} Tage lag {label} {numfmt.seconds(offset, 2, signed=True)} neben dem Median der anderen Netzquellen "
-                f"(Toleranz {_ms(tolerance)}). Typische Ursachen: ein schlecht synchronisierter Server, ein "
-                "asymmetrischer Netzweg (z. B. Mobilfunk, VPN) oder eine Quelle hinter einem überlasteten Router. "
-                "Nur ein Hinweis – ntp-gui ändert nichts; mit genug guten Quellen verwirft chrony sie selbst." + pool,
+                f"In den letzten {days} Tagen lag {label} im Median "
+                f"{numfmt.seconds(offset, 2, signed=True)} neben den anderen Netzquellen "
+                f"(Toleranz {_ms(tolerance)}). Häufige Ursachen: ein ungenauer Server oder ein Netzweg, der "
+                "hin und zurück verschieden lang dauert, z. B. Mobilfunk oder VPN." + pool,
                 f"report_offset:{name}")
         reach = src.get("reach_pct")
         if isinstance(reach, (int, float)) and reach < REPORT_REACH_INFO_PCT:
             add(REPORT_LEVEL, f"{label} ist oft nicht erreichbar",
-                f"In den letzten {days} Tagen hatte {label} nur {_pct_text(reach)} der Zeit eine Messung "
-                f"({src.get('gaps') or 0} Lücken). Häufige Ursachen: Server überlastet oder außer Betrieb, Port "
-                "123/udp zeitweise gesperrt, Ratelimit beim Anbieter. Nur ein Hinweis – ntp-gui ändert nichts." + pool,
+                f"In den letzten {days} Tagen lieferte {label} nur {_pct_text(reach)} der Zeit Messwerte "
+                f"({src.get('gaps') or 0} Lücken). Häufige Ursachen: Server überlastet oder abgeschaltet, Port "
+                "123/udp gesperrt oder zu viele Anfragen an den Anbieter." + pool,
                 f"report_reach:{name}")
     nets = [s for s in report.get("sources") or [] if isinstance(s, dict) and s.get("kind") == "net"
             and s.get("enough_data")]
     if report.get("net_sources") == 1 and len(nets) >= 1:
-        add(REPORT_LEVEL, "Nur eine Netzquelle: keine Mehrheitsentscheidung möglich",
-            f"In den letzten {days} Tagen war nur eine Netzquelle verlässlich da. Liegt sie daneben, kann chrony das "
-            "nicht bemerken – dafür braucht es mindestens drei Quellen, die sich gegenseitig prüfen. Trag weitere "
-            "Server oder einen Pool ein (System → Einstellungen → Quellen).", "report_single_source")
+        add(REPORT_LEVEL, "Nur eine Netzquelle: Fehler fallen nicht auf",
+            f"In den letzten {days} Tagen war nur eine Netzquelle verlässlich da. Geht sie falsch, merkt chrony das "
+            "nicht. Erst drei Quellen können sich gegenseitig prüfen. Trag weitere Server oder einen Pool ein "
+            "(System → Einstellungen → Quellen).", "report_single_source")
     return out
 
 
@@ -243,15 +231,15 @@ def exposure_insights(cfg: dict[str, Any], clients: list[dict] | None = None, ga
         if level != "streng":
             missing.append("„Anfragen begrenzen“ auf „streng“ stellen (NTP_RATELIMIT=streng)")
         if cfg.get("serve_unsynced"):
-            missing.append("„Auch ohne Quelle Zeit ausliefern“ ausschalten (SERVE_UNSYNCED=false), damit Clients "
-                           "aus dem Internet bei einem Ausfall nicht die frei laufende Uhr übernehmen")
-        text = (f"Unter „Erlaubte Netze“ steht {', '.join(public)[:60]}: Der Zeitserver antwortet damit jedem, der "
-                "ihn erreicht. Richtig ist das nur mit einer Firewall davor oder für einen bewusst öffentlichen "
-                "Zeitserver.")
+            missing.append("„Auch ohne Quelle Zeit ausliefern“ ausschalten (SERVE_UNSYNCED=false), sonst "
+                           "bekommen Fremde bei einem Ausfall eine ungeprüfte Zeit")
+        text = (f"Unter „Erlaubte Netze“ steht {', '.join(public)[:60]}. Der Zeitserver antwortet damit jedem, der "
+                "ihn erreicht. Das ist nur mit einer Firewall davor oder als bewusst öffentlicher "
+                "Zeitserver richtig.")
         if missing:
             text += " Dann außerdem: " + "; ".join(missing) + "."
         else:
-            text += " Ratelimit „streng“ und kein Inselbetrieb sind eingestellt."
+            text += " „Anfragen begrenzen“ steht auf „streng“, Inselbetrieb ist aus."
         out.append({"level": "warn" if missing else "info", "title": "Zeitserver für alle Adressen offen",
                     "text": text, "action": "settings", "key": "allow_public"})
     gw = _plain_ip(gateway) if gateway else ""
@@ -262,23 +250,20 @@ def exposure_insights(cfg: dict[str, Any], clients: list[dict] | None = None, ga
         # Docker-Host selbst über die Portfreigabe, im macvlan-/ipvlan-Netz der Router –, dann nur „info“.
         only = addresses == {gw}
         if only:
-            text = (f"Alle Anfragen kommen vom Gateway des Docker-Netzes ({gw}). Vermutlich reicht Docker sie über "
-                    "den userland-proxy weiter (Portfreigabe auf 127.0.0.1, oft auch bei IPv6), und chrony sieht "
-                    "statt der echten Absender nur diese private Adresse.")
+            text = (f"Alle Anfragen kommen vom Gateway des Docker-Netzes ({gw}). Vermutlich leitet Docker sie über "
+                    "den userland-proxy weiter. chrony sieht dann nur diese Adresse statt der echten Absender.")
         else:
-            text = (f"Mindestens ein Client erscheint als Gateway des Docker-Netzes ({gw}). Das kann der Docker-Host "
-                    "selbst sein (Abfrage über die Portfreigabe) oder – im macvlan-/ipvlan-Netz – dein Router; dann "
-                    "ist alles in Ordnung. Reicht Docker dagegen Anfragen über den userland-proxy weiter "
-                    "(Portfreigabe auf 127.0.0.1, oft auch bei IPv6), sieht chrony statt der echten Absender nur "
-                    "diese private Adresse.")
-        text += (" Folgen dann: „Erlaubte Netze“ lässt alle so weitergereichten Anfragen durch – auf einem Server im "
-                 "Internet also jeden –, und die Clients-Seite zeigt sie als ein Gerät.")
+            text = (f"Mindestens ein Client erscheint als Gateway des Docker-Netzes ({gw}). Ist das der "
+                    "Docker-Host selbst oder dein Router (macvlan/ipvlan), ist alles in Ordnung. Leitet dagegen "
+                    "Docker Anfragen über den userland-proxy weiter, sieht chrony nur diese Adresse statt der echten Absender.")
+        text += (" Folgen: „Erlaubte Netze“ lässt alle weitergeleiteten Anfragen durch, bei einem Server im "
+                 "Internet also jeden. Die Clients-Seite zeigt sie als ein Gerät.")
         if level != "aus":
-            text += (f" Außerdem teilen sie sich ein Ratelimit („{level}“): Starten viele gleichzeitig neu, bremst "
-                     "chrony sie gemeinsam.")
+            text += (f" Die Grenze für Anfragen („{level}“) gilt dann für alle zusammen. Starten viele "
+                     "gleichzeitig neu, bremst chrony sie.")
         if only and cfg.get("serve_unsynced"):
-            text += " Fallen die Quellen aus, bekommen sie die frei laufende Uhr (Inselbetrieb)."
-        text += (" Abhilfe: network_mode: host, oder im Docker-Daemon IPv6 mit ip6tables bzw. „userland-proxy“: "
+            text += " Fallen die Quellen aus, bekommen sie die ungeprüfte Zeit dieses Servers (Inselbetrieb)."
+        text += (" Abhilfe: network_mode: host. Oder im Docker-Daemon IPv6 mit ip6tables bzw. „userland-proxy“: "
                  "false einstellen.")
         out.append({"level": "warn" if only else "info",
                     "title": "Clients erscheinen als Docker-Gateway", "text": text, "action": "clients",
@@ -286,10 +271,9 @@ def exposure_insights(cfg: dict[str, Any], clients: list[dict] | None = None, ga
     return out
 
 
-DNS_MODE_HINT = ("Stell unter System → Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server ein – "
-                 "am robustesten "
-                 "DNS-over-TLS oder DNS-over-HTTPS, weil die auch eine Umleitung von Port 53 nicht "
-                 "trifft. Alternativ nimmst du ntp-gui im DNS-Server von der Umschreibung aus.")
+DNS_MODE_HINT = ("Trag unter System → Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server ein, "
+                 "am besten mit DNS-over-TLS oder DNS-over-HTTPS. Oder nimm ntp-gui im DNS-Server von der "
+                 "Umschreibung aus.")
 
 
 def _own_loop_sources(sources: list[dict], own: list[str]) -> list[str]:
@@ -331,9 +315,9 @@ def dns_insights(dns: dict[str, Any], cfg: dict[str, Any], sources: list[dict] |
                                       if l.get("host") and l.get("cause", "dns") == "dns"]))
         if loops:
             add("warn", "Schleife durch DNS-Umschreibung",
-                f"{', '.join(loops)} zeigt per DNS auf ntp-gui selbst – chronyd fragt dann sich selbst und "
-                "hat keine echte Quelle. Ursache ist fast immer eine DNS-Umschreibung (AdGuard Home, "
-                "Pi-hole, dnsmasq) ohne Ausnahme für ntp-gui. " + DNS_MODE_HINT, "dns_loop")
+                f"{', '.join(loops)} zeigt per DNS auf ntp-gui selbst. chronyd fragt dann sich selbst und "
+                "hat keine echte Quelle. Meist schreibt ein DNS-Server wie AdGuard Home oder Pi-hole "
+                "die Namen um. " + DNS_MODE_HINT, "dns_loop")
         elif enforce_used:
             import enforce
             hosts = [str(s.get("host")) for s in cfg.get("ntp_sources") or [] if s.get("host")]
@@ -342,16 +326,15 @@ def dns_insights(dns: dict[str, Any], cfg: dict[str, Any], sources: list[dict] |
                 add("info", "Schleifengefahr durch DNS-Umschreibung",
                     f"Deine Quelle{'n' if len(risky) > 1 else ''} {', '.join(risky)} "
                     f"{'stehen' if len(risky) > 1 else 'steht'} auch in der Liste „Zeitserver erzwingen“. "
-                    "Schreibt dein DNS-Server diese Namen auf ntp-gui um und nutzt ntp-gui denselben DNS, "
-                    "fragt chronyd sich selbst. " + DNS_MODE_HINT, "dns_loop_risk")
+                    "Schreibt dein DNS-Server diese Namen auch für ntp-gui um, fragt chronyd sich selbst. "
+                    + DNS_MODE_HINT, "dns_loop_risk")
         return out
 
     if dns.get("effective_mode") == "system":
         add("warn", "DNS-Modus ohne Server",
             f"Eingestellt ist „{dns.get('mode_label') or mode}“, aber es ist kein Server eingetragen. "
             "ntp-gui nutzt deshalb weiter den System-DNS. Trag unter System → Einstellungen → Quellen → "
-            "„DNS für ntp-gui“ "
-            "mindestens einen Server ein.", "dns_no_servers")
+            "„DNS für ntp-gui“ mindestens einen Server ein.", "dns_no_servers")
         return out
     if dns.get("error"):
         add("warn", "DNS-Weiterleiter startet nicht",
@@ -359,12 +342,10 @@ def dns_insights(dns: dict[str, Any], cfg: dict[str, Any], sources: list[dict] |
     resolv = dns.get("resolv") or {}
     if resolv.get("state") == "readonly":
         add("warn", "resolv.conf ist schreibgeschützt",
-            "Der DNS-Weiterleiter läuft, aber /etc/resolv.conf lässt sich nicht auf ihn umstellen "
-            "(z. B. „read_only: true“). chronyd fragt deshalb weiter den System-DNS. Abhilfe: in der "
-            "Compose-Datei beim Dienst „dns: 127.0.0.1“ eintragen – dann zeigt Docker selbst auf den "
-            "Weiterleiter. Wichtig dabei: Dann gibt es keinen System-DNS mehr, der die Namen der "
-            "DoT/DoH-Server auflösen könnte. Trag sie unter „Feste Adressen für DoT/DoH“ ein "
-            "(z. B. dns.quad9.net=9.9.9.9) oder nimm den Modus „Eigene DNS-Server“ mit IP-Adressen.",
+            "ntp-gui kann /etc/resolv.conf nicht ändern, z. B. wegen „read_only: true“. chronyd fragt "
+            "deshalb weiter den System-DNS. Trag in der Compose-Datei beim Dienst „dns: 127.0.0.1“ ein. "
+            "Danach fehlt der System-DNS für die Namen der DoT/DoH-Server. Trag sie unter „Feste Adressen "
+            "für DoT/DoH“ ein (z. B. dns.quad9.net=9.9.9.9) oder nutze „Eigene DNS-Server“ mit IP-Adressen.",
             "dns_resolv_readonly")
     elif resolv.get("state") == "error" or (resolv.get("state") == "local" and resolv.get("message")):
         add("warn", "resolv.conf-Problem", f"{resolv.get('message')}.", "dns_resolv_error")
@@ -375,12 +356,10 @@ def dns_insights(dns: dict[str, Any], cfg: dict[str, Any], sources: list[dict] |
                 and (u.get("bootstrap_failed") or loop_recent)]
     if mode in ("dot", "doh") and unpinned:
         add("warn", "Adresse des DoT/DoH-Servers nicht ermittelbar",
-            f"ntp-gui kann die Adresse von {', '.join(dict.fromkeys(unpinned))} nicht über den "
-            "System-DNS herausfinden – typisch bei „dns: 127.0.0.1“ in der Compose-Datei, weil der "
-            "System-DNS dann wieder ntp-gui selbst ist. Trag die Adresse unter System → Einstellungen → "
-            "Quellen → „DNS für ntp-gui“ → Erweitert → „Feste Adressen für DoT/DoH“ ein, "
-            "z. B. dns.quad9.net=9.9.9.9. "
-            "Das Zertifikat wird weiter gegen den Namen geprüft.", "dns_pin_needed")
+            f"ntp-gui findet die Adresse von {', '.join(dict.fromkeys(unpinned))} nicht über den "
+            "System-DNS. Das passiert oft bei „dns: 127.0.0.1“ in der Compose-Datei. Trag die Adresse "
+            "unter System → Einstellungen → Quellen → „DNS für ntp-gui“ → Erweitert → „Feste Adressen "
+            "für DoT/DoH“ ein, z. B. dns.quad9.net=9.9.9.9.", "dns_pin_needed")
     if dns.get("nts_note"):
         add("info", "NTS hängt an einem einzigen DNS-Server", str(dns["nts_note"]), "dns_nts_single")
     state = dns.get("state")
@@ -389,33 +368,32 @@ def dns_insights(dns: dict[str, Any], cfg: dict[str, Any], sources: list[dict] |
     if state == "fallback" and refused:
         # 1.6.1: REFUSED ist eine Antwort – die Server sind erreichbar, sie lehnen nur ab.
         add("warn", "Eigene DNS-Server lehnen Anfragen ab",
-            "Die eingetragenen DNS-Server antworten, lehnen die Anfragen von ntp-gui aber ab (REFUSED). "
+            "Deine DNS-Server antworten, lehnen die Anfragen von ntp-gui aber ab (REFUSED). "
             "ntp-gui fragt deshalb den ursprünglichen DNS des Containers"
             + (" – unverschlüsselt" if mode in ("dot", "doh") else "")
-            + ". Meist erlaubt der Server nur bestimmte Netze (Zugriffsliste, z. B. ohne das Docker-Netz) "
-            "oder ist nur für eigene Zonen zuständig. Erlaube dort das Netz des Containers oder trag einen "
-            "Server ein, der beliebige Namen auflöst.", "dns_fallback")
+            + ". Meist erlaubt der Server nur bestimmte Netze oder kennt nur eigene Zonen. "
+            "Erlaube dort das Netz des Containers oder trag einen anderen Server ein.", "dns_fallback")
     elif state == "fallback":
         why = _upstream_errors(ups)
         add("warn", "Eigene DNS-Server nicht erreichbar",
-            "Keiner der eingetragenen DNS-Server hat zuletzt geantwortet"
+            "Keiner deiner DNS-Server hat zuletzt geantwortet"
             + (f" ({why})" if why else "")
             + ". ntp-gui fragt deshalb den ursprünglichen DNS des Containers"
             + (" – unverschlüsselt" if mode in ("dot", "doh") else "")
-            + ". Schreibt der Zeitserver-Namen um, droht wieder eine Schleife. "
+            + ". Schreibt der die Namen der Zeitserver um, droht wieder eine Schleife. "
             + ("" if why and "HTTP/2" in why else
-               "Prüfe Adressen, Firewall (853/tcp für DoT, 443/tcp für DoH) und die Uhrzeit (TLS-Zertifikate)."),
+               "Prüfe Adressen, Firewall (853/tcp für DoT, 443/tcp für DoH) und Uhrzeit."),
             "dns_fallback")
     elif state == "failing":
         add("crit", "Keine Namensauflösung",
-            "Weder die eigenen DNS-Server noch der System-DNS antworten. chronyd kann Namen wie "
-            "pool.ntp.org nicht auflösen; Quellen mit fester IP-Adresse laufen weiter.", "dns_failing")
+            "Weder deine DNS-Server noch der System-DNS antworten. chronyd findet Namen wie "
+            "pool.ntp.org nicht. Quellen mit fester IP-Adresse laufen weiter.", "dns_failing")
     if loop_recent:
         add("warn", "System-DNS fragt ntp-gui zurück",
-            "Anfragen, die ntp-gui weitergab, kamen in den letzten 10 Minuten bei ntp-gui selbst wieder "
-            "an (z. B. Docker-DNS mit „dns: 127.0.0.1“). Sie werden abgebrochen statt zu kreisen. Der "
-            "Rückfall auf den System-DNS hilft hier nicht – sorge dafür, dass die eigenen Server "
-            "erreichbar sind, und trag bei DoT/DoH feste Adressen ein.", "dns_loop_fallback")
+            "Weitergegebene DNS-Anfragen kamen in den letzten 10 Minuten wieder bei ntp-gui an, z. B. über "
+            "Docker-DNS mit „dns: 127.0.0.1“. ntp-gui bricht sie ab. Der System-DNS hilft hier nicht "
+            "als Ersatz. Prüfe, ob deine DNS-Server erreichbar sind, und trag bei DoT/DoH feste "
+            "Adressen ein.", "dns_loop_fallback")
     return out
 
 
@@ -481,15 +459,15 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
 
     if not status.get("chrony_running"):
         add("crit", "chronyd antwortet nicht",
-            "Der Zeitdienst läuft nicht oder startet gerade neu. Ohne ihn bekommen die Clients "
-            "keine Zeit. Das Container-Log nennt den Grund.", key="chrony_down")
+            "Der Zeitdienst läuft nicht oder startet gerade neu. Die Clients bekommen so lange "
+            "keine Zeit. Den Grund nennt das Container-Log.", key="chrony_down")
         return out
 
     if system.get("clock_control") is False:
         add("warn", "Die Systemuhr wird nicht geregelt",
-            "chronyd läuft mit „-x“: Es fehlt die Berechtigung SYS_TIME oder die Uhrensteuerung "
-            "wurde abgeschaltet. Der Server verteilt dann die Uhrzeit des Hosts, ohne sie zu "
-            "korrigieren. Abhilfe: „cap_add: [SYS_TIME]“ in der Compose-Datei.",
+            "Der Server verteilt die Uhrzeit des Hosts, ohne sie zu korrigieren. Es fehlt die "
+            "Berechtigung SYS_TIME, oder die Uhrensteuerung ist abgeschaltet. Abhilfe: "
+            "„cap_add: [SYS_TIME]“ in der Compose-Datei.",
             key="no_clock_control")
 
     if tracking.get("synchronised"):
@@ -502,8 +480,8 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
     elif tracking.get("local_reference"):
         add("warn", "Inselbetrieb – keine Quelle erreichbar",
             "Keine Zeitquelle ist gerade nutzbar. Der Server liefert seine eigene Uhrzeit mit "
-            f"Stratum {tracking.get('stratum')} aus, damit das LAN einheitlich bleibt. Prüfe die "
-            "Internetverbindung, die Quellen und – falls vorhanden – das GPS.",
+            f"Stratum {tracking.get('stratum')} aus. Die wird mit der Zeit ungenauer. Prüfe "
+            "Internetverbindung, Quellen und GPS.",
             action="sources", key="island")
     else:
         add("warn", "Noch nicht synchron",
@@ -515,14 +493,14 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
     for source in unreachable:
         name = source.get("hostname") or source.get("name")
         add("warn", f"{name} antwortet nicht",
-            "Die letzten acht Anfragen an diese Quelle blieben ohne Antwort. Ursachen: Name nicht "
-            "auflösbar, Port 123/udp nach außen gesperrt, Server außer Betrieb.",
+            "Die letzten acht Anfragen an diese Quelle blieben ohne Antwort. Mögliche Ursachen: Name "
+            "unbekannt, Port 123/udp nach außen gesperrt oder Server abgeschaltet.",
             action="sources", key=f"unreach:{source.get('name')}")
     usable = len([s for s in sources if s.get("reach")])
     if cfg.get("ntp_minsources", 1) > 1 and usable < cfg["ntp_minsources"]:
         add("warn", "Zu wenige Quellen für die Mindestanzahl",
             f"Eingestellt sind mindestens {cfg['ntp_minsources']} übereinstimmende Quellen, "
-            f"erreichbar sind {usable}. chrony stellt die Uhr dann nicht.",
+            f"erreichbar sind {usable}. chrony stellt die Uhr so lange nicht.",
             action="settings", key="minsources")
 
     for source in network:
@@ -531,9 +509,9 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
             name = source.get("hostname") or source.get("name")
             if not source.get("authenticated") and (auth.get("nak") or not auth.get("cookies")):
                 add("warn", f"NTS mit {name} klappt nicht",
-                    "Der Schlüsselaustausch (TCP-Port 4460) ist fehlgeschlagen oder liefert keine "
-                    "Cookies. Häufige Ursachen: Port 4460 nach außen gesperrt, Uhr beim Start so "
-                    "falsch, dass das TLS-Zertifikat abgelehnt wird, Server ohne NTS.",
+                    "ntp-gui bekommt von diesem Server keine NTS-Schlüssel. Häufige Ursachen: TCP-Port 4460 ist "
+                    "nach außen gesperrt, die Uhr geht beim Start zu falsch für das TLS-Zertifikat "
+                    "oder der Server kann kein NTS.",
                     action="sources", key=f"nts:{source.get('name')}")
 
     out.extend(nts_server_insights(status.get("nts_server") or {}))
@@ -544,8 +522,8 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
                          and s.get("name") == cfg.get("gps_refid")), None)
         if not gps.get("running"):
             add("crit", "gpsd antwortet nicht",
-                "Der GPS-Dienst läuft nicht. Ist der Empfänger per „devices:“ in den Container "
-                "gereicht und der Pfad in den Einstellungen richtig?",
+                "Der GPS-Dienst läuft nicht. Prüfe in der Compose-Datei, ob der Empfänger unter "
+                "„devices:“ steht, und den Pfad in den Einstellungen.",
                 action="gps", key="gpsd_down")
         elif not gps.get("has_fix"):
             # 1.5.4: Ohne PPS ist das GPS die Rückfallebene – tragen die Netzquellen, ist ein fehlender
@@ -557,18 +535,18 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
             seen = f"{gps.get('satellites_seen', 0)} Satelliten in Sicht, {gps.get('satellites_used', 0)} genutzt."
             last_fix = summary.get("last_fix_s")
             recent = summary.get("weak") or (isinstance(last_fix, (int, float)) and last_fix < 3600)
-            carry = (" Die Netzquellen tragen die Zeit – das GPS ist nur die Rückfallebene."
-                     if net_ok else " Gerade trägt keine Netzquelle – dann zählt das GPS.")
+            carry = (" Die Netzquellen liefern die Zeit, das GPS ist nur Ersatz."
+                     if net_ok else " Gerade liefert keine Netzquelle die Zeit, das GPS wird gebraucht.")
             if recent:
                 ago = f" Den letzten Fix gab es vor {_ago(last_fix)}." if isinstance(last_fix, (int, float)) else ""
                 add(level, "GPS gerade ohne Fix – schwacher Empfang, kommt und geht",
-                    f"{seen}{ago} Drinnen oder am Fenster kommt und geht der Fix.{carry} Besserer Platz "
-                    "für die Antenne: GPS-Seite → Antennen-Test.",
+                    f"{seen}{ago} Drinnen oder am Fenster ist das normal.{carry} Einen besseren Platz "
+                    "findest du mit dem Antennen-Test auf der GPS-Seite.",
                     action="gps", key="gps_nofix")
             else:
                 add(level, "GPS hat noch keinen Fix",
-                    f"{seen} Für einen Fix braucht der Empfänger mindestens vier, mit freier Sicht "
-                    f"zum Himmel. Nach einem Kaltstart kann das bis zu 15 Minuten dauern.{carry}",
+                    f"{seen} Der Empfänger braucht mindestens vier und freie Sicht zum Himmel. "
+                    f"Nach einem Kaltstart dauert das bis zu 15 Minuten.{carry}",
                     action="gps", key="gps_nofix")
         elif refclock:
             state = refclock.get("select_state")
@@ -580,49 +558,49 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
                 # Sperre (GNSS-Störung), „bitte prüfen“, WEB_READONLY oder wenn sie kalibriert zu haben meint.
                 fixing = auto and _autocal_corrects()
                 add("info" if fixing else "warn", "GPS widerspricht den anderen Quellen",
-                    f"Die GPS-Zeit weicht um {_ms(offset)} von den Netzwerkquellen ab. Das ist "
+                    f"Die GPS-Zeit weicht um {_ms(offset)} von den Netzquellen ab. Das ist "
                     "fast immer die feste Verspätung des USB-Empfängers. "
-                    + ("Die automatische Kalibrierung misst und korrigiert sie selbst – du musst nichts tun; "
-                       "den Stand zeigt die GPS-Seite unter „GPS kalibrieren“."
-                       if fixing else "Lösung: GPS kalibrieren – den Stand der Automatik zeigt die GPS-Seite."
+                    + ("Die automatische Kalibrierung korrigiert sie selbst, du musst nichts tun. "
+                       "Den Stand zeigt die GPS-Seite unter „GPS kalibrieren“."
+                       if fixing else "Kalibriere das GPS auf der GPS-Seite."
                        if auto else "Lösung: GPS kalibrieren."),
                     action="gps", key="gps_falseticker")
             elif state in {"large_distance", "distance"}:
                 add("info", "GPS wird nur beobachtet, nicht genutzt",
-                    "chrony bewertet das GPS als zu unsicher: Die angenommene Unsicherheit "
-                    "ist viel größer als die der Netzwerkquellen. Mit Internet ist das unkritisch"
-                    + (" und ohne PPS so gewollt: Das GPS ist die Rückfallebene und springt ein, wenn das "
-                       "Internet ausfällt. Offset und Fehlerschranke stellt ntp-gui selbst nach."
-                       if auto else ". Soll das GPS mitzählen, im Kalibrier-Assistenten Offset und Delay "
-                       "übernehmen."),
+                    "chrony hält das GPS für deutlich ungenauer als die Netzquellen. "
+                    "Mit Internet ist das unkritisch"
+                    + (" und ohne PPS so gewollt: Das GPS springt ein, wenn das Internet ausfällt. "
+                       "Offset und größten möglichen Fehler stellt ntp-gui selbst ein."
+                       if auto else ". Soll das GPS mitzählen, übernimm im Kalibrier-Assistenten Offset "
+                       "und Delay."),
                     action="gps", key="gps_distance")
             elif state in {"best", "combined"}:
                 # „+“ (combined) heißt nicht „GPS trägt die Zeit“ – chrony mittelt es nur mit
                 # kleinem Gewicht neben guten Netzquellen ein. Und bei schwachem Empfang ist das kein „ok“.
                 weak = (status.get("gps_summary") or {}).get("level") == "red"
                 if state == "best":
-                    title, text = "GPS wird genutzt", f"Das GPS fließt in die Zeit ein (Abweichung {_ms(offset)})."
+                    title, text = "GPS wird genutzt", f"Das GPS bestimmt die Zeit mit (Abweichung {_ms(offset)})."
                 else:
                     title = "GPS wird mitgerechnet"
-                    text = (f"chrony mittelt das GPS mit kleinem Gewicht neben den Netzquellen ein (Abweichung "
-                            f"{_ms(offset)}); die Netzquellen tragen die Zeit.")
+                    text = (f"Das GPS zählt mit kleinem Gewicht mit (Abweichung {_ms(offset)}). "
+                            "Die Netzquellen bestimmen die Zeit.")
                 if weak:
-                    text += (" Der Empfang ist allerdings schwach – die GPS-Seite zeigt die Empfangsbewertung "
-                             "und den Antennen-Test.")
+                    text += (" Der Empfang ist schwach. Mehr dazu zeigen Empfangsbewertung und Antennen-Test "
+                             "auf der GPS-Seite.")
                 add("info" if weak else "ok", title, text, action="gps" if weak else None, key="gps_used")
             if abs(offset or 0) > 0.02 and state in {"best", "combined", "not_combined"}:
                 add("info", "GPS-Offset noch nicht kalibriert",
                     f"Das GPS liegt {_ms(offset)} neben der Systemzeit. "
-                    + ("Die automatische Kalibrierung misst den richtigen Korrekturwert und stellt ihn selbst "
-                       "ein – den Stand zeigt die GPS-Seite." if auto else
+                    + ("Die automatische Kalibrierung misst den Korrekturwert und stellt ihn selbst "
+                       "ein. Den Stand zeigt die GPS-Seite." if auto else
                        "Der Assistent auf der GPS-Seite misst den richtigen Korrekturwert."),
                     action="gps", key="gps_uncal")
 
     ptp = status.get("ptp") or {}
     if ptp.get("enabled") and not ptp.get("running"):
         add("crit", "ptp4l antwortet nicht",
-            "PTP ist eingeschaltet, aber ptp4l läuft nicht oder antwortet nicht. Die PTP-Seite "
-            "prüft die Voraussetzungen.", action="ptp", key="ptp_down")
+            "PTP ist eingeschaltet, aber ptp4l läuft nicht oder antwortet nicht. Die Ursache "
+            "findest du auf der PTP-Seite.", action="ptp", key="ptp_down")
     out.extend(ptp_role_insights(cfg))
 
     ui = status.get("ui") or {}
@@ -630,33 +608,33 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
     if storage.get("error"):
         copy = ""
         if storage.get("defect_copy"):
-            copy += f" Die beschädigte Fassung ist als {storage['defect_copy']} aufgehoben."
+            copy += f" Die beschädigte Datei liegt als {storage['defect_copy']} daneben."
         if storage.get("good_copy"):
             stamp = f" (Stand {storage['good_copy_stamp']})" if storage.get("good_copy_stamp") else ""
-            copy += f" Die zuletzt fehlerfrei gespeicherte Fassung liegt als settings.json.bak{stamp} daneben."
+            copy += f" Die letzte fehlerfreie Fassung ist settings.json.bak{stamp}."
         add("crit", "Einstellungen nicht lesbar – Speichern gesperrt",
-            "settings.json im Datenverzeichnis ist vorhanden, aber nicht lesbar. Es gelten Umgebung und "
-            "Standardwerte; der Zeitserver läuft im Notbetrieb (antwortet nur Netzen aus ALLOW_NETWORKS, "
-            "Ratelimit „streng“). Speichern ist gesperrt, damit die Datei nicht überschrieben wird." + copy
-            + " Datei reparieren oder ersetzen und den Container neu starten.", key="settings_unreadable")
+            "ntp-gui kann settings.json nicht lesen. Es gelten Umgebungsvariablen und Standardwerte. "
+            "Der Zeitserver läuft im Notbetrieb: Er antwortet nur Netzen aus ALLOW_NETWORKS und "
+            "begrenzt Anfragen streng. Speichern ist gesperrt, damit nichts überschrieben wird." + copy
+            + " Repariere oder ersetze die Datei und starte den Container neu.", key="settings_unreadable")
     if not (ui.get("storage") or {}).get("persistent", True):
         add("warn", "Einstellungen gehen beim Neuerstellen verloren",
-            "/var/lib/chrony liegt nicht auf einem Volume. Im Dashboard gespeicherte "
-            "Einstellungen und der Verlauf verschwinden, wenn der Container neu erstellt wird. "
-            "In der Compose-Datei ein Volume für /var/lib/chrony anlegen.", key="storage")
+            "/var/lib/chrony liegt nicht auf einem Volume. Erstellst du den Container neu, "
+            "verlierst du Einstellungen und Verlauf. "
+            "Leg in der Compose-Datei ein Volume für /var/lib/chrony an.", key="storage")
     if not (ui.get("auth") or {}).get("enabled") and not ui.get("readonly"):
         add("info", "Dashboard ohne Passwort",
-            "Jeder im LAN kann die Einstellungen ändern. Ein Passwort lässt sich unter "
-            "System → Einstellungen → Dashboard & Zugang setzen.", action="settings", key="no_auth")
+            "Jeder im LAN kann die Einstellungen ändern. Setz ein Passwort unter "
+            "System → Einstellungen → Dashboard & Zugang.", action="settings", key="no_auth")
     if (ui.get("auth") or {}).get("weak"):
         add("warn", "Schwaches Passwort aus der Umgebung",
             "Das Passwort in WEB_PASSWORD bzw. WEB_PASSWORD_FILE ist kurz oder ein bekannter Beispielwert. "
-            "Setz in der Compose-Datei ein längeres (mindestens 12 Zeichen) und erstelle den Container neu.",
+            "Setz in der Compose-Datei eines mit mindestens 12 Zeichen und erstelle den Container neu.",
             action="settings", key="weak_auth")
 
     if status.get("client_count") == 0 and tracking.get("synchronised"):
         add("info", "Noch keine Clients",
             "Bisher hat kein Gerät nach der Zeit gefragt. Verteile die Adresse dieses Servers "
-            "per DHCP Option 42 – die Clients-Seite zeigt, wie.", action="clients",
+            "per DHCP-Option 42. Wie das geht, zeigt die Clients-Seite.", action="clients",
             key="no_clients")
     return out

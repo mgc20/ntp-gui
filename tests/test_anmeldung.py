@@ -618,7 +618,7 @@ class InstanceRotateHandlerTest(_ServerBase):
         status, after, _ = self.request("GET", "/api/v1/instance")
         self.assertEqual(after["instance_id"], before["instance_id"])
         titles = [e["title"] for e in events.query(kinds=["settings"])]
-        self.assertFalse([t for t in titles if t.startswith("Instanz-Kennung neu erzeugt")])
+        self.assertFalse([t for t in titles if t.startswith("Kennung dieses Servers neu erzeugt")])
 
 
 if __name__ == "__main__":

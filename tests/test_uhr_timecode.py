@@ -368,10 +368,10 @@ class ParameterTest(unittest.TestCase):
         self.assertEqual(out["stored"], "design=tc&sub=tenths&fps=60")
 
     def test_doku_nennt_parameter_und_grenze(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        handbook = (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8")
         help_text = (JS / "help-uhr.js").read_text(encoding="utf-8")
         guide = (ROOT / "docs" / "integrationen" / "studiouhr.md").read_text(encoding="utf-8")
-        for name, text in (("README", readme), ("help-uhr.js", help_text), ("studiouhr.md", guide)):
+        for name, text in (("uhr.md", handbook), ("help-uhr.js", help_text), ("studiouhr.md", guide)):
             with self.subTest(name=name):
                 plain = text.replace("\\|", "|")
                 self.assertIn("design=tc", plain)

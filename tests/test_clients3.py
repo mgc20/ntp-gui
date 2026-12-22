@@ -317,7 +317,7 @@ class GroupViewTest(TempData):
         self.assertEqual(by["IoT"]["total"], 5)
         self.assertEqual(by["ohne Gruppe"]["total"], 3)   # die IPv6-Geräte
         self.assertEqual(by["Gäste"]["total"], 0)
-        self.assertIn("hat noch kein Gerät bei dir gefragt, seit ntp-gui mithört (2 h", by["Gäste"]["hint"])
+        self.assertIn("hat noch kein Gerät nach der Zeit gefragt, seit ntp-gui mithört (2 h", by["Gäste"]["hint"])
         self.assertIsNone(by["LAN"]["hint"])
         later = clients3.view(clients, "group", {}, {}, quals, items, now=now, monitor_since=now - 90000,
                               running=True)
@@ -648,7 +648,7 @@ class NtsTest(unittest.TestCase):
         on = {"nts_server_enable": True, "nts_server_name": "zeit.example"}
         used = clients3.nts_for("192.168.1.30", {}, "chrony", on, usage)
         self.assertTrue(used["uses"])
-        self.assertIn("gutes Verhalten", used["text"])
+        self.assertIn("ist hier also gut", used["text"])
         win = clients3.nts_for("192.168.1.31", {}, "windows", on, usage)
         self.assertFalse(win["uses"])
         self.assertFalse(win["can"])
@@ -804,7 +804,7 @@ class PassTest(TempData):
         self.assertNotIn("Müller", text)
         self.assertNotIn("Verwaltung", text)
         self.assertNotIn("geheime Notiz", text)
-        self.assertIn("Gerätepass", text)
+        self.assertIn("Steckbrief", text)
 
     def test_no_innerhtml_in_pass_page(self):
         """Abnahme: Gerätepass ohne innerHTML mit Daten (alle Seiten-Module von Clients 3)."""

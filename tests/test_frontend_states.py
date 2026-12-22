@@ -136,7 +136,7 @@ for (const lang of ["de", "en"]) {{
 }}
 console.log(JSON.stringify(res));
 """)
-        self.assertIn("Ältere Version gestartet: 1.12.1 – Diese Version ist älter als die zuletzt gelaufene Version 1.13.0.",
+        self.assertIn("Ältere Version gestartet: 1.12.1 – Diese Version ist älter als die vorherige (1.13.0).",
                       out["de"]["down"])
         self.assertNotIn("1.12.1 1.12.1", out["de"]["down"])
         self.assertIn("Was ist neu in 1.13.0 – ntp-gui läuft jetzt mit 1.13.0 (vorher 1.12.1).", out["de"]["up"])
@@ -359,9 +359,9 @@ console.log(JSON.stringify({{ none: where(none), withSensor: where(withSensor), 
         self.assertEqual(out["withSensor"], 4)
         self.assertEqual(out["head"], 0)
         self.assertEqual(out["inCard"], 4)
-        self.assertIn("mindestens 3 Tagen", out["shortText"])
+        self.assertIn("mindestens 3 Tage", out["shortText"])
         self.assertNotIn("Es wird weiter gesammelt", out["shortText"])
-        self.assertIn("Es wird weiter gesammelt", out["longText"])
+        self.assertIn("ntp-gui sammelt noch", out["longText"])
 
 
     # --- 1.13: Kopfzeile zeigt kurz wie lang dasselbe Urteil --------------------------------------

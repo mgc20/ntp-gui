@@ -84,9 +84,9 @@ _ATTENTION_HEADING_RE = re.compile(r"^##[ \t]+Vor dem Update lesen[ \t]*$", re.M
 _NEXT_SECTION_RE = re.compile(r"^##[ \t]", re.M)
 _GENERATED_RE = re.compile(r"^(?:##[ \t]+(?:What's Changed|New Contributors)\b|\*\*Full Changelog\*\*)", re.M)
 
-AUTOMATION_NOTE = ("Automatisch aktualisieren kann ntp-gui sich nicht – mit Absicht. Wer das will, nimmt "
-                   "Diun (meldet neue Images) oder What's up Docker (WUD); Watchtower ist seit Dezember 2025 "
-                   "archiviert.")
+AUTOMATION_NOTE = ("ntp-gui aktualisiert sich absichtlich nicht selbst. "
+                   "Automatisch geht es mit Diun (meldet neue Images) oder What's up Docker (WUD). Watchtower ist seit "
+                   "Dezember 2025 archiviert.")
 
 
 class UpdateError(Exception):
@@ -334,7 +334,7 @@ def _describe(exc: BaseException) -> str:
         return str(exc)
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code == 403 or exc.code == 429:
-            return f"GitHub begrenzt gerade die Anfragen (HTTP {exc.code}) – morgen klappt es wieder"
+            return f"GitHub begrenzt gerade die Anfragen (HTTP {exc.code}). Morgen klappt es wieder"
         if exc.code == 404:
             return "GitHub kennt (noch) kein Release (HTTP 404)"
         return f"GitHub antwortet mit HTTP {exc.code}"
@@ -342,11 +342,11 @@ def _describe(exc: BaseException) -> str:
     if isinstance(reason, (socket.timeout, TimeoutError)):
         return f"Zeitüberschreitung ({int(TIMEOUT)} s)"
     if isinstance(reason, ssl.SSLError) or isinstance(exc, ssl.SSLError):
-        return "TLS-Fehler (Zertifikat nicht vertrauenswürdig – Systemzeit oder CA-Zertifikate prüfen)"
+        return "TLS-Fehler: Zertifikat nicht vertrauenswürdig. Prüfe Systemzeit und CA-Zertifikate"
     if isinstance(reason, socket.gaierror):
-        return "api.github.com nicht auflösbar – DNS prüfen"
+        return "api.github.com nicht gefunden. Prüfe den DNS"
     if isinstance(reason, OSError):
-        return "GitHub nicht erreichbar – Internetzugang des Containers prüfen"
+        return "GitHub nicht erreichbar. Prüfe den Internetzugang des Containers"
     if isinstance(exc, http.client.HTTPException):
         return "Ungültige Antwort von GitHub"
     return "Prüfung fehlgeschlagen"
@@ -597,22 +597,22 @@ def insights(status: dict) -> list[dict]:
     version = latest.get("version", "?")
     jump = status.get("skipped") if isinstance(status.get("skipped"), dict) else None
     text = (f"Installiert ist {status.get('current')}, auf GitHub gibt es {version} („{latest.get('title', '')}“). "
-            "Was neu ist, steht im Changelog und im Release. ")
+            "Was neu ist, steht im Changelog. ")
     if jump and jump.get("count"):
         count = jump["count"]
         text += (f"Du überspringst {'mindestens ' if jump.get('more') else ''}{count} "
-                 f"{'Version' if count == 1 else 'Versionen'} – lies auch deren Update-Hinweise in der README"
+                 f"{'Version' if count == 1 else 'Versionen'}. Lies auch deren Update-Hinweise in der README"
                  + (f" ({', '.join(link['label'] for link in jump.get('links') or [])})" if jump.get("links") else "")
                  + ". ")
     notes = (jump or {}).get("notes") or []
     if notes:
         text += ("Achtung beim Update: " + " · ".join(f"{n['version']}: {n['note']}" for n in notes) + ". "
-                 "Lies die Release-Notizen, bevor du das Image tauschst. ")
+                 "Lies vorher die Release-Notizen. ")
     elif latest.get("attention"):
-        text += (f"Achtung beim Update: {latest.get('attention_note') or 'der Release-Text nennt Punkte, die du vorher lesen solltest'}. "
-                 "Lies die Release-Notizen, bevor du das Image tauschst. ")
-    text += ("Aktualisieren: neues Image ziehen und den Container neu erstellen (docker compose pull && docker compose up -d) – "
-             "Einstellungen und Verlauf liegen im Volume. " + AUTOMATION_NOTE)
+        text += (f"Achtung beim Update: {latest.get('attention_note') or 'Der Release-Text nennt Punkte, die du vorher lesen solltest'}. "
+                 "Lies vorher die Release-Notizen. ")
+    text += ("So geht es: docker compose pull && docker compose up -d. "
+             "Einstellungen und Verlauf bleiben im Volume erhalten. " + AUTOMATION_NOTE)
     return [{
         # Immer „info“: Ein Update ändert nichts an der Zeit – die Ampel und das Zählbadge bleiben ruhig.
         "level": "info",

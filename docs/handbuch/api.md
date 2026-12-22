@@ -1,0 +1,216 @@
+# API
+
+`/api/v1` ist die stabile Schnittstelle für Skripte. Innerhalb von 1.x fallen keine Pfade und Felder weg. `GET /api/v1` listet
+Endpunkte mit Methode, Beschreibung und nötigem Recht. Die älteren Pfade unter `/api/…` gehen weiter.
+
+## API-Schlüssel
+
+Leg unter **Einstellungen → Dashboard & Zugang → API-Schlüssel** je Anwendung einen eigenen Schlüssel an. So kannst du ihn
+einzeln widerrufen.
+
+| Recht | Darf |
+|---|---|
+| **nur lesen** (`read`) | alle `GET`-Endpunkte, auch `/metrics` und das Diagnosepaket, aber keine Sicherung |
+| **lesen und verwalten** (`admin`) | zusätzlich alles ändern und Sicherungen abholen |
+| **nur On-Air-Signal der Uhr** (`clock`) | nur `POST /api/v1/clock/signal` |
+| **nur Status für meine Server** (`summary`) | nur `GET /api/v1/summary` |
+| **nur Statusabfrage (Monitoring)** (`check`) | nur `GET /api/v1/check` |
+| **nur Sicherung abholen** (`backup`) | nur `GET /api/v1/backup` und `GET /api/v1/backup/list` |
+
+Passwort ändern, Schlüssel verwalten und die Server-Kennung erneuern geht nur mit Benutzer und Passwort, nie mit einem Schlüssel.
+
+Der Schlüssel (`ntpg_…`) wird **nur einmal** angezeigt, gespeichert ist nur sein Hash. Über `http://` geht er lesbar durchs Netz.
+Nimm also [HTTPS](zugang.md#https) oder ein Netz, dem du vertraust.
+
+```bash
+TOKEN=ntpg_…
+
+# Zustand lesen
+curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/status
+
+# Warnungen der letzten Stunde
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://<host>:8080/api/v1/events?since=$(( $(date +%s) - 3600 ))&level=warn"
+
+# Zeitdienste neu starten (Recht „lesen und verwalten“)
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{}' http://<host>:8080/api/v1/reload
+
+# „ON AIR“ für eine Stunde (Recht „nur On-Air-Signal der Uhr“)
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"state": "on_air", "ttl": 3600}' http://<host>:8080/api/v1/clock/signal
+```
+
+`POST` braucht immer `Content-Type: application/json`. Ohne API-Schlüssel ist zusätzlich der Kopf `X-NTP-GUI` nötig.
+
+## Endpunkte
+
+Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`, wenn nichts anderes dabeisteht.
+
+**Zustand und Verlauf**
+
+| Pfad | Inhalt |
+|---|---|
+| `/api/status` | gesamter Zustand mit Hinweisen |
+| `/api/history?range=3600&points=600` | Verlauf, auch als [CSV](uhrqualitaet.md#csv-export) |
+| `/api/report?von=…&bis=…` | [Bericht](uhrqualitaet.md#bericht) |
+| `/api/timeline`, `/api/timeline/markers`, `/api/timeline/at?t=` | „Heute“-Zeitleiste, Ereignisse für Diagramme, Zustand zu einem Zeitpunkt |
+| `/api/events?since=&kinds=&level=` | Ereignisprotokoll |
+| `/api/logs?lines=500&q=&level=warn` | Container-Log, mit `minute=<Unix-Zeit>` nur um diese Minute |
+| `/api/v1/sources/report?days=7` | [Quellen-Bewertung](uhrqualitaet.md#quellen-bewertung), auch `days=30` |
+| `/api/temperature`, `/api/leap`, `/api/clockquality/allan` | Temperatur, Schaltsekunden, Allan-Abweichung |
+| `/api/holdover` | Freilauf-Test. `POST` startet oder bricht ab. |
+| `/api/loops` | erkannte Schleifen |
+
+**GPS, Hardware und DNS**
+
+| Pfad | Inhalt |
+|---|---|
+| `/api/gps/calibration?window=21600` | Vorschlag aus den letzten Sekunden, `window=0` = ganzer Verlauf |
+| `/api/gps/autocal` | automatische Kalibrierung. `POST /api/gps/autocal/rollback` macht die letzte rückgängig. |
+| `/api/gps/quality`, `/api/gps/antenna` | Empfang und Antennen-Test. `POST /api/gps/antenna`, `POST /api/gps/bound` |
+| `/api/gnss` | Störungserkennung. `POST {"action": "lock"}` oder `"unlock"` sperrt oder gibt frei. |
+| `/api/hardware`, `/api/devices` | Hardware-Check (`?refresh=1` prüft neu) und gefundene Geräte |
+| `/api/dns` | DNS für ntp-gui |
+
+**Clients**
+
+| Pfad | Inhalt |
+|---|---|
+| `/api/clients/overview`, `/api/clients/offsets`, `/api/clients/detail?ip=&range=` | Netzüberblick, Abweichungen, ein Gerät |
+| `/api/clients/groups?by=group`, `/quality`, `/rules`, `/pass?ip=` | Gruppen (auch `vlan`, `software`), Uhrgüte, Regeln, Steckbrief (`&share=1` = gefiltert) |
+| `/api/clients/troubleshoot?ip=` | „Mein Gerät bekommt keine Zeit“ |
+| `POST /api/clients/outputcheck` | [Ausgabe vom Gerät prüfen](../integrationen/ausgabe-pruefen.md#api), Recht `read` |
+| `/api/v1/clients/config` | [Konfigurator](../integrationen/clients-einrichten.md#api) |
+| `POST /api/clients/meta`, `/probe`, `/groups`, `/groups/delete`, `/rules` | Name und Notiz, aktiv nachmessen, Gruppen, Regeln |
+| `/api/v1/owndevices` | [Eigene Geräte](../integrationen/eigene-geraete.md#api) |
+| `/api/enforce/snippets`, `/api/enforce/check` | Zeitserver erzwingen: Anleitungen und Prüfung |
+
+**Einstellungen und Betrieb**
+
+| Pfad | Inhalt |
+|---|---|
+| `/api/settings` | Einstellungen, `POST` speichert. Dazu `/preview`, `/reset`, `/import`, `/export` und `/notes`. |
+| `/api/config` | erzeugte `chrony.conf` und `ptp4l.conf` |
+| `/api/reload` | letzter Neustart der Zeitdienste, `POST` löst einen aus |
+| `/api/backup`, `/api/backup/list` | [Sicherung](sichern.md), Recht `backup` oder `admin` |
+| `POST /api/restore/preview`, `/apply`, `/cancel` | Wiederherstellen |
+| `/api/diagnostics/preview`, `/bundle` | Diagnosepaket |
+| `/api/recording` | Aufzeichnung: `POST {"seconds": 300}` startet, `{"action": "stop"}` stoppt |
+| `/api/notify/status` | Zustellung je Kanal, ohne Namen und Adressen |
+| `/api/notify` | Kanäle (`admin`). `POST` auf `/channels`, `/channels/delete`, `/test`, `/heartbeat/test`; MQTT testet `POST /api/mqtt/test`. |
+| `/api/v1/peers` | Meine Server. `POST` trägt ein, `POST /api/v1/peers/delete` entfernt. |
+| `/api/update` | Update-Hinweis. `POST /api/version/notice` schließt den Hinweis „Was ist neu“ |
+| `/api/setup` | Willkommens-Assistent |
+| `POST /api/web/proxies/trust` | beobachteten Reverse Proxy eintragen |
+| `/api/v1/instance` | zufällige Kennung dieses Servers, nicht aus der Hardware gebildet. **Neu erzeugen** in den Einstellungen ersetzt sie. |
+| `/api/auth`, `/api/apikeys`, `/api/apikeys/revoke`, `/api/instance/rotate` | nur mit Benutzer und Passwort |
+
+**Mit eigenem oder ohne Recht**
+
+| Pfad | Inhalt |
+|---|---|
+| `/api/v1/summary` | [Status für meine Server](#status-für-meine-server) |
+| `/api/v1/check` | [Statusabfrage fürs Monitoring](#statusabfrage-fürs-monitoring) |
+| `POST /api/v1/clock/signal` | [On-Air-Signal](uhr.md#on-air-signal): `state` ist `on_air`, `rec` oder `off`; `ttl` 1–86400 s |
+| `/api/v1/time`, `/api/v1/clock/profile?p=name` | Zeit und Profile für `/clock`, mit `CLOCK_PUBLIC=true` ohne Anmeldung |
+| `/healthz` | `200`, solange chronyd antwortet. Ohne Anmeldung. |
+| `/readyz` | `200` nur, wenn die Zeit stimmt, siehe [/readyz](betrieb.md#readyz). Ohne Anmeldung. |
+| `/metrics` | [Prometheus](#prometheus) |
+
+## Fehlercodes
+
+Jede Fehlerantwort in JSON hat neben dem Text `error` einen festen `code`. Werte in Skripten nur den Code aus, der Text kann sich
+ändern. Ausnahmen ohne JSON sind die Anmeldung im Browser (`401`) und unbekannte Methoden wie `PUT` (`501`).
+
+```json
+{"error": "Anfrage abgelehnt (nur aus dem Dashboard heraus)", "code": "CSRF"}
+```
+
+| Code | Bedeutung |
+|---|---|
+| `VALIDATION` | Eingabe ungültig (400/422) |
+| `PEER_INVALID` | Eintrag unter „Meine Server“ ungültig (422) |
+| `NETGUARD_BLOCKED` | Ziel gesperrt, siehe `OUTBOUND_TARGETS` (422) |
+| `AUTH` | Anmeldung fehlt, Schlüssel ungültig oder widerrufen, bisheriges Passwort falsch (401/403) |
+| `FORBIDDEN_SCOPE` | dem Schlüssel fehlt das Recht in `scope_required` (403) |
+| `CSRF` | Anfrage nicht aus dem Dashboard: `X-NTP-GUI`, `Content-Type` oder `Origin` passt nicht (403) |
+| `HOST_NOT_ALLOWED` | [Name nicht erlaubt](zugang.md#erlaubte-namen) (403) |
+| `READONLY` | `WEB_READONLY=true` (403) |
+| `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `TOO_LARGE`, `RATE_LIMITED` | 404, 405, 409, 413, 429 |
+| `INTERNAL`, `NOT_IMPLEMENTED`, `UNAVAILABLE`, `AUTH_SETUP_REQUIRED`, `SETTINGS_UNREADABLE` | 500, 501, 503 |
+| `CHRONY_TIMEOUT`, `CHRONY_UNREACHABLE`, `CHRONY_UNSUPPORTED`, `CHRONY_FAILED` | chronyd zu langsam, nicht erreichbar, kennt den Befehl nicht, anderer Fehler |
+
+## Status für meine Server
+
+Betreibst du mehrere ntp-gui, zeigt **System → Meine Server** alle auf einer Seite. So richtest du es ein:
+
+1. Leg auf dem **anderen** Server einen Schlüssel mit Recht **nur Status für meine Server** (`summary`) an.
+2. Trag hier Name, Adresse des Dashboards (etwa `http://192.168.1.20:8080`) und Schlüssel ein. Höchstens 16 Server sind möglich.
+3. Sollen sich beide sehen, mach dasselbe umgekehrt.
+
+Alle 60 s fragt ntp-gui dann jeden Server ab und misst im eigenen Netz per NTP die **Abweichung zu diesem Server** (Toleranz ±
+1 ms, einstellbar). Ein eingetragener Server wird dadurch **keine** Zeitquelle. Nach zwei Fehlschlägen in Folge kommt ein Ereignis
+wie „Mein Server p1 nicht erreichbar“. Namen und Adressen stehen dort nie.
+
+- Ohne Eintrag läuft nichts. Es gibt keinen zentralen Dienst und keine Suche nach Servern.
+- Über `http://` geht der Schlüssel nur an Adressen im eigenen Netz. Für andere Orte nimm ein VPN wie WireGuard oder `https://`.
+- Mit `OUTBOUND_TARGETS=public` sind private und VPN-Adressen gesperrt.
+- Die Schlüssel stehen nie in der Sicherung. Trag sie auf einem neuen Gerät neu ein.
+
+Die Antwort selbst:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
+# {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
+#  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
+#  "holdover": false, "version": "1.16.1", "generated": 1790000000}
+```
+
+| Feld | Inhalt |
+|---|---|
+| `schema_version` | Form der Antwort, derzeit `1` |
+| `verdict` | Ampel: `good`, `warn`, `crit` |
+| `state` | genauer: auch `syncing`, `island` (Inselbetrieb), `down` (chronyd antwortet nicht), `unknown` (nicht ermittelbar) |
+| `hints` | Zahl der Warnungen und Störungen, `null` = unbekannt |
+| `stratum`, `offset_s`, `error_bound_s` | Stratum, Abweichung und größter möglicher Fehler in Sekunden |
+| `reference` | `GPS`, `PPS`, `PTP`, `NTP`, `DCF77`, `REFCLOCK` oder `LOCAL`, nie ein Name |
+| `gps_fix`, `holdover` | GPS-Fix und Freilauf, `null` = nicht genutzt oder unbekannt |
+| `version`, `generated` | Version und Zeitpunkt (Unix-Zeit) |
+| `title` | Titel des Dashboards, nur mit **Titel im Status mitsenden** (`FEDERATION_TITLE`, Standard aus) und nur ohne Ortsangabe |
+
+Adressen, Position und Einstellungen stehen nie darin.
+
+## Statusabfrage fürs Monitoring
+
+`GET /api/v1/check` sagt Nagios, Icinga, Checkmk, Zabbix oder Uptime Kuma in einer Zeile, ob alles in Ordnung ist. Leg dafür einen
+Schlüssel mit Recht **nur Statusabfrage (Monitoring)** (`check`) an.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/check
+# OK – synchron, Stratum 1, Referenz PPS | offset=-0.00000023s;-0.1:0.1;-1:1 error_bound=0.0000045s;0.1;1 stratum=1;;;0;16 hints=0;;;0
+curl -s -H "Authorization: Bearer $TOKEN" "http://<host>:8080/api/v1/check?format=json"
+# {"status": 0, "label": "OK", "text": "synchron, Stratum 1, Referenz PPS", "verdict": "good", ...}
+```
+
+`OK` (0), `WARNING` (1) und `CRITICAL` (2) entsprechen der Ampel, `UNKNOWN` (3) heißt nicht ermittelbar. Der HTTP-Status ist immer
+`200`. Die Warnschwelle ist `READY_MAX_ERROR_MS`, kritisch ist das Zehnfache. Vorlagen:
+[docs/integrationen/monitoring.md](../integrationen/monitoring.md).
+
+## Prometheus
+
+`/metrics` braucht mit Passwort einen Schlüssel mit Recht **nur lesen**:
+
+```yaml
+scrape_configs:
+  - job_name: ntp-gui
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/ntp-gui.token   # enthält nur ntpg_…
+    static_configs:
+      - targets: ["192.168.1.10:8080"]
+```
+
+Die wichtigsten Metriken, das [Grafana-Dashboard](../grafana/ntp-gui.json) und die [Alarmregeln](../prometheus/alerts.yml) beschreibt
+[Grafana und Prometheus](../integrationen/grafana-prometheus.md).

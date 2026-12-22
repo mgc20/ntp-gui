@@ -1326,9 +1326,9 @@ def insights(enabled: bool, now: float | None = None, mono: float | None = None)
     if state["failed"]:
         return [{"level": "warn", "key": "backup_nightly_failed", "action": "settings",
                  "title": "Nächtliche Sicherung fehlgeschlagen",
-                 "text": f"Der letzte Versuch ist gescheitert ({state['error'] or 'Ursache unbekannt'}). Prüf den "
-                         "freien Platz und die Schreibrechte im Datenverzeichnis. ntp-gui versucht es in der "
-                         "nächsten Nacht erneut; eine Sicherung zum Herunterladen geht jederzeit unter "
+                 "text": f"Der letzte Versuch ist gescheitert ({state['error'] or 'Ursache unbekannt'}). Prüf "
+                         "freien Platz und Schreibrechte im Datenverzeichnis. ntp-gui versucht es "
+                         "nächste Nacht erneut. Von Hand sicherst du unter "
                          "System → Einstellungen → Sichern."}]
     nightly = [item for item in stored() if item.get("kind") == "nightly"]
     newest = nightly[0]["t"] if nightly else None
@@ -1346,9 +1346,9 @@ def insights(enabled: bool, now: float | None = None, mono: float | None = None)
         return []
     return [{"level": "warn", "key": "backup_nightly_stale", "action": "settings",
              "title": "Letzte nächtliche Sicherung älter als 48 h",
-             "text": f"{age_text}, obwohl die nächtliche Sicherung eingeschaltet ist. Sie läuft gegen 3 Uhr "
-                     "(Ortszeit des Servers) – war der Server zu der Zeit aus, fällt sie aus. Läuft er durch, "
-                     "sieh im Container-Log nach „[backup]“."}]
+             "text": f"{age_text}. Sie läuft gegen 3 Uhr (Ortszeit des Servers). War der Server da aus, "
+                     "fällt sie aus. Sonst nennt das Container-Log bei „[backup]“ "
+                     "den Grund."}]
 
 
 def nightly_metrics(enabled: bool, now: float | None = None) -> dict:
@@ -1459,8 +1459,8 @@ class _Limited(io.RawIOBase):
         want = len(buffer)
         data = self.inner.read(min(want, self.left + 1))
         if len(data) > self.left:
-            raise RestoreError("Die Sicherung entpackt sich zu mehr als erlaubt (Schutz vor einer "
-                               "„Gzip-Bombe“) – das ist keine Sicherung von ntp-gui.")
+            raise RestoreError("Die Datei ist entpackt zu groß („Gzip-Bombe“) "
+                               "und keine Sicherung von ntp-gui.")
         self.left -= len(data)
         buffer[:len(data)] = data
         return len(data)
@@ -1495,7 +1495,7 @@ def _check_member(member: tarfile.TarInfo, workdir: str, seen: dict, limits: dic
     path = PurePosixPath(name)
     if name.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", name) or "\\" in name or ".." in path.parts \
             or "\x00" in name:
-        raise RestoreError(f"Die Sicherung enthält einen unzulässigen Pfad („{_show(name)}“) – abgelehnt. "
+        raise RestoreError(f"Abgelehnt: Die Sicherung enthält einen unzulässigen Pfad („{_show(name)}“). "
                            "Erlaubt sind nur die vier bekannten Dateien ohne Ordner.")
     if member.issym() or member.islnk():
         raise RestoreError(f"Die Sicherung enthält einen Link („{_show(name)}“) – abgelehnt.")
@@ -1551,24 +1551,24 @@ def _check_space(member: tarfile.TarInfo, workdir: str, declared: int, compresse
     reserve, die danach frei bleiben muss)."""
     max_unpacked = MAX_UNPACKED if max_unpacked is None else max_unpacked
     if declared > max_unpacked:
-        raise RestoreError("Die Sicherung entpackt sich zu mehr als erlaubt (Schutz vor einer „Gzip-Bombe“, "
-                           f"höchstens {max_unpacked // MIB} MiB) – abgelehnt.")
+        raise RestoreError("Abgelehnt: Die Sicherung ist entpackt zu groß („Gzip-Bombe“). Erlaubt sind "
+                           f"höchstens {max_unpacked // MIB} MiB.")
     if declared > RATIO_FLOOR and declared > MAX_RATIO * compressed:
-        raise RestoreError(f"„{member.name}“ wäre entpackt über {MAX_RATIO}-mal so groß wie der Upload "
-                           "(Schutz vor einer „Gzip-Bombe“) – das ist keine Sicherung von ntp-gui. Abgelehnt.")
+        raise RestoreError(f"Abgelehnt: „{member.name}“ wäre entpackt über {MAX_RATIO}-mal so groß wie der Upload "
+                           "(„Gzip-Bombe“). Das ist keine Sicherung von ntp-gui.")
     try:
         free = shutil.disk_usage(workdir).free
     except OSError:
         return
     if free < member.size:
         raise RestoreError(f"Zu wenig freier Speicher im Datenverzeichnis: „{member.name}“ braucht "
-                           f"{_size_text(member.size)}, frei sind nur {_size_text(free, up=False)}. Bitte erst "
-                           "Platz schaffen.")
+                           f"{_size_text(member.size)}, frei sind nur {_size_text(free, up=False)}. Schaff erst "
+                           "Platz.")
     if free - member.size < reserve:
         raise RestoreError(f"Zu wenig freier Speicher im Datenverzeichnis: „{member.name}“ braucht "
-                           f"{_size_text(member.size)}, frei sind {_size_text(free, up=False)}, und "
-                           f"{reserve // MIB} MiB müssen für den laufenden Betrieb frei bleiben – "
-                           "abgelehnt. Bitte erst Platz schaffen.")
+                           f"{_size_text(member.size)}, frei sind {_size_text(free, up=False)}. "
+                           f"{reserve // MIB} MiB müssen für den Betrieb frei bleiben. "
+                           "Schaff erst Platz.")
 
 
 def unpack(archive: str, workdir: str, own: bool = False) -> dict[str, str]:
@@ -1686,8 +1686,8 @@ def check_manifest(manifest: Any, hashes: dict[str, str], workdir: str) -> dict:
     for name, item in listed.items():
         expected = str(item.get("sha256") or "").lower()
         if not secrets.compare_digest(expected, hashes[name]):
-            raise RestoreError(f"Prüfsumme von „{name}“ stimmt nicht – die Datei ist beschädigt oder wurde "
-                               "verändert. Abgelehnt.")
+            raise RestoreError(f"Abgelehnt: Die Prüfsumme von „{name}“ stimmt nicht. Die Datei ist beschädigt oder "
+                               "verändert.")
         if item.get("size") != os.path.getsize(os.path.join(workdir, name)):
             raise RestoreError(f"Größe von „{name}“ stimmt nicht mit manifest.json überein – abgelehnt.")
     try:
@@ -1697,8 +1697,8 @@ def check_manifest(manifest: Any, hashes: dict[str, str], workdir: str) -> dict:
     if not math.isfinite(created):
         raise RestoreError("manifest.json nennt keinen gültigen Zeitpunkt – abgelehnt.")
     if created > time.time() + MAX_CREATED_AHEAD:
-        raise RestoreError("manifest.json nennt einen Zeitpunkt in der Zukunft – abgelehnt (stimmt die Uhrzeit "
-                           "dieses Geräts?).")
+        raise RestoreError("Abgelehnt: Die Sicherung trägt einen Zeitpunkt in der Zukunft. Stimmt die Uhrzeit "
+                           "dieses Geräts?")
     return {"format_version": fmt, "dump": dump_schema, "settings": settings_schema, "created": created,
             "version": manifest_version(manifest.get("ntp_gui_version"))}
 
@@ -2164,8 +2164,8 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                    info["dump"] < DUMP_SCHEMA or info["settings"] < settings.SCHEMA_VERSION},
         "history": {"days": days, "first": first if numeric else None, "last": last if numeric else None,
                     "samples": usable["samples"], "rollup": usable["samples_5m"], "skipped": skipped,
-                    "warning": (f"{skipped} Messpunkte liegen nach dem Zeitpunkt der Sicherung oder in der "
-                                "Zukunft und werden nicht übernommen." if skipped else "")},
+                    "warning": (f"{skipped} Messpunkte sind neuer als die Sicherung oder liegen in der "
+                                "Zukunft. Sie werden nicht übernommen." if skipped else "")},
         "devices": devices, "names": named, "groups": rows["client_groups"], "rules": rows["client_rules"],
         "client_samples": rows["clientmon_samples"], "events": rows["events"],
         "calibration": {"last_change": autocal_plan["last_change"], "changes": autocal_plan["changes"],
@@ -2183,8 +2183,8 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
     }
 
 
-PEERS_REENTER = ("Eigene Instanzen (System → Instanzen) – stehen nie in der Sicherung; falls du welche "
-                 "verbunden hattest, bitte neu eintragen")
+PEERS_REENTER = ("Meine Server (System → Meine Server) stehen nie in der Sicherung. Trag sie bei Bedarf "
+                 "neu ein")
 
 
 def _peers_note() -> str:
@@ -2211,10 +2211,10 @@ def _check_upload_space(root: str, length: int, reserve: int = DISK_RESERVE) -> 
     except OSError:
         return
     if free < length + reserve:
-        raise RestoreError(f"Zu wenig freier Speicher im Datenverzeichnis für den Upload: Er braucht "
-                           f"{_size_text(length)}, frei sind {_size_text(free, up=False)}, und "
-                           f"{reserve // MIB} MiB müssen für den laufenden Betrieb frei bleiben. Bitte erst "
-                           "Platz schaffen.")
+        raise RestoreError(f"Zu wenig freier Speicher im Datenverzeichnis: Der Upload braucht "
+                           f"{_size_text(length)}, frei sind {_size_text(free, up=False)}. "
+                           f"{reserve // MIB} MiB müssen für den Betrieb frei bleiben. Schaff erst "
+                           "Platz.")
 
 
 def stage_upload(stream, length: int) -> dict:
@@ -2225,7 +2225,7 @@ def stage_upload(stream, length: int) -> dict:
     if length > MAX_UPLOAD:
         raise RestoreError(f"Die Datei ist zu groß (höchstens {MAX_UPLOAD // (1024 * 1024)} MiB).")
     if not _UPLOAD_SLOT.acquire(blocking=False):
-        raise RestoreBusy("Es wird gerade schon eine Sicherung hochgeladen oder geprüft – bitte warten, "
+        raise RestoreBusy("Es wird schon eine Sicherung hochgeladen oder geprüft. Warte, "
                           "bis sie fertig ist.")
     try:
         return _stage_upload(stream, length)
@@ -2710,7 +2710,7 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
     """Übernimmt eine geprüfte Sicherung. Vorher: Sicherung des jetzigen Stands ins Datenverzeichnis.
     Fehlertexte für die Oberfläche sind fest formuliert; Einzelheiten stehen nur im Log."""
     if not isinstance(token, str) or not _TOKEN_RE.match(token):
-        raise RestoreError("Keine gültige Vorschau – bitte die Sicherung noch einmal auswählen.")
+        raise RestoreError("Keine gültige Vorschau. Wähl die Sicherung noch einmal aus.")
     with _APPLY_LOCK:
         cleanup_staging()
         with _PENDING_LOCK:
@@ -2718,8 +2718,8 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
             if entry is not None:
                 _ACTIVE.add(os.path.basename(entry["dir"]))
         if entry is None:
-            raise RestoreError("Die Vorschau ist abgelaufen oder wurde schon übernommen – bitte die Sicherung "
-                               "noch einmal auswählen.")
+            raise RestoreError("Die Vorschau ist abgelaufen oder schon übernommen. Wähl die Sicherung "
+                               "noch einmal aus.")
         plan = entry["settings"]
         created = entry["info"]["created"]
         try:
@@ -2727,8 +2727,8 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
                 before = save_local(AUTO_PREFIX, KEEP_AUTO, version)
             except Exception as exc:
                 _log("Sicherung vor dem Wiederherstellen fehlgeschlagen", exc)
-                raise RestoreError("Der jetzige Stand ließ sich nicht sichern (Details im Log) – darum wurde "
-                                   "nichts überschrieben.") from None
+                raise RestoreError("Nichts wurde überschrieben: Der jetzige Stand ließ sich nicht sichern. "
+                                   "Details im Log.") from None
             keep: dict = {}
             try:
                 counts, result = _install(entry["parts"], created, plan, entry["autocal"]["state"], keep=keep)
@@ -2739,23 +2739,23 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
                 except Exception as again:  # noqa: BLE001
                     _log("Zurückspielen der automatischen Sicherung fehlgeschlagen", again)
                     raise RestoreError(
-                        "Die Sicherung ließ sich nur teilweise übernehmen, und der vorherige Stand ließ sich nicht "
-                        f"automatisch zurückspielen. Er liegt als „{before}“ im Ordner „sicherungen“ – lade ihn "
+                        "Die Sicherung ließ sich nur teilweise übernehmen, der vorherige Stand nicht automatisch "
+                        f"wiederherstellen. Er liegt als „{before}“ im Ordner „sicherungen“. Lade ihn "
                         "unter „Gespeicherte Sicherungen“ herunter und spiele ihn wieder ein. Details im Log.") from None
                 if not same:
                     raise RestoreError(
-                        "Die Sicherung ließ sich nicht vollständig übernehmen (Details im Log). Der vorherige Stand "
-                        "wurde aus der automatischen Sicherung zurückgespielt, die Benachrichtigungskanäle aber "
-                        "nicht vollständig – bitte dort Tokens, Themen und Adressen prüfen.") from None
-                raise RestoreError("Die Sicherung ließ sich nicht vollständig übernehmen (Details im Log). Der "
-                                   "vorherige Stand wurde aus der automatischen Sicherung zurückgespielt – es gilt "
+                        "Die Sicherung ließ sich nicht vollständig übernehmen (Details im Log). Es gilt wieder der "
+                        "vorherige Stand, nur die Benachrichtigungskanäle sind "
+                        "nicht vollständig. Prüfe dort Tokens, Themen und Adressen.") from None
+                raise RestoreError("Die Sicherung ließ sich nicht vollständig übernehmen (Details im Log). "
+                                   "Der vorherige Stand ist wiederhergestellt, es gilt "
                                    "alles wie vorher.") from None
             except RestoreError:
                 raise
             except Exception as exc:
                 _log("Wiederherstellen fehlgeschlagen, nichts geändert", exc)
-                raise RestoreError("Die Sicherung ließ sich nicht übernehmen (Details im Log) – nichts wurde "
-                                   f"geändert, der bisherige Stand gilt weiter (zusätzlich gesichert als {before}).") \
+                raise RestoreError("Die Sicherung ließ sich nicht übernehmen (Details im Log). Nichts wurde "
+                                   f"geändert. Dein Stand ist zusätzlich gesichert als {before}.") \
                     from None
         finally:
             with _PENDING_LOCK:

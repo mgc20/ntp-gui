@@ -78,7 +78,7 @@ async function main() {
       await page.click("#notify-editor button:has-text('Kanal anlegen')");
       await page.waitForSelector("#notify-editor", { state: "detached", timeout: 10000 });
       const before = mails().length;
-      const item = page.locator(".notify-channel", { hasText: `Mail ${round}` });
+      const item = page.locator(".notify-channel", { has: page.getByText(`Mail ${round}`, { exact: true }) });
       await item.locator("button:has-text('Testnachricht senden')").click();
       await page.waitForSelector("text=Testnachricht zugestellt", { timeout: 15000 }).catch(() => found.push(`${tag}: kein „zugestellt“`));
       let after = mails();

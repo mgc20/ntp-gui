@@ -72,7 +72,7 @@ def gps_refclock_values(cfg: dict) -> dict:
         import gpsquality
         return gpsquality.refclock_values(cfg, pps=bool(cfg["gps_pps_device"] or cfg["gps_pps_shm"]))
     except Exception as exc:  # die Konfiguration muss immer entstehen
-        _log("gps", f"HINWEIS: Fehlerschranke nicht gelesen ({exc}) – Einstellungen gelten.")
+        _log("gps", f"HINWEIS: gemessener max. GPS-Fehler nicht gelesen ({exc}) – Einstellungen gelten.")
         return {"delay": float(cfg["gps_delay"]), "precision": float(cfg["gps_precision"]), "source": "manual"}
 
 
@@ -114,8 +114,8 @@ def refclock_problem(path: str, subsystem: str) -> str | None:
                 major = str(os.major(os.stat(path).st_rdev))
             except OSError:
                 major = "<Major>"
-            return (f"{path} lässt sich nicht öffnen, die Freigabe der Gerätenummer fehlt. Im Compose unter "
-                    f"„device_cgroup_rules:“ die Zeile „- \"c {major}:* rwm\"“ ergänzen "
+            return (f"{path} lässt sich nicht öffnen, die Gerätenummer ist nicht freigegeben. Ergänze in der Compose-Datei "
+                    f"unter „device_cgroup_rules:“ die Zeile „- \"c {major}:* rwm\"“ "
                     f"(oder {subsystem.upper()}_MAJOR={major} in der .env)")
         return f"{path} lässt sich nicht öffnen ({exc.strerror})"
     return None
@@ -145,8 +145,8 @@ def usable_pps(cfg: dict, warn=_log) -> dict:
         warn("gps", f"WARNUNG: {pps} existiert nicht – PPS-Refclock wird übersprungen.")
         return dict(cfg, gps_pps_device="", gps_pps_shm=False)
     if pps_from_gpsd(cfg):
-        warn("gps", f"WARNUNG: {pps} legt gpsd selbst an – chrony bekommt den PPS deshalb über gpsd. "
-                    "Besser: „PPS-Gerät“ leeren und „PPS über gpsd“ einschalten (GPS_PPS_SHM=true).")
+        warn("gps", f"WARNUNG: gpsd nutzt {pps} schon selbst, chrony bekommt den PPS deshalb über gpsd. "
+                    "Leere besser „PPS-Gerät“ und schalte „PPS über gpsd“ ein (GPS_PPS_SHM=true).")
         return dict(cfg, gps_pps_device="", gps_pps_shm=True)
     problem = refclock_problem(pps, "pps")
     if problem:
@@ -176,18 +176,18 @@ def pps_in_conf(text: str, refid: str) -> str | None:
 def hwtimestamp_problem(name: str) -> str | None:
     """Warum chronyd auf diesem Interface keine Hardware-Zeitstempel einschalten kann (None = geht)."""
     if not os.path.isdir(os.path.join(devices.sys_net(), name)):
-        return f"Interface {name} gibt es im Container nicht"
+        return f"Die Netzwerkkarte {name} gibt es im Container nicht"
     caps = devices.parse_ethtool_t(devices._ethtool(name) or "")
     if not (caps["hardware_tx"] and caps["hardware_rx"] and caps["hardware_clock"] and caps["phc_index"]):
         return f"{name} kann laut ethtool keine Hardware-Zeitstempel"
     clock = devices.dev_path(f"/dev/ptp{caps['phc_index']}")
     if not os.path.exists(clock):
-        return f"die PTP-Uhr /dev/ptp{caps['phc_index']} von {name} fehlt im Container (im Compose unter „devices:“)"
+        return f"die PTP-Uhr /dev/ptp{caps['phc_index']} von {name} fehlt im Container (Compose-Datei, „devices:“)"
     problem = refclock_problem(clock, "ptp")
     if problem:
         return problem
     if devices.has_cap(devices.CAP_NET_ADMIN, devices.container_caps()) is False:
-        return "dem Container fehlt das Recht NET_ADMIN (im Compose unter „cap_add:“)"
+        return "dem Container fehlt die Berechtigung NET_ADMIN (Compose-Datei, „cap_add:“)"
     return None
 
 
@@ -206,14 +206,14 @@ def leap_directive(cfg: dict, warn=_log, exists=os.path.exists) -> str | None:
     Vorrang (eigene Images); sonst die Liste aus tzdata (Debian trixie)."""
     tz = cfg.get("leapsectz") or ""
     if tz and not _zone_inside(tz):
-        warn("ntp", "WARNUNG: LEAPSECTZ ist kein Name einer Zeitzone unter /usr/share/zoneinfo – "
-                    "wird ignoriert, Schaltsekunden kommen aus der Liste.")
+        warn("ntp", "WARNUNG: LEAPSECTZ nennt keine Zeitzone unter /usr/share/zoneinfo. "
+                    "Schaltsekunden kommen aus der Liste.")
         tz = ""
     if tz:
         if exists(os.path.join(ZONEINFO, tz)):
             return f"leapsectz {tz}"
-        warn("ntp", f"HINWEIS: Zeitzone {tz} gibt es in diesem Image nicht – Schaltsekunden "
-                    "kommen aus der Liste. LEAPSECTZ kann aus der Compose-Datei entfernt werden.")
+        warn("ntp", f"HINWEIS: Zeitzone {tz} gibt es in diesem Image nicht. Schaltsekunden "
+                    "kommen aus der Liste. Du kannst LEAPSECTZ aus der Compose-Datei entfernen.")
     path = cfg.get("leapseclist") or ""
     if path:
         if exists(path):
@@ -264,8 +264,8 @@ def chrony_env_values(env: dict) -> tuple[dict, list[str]]:
     words = str(env.get("CHRONY_LOG") or "").split()
     unknown = [w for w in words if w not in CHRONY_LOG_WORDS]
     if unknown:
-        notes.append(f"WARNUNG CHRONY_LOG: {' '.join(unknown)[:60]!r} kennt chrony nicht (erlaubt: "
-                     f"{', '.join(CHRONY_LOG_WORDS)}) – unbekannte Wörter entfallen")
+        notes.append(f"WARNUNG CHRONY_LOG: chrony kennt {' '.join(unknown)[:60]!r} nicht, das entfällt. Erlaubt: "
+                     f"{', '.join(CHRONY_LOG_WORDS)}")
     out["chrony_log"] = " ".join(dict.fromkeys(w for w in words if w in CHRONY_LOG_WORDS))
     raw = env.get("PHC_REFCLOCK_OPTIONS")
     out["phc_options"] = PHC_REFCLOCK_DEFAULT
@@ -277,8 +277,8 @@ def chrony_env_values(env: dict) -> tuple[dict, list[str]]:
                 settings.REFCLOCK_INTEGER_OPTIONS)
         except settings.ValidationError as exc:
             out["phc_options"] = None
-            out["phc_error"] = (f"PHC_REFCLOCK_OPTIONS: {exc} – bitte in der Compose-Datei korrigieren; "
-                                "ohne gültigen Wert startet der PHC-Refclock nicht")
+            out["phc_error"] = (f"PHC_REFCLOCK_OPTIONS: {exc}. Korrigiere den Wert in der Compose-Datei, "
+                                "sonst nutzt chrony die PTP-Uhr nicht")
             notes.append(f"FEHLER {out['phc_error']}")
     return out, notes
 
@@ -303,17 +303,17 @@ def exposure_warnings(cfg: dict) -> list[str]:
     if not public:
         return []
     notes = [f"WARNUNG: Der Zeitserver antwortet auch öffentlichen Adressen ({', '.join(public)[:80]}). "
-             "Das ist nur richtig, wenn eine Firewall davor sitzt oder der Server bewusst öffentlich ist."]
+             "Das ist nur mit einer Firewall davor oder als bewusst öffentlicher Zeitserver richtig."]
     level = cfg.get("ntp_ratelimit")
     if level == "aus":
-        notes.append("WARNUNG: Ratelimit ist aus – jede Adresse bekommt beliebig viele Antworten. "
-                     "Für einen öffentlich erreichbaren Server NTP_RATELIMIT=streng setzen.")
+        notes.append("WARNUNG: „Anfragen begrenzen“ ist aus. Jede Adresse bekommt beliebig viele Antworten. "
+                     "Für einen öffentlichen Server NTP_RATELIMIT=streng setzen.")
     elif level == "schonend":
-        notes.append("HINWEIS: Ratelimit steht auf „schonend“ (nur Überflutung). Für einen öffentlich erreichbaren "
+        notes.append("HINWEIS: „Anfragen begrenzen“ steht auf „schonend“. Für einen öffentlichen "
                      "Server ist „streng“ besser.")
     if cfg.get("serve_unsynced"):
-        notes.append("WARNUNG: Inselbetrieb ist an – fallen alle Quellen aus, bekommen auch Clients aus dem "
-                     "Internet die frei laufende Uhr als gültige Zeit. Für einen öffentlichen Server "
+        notes.append("WARNUNG: Inselbetrieb ist an. Fallen alle Quellen aus, bekommen auch Clients aus dem "
+                     "Internet eine ungeprüfte Zeit. Für einen öffentlichen Server "
                      "SERVE_UNSYNCED=false setzen.")
     return notes
 
@@ -370,7 +370,7 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
         # Nur die Optionen: Der Rechner selbst darf „nts“ oder „prefer“ heißen.
         options = _dedupe(" ".join(parts[2:]).split())
         if "nts" in options and source["type"] == "peer":
-            warn("ntp", f"WARNUNG: NTS gibt es nur für server und pool – peer {source['host']} läuft ohne NTS.")
+            warn("ntp", f"WARNUNG: NTS gibt es nur für server und pool. peer {source['host']} läuft ohne NTS.")
             options.remove("nts")
         uses_nts = uses_nts or "nts" in options
         lines.append(" ".join([*parts[:2], *options]))
@@ -383,7 +383,7 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
         gps_cfg = usable_pps(cfg, warn)
         clock = gps_refclock_values(gps_cfg)
         if clock["source"] in {"measured", "default"}:
-            lines.append(f"# GPS ohne PPS: Rückfallebene, Fehlerschranke ± {numfmt.number(clock['delay'] / 2 * 1000)} ms "
+            lines.append(f"# GPS ohne PPS: nur Ersatz, größter möglicher Fehler ± {numfmt.number(clock['delay'] / 2 * 1000)} ms "
                          + ("(gemessen)" if clock["source"] == "measured" else "(Standard, noch nicht gemessen)"))
         parts = [
             f"refclock SHM {env_values['gps_shm_unit']} refid {cfg['gps_refid']}",
@@ -412,7 +412,7 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
         # Als Grandmaster kopiert phc2sys die Systemuhr in die PHC. Ein PHC-Refclock
         # würde chronyd seine eigene Zeit zurückliefern (Zeitschleife) und könnte mit
         # stratum 1 und winzigem Jitter sogar GPS/NTP verdrängen.
-        warn("ptp", f"WARNUNG: PHC-Refclock {phc} wird übersprungen – als PTP-Grandmaster "
+        warn("ptp", f"WARNUNG: PHC-Refclock {phc} wird nicht genutzt. Als PTP-Grandmaster "
                     "stellt phc2sys die PTP-Uhr nach der Systemuhr, chrony bekäme seine eigene "
                     "Zeit zurück. PHC_REFCLOCK nur als PTP-Slave verwenden.")
     elif phc:
@@ -471,7 +471,7 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
             if os.path.exists(cert) and os.path.exists(key):
                 nts_files = (cert, key)
             else:
-                warn("nts", f"WARNUNG: NTS-Server aktiviert, aber {cert} oder {key} fehlt – "
+                warn("nts", f"WARNUNG: NTS-Server ist eingeschaltet, aber {cert} oder {key} fehlt. "
                             "NTS-Server bleibt aus.")
         if nts_files:
             lines += [f"ntsservercert {nts_files[0]}", f"ntsserverkey {nts_files[1]}"]
@@ -499,13 +499,13 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
             # Orphan-Modus (chrony.conf(5), Direktive local): Von mehreren Servern mit
             # gleichem local stratum, die sich gegenseitig abfragen, liefert nur der mit
             # der kleinsten Referenz-ID die eigene Zeit, die anderen folgen ihm.
-            lines += ["# Orphan: Verbund mehrerer Server einigt sich auf eine Inselzeit.",
+            lines += ["# Orphan: Mehrere eigene Server einigen sich auf eine Inselzeit.",
                       f"local stratum {cfg['local_stratum']} orphan"]
         else:
             lines.append(f"local stratum {cfg['local_stratum']}")
     elif cfg["local_orphan"]:
-        warn("chrony", "HINWEIS: Orphan-Modus ist eingeschaltet, wirkt aber nur zusammen mit "
-                       "„Auch ohne Quelle Zeit ausliefern“ (SERVE_UNSYNCED) – bleibt aus.")
+        warn("chrony", "HINWEIS: „Zwei Server als gegenseitiger Ersatz (Orphan)“ wirkt nur zusammen mit "
+                       "„Auch ohne Quelle Zeit ausliefern“ (SERVE_UNSYNCED) und bleibt aus.")
 
     # Jede erzeugte Zeile ist genau eine Zeile – erst danach kommt der bewusst freie EXTRA_CHRONY_CONF.
     _guard_lines(lines, "chrony.conf")
@@ -628,21 +628,21 @@ def phc2sys_plan(cfg: dict, env: dict | None = None) -> dict:
         # Ohne Hardware-Zeitstempel arbeitet ptp4l direkt mit der Systemuhr: als
         # Slave stellt ptp4l sie selbst, als Master verteilt es sie direkt.
         if cfg["phc2sys_enable"]:
-            notes.append("phc2sys wird nicht gestartet: Mit Software-Zeitstempeln gibt es keine "
-                         "PTP-Uhr auf der Karte, ptp4l nutzt direkt die Systemuhr.")
+            notes.append("phc2sys startet nicht: Mit Software-Zeitstempeln nutzt ptp4l "
+                         "direkt die Systemuhr.")
         if mode == "slave":
             plan["nocontrol"] = True
             notes.append("PTP-Slave mit Software-Zeitstempeln: ptp4l stellt die Systemuhr, "
                          "chronyd läuft mit -x und liefert nur aus.")
         elif mode == "auto":
-            notes.append("HINWEIS: Rolle „automatisch“ mit Software-Zeitstempeln – wird dieser "
-                         "Server PTP-Slave, stellen ptp4l und chronyd dieselbe Uhr. Rolle fest "
-                         "auf „Grandmaster“ oder „Slave“ stellen.")
+            notes.append("HINWEIS: Rolle „automatisch“ mit Software-Zeitstempeln: Wird dieser "
+                         "Server PTP-Slave, stellen ptp4l und chronyd dieselbe Uhr. Stelle die Rolle "
+                         "auf „Grandmaster“ oder „Slave“.")
         return plan
     if not cfg["phc2sys_enable"]:
         if mode == "master":
-            notes.append("WARNUNG: PTP-Grandmaster mit Hardware-Zeitstempeln, aber phc2sys ist aus – "
-                         "die PTP-Uhr der Karte läuft frei und ptp4l verteilt NICHT die Zeit von "
+            notes.append("WARNUNG: PTP-Grandmaster mit Hardware-Zeitstempeln, aber phc2sys ist aus. "
+                         "ptp4l verteilt dann die frei laufende Uhr der Netzwerkkarte, nicht die Zeit von "
                          "chrony/GPS. „Systemuhr und PTP-Uhr koppeln (phc2sys)“ einschalten.")
         return plan
     custom = " ".join((cfg.get("phc2sys_options") or "").split())
@@ -651,9 +651,9 @@ def phc2sys_plan(cfg: dict, env: dict | None = None) -> dict:
         # setzen es noch ausdrücklich. Als Grandmaster würde phc2sys damit die
         # Systemuhr nach der frei laufenden Kartenuhr stellen (und chronyd -x) –
         # deshalb gilt genau dieser Wert als „automatisch“.
-        notes.append(f"HINWEIS: PHC2SYS_OPTIONS=\"{PHC2SYS_LEGACY_DEFAULT}\" ist der alte Standard "
-                     f"und wird als Grandmaster durch „automatisch“ ({PHC2SYS_AUTO['master']}) "
-                     "ersetzt. Die Variable kann entfallen.")
+        notes.append(f"HINWEIS: PHC2SYS_OPTIONS=\"{PHC2SYS_LEGACY_DEFAULT}\" ist der alte Standard. "
+                     f"Als Grandmaster gilt stattdessen „automatisch“ ({PHC2SYS_AUTO['master']}). "
+                     "Du kannst die Variable entfernen.")
         custom = ""
     options = custom or PHC2SYS_AUTO.get(mode, PHC2SYS_AUTO["slave"])
     tokens = options.split()
@@ -671,20 +671,20 @@ def phc2sys_plan(cfg: dict, env: dict | None = None) -> dict:
     options = " ".join(tokens)
     plan.update(start=True, options=options, nocontrol=phc2sys_writes_realtime(options))
     if not custom and mode == "auto":
-        notes.append("HINWEIS: Rolle „automatisch“: phc2sys stellt die Systemuhr nach PTP (-a -r) "
-                     "und chronyd läuft mit -x. Soll dieser Server GPS-/NTP-Zeit per PTP "
-                     "verteilen, die Rolle „Grandmaster“ wählen – erst dann überträgt phc2sys "
+        notes.append("HINWEIS: Bei Rolle „automatisch“ stellt phc2sys die Systemuhr nach PTP (-a -r) "
+                     "und chronyd läuft mit -x. Soll dieser Server seine GPS-/NTP-Zeit per PTP "
+                     "verteilen, wähl die Rolle „Grandmaster“. Erst dann überträgt phc2sys "
                      "die Systemuhr auf die Karte (-a -rr).")
     if custom and mode == "master" and plan["nocontrol"]:
-        notes.append(f"WARNUNG: Eigene phc2sys-Optionen „{custom}“ als PTP-Grandmaster: Damit "
-                     "stellt phc2sys die Systemuhr nach der Kartenuhr, chronyd läuft mit -x und "
-                     "GPS/NTP werden nicht mehr genutzt. phc2sys-Optionen leer lassen "
-                     f"(automatisch) oder „{PHC2SYS_AUTO['master']}“ eintragen.")
+        notes.append(f"WARNUNG: Eigene phc2sys-Optionen „{custom}“ als PTP-Grandmaster: "
+                     "Die Systemuhr folgt dann der Uhr der Netzwerkkarte, chronyd läuft mit -x und "
+                     "GPS/NTP werden nicht genutzt. phc2sys-Optionen leer lassen "
+                     f"oder „{PHC2SYS_AUTO['master']}“ eintragen.")
     if custom and "-a" in tokens and ("-rr" in tokens or tokens.count("-r") >= 2):
         if mode != "master":
-            notes.append("HINWEIS: Eigene phc2sys-Optionen mit -rr außerhalb der Grandmaster-Rolle: "
-                         "Wird der Port Slave, stellt phc2sys die Systemuhr, während chronyd sie "
-                         "ebenfalls regelt.")
+            notes.append("HINWEIS: Eigene phc2sys-Optionen mit -rr ohne die Rolle „Grandmaster“: "
+                         "Wird der Port Slave, stellen phc2sys und chronyd "
+                         "beide die Systemuhr.")
     return plan
 
 
@@ -846,18 +846,18 @@ def prepare_nts_files(cfg: dict, target_dir: str | None = None, warn=_log,
         # Vorschau im Dashboard (ohne root): Zertifikate eines Reverse Proxys sind oft nur für root lesbar.
         # Der Supervisor liest, prüft und kopiert sie beim Speichern; geplant werden deshalb die Kopien.
         if not have_copies:
-            warn("nts", "Hinweis: Zertifikat oder Schlüssel des NTS-Servers ist für das Dashboard nicht lesbar – "
-                        "der Supervisor prüft und kopiert beide beim Speichern.")
+            warn("nts", "Hinweis: Das Dashboard kann Zertifikat oder Schlüssel des NTS-Servers nicht lesen. "
+                        "Beide werden beim Speichern geprüft.")
         return copy_cert, copy_key
     if not (os.path.isfile(cert) and os.path.isfile(key)):
-        warn("nts", f"WARNUNG: NTS-Server aktiviert, aber {cert} oder {key} fehlt – "
+        warn("nts", f"WARNUNG: NTS-Server ist eingeschaltet, aber {cert} oder {key} fehlt. "
                     "NTS-Server bleibt aus.")
         return None
     for path in (cert, key):
         real = os.path.realpath(path)
         if real != path and not settings.cert_path_allowed(real):
-            warn("nts", f"WARNUNG: {path} zeigt auf {real} – außerhalb von /config, /certs und "
-                        "/etc/letsencrypt. Aus Sicherheitsgründen bleibt der NTS-Server aus.")
+            warn("nts", f"WARNUNG: {path} zeigt auf {real}, außerhalb von /config, /certs und "
+                        "/etc/letsencrypt. Zur Sicherheit bleibt der NTS-Server aus.")
             return None
     try:
         cert_data, key_data = _read_limited(cert), _read_limited(key)
@@ -878,10 +878,10 @@ def prepare_nts_files(cfg: dict, target_dir: str | None = None, warn=_log,
         # Typisch mitten in einer Erneuerung (Zertifikat schon neu, Schlüssel noch alt).
         # Ein unpassendes Paar ließe chronyd beim Start scheitern.
         if have_copies:
-            warn("nts", "WARNUNG: Zertifikat und Schlüssel passen (noch) nicht zusammen – "
-                        "chronyd nutzt weiter das zuletzt gültige Paar.")
+            warn("nts", "WARNUNG: Zertifikat und Schlüssel passen nicht zusammen. "
+                        "chronyd nutzt weiter das letzte gültige Paar.")
             return copy_cert, copy_key
-        warn("nts", "WARNUNG: Zertifikat und Schlüssel passen nicht zusammen – "
+        warn("nts", "WARNUNG: Zertifikat und Schlüssel passen nicht zusammen. "
                     "NTS-Server bleibt aus.")
         return None
     if dry_run:
@@ -894,7 +894,7 @@ def prepare_nts_files(cfg: dict, target_dir: str | None = None, warn=_log,
         _install_private(copy_cert, cert_data, ids or None)
         _install_private(copy_key, key_data, ids or None, secret=True)
     except OSError as exc:
-        warn("nts", f"WARNUNG: Kopie nach {target_dir} fehlgeschlagen ({exc}) – chronyd liest "
+        warn("nts", f"WARNUNG: Kopie nach {target_dir} fehlgeschlagen ({exc}). chronyd liest "
                     "die Originale und braucht dafür selbst Leserechte.")
         return cert, key
     return copy_cert, copy_key
@@ -998,7 +998,7 @@ def planned_files(cfg: dict, env: dict, nts_files: tuple[str, str] | tuple = (),
 
     ptp_on = bool(cfg["ptp_enable"]) and bool(cfg["ptp_interface"])
     if cfg["ptp_enable"] and not cfg["ptp_interface"]:
-        log("ptp", "WARNUNG: PTP ist aktiviert, aber kein Interface gewählt – PTP wird nicht gestartet.")
+        log("ptp", "WARNUNG: PTP ist eingeschaltet, aber keine Netzwerkkarte gewählt. PTP startet nicht.")
     if ptp_on:
         if os.path.isfile(CUSTOM_PTP4L):
             log("ptp", f"verwende gemountete {CUSTOM_PTP4L}")
@@ -1075,7 +1075,7 @@ def preview(changes: dict, defaults=None, env: dict | None = None) -> dict:
     if CHRONY_CONF in planned and not os.path.isfile(CUSTOM_CHRONY):
         problem = check_chrony(planned[CHRONY_CONF])
         if problem:
-            notes.insert(0, f"FEHLER: chronyd würde diese Konfiguration ablehnen ({problem}) – beim Speichern "
+            notes.insert(0, f"FEHLER: chronyd würde diese Konfiguration ablehnen ({problem}). Beim Speichern "
                             "bliebe die bisherige aktiv.")
     out = []
     for path, name, custom in ((CHRONY_CONF, "chrony.conf", CUSTOM_CHRONY), (PTP4L_CONF, "ptp4l.conf", CUSTOM_PTP4L)):
@@ -1239,12 +1239,12 @@ def _start_fallback(env: dict, problem: str) -> dict:
         cfg = {key: entry["value"] for key, entry in settings.effective(env, saved=rest).items()}
         if _problem(cfg, env) is None:
             names = ", ".join(settings.FIELDS.get(key, {}).get("label", key) for key in dropped)
-            _log("chrony", f"WARNUNG: Start ohne die gespeicherte Einstellung „{names}“ (dort gilt Umgebung bzw. "
-                           "Standard). Korrigiere sie im Dashboard und speichere erneut.")
+            _log("chrony", f"WARNUNG: Start ohne die gespeicherte Einstellung „{names}“. Dort gelten Umgebungsvariable oder "
+                           "Standardwert. Korrigiere sie im Dashboard und speichere erneut.")
             return cfg
-    _log("chrony", "FEHLER: Die Ablehnung betrifft schützende Einstellungen (Bind-Adresse, erlaubte bzw. "
-                   "gesperrte Netze, Ratelimit). Ohne sie liefe der Zeitserver weniger geschützt als eingestellt "
-                   "– kein Start. Korrigiere den Wert in settings.json im Datenverzeichnis.")
+    _log("chrony", "FEHLER: chronyd lehnt schützende Einstellungen ab (Bind-Adresse, erlaubte oder "
+                   "gesperrte Netze, Ratelimit). Ohne sie wäre der Zeitserver schlechter geschützt, "
+                   "darum kein Start. Korrigiere den Wert in settings.json im Datenverzeichnis.")
     raise ConfigRejected(problem)
 
 
@@ -1261,11 +1261,11 @@ def apply(env: dict | None = None, fallback: bool = False) -> dict:
     if unreadable:
         cfg = emergency_values(cfg, env)
         # Den Grund selbst meldet settings beim Lesen (einmal je Prozess).
-        _log("chrony", "WARNUNG: Notbetrieb, bis settings.json wieder lesbar ist – die dort gespeicherten "
-                       "schützenden Einstellungen (Bind-Adresse, erlaubte bzw. gesperrte Netze, Ratelimit) sind "
+        _log("chrony", "WARNUNG: Notbetrieb, bis settings.json wieder lesbar ist. Die dort gespeicherten "
+                       "schützenden Einstellungen (Bind-Adresse, erlaubte oder gesperrte Netze, Ratelimit) sind "
                        "nicht bekannt. Der Zeitserver antwortet nur Netzen aus ALLOW_NETWORKS "
-                       f"({', '.join(cfg['allow_networks']) or 'nicht gesetzt: keinem Client'}), "
-                       "mit Ratelimit „streng“. Sonst gelten Umgebung und Standardwerte.")
+                       f"({', '.join(cfg['allow_networks']) or 'nicht gesetzt: keinem Client'}) und "
+                       "begrenzt Anfragen streng. Sonst gelten Umgebungsvariablen und Standardwerte.")
     for key, entry in settings.effective(env).items():
         if entry["error"] and key in settings.MASKED_FOR_READ:
             # Die Meldung zitiert den Wert (Konto-Kennung im DNS-Server) – das Log lesen auch Schlüssel mit

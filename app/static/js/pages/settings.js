@@ -199,14 +199,14 @@ function apiCard(ctx, readonly, auth) {
   const disabled = readonly ? true : null;
   const body = [];
   if (!auth.enabled) {
-    body.push(emptyState("Noch ist **kein Passwort** gesetzt – das Dashboard und die API sind im LAN offen. "
-      + "Schlüssel wirken trotzdem schon mit ihrem Recht; wirklich nötig werden sie, sobald du oben ein Passwort setzt."));
+    body.push(emptyState("Noch ist **kein Passwort** gesetzt. Dashboard und API sind im LAN offen. "
+      + "Schlüssel brauchst du erst, wenn du oben ein Passwort setzt."));
   }
   if (ui.newKey) {
     const token = ui.newKey.token;
     body.push(el("div", { class: "apikey-new", role: "status" },
       el("div", { class: "apikey-new-head" }, el("strong", { text: `Neuer Schlüssel „${ui.newKey.name}“` }), infoButton("api_key_token", "Neuer Schlüssel")),
-      el("p", { class: "muted", text: "Jetzt kopieren – er wird nur dieses eine Mal angezeigt." }),
+      el("p", { class: "muted", text: "Jetzt kopieren: Er wird nur dieses eine Mal angezeigt." }),
       el("div", { class: "apikey-token" },
         el("code", { class: "mono", text: token }),
         copyButton(token)),
@@ -255,11 +255,11 @@ function apiCard(ctx, readonly, auth) {
   const keyBox = el("div", { class: "apikey-box" }, keyListNodes(ctx, keys, disabled));
   body.push(keyBox);
   ctx.afterRender(() => watchKeys(ctx, keyBox, disabled));
-  body.push(el("p", { class: "field-help" }, rich("Beschreibung aller Endpunkte samt nötigem Recht: `GET /api/v1`. "
+  body.push(el("p", { class: "field-help" }, rich("Alle Endpunkte mit nötigem Recht: `GET /api/v1`. "
     + "Beispiel: `curl -H \"Authorization: Bearer ntpg_…\" http://<server>:8080/api/v1/status`"), " ", infoButton("api_v1", "Versionierte API")));
 
   const rotate = async () => {
-    if (!window.confirm("Neue Instanz-Kennung erzeugen? Die alte wird verworfen.")) return;
+    if (!window.confirm("Neue Kennung für diesen Server erzeugen? Die alte wird verworfen.")) return;
     try {
       await apiPost("/api/instance/rotate", {});
       toast("Neue Kennung erzeugt");
@@ -268,20 +268,20 @@ function apiCard(ctx, readonly, auth) {
     } catch (error) { toast(error.message, "crit"); }
   };
   const instanceRow = el("div", { class: "instance-row" },
-    kv([["Instanz-Kennung", inst ? el("code", { class: "mono", text: inst.instance_id }) : "–", "instance_id"],
+    kv([["Server-Kennung", inst ? el("code", { class: "mono", text: inst.instance_id }) : "–", "instance_id"],
       ["Seit", inst ? dateOrNever(inst.since) : "–", "instance_id"]]),
     el("button", { type: "button", class: "button", text: "Neu erzeugen", disabled, onclick: rotate }));
-  return card("API-Schlüssel und Instanz", { id: "s-api", help: "api_keys",
-    sub: "Für Skripte und Programme: eigene Schlüssel statt des Passworts, einzeln widerrufbar." },
-  body, el("h3", { class: "subhead", text: "Instanz" }), instanceRow);
+  return card("API-Schlüssel und Kennung", { id: "s-api", help: "api_keys",
+    sub: "Für Skripte und Programme: Schlüssel statt Passwort. Jeden kannst du einzeln widerrufen." },
+  body, el("h3", { class: "subhead", text: "Dieser Server" }), instanceRow);
 }
 
 // DNS für ntp-gui: Zustand des Weiterleiters (Stand beim Laden der Seite).
 const DNS_STATE = {
-  system: ["System-DNS – kein eigener Weiterleiter", "muted"],
-  starting: ["läuft – wartet auf erste Anfrage", "info"],
-  ok: ["läuft – eigene Server antworten", "good"],
-  fallback: ["Rückfall auf System-DNS", "warn"],
+  system: ["System-DNS, keine eigenen Server", "muted"],
+  starting: ["läuft, wartet auf die erste Anfrage", "info"],
+  ok: ["läuft, eigene Server antworten", "good"],
+  fallback: ["System-DNS springt ein", "warn"],
   failing: ["keine Auflösung", "crit"],
   down: ["nicht gestartet", "crit"],
 };
@@ -408,9 +408,9 @@ function dnsStatus(ctx, dns) {
     ["Zustand", badge(stateText, stateTone), "dns_state"],
     dns.effective_mode !== "system" ? ["resolv.conf", el("span", {}, badge(resolvText, resolvTone),
       resolv.message ? el("span", { class: "muted", text: ` ${resolv.message}` }) : null), "dns_resolv"] : null,
-    dns.effective_mode !== "system" ? ["Rückfall auf System-DNS", !dns.fallback_enabled ? "aus"
-      : (dns.fallback_servers || []).length ? `an (${dns.fallback_servers.join(", ")})` : "an – kein System-DNS bekannt", "dns_fallback"] : null,
-    dns.running ? ["Anfragen", `${stats.queries ?? 0} · Cache ${stats.cache_hits ?? 0} · Rückfall ${stats.fallback ?? 0}`
+    dns.effective_mode !== "system" ? ["System-DNS als Ersatz", !dns.fallback_enabled ? "aus"
+      : (dns.fallback_servers || []).length ? `an (${dns.fallback_servers.join(", ")})` : "an, aber kein System-DNS bekannt", "dns_fallback"] : null,
+    dns.running ? ["Anfragen", `${stats.queries ?? 0} · Cache ${stats.cache_hits ?? 0} · per System-DNS ${stats.fallback ?? 0}`
       + ` · ohne Antwort ${stats.servfail ?? 0}`, "dns_counts"] : null,
     dns.effective_mode !== "system" && dns.running ? ["Letzte erfolgreiche Auflösung",
       typeof dns.last_success === "number" ? fmtAgo(dns.last_success) : "noch keine", "dns_last_ok"] : null,
@@ -485,7 +485,7 @@ function backupPreview(ctx, preview) {
       ["Sicherung vom", `${backupDate(ctx, preview.created)}${preview.version ? ` · ntp-gui ${preview.version}` : ""}`
         + (preview.schema?.migrated ? " · ältere Version, wird umgewandelt" : ""), "backup_created"],
       ["Verlauf", `${fmtNumber(days, days < 10 ? 1 : 0)} Tage · ${plural(history.samples || 0, "Messpunkt", "Messpunkte")}`
-        + (history.skipped ? ` · ${plural(history.skipped, "Messpunkt liegt", "Messpunkte liegen")} nach dem Zeitpunkt der Sicherung oder in der Zukunft und ${history.skipped === 1 ? "wird" : "werden"} nicht übernommen` : ""), "backup_history"],
+        + (history.skipped ? ` · ${plural(history.skipped, "Messpunkt liegt", "Messpunkte liegen")} nach der Sicherung oder in der Zukunft und ${history.skipped === 1 ? "entfällt" : "entfallen"}` : ""), "backup_history"],
       ["Geräte", `${plural(preview.devices || 0, "Gerät", "Geräte")}, ${fmtNumber(preview.names || 0)} mit eigenem Namen`, "backup_devices"],
       ["Gruppen und Regeln", `${plural(preview.groups || 0, "Gruppe", "Gruppen")}, ${plural(preview.rules || 0, "Regel", "Regeln")}`, "backup_groups"],
       ["Ereignisse", fmtNumber(preview.events || 0), "backup_events"],
@@ -494,9 +494,9 @@ function backupPreview(ctx, preview) {
         + (dropped.length ? ` · ${plural(dropped.length, "ungültiger Teil", "ungültige Teile")} verworfen` : ""), "backup_calibration"],
       ["Benachrichtigungen", `${plural(channels.count || 0, "Kanal", "Kanäle")}`
         + (items.some((item) => !item.dropped && !item.enabled) ? `, ${fmtNumber(items.filter((item) => !item.dropped && !item.enabled).length)} ausgeschaltet` : "")
-        + ((channels.reenter || []).length ? `, ${fmtNumber(channels.reenter.length)} ohne Token bzw. Adresse – bitte neu eingeben` : "")
+        + ((channels.reenter || []).length ? `, ${fmtNumber(channels.reenter.length)} ohne Token oder Adresse, bitte neu eingeben` : "")
         + (removed.length ? `, ${plural(removed.length, "Kanal", "Kanäle")} von hier ${removed.length === 1 ? "fällt" : "fallen"} weg` : "")
-        + (replaced.length ? `, ${plural(replaced.length, "Kanal", "Kanäle")} von hier ${replaced.length === 1 ? "wird" : "werden"} durch die Fassung aus der Sicherung ersetzt` : ""), "backup_channels"],
+        + (replaced.length ? `, ${plural(replaced.length, "Kanal", "Kanäle")} von hier ${replaced.length === 1 ? "wird" : "werden"} ersetzt` : ""), "backup_channels"],
       ["Einstellungen", `${plural(setts.count || 0, "gespeicherter Wert", "gespeicherte Werte")}`
         + (setts.restart ? " · Zeitdienste starten danach neu" : " · ohne Neustart der Zeitdienste"), "backup_settings"],
     ]),
@@ -504,21 +504,21 @@ function backupPreview(ctx, preview) {
       el("p", { class: "field-help" }, el("strong", { text: "Benachrichtigungskanäle: " }), infoButton("backup_channels", "Benachrichtigungskanäle")),
       el("ul", {}, items.map((item) => el("li", {}, el("strong", { text: `${item.name}: ` }), el("span", { text: channelText(item) }))))) : null,
     removed.length ? el("div", { class: "backup-reenter" },
-      el("p", { class: "field-help" }, el("strong", { text: "Diese Kanäle gibt es nur hier – sie werden gelöscht: " }), infoButton("backup_channels", "Benachrichtigungskanäle")),
+      el("p", { class: "field-help" }, el("strong", { text: "Diese Kanäle gibt es nur hier. Sie werden gelöscht: " }), infoButton("backup_channels", "Benachrichtigungskanäle")),
       el("ul", {}, removed.map((item) => el("li", {}, el("strong", { text: `${item.name}: ` }),
-        el("span", { text: `${item.type} → ${item.host}${item.secret ? " · Token bzw. Adresse geht verloren, auch die automatische Sicherung davor enthält sie nicht" : ""}` }))))) : null,
+        el("span", { text: `${item.type} → ${item.host}${item.secret ? " · Token oder Adresse geht verloren, auch die automatische Sicherung davor enthält sie nicht" : ""}` }))))) : null,
     replaced.length ? el("div", { class: "backup-reenter" },
-      el("p", { class: "field-help" }, el("strong", { text: "Diese Kanäle stehen in der Sicherung mit anderer Art oder anderem Server – sie werden ersetzt: " }), infoButton("backup_channels", "Benachrichtigungskanäle")),
+      el("p", { class: "field-help" }, el("strong", { text: "Diese Kanäle haben in der Sicherung eine andere Art oder einen anderen Server. Sie werden ersetzt: " }), infoButton("backup_channels", "Benachrichtigungskanäle")),
       el("ul", {}, replaced.map((item) => el("li", {}, el("strong", { text: `${item.name}: ` }),
-        el("span", { text: `jetzt ${item.type} → ${item.host}, danach ${item.new_type} → ${item.new_host}${item.secret ? " · jetziger Token bzw. Adresse geht verloren, auch die automatische Sicherung davor enthält sie nicht" : ""}` }))))) : null,
+        el("span", { text: `jetzt ${item.type} → ${item.host}, danach ${item.new_type} → ${item.new_host}${item.secret ? " · jetziger Token oder Adresse geht verloren, auch die automatische Sicherung davor enthält sie nicht" : ""}` }))))) : null,
     security.length ? el("div", { class: "backup-reenter" },
-      el("p", { class: "field-help" }, el("strong", { text: "Diese sicherheitsrelevanten Einstellungen ändern sich: " }), infoButton("backup_security", "Sicherheitsrelevante Einstellungen")),
+      el("p", { class: "field-help" }, el("strong", { text: "Diese Einstellungen für die Sicherheit ändern sich: " }), infoButton("backup_security", "Sicherheitsrelevante Einstellungen")),
       el("ul", {}, security.map((item) => el("li", { text: `${item.label}: ${item.before} → ${item.after}` })))) : null,
     changes.length ? el("div", { class: "backup-reenter" },
       el("p", { class: "field-help" }, el("strong", { text: `Weitere Einstellungen, die sich ändern (${fmtNumber(changes.length)}): ` }), infoButton("backup_changes", "Weitere Änderungen")),
       el("ul", {}, changes.map((item) => el("li", { text: `${item.label}: ${item.before} → ${item.after}` })))) : null,
     dropped.length ? el("div", { class: "backup-reenter" },
-      el("p", { class: "field-help" }, el("strong", { text: "Kalibrierung – verworfen, weil ungültig: " }), infoButton("backup_calibration", "Kalibrierung")),
+      el("p", { class: "field-help" }, el("strong", { text: "Kalibrierung, verworfen weil ungültig: " }), infoButton("backup_calibration", "Kalibrierung")),
       el("ul", {}, dropped.map((text) => el("li", { text })))) : null,
     reenter.length ? el("div", { class: "backup-reenter" },
       el("p", { class: "field-help" }, el("strong", { text: "Bitte nach dem Übernehmen neu eingeben: " }), infoButton("backup_reenter", "Bitte neu eingeben")),
@@ -559,12 +559,12 @@ function backupCard(ctx, readonly, rows = []) {
   };
   const take = async () => {
     const restart = state.preview?.settings?.restart;
-    const holdover = ctx.status?.holdover_active && restart ? " Gerade läuft ein Holdover-Test – der Neustart der Zeitdienste bricht ihn ab." : "";
+    const holdover = ctx.status?.holdover_active && restart ? " Gerade läuft ein Freilauf-Test. Der Neustart bricht ihn ab." : "";
     const removed = state.preview?.channels?.removed || [];
     const replaced = state.preview?.channels?.replaced || [];
     if (!window.confirm("Die Sicherung ersetzt Einstellungen, Verlauf, Ereignisse, Geräte, Namen, Gruppen, Regeln, "
-      + "Kalibrierung und Benachrichtigungskanäle. Der jetzige Stand wird vorher im Datenverzeichnis gesichert (ohne "
-      + "Tokens). Kanäle mit gleicher Kennung, gleicher Art und gleichem Server behalten ihre Tokens; alle anderen "
+      + "Kalibrierung und Benachrichtigungskanäle. Der jetzige Stand wird vorher im Datenverzeichnis gesichert, ohne "
+      + "Tokens. Kanäle mit gleicher Kennung, gleicher Art und gleichem Server behalten ihre Tokens; alle anderen "
       + "kommen ausgeschaltet"
       + (removed.length ? `; ${plural(removed.length, "Kanal", "Kanäle")}, die es nur hier gibt, ${removed.length === 1 ? "wird" : "werden"} samt Token gelöscht` : "")
       + (replaced.length ? `; ${plural(replaced.length, "Kanal", "Kanäle")} mit anderer Art oder anderem Server in der Sicherung ${replaced.length === 1 ? "wird" : "werden"} ersetzt, ${replaced.length === 1 ? "sein" : "ihr"} jetziger Token geht verloren` : "")
@@ -575,7 +575,7 @@ function backupCard(ctx, readonly, rows = []) {
     try {
       const result = await apiPost("/api/restore/apply", { token: state.token }, { timeout: 600000 });
       state.result = result; state.preview = null; state.token = null;
-      toast(result.reload_triggered ? "Wiederhergestellt – Zeitdienste starten neu" : "Wiederhergestellt");
+      toast(result.reload_triggered ? "Wiederhergestellt, Zeitdienste starten neu" : "Wiederhergestellt");
       if (result.reload_triggered) ctx.watchReload();
       ctx.invalidate("settings"); ctx.invalidate("backups");
     } catch (error) {
@@ -588,8 +588,8 @@ function backupCard(ctx, readonly, rows = []) {
 
   const body = [
     el("p", { class: "field-help export-note backup-warning" }, el("span", {}, rich("Die Sicherung **enthält Daten über Geräte "
-      + "in deinem Netz** (Adressen, Namen, Verlauf) – nicht öffentlich teilen. Für Fehlerberichte das gefilterte "
-      + "**Diagnosepaket** nehmen.")), infoButton("backup_privacy", "Wer die Datei sehen darf")),
+      + "in deinem Netz** (Adressen, Namen, Verlauf). Teile sie nicht öffentlich. Nimm für Fehlerberichte das gefilterte "
+      + "**Diagnosepaket**.")), infoButton("backup_privacy", "Wer die Datei sehen darf")),
     kv([
       ["Enthalten", "Einstellungen, Verlauf, Ereignisse, Geräte mit Namen, Gruppen, Regeln, Kalibrierung, Benachrichtigungskanäle", "backup_contents"],
       ["Nie enthalten", "GPS-Position, Satellitenwinkel, Passwort, API-Schlüssel, Tokens, NTS-Schlüssel", "backup_excluded"],
@@ -604,9 +604,9 @@ function backupCard(ctx, readonly, rows = []) {
   if (state.busy) body.push(emptyState(state.busy));
   if (state.error) body.push(el("p", { class: "field-error", role: "alert", text: state.error }));
   if (state.preview) {
-    body.push(el("h3", { class: "mini-head", text: "Vorschau – noch ist nichts geändert" }));
+    body.push(el("h3", { class: "mini-head", text: "Vorschau: Noch ist nichts geändert" }));
     body.push(backupPreview(ctx, state.preview));
-    body.push(el("p", { class: "field-help" }, el("span", { text: "Das Dashboard ist während der Übernahme einige Sekunden beschäftigt." }),
+    body.push(el("p", { class: "field-help" }, el("span", { text: "Beim Übernehmen ist das Dashboard einige Sekunden beschäftigt." }),
       infoButton("backup_busy", "Während der Übernahme")));
     body.push(el("div", { class: "button-row" },
       el("button", { type: "button", class: "button primary", text: "Übernehmen", disabled: readonly || state.busy ? true : null, onclick: take }),
@@ -632,10 +632,10 @@ function backupCard(ctx, readonly, rows = []) {
       el("span", { class: "muted", text: ` · ${BACKUP_KIND[item.kind] || BACKUP_KIND.auto} · ${backupDate(ctx, item.t)} · ${fmtSize(item.size)}` }),
       item.kind === "update" ? el("span", { class: "muted", text: " · nur im Datenverzeichnis " }) : null,
       item.kind === "update" ? infoButton("backup_update", "Sicherung vor einem Update") : null)))
-    : emptyState(stored?.nightly ? "Noch keine – die erste nächtliche Sicherung entsteht gegen 3 Uhr."
-      : "Keine. Die nächtliche Sicherung schaltest du oben mit dem Schalter **Nächtliche Sicherung** ein."));
+    : emptyState(stored?.nightly ? "Noch keine. Die erste nächtliche Sicherung entsteht gegen 3 Uhr."
+      : "Keine. Schalte oben **Nächtliche Sicherung** ein."));
   return card("Sichern", { id: "s-backup", help: "backup",
-    sub: "Alles außer Position und Geheimnissen in einer Datei – für eine neue SD-Karte oder einen neuen Container." }, body);
+    sub: "Eine Datei für den Umzug auf eine neue SD-Karte oder in einen neuen Container. Ohne Position und Geheimnisse." }, body);
 }
 
 
@@ -708,8 +708,8 @@ const EXTRA_ENTRIES = [
   { id: "ui_tabstate", tab: "zugang", target: "row-ui-tabstate", labelKey: "settings.tabstate.label",
     words: "Browser Tab Reiter Favicon Symbol Ampel Titel Zähler" },
   { id: "auth", tab: "zugang", target: "s-auth", label: "Zugang zum Dashboard", words: "Passwort Benutzer Anmeldung Schutz" },
-  { id: "api", tab: "zugang", target: "s-api", label: "API-Schlüssel und Instanz",
-    words: "API Schlüssel Token Bearer Instanz-Kennung Skripte" },
+  { id: "api", tab: "zugang", target: "s-api", label: "API-Schlüssel und Kennung",
+    words: "API Schlüssel Token Bearer Instanz-Kennung Server-Kennung Skripte" },
   { id: "env", tab: "zugang", target: "s-env", label: "Nur per Umgebungsvariable", words: "Compose Umgebungsvariable" },
   { id: "backup", tab: "sichern", target: "s-backup", label: "Sichern",
     words: "Sicherung herunterladen wiederherstellen nächtliche Sicherung Backup" },
@@ -826,8 +826,8 @@ export function render(ctx) {
   // 1.5.3: Läuft ein Holdover-Test, bricht jeder Neustart von chronyd ihn ab – vorher nachfragen.
   const holdoverActive = () => Boolean(ctx.status?.holdover_active);
   const confirmHoldover = () => !holdoverActive() || window.confirm(
-    "Gerade läuft ein Holdover-Test. Speichern startet chronyd neu und bricht den Test ab " +
-    "(das Ergebnis bis jetzt bleibt erhalten). Trotzdem speichern?");
+    "Gerade läuft ein Freilauf-Test. Speichern startet chronyd neu und bricht ihn ab. " +
+    "Das Ergebnis bis jetzt bleibt erhalten. Trotzdem speichern?");
 
   const metaBoxes = {};
   const tabCounts = {};
@@ -948,7 +948,7 @@ export function render(ctx) {
       updateBar();
       closePreview();
       if (merged) toast(t("settings.merged"), "warn");
-      toast(result.restart ? (result.reload_triggered ? "Gespeichert – Zeitdienste starten neu" : result.reload_note) : "Gespeichert");
+      toast(result.restart ? (result.reload_triggered ? "Gespeichert, Zeitdienste starten neu" : result.reload_note) : "Gespeichert");
       for (const note of result.warnings || []) toast(note, "warn");
       if (result.reload_triggered) ctx.watchReload();
       ctx.put("settings", "/api/settings", stored || { ...schema, fields: schema.fields.map((f) => (f.key in st.known ? { ...f, value: st.known[f.key] } : f)) });
@@ -1195,7 +1195,7 @@ export function render(ctx) {
     values.forEach((v, i) => { if (i) parts.push(", "); parts.push(el("code", { text: String(v) })); });
     return el("p", { class: "field-help", id: `env-${field.key}` },
       el("strong", { text: `Zusätzlich aus ${extra.name} (nur in der Compose-Datei änderbar): ` }), ...parts,
-      values.includes("*") ? el("span", { text: " – „*“ schaltet die Namensprüfung ganz ab." }) : null);
+      values.includes("*") ? el("span", { text: " „*“ schaltet die Namensprüfung ganz ab." }) : null);
   }
 
   // Pro Feld höchstens eine sichtbare Zeile (Schema: „hint“ ≤ 140 Zeichen); der Rest („more“) steht im ⓘ.
@@ -1304,9 +1304,9 @@ export function render(ctx) {
     el("div", { class: "settings-tools" }, searchInput, onlyChanged,
       el("span", { class: "settings-intro muted" }, rich("Dashboard-Werte haben **Vorrang** vor der Compose-Datei."), " ",
         infoButton("settings_source", "Wie Einstellungen wirken", { title: "Wie Einstellungen wirken", text:
-          "Werte aus diesem Dashboard haben **Vorrang** vor Umgebungsvariablen aus der Compose-Datei; die gelten als Startwerte. "
-          + "Nach dem Speichern starten die Zeitdienste neu – das dauert wenige Sekunden, chrony behält seine Messhistorie. "
-          + "Eine eigene `/config/chrony.conf` ersetzt die erzeugte Konfiguration komplett." }))),
+          "Werte aus dem Dashboard haben **Vorrang** vor Umgebungsvariablen aus der Compose-Datei. Diese sind nur Startwerte. "
+          + "Nach dem Speichern starten die Zeitdienste in wenigen Sekunden neu, chrony behält seine Messwerte. "
+          + "Eine eigene `/config/chrony.conf` ersetzt die Konfiguration von ntp-gui komplett." }))),
     hitsBox);
 
   // --- Seite ---------------------------------------------------------------------------------------
@@ -1314,13 +1314,13 @@ export function render(ctx) {
   out.push(notesCard(ctx, schema.notes, readonly));
   if (!fields.length) {
     out.push(card("Einstellungen nicht lesbar", { class: "card-alert" },
-      emptyState("Der Server hat keine Felder geliefert – Seite neu laden oder das Container-Log ansehen.")));
+      emptyState("Der Server hat keine Einstellungen geliefert. Lade die Seite neu oder sieh ins Container-Log.")));
   }
-  if (readonly) out.push(card("Einstellungen gesperrt", { class: "card-alert" }, emptyState("`WEB_READONLY=true` ist gesetzt – hier lässt sich nur ansehen, nicht ändern.")));
+  if (readonly) out.push(card("Einstellungen gesperrt", { class: "card-alert" }, emptyState("`WEB_READONLY=true` ist gesetzt. Du kannst hier nur ansehen, nicht ändern.")));
   if (!((schema.storage || {}).persistent ?? true)) {
-    out.push(card("Achtung: Einstellungen sind nicht dauerhaft", { class: "card-alert" }, el("p", {}, rich(
-      "`/var/lib/chrony` liegt auf keinem Volume. Gespeichertes geht verloren, wenn der Container **neu erstellt** wird (ein Neustart reicht nicht). "
-      + "In der Compose-Datei: `volumes: [chrony-data:/var/lib/chrony]`."))));
+    out.push(card("Einstellungen gehen verloren", { class: "card-alert" }, el("p", {}, rich(
+      "`/var/lib/chrony` liegt auf keinem Volume. Gespeichertes geht verloren, wenn du den Container **neu erstellst**. Ein Neustart ist harmlos. "
+      + "Trag in die Compose-Datei ein: `volumes: [chrony-data:/var/lib/chrony]`."))));
   }
   out.push(head);
 
@@ -1392,15 +1392,15 @@ function accessCards(ctx, schema, readonly) {
   const auth = schema.auth || {};
   const authBody = [];
   if (auth.source === "env") {
-    authBody.push(emptyState(auth.user ? `Geschützt per Umgebungsvariable (Benutzer **${auth.user}**). Ändern nur in der Compose-Datei.`
-      : "Geschützt per Umgebungsvariable. Ändern nur in der Compose-Datei."));
+    authBody.push(emptyState(auth.user ? `Geschützt per Umgebungsvariable (Benutzer **${auth.user}**). Ändern geht nur in der Compose-Datei.`
+      : "Geschützt per Umgebungsvariable. Ändern geht nur in der Compose-Datei."));
     if (auth.weak) {
       authBody.push(el("p", { class: "field-error" }, rich("Das Passwort aus der Umgebung ist **schwach** (kurz oder ein Beispielwert). "
-        + "Setz in der Compose-Datei ein längeres – mindestens 12 Zeichen – oder nimm `WEB_PASSWORD_FILE` mit einem Docker Secret.")));
+        + "Setz in der Compose-Datei eins mit mindestens 12 Zeichen oder nimm `WEB_PASSWORD_FILE` mit einem Docker Secret.")));
     }
     if (auth.gui_overridden) {
-      authBody.push(el("p", { class: "muted" }, rich("Im Dashboard ist zusätzlich ein eigenes Passwort gespeichert. Es **gilt nicht**, solange "
-        + "`WEB_PASSWORD` bzw. `WEB_PASSWORD_FILE` gesetzt ist. Soll es gelten, entferne diese Zeilen (und `WEB_USER`) aus der Compose-Datei.")));
+      authBody.push(el("p", { class: "muted" }, rich("Im Dashboard ist auch ein Passwort gespeichert. Es **gilt nicht**, solange "
+        + "`WEB_PASSWORD` oder `WEB_PASSWORD_FILE` gesetzt ist. Soll es gelten, entferne beides und `WEB_USER` aus der Compose-Datei.")));
     }
   } else {
     const form = accessForm(ctx.uiState);
@@ -1417,9 +1417,9 @@ function accessCards(ctx, schema, readonly) {
         const result = await apiPost("/api/auth", body);
         const open = (result.open_keys || []).length;
         if (open) {
-          toast(`${open === 1 ? "1 API-Schlüssel wurde" : `${open} API-Schlüssel wurden`} ohne Passwort angelegt – bitte unten prüfen (behalten oder widerrufen)`, "warn");
+          toast(`${open === 1 ? "1 API-Schlüssel wurde" : `${open} API-Schlüssel wurden`} ohne Passwort angelegt. Bitte unten behalten oder widerrufen`, "warn");
         }
-        toast("Passwort gesetzt – der Browser fragt gleich danach");
+        toast("Passwort gesetzt. Der Browser fragt gleich danach");
         setTimeout(() => window.location.reload(), open ? 2500 : 900);
       } catch (error) { toast(error.message, "crit"); }
     };
@@ -1428,7 +1428,7 @@ function accessCards(ctx, schema, readonly) {
       if (!window.confirm("Passwortschutz entfernen? Danach kann jeder, der das Dashboard erreicht, alles ändern.")) return;
       try { await apiPost("/api/auth", { clear: true, current_password: current.value }); toast("Schutz entfernt"); ctx.uiState.access = null; ctx.invalidate("settings"); ctx.rerender(); } catch (error) { toast(error.message, "crit"); }
     };
-    authBody.push(el("p", {}, rich(auth.enabled ? (auth.user ? `Geschützt – Benutzer **${auth.user}**.` : "Geschützt.") : "**Ohne Passwort** kann jeder im LAN die Einstellungen ändern.")));
+    authBody.push(el("p", {}, rich(auth.enabled ? (auth.user ? `Geschützt, Benutzer **${auth.user}**.` : "Geschützt.") : "**Ohne Passwort** kann jeder im LAN die Einstellungen ändern.")));
     authBody.push(el("div", { class: "auth-form" },
       el("label", {}, el("span", { text: "Benutzer" }), user),
       current ? el("label", {}, el("span", { text: "Bisheriges Passwort" }), current) : null,
@@ -1436,7 +1436,7 @@ function accessCards(ctx, schema, readonly) {
       el("label", {}, el("span", { text: "Wiederholen" }), pass2),
       el("button", { type: "button", class: "button primary", text: auth.enabled ? "Passwort ändern" : "Passwort setzen", disabled: readonly ? true : null, onclick: setPw }),
       auth.enabled ? el("button", { type: "button", class: "button", text: "Schutz entfernen", disabled: readonly ? true : null, onclick: clearPw }) : null));
-    authBody.push(emptyState("Gilt für das Dashboard und die API. `/healthz` und `/readyz` bleiben für Healthchecks offen. Kein TLS – für Zugriff von außen einen Reverse Proxy davorsetzen."));
+    authBody.push(emptyState("Gilt für Dashboard und API. `/healthz` und `/readyz` bleiben für Healthchecks offen. Die Verbindung ist nicht verschlüsselt: Setz für Zugriff von außen einen Reverse Proxy davor."));
   }
   if (auth.login) {
     authBody.push(el("div", { class: "button-row" },
@@ -1444,7 +1444,7 @@ function accessCards(ctx, schema, readonly) {
   }
   out.push(card("Zugang zum Dashboard", { id: "s-auth" }, authBody));
   if (auth.enabled || !readonly) out.push(apiCard(ctx, readonly, auth));
-  out.push(card("Nur per Umgebungsvariable", { id: "s-env", sub: "Diese Werte steuern den Start selbst und lassen sich deshalb nur in der Compose-Datei setzen." },
+  out.push(card("Nur per Umgebungsvariable", { id: "s-env", sub: "Diese Werte braucht schon der Start. Du setzt sie nur in der Compose-Datei." },
     el("table", { class: "mini-table" }, el("tbody", {}, (schema.env_only || []).map((e) => el("tr", {},
       el("td", { class: "mono", text: e.name }), el("td", { text: e.label }),
       el("td", { class: "mono", text: e.set ? (e.value || "(gesetzt)") : "–" })))))));
@@ -1461,7 +1461,7 @@ function backupCards(ctx, readonly, confirmHoldover, rows = []) {
     try {
       const data = JSON.parse(await file.text());
       const result = await apiPost("/api/settings/import", data.values ? { values: data.values, schema: data.schema ?? 1 } : { values: data });
-      toast(result.reload_triggered ? "Importiert – Zeitdienste starten neu" : "Importiert");
+      toast(result.reload_triggered ? "Importiert, Zeitdienste starten neu" : "Importiert");
       for (const note of result.notes || []) toast(note, "warn");
       if (result.reload_triggered) ctx.watchReload();
       ctx.invalidate("settings"); ctx.rerender();
@@ -1470,14 +1470,14 @@ function backupCards(ctx, readonly, confirmHoldover, rows = []) {
   });
   return [backupCard(ctx, readonly, rows),
     card("Nur Einstellungen übertragen", { id: "s-export" },
-      el("p", { text: "Die im Dashboard gespeicherten Werte als Datei sichern oder auf einen anderen Server übertragen (ohne Passwort)." }),
+      el("p", { text: "Sichere die Werte aus dem Dashboard als Datei oder übertrage sie auf einen anderen Server. Ohne Passwort." }),
       el("div", { class: "button-row" },
         el("a", { class: "button", href: "/api/settings/export", download: "ntp-gui-einstellungen.json", text: "Exportieren" }),
         el("button", { type: "button", class: "button", text: "Importieren …", disabled: readonly ? true : null, onclick: () => fileInput.click() }),
         fileInput),
-      el("p", { class: "field-help export-note" }, el("span", {}, rich("Die Sicherung ist **ungefiltert**: Sie enthält "
-        + "Hostnamen, Server und Netze genau so, wie sie hier eingetragen sind. Nicht öffentlich teilen – für "
-        + "Fehlerberichte das gefilterte **Diagnosepaket** nehmen.")), infoButton("settings_export", "Sicherung")))];
+      el("p", { class: "field-help export-note" }, el("span", {}, rich("Die Datei ist **ungefiltert**: Sie enthält "
+        + "Hostnamen, Server und Netze wie hier eingetragen. Teile sie nicht öffentlich. Nimm für "
+        + "Fehlerberichte das gefilterte **Diagnosepaket**.")), infoButton("settings_export", "Sicherung")))];
 }
 
 export { apiGet };

@@ -312,7 +312,7 @@ function renderUpdateBanner(update) {
       infoButton("update_attention", "Achtung beim Update")) : null,
     link ? el("a", { href: link, target: "_blank", rel: "noopener noreferrer", text: "Release-Notizen →" }) : null,
     infoButton("update_banner", "Neue Version verfügbar"),
-    el("button", { type: "button", class: "icon-button update-close", "aria-label": `Hinweis auf Version ${latest.version} ausblenden`,
+    el("button", { type: "button", class: "icon-button update-close", "aria-label": `Version ${latest.version} ausblenden`,
       text: "✕", onclick: () => { storageSet("ntp-gui-update-dismissed", latest.version); renderUpdateBanner(update); } }));
   banner.hidden = false;
 }
@@ -428,7 +428,7 @@ function watchReload() {
   let tries = 0;
   banner.hidden = false;
   banner.dataset.state = "running";
-  banner.textContent = "Zeitdienste starten mit den neuen Einstellungen neu …";
+  banner.textContent = "Zeitdienste starten neu …";
   const poll = async () => {
     tries += 1;
     try {
@@ -444,7 +444,7 @@ function watchReload() {
       }
     } catch (error) { /* Server startet evtl. gerade */ }
     if (tries < 60) setTimeout(poll, 1000);
-    else { banner.dataset.state = "error"; banner.textContent = "Neustart dauert ungewöhnlich lange – Container-Log prüfen."; }
+    else { banner.dataset.state = "error"; banner.textContent = "Der Neustart dauert ungewöhnlich lange. Sieh ins Container-Log."; }
   };
   setTimeout(poll, 800);
 }

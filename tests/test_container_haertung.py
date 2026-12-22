@@ -576,7 +576,7 @@ class ImageAndComposeTest(unittest.TestCase):
                                        r'        max-size: "10m"\n        max-file: "3"\n')
 
     def test_docs_name_chronyd_caps(self):
-        for path in (ROOT / "SECURITY.md", ROOT / "README.md", ROOT / "docker-compose.vps.yml", ENTRYPOINT):
+        for path in (ROOT / "SECURITY.md", ROOT / "docs" / "handbuch" / "betrieb.md", ROOT / "docker-compose.vps.yml", ENTRYPOINT):
             text = " ".join(path.read_text(encoding="utf-8").split()).replace("# ", "")
             with self.subTest(path.name):
                 self.assertNotRegex(text, r"(chronyd behält nur|behält nur|_chrony nur mit) `?SYS_TIME`?[.,|)]")

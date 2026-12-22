@@ -59,8 +59,8 @@ def broad_entries(items: Iterable[str] | None) -> list[str]:
 
 def broad_warning(entries: list[str]) -> str:
     return (f"„{'“, „'.join(entries)}“ {'umfasst' if len(entries) == 1 else 'umfassen'} mehr als ein "
-            "/24- (IPv4) bzw. /64-Netz (IPv6). Jedes Gerät darin darf ntp-gui dann eine falsche "
-            "Browser-Adresse und „HTTPS“ vorgeben. Trag nur die Adresse deines Proxys ein, z. B. "
+            "/24- (IPv4) oder /64-Netz (IPv6). Jedes Gerät darin kann ntp-gui eine falsche "
+            "Browser-Adresse und „HTTPS“ vortäuschen. Trag nur die Adresse deines Proxys ein, z. B. "
             "192.168.1.10/32.")
 
 
@@ -200,10 +200,10 @@ def resolve(peer: str, headers: Any, networks: list) -> dict[str, Any]:
 # Docker/Podman mit slirp4netns, userland-proxy für IPv6, manche NAS) ALLE Zugriffe von dort – ein Klick
 # auf „eintragen“ würde dann jedem Gerät im LAN gefälschte Proxy-Köpfe glauben.
 GATEWAY_WARNING = ("Achtung: {peer} ist das Gateway des Container-Netzes. Bei rootless Docker/Podman, "
-                   "IPv6 über den userland-proxy und manchen NAS kommen dort alle Zugriffe aus dem Netz an "
-                   "– eingetragen, könnte dann jedes Gerät eine falsche Browser-Adresse und HTTPS "
-                   "vorgeben. Unbedenklich ist es, wenn nur dein Proxy diesen Weg nimmt, etwa weil der "
-                   "Port nur auf dem Rechner selbst veröffentlicht ist (-p 127.0.0.1:8080:8080).")
+                   "IPv6 über den userland-proxy und manchen NAS kommen dort alle Zugriffe aus dem Netz an. "
+                   "Trägst du es ein, kann dann jedes Gerät eine falsche Browser-Adresse und HTTPS "
+                   "vortäuschen. Sicher ist es nur, wenn allein dein Proxy diesen Weg nimmt, z. B. weil der "
+                   "Port nur auf dem Rechner selbst offen ist (-p 127.0.0.1:8080:8080).")
 GATEWAY_CACHE_SECONDS = 300.0
 _gateway_cache: tuple[float, frozenset] | None = None
 
@@ -259,13 +259,13 @@ CAUSE_LABEL = {
 }
 
 PROTO_HELP = ("So schickt dein Proxy den Kopf: Caddy, Nginx Proxy Manager, Zoraxy und Traefik setzen "
-              "X-Forwarded-Proto von selbst – fehlt er, überschreibt meist eine eigene Regel die Köpfe "
-              "(bei NPM unter „Advanced“ nach „proxy_set_header“ suchen; nötig ist "
+              "X-Forwarded-Proto von selbst. Fehlt er, überschreibt ihn meist eine eigene Regel "
+              "(bei NPM unter „Advanced“ nach „proxy_set_header“ suchen, nötig ist "
               "„proxy_set_header X-Forwarded-Proto $scheme;“). Nginx von Hand: dieselbe Zeile im "
               "location-Block. HAProxy: „http-request set-header X-Forwarded-Proto https if { ssl_fc }“ "
               "im frontend. Traefik: am Entrypoint kein „forwardedHeaders.insecure“ und keine Middleware, "
               "die X-Forwarded-Proto entfernt. Apache: nur im <VirtualHost *:443> "
-              "„RequestHeader set X-Forwarded-Proto \"expr=%{REQUEST_SCHEME}\"“ – nie pauschal „https“, "
+              "„RequestHeader set X-Forwarded-Proto \"expr=%{REQUEST_SCHEME}\"“. Setze nie pauschal „https“, "
               "sonst gilt auch ein HTTP-Zugriff als geschützt.")
 
 
@@ -436,14 +436,14 @@ class TransportWatch:
                 "kind": "trust_proxy", "id": self.fix_id(peer), "address": peer, "network": network,
                 "label": f"Als vertrauenswürdigen Proxy eintragen ({network})",
                 "confirm": (f"{peer} als vertrauenswürdigen Reverse Proxy eintragen ({network})?\n\n"
-                            "Das heißt: ntp-gui glaubt Anfragen von genau dieser Adresse die Köpfe "
-                            "X-Forwarded-For und X-Forwarded-Proto – das Zugriffsprotokoll nennt dann den "
-                            "Browser statt des Proxys, und der HTTPS-Hinweis sieht, ob der Browser "
-                            "verschlüsselt spricht. Über Anmeldung und Zugriff entscheiden die Köpfe nie.\n\n"
+                            "ntp-gui glaubt dann Anfragen von genau dieser Adresse die Köpfe "
+                            "X-Forwarded-For und X-Forwarded-Proto. Das Zugriffsprotokoll nennt so den "
+                            "Browser statt des Proxys, und ntp-gui erkennt, ob der Browser "
+                            "HTTPS nutzt. Über Anmeldung und Zugriff entscheiden die Köpfe nie.\n\n"
                             + gateway +
-                            "Nur bestätigen, wenn dort wirklich dein Proxy läuft (Caddy, Nginx Proxy "
-                            "Manager, Zoraxy, Traefik …). Ein anderes Gerät mit dieser Adresse könnte "
-                            "sonst eine falsche Browser-Adresse vorgeben. Rückgängig: System → "
+                            "Bestätige nur, wenn dort wirklich dein Proxy läuft (Caddy, Nginx Proxy "
+                            "Manager, Zoraxy, Traefik …). Sonst könnte ein anderes Gerät mit dieser Adresse "
+                            "eine falsche Browser-Adresse vortäuschen. Rückgängig: System → "
                             "Einstellungen → Dashboard & Zugang → Erweitert → „Vertrauenswürdige Proxys“."),
             })
         return out
@@ -463,10 +463,10 @@ class TransportWatch:
     @staticmethod
     def _expiry_note(entries: list[dict[str, Any]], fixed: tuple) -> str:
         if any(other is not None and other > entries[0]["at"] for other in fixed):
-            return ("Seitdem kamen nur noch geschützte Zugriffe – der Hinweis verschwindet 1 Stunde nach "
+            return ("Seitdem kamen nur noch geschützte Zugriffe. Der Hinweis verschwindet 1 Stunde nach "
                     "dem letzten ungeschützten von selbst.")
         return ("Der Hinweis verschwindet 1 Stunde nach dem letzten ungeschützten Zugriff, wenn danach "
-                "nur noch geschützte kommen, sonst 24 Stunden danach.")
+                "nur noch geschützte kommen, sonst nach 24 Stunden.")
 
     def _fresh(self, table: dict, now: float, fixed) -> list[dict[str, Any]]:
         """fixed: Zeitpunkte, die einen Eintrag als behoben gelten lassen – oder eine Funktion key → Zeitpunkte."""
@@ -496,9 +496,9 @@ class TransportWatch:
             out.append({
                 "level": "warn", "key": "web_proxy_broad", "action": "settings",
                 "title": "Vertrauenswürdige Proxys: Eintrag umfasst ein ganzes Netz",
-                "text": broad_warning(broad) + " Ein Netz einzutragen ist nur nötig, wenn der Proxy "
-                        "seine Adresse oft wechselt – dann so klein wie möglich (z. B. das Docker-Netz "
-                        "172.18.0.0/24 statt 172.16.0.0/12).",
+                "text": broad_warning(broad) + " Ein Netz brauchst du nur, wenn der Proxy "
+                        "seine Adresse oft wechselt. Wähl es so klein wie möglich, z. B. das Docker-Netz "
+                        "172.18.0.0/24 statt 172.16.0.0/12.",
             })
         # 1.6.1: Kamen Anmeldedaten nur deshalb „per HTTP“ an, weil ein Proxy-Kopf von einer nicht
         # eingetragenen Gegenstelle kam, ist das dieselbe Ursache wie „Reverse Proxy erkannt, aber nicht
@@ -519,21 +519,21 @@ class TransportWatch:
             causes = {e["key"][0] for e in plain}
             advice = []
             if "direct_proxy" in causes:
-                advice.append("„eingetragener Proxy, aber ohne jeden Proxy-Kopf“ heißt: Entweder reicht dein "
-                              "Proxy die Anfrage ohne X-Forwarded-For/-Proto weiter – dann prüft ntp-gui das "
-                              "Protokoll nicht, und die Strecke Proxy → ntp-gui ist ohnehin HTTP –, oder ein "
+                advice.append("„eingetragener Proxy, aber ohne jeden Proxy-Kopf“ hat zwei mögliche Gründe. Dein "
+                              "Proxy reicht die Anfrage ohne X-Forwarded-For/-Proto weiter, dann kann ntp-gui das "
+                              "Protokoll nicht prüfen, und bis ntp-gui läuft es ohnehin über HTTP. Oder ein "
                               "Programm auf dem Proxy-Gerät ruft http://…:8080 direkt auf. " + PROTO_HELP)
             if "direct" in causes:
-                advice.append("„direkt per HTTP“ heißt: Dieses Gerät ruft http://…:8080 selbst auf – ein "
-                              "Lesezeichen, eine Home-Assistant-Integration, ein Homepage-/Uptime-Kuma-Widget "
-                              "oder ein Skript. Stell es auf die HTTPS-Adresse deines Proxys um oder setz "
-                              "WEB_BIND=127.0.0.1, wenn der Proxy auf diesem Rechner läuft.")
+                advice.append("„direkt per HTTP“ heißt: Dieses Gerät ruft http://…:8080 selbst auf, z. B. ein "
+                              "Lesezeichen, Home Assistant, ein Homepage-/Uptime-Kuma-Widget "
+                              "oder ein Skript. Stell es auf die HTTPS-Adresse deines Proxys um. Läuft der Proxy "
+                              "auf diesem Rechner, setz WEB_BIND=127.0.0.1.")
             if "proxy_http" in causes:
-                advice.append("Beim Proxy „Force SSL“ bzw. die Umleitung HTTP → HTTPS einschalten.")
+                advice.append("Schalte beim Proxy „Force SSL“ ein, also die Umleitung HTTP → HTTPS.")
             if "untrusted" in causes:
                 advice.append("Ist das dein Proxy, trag seine Adresse unter „Vertrauenswürdige Proxys“ ein.")
             if not advice or causes == {"direct"}:
-                advice.append("Noch kein Proxy? Anleitung mit fertigem Caddy-Beispiel (eigener Stack) in "
+                advice.append("Noch kein Proxy? Eine Anleitung mit fertigem Caddy-Beispiel steht in "
                               "docs/integrationen/https.md.")
             untrusted_via = [e["key"][2] for e in plain if e["key"][0] == "untrusted"]
             fixes = self._fixes([p for p in peers if p in untrusted_via])
@@ -541,9 +541,9 @@ class TransportWatch:
                 "level": "warn", "key": "web_plain_http", "action": "settings",
                 **({"fixes": fixes} if fixes else {}),
                 "title": "Dashboard über unverschlüsseltes HTTP mit Anmeldung",
-                "text": f"Ungeschützt angekommen: {listing}. Basic-Auth und Bearer-Schlüssel sind nur "
-                        "Base64 bzw. Klartext – jedes Gerät auf dem Weg (WLAN, Switch mit Spiegelport, ein "
-                        "kompromittiertes Smart-Home-Gerät) kann sie mitlesen. " + " ".join(advice) +
+                "text": f"Ungeschützt angekommen: {listing}. Passwort und API-Schlüssel sind dabei "
+                        "nicht verschlüsselt. Jedes Gerät auf dem Weg (WLAN, Switch, ein "
+                        "gehacktes Smart-Home-Gerät) kann sie mitlesen. " + " ".join(advice) +
                         " Aufrufe von diesem Rechner selbst (127.0.0.1) zählen nicht. "
                         + self._expiry_note(plain, plain_fixed),
             })
@@ -558,7 +558,7 @@ class TransportWatch:
                 if proxy in what:
                     continue
                 if e.get("value"):
-                    what[proxy] = (f"{proxy} schickt X-Forwarded-Proto bzw. „Forwarded: proto=“ mit dem "
+                    what[proxy] = (f"{proxy} schickt X-Forwarded-Proto oder „Forwarded: proto=“ mit dem "
                                    f"unbekannten Wert „{e['value']}“ (erwartet: http oder https)")
                 else:
                     sent = ", ".join(e.get("sent") or ()) or "keine Proxy-Köpfe"
@@ -566,34 +566,34 @@ class TransportWatch:
                                    "„Forwarded: proto=…“")
             remote = any(not e.get("loopback") for e in noproto)
             if remote:
-                certainty = ("ob dein Browser mit dem Proxy HTTPS spricht, ist unbekannt. Sicher ist: Der "
-                             "Proxy läuft auf einem anderen Gerät, die Strecke Proxy → ntp-gui ist "
+                certainty = ("Ob dein Browser mit dem Proxy HTTPS spricht, ist unbekannt. Sicher ist: Der "
+                             "Proxy läuft auf einem anderen Gerät, und der Weg von dort zu ntp-gui ist "
                              "unverschlüsselt (siehe „Strecke Proxy → ntp-gui ist unverschlüsselt“).")
             else:
-                certainty = ("ob dein Browser HTTPS benutzt, ist unbekannt – der Proxy läuft auf diesem "
-                             "Rechner, das ist also kein Hinweis auf Klartext, nur eine Lücke in der Prüfung.")
+                certainty = ("Ob dein Browser HTTPS nutzt, ist unbekannt. Der Proxy läuft auf diesem "
+                             "Rechner, das ist also kein Hinweis auf Klartext. ntp-gui kann es nur nicht prüfen.")
             out.append({
                 "level": "info", "key": "web_proxy_no_proto", "action": "settings",
                 "title": "Eingetragener Proxy meldet nicht, ob HTTPS benutzt wurde",
                 "text": f"{'; '.join(parts)}. Der Proxy steht in „Vertrauenswürdige Proxys“, aber "
-                        f"{'; '.join(what.values())}. Darum gilt: {certainty} " + PROTO_HELP + " "
+                        f"{'; '.join(what.values())}. {certainty} " + PROTO_HELP + " "
                         "Der Hinweis verschwindet 1 Stunde nach dem letzten Zugriff ohne Kopf, wenn derselbe "
-                        "Proxy danach nur noch Zugriffe mit Kopf schickt, sonst 24 Stunden danach.",
+                        "Proxy danach nur noch Zugriffe mit Kopf schickt, sonst nach 24 Stunden.",
             })
         if hop:
             out.append({
                 "level": "info", "key": "web_proxy_hop_plain", "action": "settings",
                 "title": "Strecke Proxy → ntp-gui ist unverschlüsselt",
-                "text": ("Dein Browser spricht HTTPS mit dem Reverse Proxy – der Proxy läuft aber auf einem "
-                         "anderen Gerät und reicht" if hop_https else
-                         "Der eingetragene Reverse Proxy läuft auf einem anderen Gerät und reicht") +
-                        " Passwort bzw. API-Schlüssel per einfachem HTTP an ntp-gui "
-                        "weiter. Auf dieser Strecke kann jedes Gerät dazwischen mitlesen. Am sichersten: den "
-                        "Proxy auf demselben Rechner wie ntp-gui betreiben (Caddy-Beispiel in "
-                        "docs/integrationen/https.md) und WEB_BIND=127.0.0.1 setzen. Sonst die Strecke "
-                        "auf ein abgetrenntes, vertrauenswürdiges Netz legen und Port 8080 per Firewall nur "
-                        "für den Proxy öffnen. Läuft der Proxy auf diesem Rechner in einem eigenen "
-                        "Docker-Netz (Adresse aus 172.16.0.0/12), verlässt die Strecke den Host nicht – dann kannst "
+                "text": ("Dein Browser spricht HTTPS mit dem Reverse Proxy. Der Proxy läuft aber auf einem "
+                         "anderen Gerät und schickt" if hop_https else
+                         "Der eingetragene Reverse Proxy läuft auf einem anderen Gerät und schickt") +
+                        " Passwort oder API-Schlüssel per HTTP an ntp-gui. "
+                        "Jedes Gerät dazwischen kann sie mitlesen. Am sichersten: Betreib den "
+                        "Proxy auf demselben Rechner wie ntp-gui (Caddy-Beispiel in "
+                        "docs/integrationen/https.md) und setz WEB_BIND=127.0.0.1. Sonst leg die Strecke "
+                        "in ein abgetrenntes, vertrauenswürdiges Netz und öffne Port 8080 per Firewall nur "
+                        "für den Proxy. Läuft der Proxy auf diesem Rechner in einem eigenen "
+                        "Docker-Netz (Adresse aus 172.16.0.0/12), bleibt alles auf dem Host. Dann kannst "
                         "du diesen Hinweis übergehen.",
             })
         if untrusted:
@@ -619,15 +619,15 @@ class TransportWatch:
                        "trag ihn unter „Vertrauenswürdige Proxys“ ein")
             tail = (f"kommen aber {source}, die nicht in „Vertrauenswürdige Proxys“ (TRUSTED_PROXIES) "
                     f"{'stehen' if len(named_peers) > 1 else 'steht'}. "
-                    "ntp-gui ignoriert diese Köpfe deshalb – jeder könnte sie fälschen. Folge: Das "
-                    "Zugriffsprotokoll zeigt den Proxy statt des Browsers, und ntp-gui kann nicht "
-                    "erkennen, ob der Browser HTTPS benutzt.")
+                    "ntp-gui ignoriert diese Köpfe deshalb, denn jeder könnte sie fälschen. Darum zeigt das "
+                    "Zugriffsprotokoll den Proxy statt des Browsers, und ntp-gui kann nicht "
+                    "erkennen, ob der Browser HTTPS nutzt.")
             exact = (" Eingetragen wird genau diese Adresse" if fixes else
                      " Trag nur die feste Adresse des Proxys ein")
-            exact += (", kein ganzes Netz (Proxy im Host-Netzwerk auf demselben Rechner: "
+            exact += (", kein ganzes Netz (Proxy im Host-Netz auf demselben Rechner: "
                       "127.0.0.1/32 und ::1/128).")
             if readonly:
-                exact += (f" {listing(readonly)} kam nur mit Lese-Schlüssel – darum kein Knopf. Prüf vorher, ob "
+                exact += (f" {listing(readonly)} kam nur mit Lese-Schlüssel, darum gibt es keinen Knopf. Prüf vorher, ob "
                           f"{'das wirklich dein Proxy ist' if len(readonly) == 1 else 'das wirklich deine Proxys sind'}.")
             gateway_text = "".join(" " + GATEWAY_WARNING.format(peer=p) for p in gateway_peers)
             if folded:
@@ -635,19 +635,19 @@ class TransportWatch:
                 # 127.0.0.1): eine Sicherheitswarnung – das steht im Titel und im ersten (sichtbaren) Satz.
                 kinds = set().union(*(e["kinds"] for e in folded))
                 plain_peers = list(dict.fromkeys(e["key"][2] for e in folded))
-                text = (f"Anmeldedaten kamen unverschlüsselt über {listing(plain_peers)} an – ist das dein Proxy, "
+                text = (f"Anmeldedaten kamen unverschlüsselt über {listing(plain_peers)} an. Ist das dein Proxy, "
                         f"{fix_how}. "
-                        f"Zuletzt {ago(now - folded[0]['at'])}: {self._kinds(kinds)}, auf der Strecke Proxy → "
-                        "ntp-gui per HTTP. Basic-Auth und Bearer-Schlüssel sind nur Base64 bzw. "
-                        "Klartext – jedes Gerät auf dem Weg kann sie mitlesen. Anfragen mit Anmeldung tragen "
+                        f"Zuletzt {ago(now - folded[0]['at'])}: {self._kinds(kinds)}, vom Proxy zu "
+                        "ntp-gui per HTTP. Passwort und API-Schlüssel sind dabei nicht "
+                        "verschlüsselt, jedes Gerät auf dem Weg kann sie mitlesen. Anfragen mit Anmeldung tragen "
                         "Proxy-Köpfe (X-Forwarded-For/-Proto), " + tail + " Ob der Browser mit dem Proxy "
-                        "HTTPS spricht, prüft ntp-gui erst, wenn der Proxy eingetragen ist – darum steht hier "
-                        "keine eigene HTTP-Warnung." + exact + gateway_text + " "
-                        + "Als Warnung gilt das bis 24 Stunden nach dem letzten unverschlüsselten Zugriff "
-                        "(1 Stunde, wenn danach nur noch geschützte kommen).")
+                        "HTTPS spricht, prüft ntp-gui erst nach dem Eintragen."
+                        + exact + gateway_text + " "
+                        + "Die Warnung endet 24 Stunden nach dem letzten unverschlüsselten Zugriff "
+                        "(nach 1 Stunde, wenn danach nur noch geschützte kommen).")
                 title = "Anmeldung unverschlüsselt über nicht eingetragenen Proxy"
             else:
-                text = (f"Ist das dein Proxy, {fix_how} – dann erkennt ntp-gui, ob der Browser HTTPS benutzt. "
+                text = (f"Ist das dein Proxy, {fix_how}. Dann erkennt ntp-gui, ob der Browser HTTPS nutzt. "
                         "Anfragen mit Anmeldung tragen Proxy-Köpfe (X-Forwarded-For/-Proto), " + tail
                         + exact + gateway_text)
                 title = "Reverse Proxy erkannt, aber nicht eingetragen"

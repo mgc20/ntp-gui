@@ -509,7 +509,7 @@ def csv_rows(hist, start: float, end: float, step: int, kind_of=None) -> list[di
     wenn keine), Anteil der GPS-Punkte mit Fix in Prozent und PTP-Offset in ns. ReportError, wenn es mehr als
     CSV_MAX_ROWS Zeilen würden."""
     if (end - start) / step > CSV_MAX_ROWS + 1:
-        raise ReportError(f"zu viele Zeilen (höchstens {CSV_MAX_ROWS}) – wähle eine gröbere Stufe (step)")
+        raise ReportError(f"zu viele Zeilen (höchstens {CSV_MAX_ROWS}). Wähle eine gröbere Stufe (step)")
     groups: dict[int, list[dict]] = {}
     midnights: dict = {}
     for b, point in hist.rollup_points(start, end):

@@ -980,9 +980,10 @@ class UhrTest(unittest.TestCase):
         self.assertIn('{"state": "on_air"}', doc)
         self.assertIn("kein Tally", doc)
         self.assertNotRegex(doc, r"ntpg_[A-Za-z0-9_-]{32}", "nur ein Platzhalter, kein echter Schlüssel")
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("/api/v1/clock/signal", readme)
-        self.assertIn("`clock`", readme)
+        handbook = (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8")
+        self.assertIn("/api/v1/clock/signal", handbook)
+        self.assertIn("`clock`",
+                      (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

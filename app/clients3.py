@@ -346,10 +346,10 @@ def clock_quality(entry: dict, points: list | None = None) -> dict:
     interval = clientmon.typical_interval(entry.get("intervals") or []) or clientinfo.expected_interval(entry)
     out["interval"] = interval
     if state == clientmon.OBFUSCATED:
-        out["text"] = ("nicht bewertbar – das Gerät verschleiert seine Sendezeit (chrony, NTPsec, NTS-Clients). "
-                       "Das ist gutes Verhalten; messen lässt sich die Uhr dann nur aktiv.")
+        out["text"] = ("nicht bewertbar: Das Gerät schickt zum Schutz keine echte Uhrzeit (chrony, NTPsec, NTS). "
+                       "Das ist gut. Messen kannst du die Uhr nur aktiv.")
     elif state == clientmon.NO_TIMESTAMP:
-        out["text"] = "nicht bewertbar – das Gerät schickt keine Uhrzeit mit (nur Nullen)."
+        out["text"] = "nicht bewertbar: Das Gerät schickt keine Uhrzeit mit."
     elif state not in (clientmon.OK, clientmon.WRONG_CLOCK):
         out["text"] = "nicht bewertbar – noch keine Anfrage gesehen."
     raw = points if points is not None else entry.get("recent") or []
@@ -365,7 +365,7 @@ def clock_quality(entry: dict, points: list | None = None) -> dict:
         out["grade"], out["tone"] = grade(None)
         return out
     if state == clientmon.WRONG_CLOCK:
-        out.update(score=0, text="Die Uhr liegt mehr als einen Tag daneben – sie wird offenbar gar nicht gestellt.")
+        out.update(score=0, text="Die Uhr liegt mehr als einen Tag daneben. Sie wird offenbar nie gestellt.")
         out["grade"], out["tone"] = grade(0)
         return out
     pts = [(t, o) for t, o in pts if abs(o) <= clientmon.ABSURD]
@@ -437,14 +437,14 @@ def clock_quality(entry: dict, points: list | None = None) -> dict:
         out["text"] = f"Gangabweichung ≈ {numfmt.number(out['drift_ppm'], 1, signed=True)} ppm ({how})"
     elif out["method"] == "versatz_oder_gang":
         bound = numfmt.number(abs(out['drift_bound_ppm']), 1)
-        out["text"] = (f"Gangabweichung höchstens ≈ {bound} ppm – fester Versatz und Gang lassen sich hier nicht "
-                       f"trennen (dafür müssten die Abstände der Anfragen stärker schwanken). Abweichung "
+        out["text"] = (f"Die Uhr läuft höchstens ≈ {bound} ppm falsch. Genauer geht es nicht, weil das Gerät "
+                       f"in gleichmäßigen Abständen fragt. Abweichung "
                        f"{clientinfo.fmt_offset(med)} je {clientinfo._fmt_seconds(interval)}.")
     elif out["method"] == "versatz":
-        out["text"] = (f"Die Abweichung bleibt bei etwa {clientinfo.fmt_offset(med)} – eher ein fester Versatz "
-                       "(z. B. Laufzeit über WLAN/VPN oder ein Zeitdienst, der nur grob stellt) als eine weglaufende Uhr.")
+        out["text"] = (f"Die Abweichung bleibt bei etwa {clientinfo.fmt_offset(med)}. Das ist eher ein fester Versatz, "
+                       "z. B. durch WLAN oder VPN, als eine weglaufende Uhr.")
     else:
-        out["text"] = "Gangabweichung unbekannt – das Abfrage-Intervall ist noch nicht bekannt."
+        out["text"] = "Gangabweichung unbekannt. Das Abfrageintervall ist noch nicht bekannt."
     return out
 
 
@@ -584,7 +584,7 @@ EXPECT_KEYS = ("",) + tuple(SOFTWARE_LABELS)
 # (kann NTS: True/False/None = je nach Variante, Erklärung)
 NTS_SUPPORT = {
     "windows": (False, "Der Windows-Zeitdienst (w32time) kann kein NTS."),
-    "timesyncd": (False, "systemd-timesyncd kann kein NTS – für NTS chrony installieren (`server <Name> iburst nts`)."),
+    "timesyncd": (False, "systemd-timesyncd kann kein NTS. Installiere dafür chrony (`server <Name> iburst nts`)."),
     "chrony": (True, "chrony kann NTS ab Version 4.0: `server <Name> iburst nts` (NTPsec: `server <Name> nts`)."),
     "ntpd": (None, "Der klassische ntpd kann kein NTS, NTPsec schon (`server <Name> nts`)."),
     "sntp": (False, "Einfache SNTP-Clients (ESP32/ESP8266, Kameras, Drucker) können kein NTS."),
@@ -641,21 +641,21 @@ def nts_usage(cfg: dict, runner: Callable[[], list] | None = None) -> dict[str, 
 def nts_for(ip: str, entry: dict, key: str | None, cfg: dict, usage: dict | None = None) -> dict:
     """NTS-Hinweis für ein Gerät: Server an? nutzt es NTS? könnte es?"""
     enabled = bool(cfg.get("nts_server_enable"))
-    can, how = NTS_SUPPORT.get(key or "", (None, "Unbekannte Software – ob sie NTS kann, lässt sich nicht sagen."))
+    can, how = NTS_SUPPORT.get(key or "", (None, "Unbekannte Software. Ob sie NTS kann, ist offen."))
     out = {"server": enabled, "can": can, "how": how, "uses": None, "nts_ke": None,
            "server_name": cfg.get("nts_server_name") or None}
     if not enabled:
-        out["text"] = ("Der NTS-Server dieser Instanz ist aus – Clients können NTS hier nicht nutzen "
-                       "(System → Einstellungen → Quellen → „NTS (Network Time Security)“ → Erweitert → „NTS-Server für das LAN anbieten“).")
+        out["text"] = ("Der NTS-Server ist hier aus. Einschalten: "
+                       "System → Einstellungen → Quellen → „NTS (Network Time Security)“ → Erweitert → „NTS-Server für das LAN anbieten“.")
         return out
     use = (usage if usage is not None else nts_usage(cfg)).get(ip)
     if use:
         out.update(uses=True, nts_ke=use.get("nts_ke"))
-        out["text"] = (f"Nutzt NTS: {use.get('nts_ke')} Schlüsselaustausch(e) über NTS-KE. Die Anfragen tragen dann "
-                       "eine Zufallszahl statt der Uhrzeit – „nicht messbar“ ist hier gutes Verhalten.")
+        out["text"] = (f"Nutzt NTS: {use.get('nts_ke')} Mal Schlüssel geholt. Die Anfragen enthalten dann "
+                       "eine Zufallszahl statt der Uhrzeit. „Nicht messbar“ ist hier also gut.")
     else:
         out["uses"] = False
-        out["text"] = ("Kein NTS-Schlüsselaustausch von diesem Gerät gesehen (seit dem letzten Start von chrony). "
+        out["text"] = ("Dieses Gerät hat seit dem letzten Start von chrony keine NTS-Schlüssel geholt. "
                        + ("Es könnte NTS – siehe Empfehlung." if can else how))
     return out
 
@@ -743,9 +743,9 @@ def view(clients: dict[str, dict], by: str = "group", meta: dict | None = None, 
             if listened >= ACTIVE_WINDOW:
                 hint = "fragt seit 24 h kein Gerät bei dir"
             elif b["total"] == 0 and listened >= EMPTY_GROUP_AFTER:
-                hint = f"hat noch kein Gerät bei dir gefragt, seit ntp-gui mithört ({_fmt_hours(listened)})"
+                hint = f"hat noch kein Gerät nach der Zeit gefragt, seit ntp-gui mithört ({_fmt_hours(listened)})"
             if hint:
-                b["hint"] = (f"In „{b['label']}“ ({b.get('network')}) {hint} – fehlt dort die "
+                b["hint"] = (f"In „{b['label']}“ ({b.get('network')}) {hint}. Fehlt dort die "
                              "Umleitung oder die DHCP-Option 42? Siehe „Zeitserver erzwingen“.")
     ordered = sorted(buckets.values(), key=lambda b: (b["key"] == "none", -b["total"], b["label"].lower()))
     out = {"by": by, "groups": ordered, "total": len(clients),
@@ -1268,8 +1268,8 @@ def expect_mismatch(rule: dict | None, guess: dict) -> str | None:
     best = candidates[0]
     if expect in keys or best.get("confidence") != "wahrscheinlich":
         return None
-    return (f"Erwartet: {SOFTWARE_LABELS[expect]} – die Anfragen sehen aber eher nach „{best['label']}“ aus. "
-            "Wurde das Gerät getauscht, oder hat es eine andere Adresse bekommen?")
+    return (f"Erwartet war {SOFTWARE_LABELS[expect]}, die Anfragen sehen eher nach „{best['label']}“ aus. "
+            "Wurde das Gerät getauscht oder hat es eine andere Adresse?")
 
 
 def detail_extras(ip: str, detail: dict, cfg: dict, now: float | None = None) -> dict:
@@ -1318,14 +1318,14 @@ def recommendations(key: str | None, entry: dict, quality: dict, nts: dict, sile
         out.append({"title": "ntpd: /etc/ntp.conf", "code": f"server {ip} iburst\n\nsudo systemctl restart ntp"})
     elif key == "apple":
         out.append({"title": "macOS: Zeitserver setzen", "code": f"sudo systemsetup -setnetworktimeserver {ip}"})
-        out.append({"title": "iPhone/iPad", "code": "Lässt sich nicht einstellen – nutze „Zeitserver erzwingen“ "
+        out.append({"title": "iPhone/iPad", "code": "Lässt sich nicht einstellen. Nutze „Zeitserver erzwingen“ "
                                                      "(DNS-Umschreibung von time.apple.com)."})
     elif key == "sntp":
         out.append({"title": "IoT-Gerät (ESP32/ESP8266, Kamera, Drucker)",
-                    "code": f"Zeitserver in der Weboberfläche/App auf {ip} stellen oder per DHCP Option 42 verteilen.\n"
+                    "code": f"Trag in der Weboberfläche oder App {ip} als Zeitserver ein oder verteile ihn per DHCP-Option 42.\n"
                             f"ESP-IDF: esp_sntp_setservername(0, \"{ip}\");"})
     elif key == "mobile":
-        out.append({"title": "Smartphone", "code": "Lässt sich nicht einstellen – nutze „Zeitserver erzwingen“ "
+        out.append({"title": "Smartphone", "code": "Lässt sich nicht einstellen. Nutze „Zeitserver erzwingen“ "
                                                    "(DNS-Umschreibung)."})
     else:
         out.append({"title": "Per DHCP verteilen (Option 42)", "code": f"dhcp-option=42,{ip}"})
@@ -1336,14 +1336,14 @@ def recommendations(key: str | None, entry: dict, quality: dict, nts: dict, sile
     median = quality.get("median")
     if isinstance(median, (int, float)) and abs(median) > 1.0:
         out.append({"title": "Uhr stellt sich kaum nach",
-                    "code": "Die Abweichung liegt über 1 s. Prüfe, ob das Gerät diesen Server wirklich nutzt "
-                            "(Zeitzone ist es nicht – NTP läuft immer in UTC) und ob sein Zeitdienst läuft."})
+                    "code": "Die Uhr weicht mehr als 1 s ab. Prüfe, ob das Gerät diesen Server nutzt "
+                            "und sein Zeitdienst läuft. An der Zeitzone liegt es nicht, NTP rechnet in UTC."})
     if isinstance(drift, (int, float)) and isinstance(interval, (int, float)) and abs(drift) > 100 and interval > 900:
         out.append({"title": "Öfter fragen lassen",
-                    "code": f"Die Uhr läuft um {numfmt.number(abs(drift))} ppm weg und das Gerät fragt nur alle "
-                            f"{clientinfo._fmt_seconds(interval)} – ein kürzeres Intervall hält sie genauer."})
+                    "code": f"Die Uhr läuft um {numfmt.number(abs(drift))} ppm falsch und das Gerät fragt nur alle "
+                            f"{clientinfo._fmt_seconds(interval)}. Ein kürzeres Intervall hält sie genauer."})
     if silent:
-        out.append({"title": "Fragt nicht mehr", "code": f"{silent}. Ist das Gerät aus, oder fragt es inzwischen "
+        out.append({"title": "Fragt nicht mehr", "code": f"{silent}. Ist das Gerät aus oder fragt es "
                                                        "einen anderen Server?"})
     return out
 
@@ -1433,7 +1433,7 @@ def pass_text(data: dict, now: float | None = None, share: bool = False) -> str:
                     "nicht trennbar)" if _num(q.get("drift_bound_ppm")) is not None
                else "Gangabweichung: –")
     lines = [
-        "Gerätepass (ntp-gui)",
+        "Steckbrief (ntp-gui)",
         f"Gerät: {data.get('address')}" + (f" – {name}" if name else ""),
         f"Gruppe: {group or 'ohne Gruppe'}",
         f"Software: {data['software']['label']} ({data['software']['origin']})",
@@ -1477,5 +1477,5 @@ def shared_pass(data: dict, cfg: dict) -> dict:
     if not findings:
         findings = egress.backstop({"geraetepass.txt": clean.encode("utf-8")}, sanitizer.backstop_known())
     if findings:
-        raise PassLeak("Der Filter hat die Kopie zurückgehalten (" + ", ".join(sorted({f['kind'] for f in findings})) + ")")
+        raise PassLeak("Der Datenschutzfilter hat die Kopie zurückgehalten (" + ", ".join(sorted({f['kind'] for f in findings})) + ")")
     return {"text": clean, "removed": sanitizer.report()["removed"]}

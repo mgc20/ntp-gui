@@ -164,7 +164,7 @@ class OeffentlicheNetzeTest(unittest.TestCase):
         self.assertIn("öffentlichen Adressen", notes[0])
         notes = " ".join(confgen.exposure_warnings(
             cfg_for({"ALLOW_NETWORKS": "all", "SERVE_UNSYNCED": "true", "NTP_RATELIMIT": "false"})))
-        self.assertIn("Ratelimit ist aus", notes)
+        self.assertIn("„Anfragen begrenzen“ ist aus", notes)
         self.assertIn("SERVE_UNSYNCED=false", notes)
 
     def test_apply_schreibt_die_warnung_ins_log(self):
@@ -215,9 +215,9 @@ class HinweiseTest(unittest.TestCase):
             with self.subTest(level=level):
                 text = insights.exposure_insights(cfg_for({"NTP_RATELIMIT": level}), clients,
                                                   "172.17.0.1", "bridge")[0]["text"]
-                self.assertIn(f"Ratelimit („{level}“)", text)
+                self.assertIn(f"Grenze für Anfragen („{level}“)", text)
         text = insights.exposure_insights(cfg_for({"NTP_RATELIMIT": "aus"}), clients, "172.17.0.1", "bridge")[0]["text"]
-        self.assertNotIn("Ratelimit (", text)
+        self.assertNotIn("Grenze für Anfragen (", text)
 
     def test_kein_gateway_hinweis_im_host_netz_oder_ohne_gateway_client(self):
         cfg = cfg_for()
@@ -242,16 +242,17 @@ class DokuTest(unittest.TestCase):
                 self.assertIn("öffentliche", settings.FIELDS[key]["help"])
 
     def test_readme(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("### Öffentlich erreichbarer Zeitserver", readme)
-        self.assertIn("**Keine Authentifizierung.**", readme)
-        self.assertIn("| `CLIENTLOGLIMIT` | `2097152` |", readme)
-        self.assertIn("| `NTP_RATELIMIT` | `schonend`", readme)
+        text = (ROOT / "docs" / "handbuch" / "einstellungen.md").read_text(encoding="utf-8")
+        self.assertIn("### Öffentlich erreichbarer Zeitserver", text)
+        self.assertIn("**Keine Authentifizierung.**",
+                      (ROOT / "docs" / "handbuch" / "ptp.md").read_text(encoding="utf-8"))
+        self.assertIn("| `CLIENTLOGLIMIT` | `2097152` |", text)
+        self.assertIn("| `NTP_RATELIMIT` | `schonend`", text)
 
     def test_hilfe_verspricht_bei_gemeinsamer_adresse_nichts_falsches(self):
         texts = {"settings": settings.FIELDS["ntp_ratelimit"]["help"],
                  "help.js": (ROOT / "app" / "static" / "js" / "help.js").read_text(encoding="utf-8"),
-                 "README": (ROOT / "README.md").read_text(encoding="utf-8")}
+                 "einstellungen.md": (ROOT / "docs" / "handbuch" / "einstellungen.md").read_text(encoding="utf-8")}
         for name, text in texts.items():
             with self.subTest(name=name):
                 flat = re.sub(r"\s+|\"\s*\+\s*\"", " ", text)

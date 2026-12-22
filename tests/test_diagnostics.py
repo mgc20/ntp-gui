@@ -192,7 +192,7 @@ class DiagnosticsTest(unittest.TestCase):
             with self.assertRaises(diagnostics.LeakError):
                 diagnostics.preview(self.cfg, {})
         self.assertEqual(ctx.exception.findings, finding)
-        self.assertIn("nichts exportiert", str(ctx.exception))
+        self.assertIn("Nichts exportiert", str(ctx.exception))
 
     def test_slow_collector_does_not_block(self):
         hang = threading.Event()

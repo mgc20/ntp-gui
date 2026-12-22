@@ -171,8 +171,8 @@ class AssessTest(unittest.TestCase):
         verdict = loopguard.assess(src, self.own, self.track)
         self.assertEqual(verdict["cause"], "dns")
         self.assertIn("address", verdict["evidence"])
-        self.assertEqual(verdict["title"], "de.pool.ntp.org zeigt auf dich selbst – vermutlich "
-                                           "DNS-Umschreibung ohne Ausnahme für ntp-gui")
+        self.assertEqual(verdict["title"], "de.pool.ntp.org zeigt auf ntp-gui selbst – vermutlich "
+                                           "schreibt dein DNS-Server den Namen um")
 
     def test_dns_rewrite_to_host_ip_in_bridge_network(self):
         # Docker-Bridge: Die Host-IP im LAN ist für den Container keine eigene, die Antwort aber schon.
@@ -188,8 +188,8 @@ class AssessTest(unittest.TestCase):
         echo_own(src, self.track)
         verdict = loopguard.assess(src, self.own, self.track, {"192.53.103.103": True})
         self.assertEqual(verdict["cause"], "nat")
-        self.assertEqual(verdict["title"], "ptbtime3.ptb.de zeigt auf dich selbst – vermutlich "
-                                           "NAT-Umleitung ohne Ausnahme für ntp-gui")
+        self.assertEqual(verdict["title"], "ptbtime3.ptb.de zeigt auf ntp-gui selbst – vermutlich "
+                                           "leitet dein Router NTP um")
 
     def test_nat_redirect_fixed_ip(self):
         src = find(self.sources, "ptbtime3.ptb.de")
@@ -198,7 +198,7 @@ class AssessTest(unittest.TestCase):
         verdict = loopguard.assess(src, self.own, self.track)  # ohne Gegenprobe: passive Übereinstimmung
         self.assertEqual(verdict["cause"], "nat")
         self.assertEqual(verdict["evidence"], ["reply"])
-        self.assertTrue(verdict["title"].startswith("192.53.103.103 zeigt auf dich selbst"))
+        self.assertTrue(verdict["title"].startswith("192.53.103.103 zeigt auf ntp-gui selbst"))
 
     def test_probe_false_overrides_passive_match(self):
         src = find(self.sources, "ptbtime3.ptb.de")
@@ -300,7 +300,7 @@ class GuardTest(_GuardBase):
         self.assertEqual(len(self.rec.events), 1)
         event = self.rec.events[0]
         self.assertEqual((event["kind"], event["level"]), ("source", "crit"))
-        self.assertIn("NAT-Umleitung ohne Ausnahme", event["title"])
+        self.assertIn("leitet dein Router NTP um", event["title"])
         self.assertEqual(event["data"]["cause"], "nat")
         self.assertIn("probe", event["data"]["evidence"])
         # Gegenprobe höchstens alle 5 min je Adresse
@@ -334,7 +334,7 @@ class GuardTest(_GuardBase):
         self.run_check(copy.deepcopy(sources))
         self.run_check(copy.deepcopy(sources))
         self.assertEqual(len(self.rec.events), 1)
-        self.assertIn("DNS-Umschreibung ohne Ausnahme", self.rec.events[0]["title"])
+        self.assertIn("schreibt dein DNS-Server den Namen um", self.rec.events[0]["title"])
         self.assertEqual(self.probes, [])
 
     def test_chronyd_silent_keeps_state(self):
@@ -362,7 +362,7 @@ class GuardTest(_GuardBase):
         self.run_check(copy.deepcopy(sources), unsynced)
         self.run_check(copy.deepcopy(sources), unsynced)
         self.assertEqual(len(self.rec.events), 1)
-        self.assertIn("NAT-Umleitung", self.rec.events[0]["title"])
+        self.assertIn("leitet dein Router NTP um", self.rec.events[0]["title"])
 
     def test_due(self):
         self.assertTrue(self.guard.due())
@@ -408,7 +408,7 @@ class FindingsTest(_GuardBase):
         self.assertEqual(self.rec.events, [])
         self.run_check(self.nat_echo(older))
         self.assertEqual(len(self.rec.events), 1)
-        self.assertIn("NAT-Umleitung ohne Ausnahme", self.rec.events[0]["title"])
+        self.assertIn("leitet dein Router NTP um", self.rec.events[0]["title"])
         self.assertEqual(self.rec.events[0]["data"]["evidence"], ["probe"])
         # gefragt wurden 127.0.0.1 und die eigene LAN-Adresse am NTP-Port
         self.assertIn(("127.0.0.1", 123), self.probes[0])
@@ -490,7 +490,7 @@ class FindingsTest(_GuardBase):
         self.run_check(copy.deepcopy(sources), unsynced)
         self.run_check(copy.deepcopy(sources), unsynced)
         self.assertEqual(len(self.rec.events), 1)
-        self.assertIn("NAT-Umleitung", self.rec.events[0]["title"])
+        self.assertIn("leitet dein Router NTP um", self.rec.events[0]["title"])
 
     def test_hostname_hiccup_keeps_state(self):
         # F2: chronyc sourcename fällt zweimal aus → kein „beendet“/„neu“-Paar, Ursache bleibt.
@@ -501,7 +501,7 @@ class FindingsTest(_GuardBase):
                 find(sources, "ptbtime3.ptb.de")["hostname"] = None
             self.run_check(sources)
         self.assertEqual(len(self.rec.events), 1)
-        self.assertTrue(self.rec.events[0]["title"].startswith("ptbtime3.ptb.de zeigt auf dich selbst"))
+        self.assertTrue(self.rec.events[0]["title"].startswith("ptbtime3.ptb.de zeigt auf ntp-gui selbst"))
         self.assertEqual(self.guard.loops()[0]["host"], "ptbtime3.ptb.de")
 
     def test_dns_loop_cause_survives_missing_name(self):
@@ -627,7 +627,7 @@ class SourceNameTest(unittest.TestCase):
 
 class InsightTest(unittest.TestCase):
     def test_keys_per_cause(self):
-        loops = [{"cause": "dns", "title": "a zeigt auf dich selbst"}, {"cause": "nat", "title": "b …"},
+        loops = [{"cause": "dns", "title": "a zeigt auf ntp-gui selbst"}, {"cause": "nat", "title": "b …"},
                  {"cause": "nat", "title": "c …"}]
         out = loopguard.insights(loops)
         self.assertEqual([i["key"] for i in out], ["dns_loop", "loop_nat"])

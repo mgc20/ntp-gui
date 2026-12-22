@@ -130,7 +130,7 @@ let page = await open("/system/einrichtung/quellen", { wait: ".setup-presets .ch
 await page.click(".setup-presets .chip >> nth=0");
 await post("/api/settings", { changes: { ntp_sources: [pool, source("server", "zeit.example.org")] } });
 await page.click(".setup-apply .button.primary");
-await seen(page, "Diese Änderungen bleiben erhalten");
+await seen(page, "Diese Änderungen bleiben.");
 await page.waitForFunction(() => !document.querySelector(".setup-apply"));
 const setup = (await setting("ntp_sources")).map((s) => s.host);
 await page.context().close();
@@ -401,7 +401,7 @@ const run = async (hash, path, error, good) => {
   await page.context().close();
   return count;
 };
-return [await run("/system/einstellungen", "/api/settings", "neuer Versuch läuft", ".settings-tabs"),
+return [await run("/system/einstellungen", "/api/settings", "Neuer Versuch läuft", ".settings-tabs"),
   await run("/system/benachrichtigungen", "/api/notify", "Konnte die Kanäle nicht laden", 'button:text-is("+ Kanal")'),
   await run("/system/instanzen", "/api/peers", "NETWORK", ".peer-empty")];
 """)
@@ -453,7 +453,7 @@ await sleep(200);
 await page.evaluate(() => { location.hash = "#/system/diagnose"; });
 await page.waitForSelector(".diag-options input", { state: "attached" });
 await box.uncheck({ force: true });
-await seen(page, "Paket nicht gespeichert");
+await seen(page, "Nicht gespeichert: Die Auswahl hat sich");
 await sleep(300);
 const bundles = urls.filter((u) => u.includes("/bundle")).length;
 await page.click('button:text-is("Herunterladen")');

@@ -848,7 +848,7 @@ class TlsTest(unittest.TestCase):
 
 class SettingsFieldTest(unittest.TestCase):
     """Die MQTT-Felder liegen unter „Erweitert“; der Broker erscheint, sobald MQTT an ist. Die Hilfe nennt den
-    Titel, der mit „Titel im Verbund zeigen“ auch an den Broker geht."""
+    Titel, der mit „Titel im Status mitsenden“ auch an den Broker geht."""
 
     def test_fields_are_advanced(self):
         for key in ("mqtt_enable", "mqtt_url", "mqtt_user", "mqtt_password", "mqtt_prefix", "mqtt_interval",
@@ -863,7 +863,7 @@ class SettingsFieldTest(unittest.TestCase):
 
     def test_help_names_title(self):
         self.assertIn("title", egress.MQTT_STATE_FIELDS)
-        self.assertIn("Titel im Verbund zeigen", settings.FIELDS["mqtt_enable"]["help"])
+        self.assertIn("Titel im Status mitsenden", settings.FIELDS["mqtt_enable"]["help"])
         self.assertIn("<Präfix>/state", settings.FIELDS["federation_title"]["help"])
         self.assertIn("MQTT", settings.FIELDS["federation_title"]["help"])
 

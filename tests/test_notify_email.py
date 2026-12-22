@@ -436,13 +436,13 @@ class DeliveryTest(EmailBase):
         self.assertIn("Klartext", (root / "docs/integrationen/e-mail.md").read_text(encoding="utf-8"))
 
     def test_date_header_utc_and_doc_names_local_times_in_text(self):
-        # Date-Kopf in UTC; Doku, Hilfe und README sagen auch, dass die Uhrzeiten im Text Ortszeit sind –
+        # Date-Kopf in UTC; Doku, Hilfe und Handbuch sagen auch, dass die Uhrzeiten im Text Ortszeit sind –
         # keine Zusicherung, die Zeitzone bliebe verborgen.
         msg = notify.build_email(self.stored(self.save()["id"]),
                                  {"title": "x", "text": "y", "level": "warn", "time": 1783000000})
         self.assertRegex(str(msg["Date"]), r"(GMT|[+-]0000)$")
         root = Path(__file__).resolve().parents[1]
-        for rel in ("docs/integrationen/e-mail.md", "README.md", "app/static/js/help-notify.js"):
+        for rel in ("docs/integrationen/e-mail.md", "docs/handbuch/benachrichtigungen.md", "app/static/js/help-notify.js"):
             text = (root / rel).read_text(encoding="utf-8").replace("\n", " ").replace('"\n      + "', "")
             with self.subTest(rel=rel):
                 self.assertNotIn("das Datum steht in UTC", text)

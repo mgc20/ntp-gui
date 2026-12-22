@@ -409,7 +409,7 @@ class TestNetwork(HardwareTestCase):
         hw = self.row(rep, "ptp_hw")
         self.assertEqual(hw["status"], "change")
         self.assertEqual(hw["fix"], "network_mode: host")
-        self.assertIn("NAT", self.row(rep, "ntp_server")["text"])
+        self.assertIn("mit einer Docker-Adresse", self.row(rep, "ntp_server")["text"])
         check = next(c for c in devices.ptp_readiness(base_cfg()) if c["key"] == "host_network")
         self.assertIs(check["ok"], False)
         insights = hardware.cached_insights(base_cfg(ptp_enable=True))
@@ -443,7 +443,7 @@ class TestGpsReceivers(HardwareTestCase):
         self.assertTrue(rec["stable_path"].startswith("/dev/serial/by-id/usb-u-blox"))
         self.assertTrue(rec["configured"] and rec["in_container"] and rec["usable"])
         self.assertEqual(rec["tone"], "warn")
-        self.assertIn("kein PPS möglich", rec["verdict"])
+        self.assertIn("am USB, ohne PPS", rec["verdict"])
         self.assertEqual(self.row(rep, "gps_usb")["status"], "ok")
         pps = self.row(rep, "gps_pps")
         self.assertEqual(pps["status"], "no")
@@ -540,7 +540,7 @@ class TestGpsReceivers(HardwareTestCase):
         row = self.row(rep, "gps_usb")
         self.assertEqual(row["status"], "change")
         self.assertEqual(row["fix"], "devices:\n  - /dev/ttyACM0:/dev/ttyACM0")
-        self.assertIn("einkommentieren", row["text"])
+        self.assertIn("Ergänze in der Compose-Datei unter „devices:“", row["text"])
         insights = hardware.cached_insights(base_cfg(gps_enable=True))
         self.assertEqual(insights[0]["level"], "crit")
         self.assertEqual(insights[0]["key"], "hw_gps_usb")
@@ -1000,7 +1000,7 @@ class TestReviewFixes(HardwareTestCase):
             self.assertEqual((row["status"], row["fix"]), ("change", 'device_cgroup_rules:\n  - "c 166:* rwm"'))
             # Falsch eingetragenes Gerät: Der Hinweis auf den richtigen Port geht vor.
             row = self.row(self.run_report(base_cfg(gps_enable=True, gps_device="/dev/ttyUSB7")), "gps_usb")
-            self.assertIn("GPS-Gerät umstellen", row["text"])
+            self.assertIn("Stelle „GPS-Gerät“ um", row["text"])
 
     def test_no_duplicate_nts_server_insight(self):
         cfg = base_cfg(nts_server_enable=True, nts_server_cert="/certs/none/c.pem",
@@ -1135,7 +1135,7 @@ class TestGpsdLdiscOnTtyAcm(HardwareTestCase):
         self.assertEqual(row["status"], "no")
         # Ein Fix darf nur der für ANDERE Hardware sein (GPS-Modul an GPIO), nie „/dev/pps0 einbinden“ allein.
         if row["fix"]:
-            self.assertIn("nicht mit einem USB-Stick", row["fix"])
+            self.assertIn("nicht für einen USB-Stick", row["fix"])
             self.assertIn("dtoverlay=pps-gpio", row["fix"])
         self.assertIn("gpsd selbst", row["text"])
         self.assertIn("nicht unter „devices:“", row["text"])
@@ -1152,7 +1152,7 @@ class TestGpsdLdiscOnTtyAcm(HardwareTestCase):
         row = self.row(self.run_report(base_cfg(gps_enable=True)), "gps_pps")
         self.assertEqual(row["status"], "no")
         self.assertNotIn("devices:", row["fix"] or "")
-        self.assertIn("noch nie einen Impuls", row["text"])
+        self.assertIn("noch nie ein Impuls", row["text"])
 
 
 class TestTtyAcmWithoutDriverLink(HardwareTestCase):
@@ -1164,7 +1164,7 @@ class TestTtyAcmWithoutDriverLink(HardwareTestCase):
         rep = self.run_report(base_cfg(gps_enable=True))
         rec = rep["gps"]["receivers"][0]
         self.assertEqual(rec["pps_path"], "none")
-        self.assertIn("kein PPS möglich", rec["verdict"])
+        self.assertIn("am USB, ohne PPS", rec["verdict"])
         self.assertNotEqual(self.row(rep, "gps_pps")["status"], "limited")
 
     def test_pi_usb_stick_fix_is_marked_as_other_hardware(self):
@@ -1174,4 +1174,4 @@ class TestTtyAcmWithoutDriverLink(HardwareTestCase):
         row = self.row(self.run_report(base_cfg(gps_enable=True)), "gps_pps")
         self.assertEqual(row["status"], "no")
         if row["fix"]:
-            self.assertIn("nicht mit einem USB-Stick", row["fix"])
+            self.assertIn("nicht für einen USB-Stick", row["fix"])

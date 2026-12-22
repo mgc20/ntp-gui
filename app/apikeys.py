@@ -48,7 +48,7 @@ import store
 PREFIX = "ntpg_"
 SCOPES = ("read", "admin", "clock", "summary", "check", "backup")
 SCOPE_LABELS = {"read": "nur lesen", "admin": "lesen und verwalten", "clock": "nur On-Air-Signal der Uhr",
-                "summary": "nur Kurzzustand (eigene Instanzen)", "check": "nur Prüf-Endpunkt (Monitoring)",
+                "summary": "nur Status für meine Server", "check": "nur Statusabfrage (Monitoring)",
                 "backup": "nur Sicherung abholen"}
 READ_SCOPES = ("read", "admin")
 MAX_KEYS = 50
@@ -163,8 +163,8 @@ def _validate(name: Any, scope: Any) -> tuple[str, str]:
     scope = str(scope or "").strip()
     if scope not in SCOPES:
         raise settings.ValidationError("Recht: „read“ (nur lesen), „admin“ (lesen und verwalten), "
-                                       "„clock“ (nur On-Air-Signal der Uhr), „summary“ (nur Kurzzustand "
-                                       "für eigene andere Instanzen), „check“ (nur Prüf-Endpunkt für das "
+                                       "„clock“ (nur On-Air-Signal der Uhr), „summary“ (nur Status "
+                                       "für meine Server), „check“ (nur Statusabfrage fürs "
                                        "Monitoring) oder „backup“ (nur Sicherung abholen)")
     return name, scope
 

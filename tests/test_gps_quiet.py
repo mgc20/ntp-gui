@@ -43,7 +43,7 @@ class NoFixHintTest(unittest.TestCase):
         self.assertEqual(item["level"], "info")
         self.assertEqual(item["title"], "GPS gerade ohne Fix – schwacher Empfang, kommt und geht")
         self.assertIn("vor 4 min", item["text"])
-        self.assertIn("Netzquellen tragen die Zeit", item["text"])
+        self.assertIn("Netzquellen liefern die Zeit", item["text"])
 
     def test_recent_fix_without_weak_flag(self):
         item = nofix(NET_OK, {"weak": False, "last_fix_s": 1200})

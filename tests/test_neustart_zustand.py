@@ -583,7 +583,7 @@ class HeartbeatRestartTest(_Data):
         self.fail_until_alarm(self.make())
         ping = self.make(ok=True)                         # Neustart, Wächter wieder da
         ping.tick()
-        self.assertEqual([(e[1], e[2]) for e in self.emitted], [("info", "Zeitwächter wieder erreichbar")])
+        self.assertEqual([(e[1], e[2]) for e in self.emitted], [("info", "Lebenszeichen kommt wieder an")])
 
     def test_counter_continues_without_second_alarm(self):
         self.fail_until_alarm(self.make())

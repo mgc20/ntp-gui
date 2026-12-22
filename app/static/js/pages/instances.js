@@ -1,4 +1,4 @@
-// System → Instanzen (1.14): andere EIGENE ntp-gui-Instanzen im Verbund – Kacheln mit Ampel und Kurzzustand,
+// System → Meine Server (1.14): andere EIGENE ntp-gui-Instanzen im Verbund – Kacheln mit Ampel und Kurzzustand,
 // dazu Eintragen, Ändern und Entfernen (Verwaltungsrecht). Alles, was von einer Gegenstelle kommt (Titel,
 // Version, Fehlertext), landet nur per textContent im DOM – nie als HTML. Der Schlüssel der Gegenstelle kommt
 // vom Server nie zurück, nur „gesetzt“ (key_set). Gegenmessung: „Abweichung zu mir“ per NTP mit Verlauf (24 h,
@@ -241,7 +241,7 @@ export function render(ctx) {
   const box = list.length
     ? el("ul", { class: "peer-grid" }, list.map((peer) => peerTile(ctx, peer, disabled)))
     : emptyExplain();
-  out.push(card(t("nav.instances"), { help: "instances_tile",
+  out.push(card(t("pages.instances.list_title"), { help: "instances_tile",
     actions: ui.peerDraft ? null : el("button", { type: "button", class: "button primary", text: t("pages.instances.add"),
       disabled: disabled || full ? true : null, onclick: () => { ui.peerDraft = blankDraft(); ui.peerErrors = null; ctx.rerender(); } }) }, box));
   ctx.afterRender(() => watch(ctx, box));

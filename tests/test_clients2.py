@@ -726,7 +726,7 @@ class ProbeTest(unittest.TestCase):
         calls = []
         with self.assertRaises(clientinfo.MetaError) as ctx:
             clientinfo.probe("fe80::1", lambda ip: True, lambda ip: calls.append(ip))
-        self.assertIn("Link-lokal", str(ctx.exception))
+        self.assertIn("fe80::", str(ctx.exception))
         # CL2-SEC-4: 6to4/Teredo gehen über das Internet
         for ip in ("2002:808:808::1", "2001::1"):
             with self.assertRaises(clientinfo.MetaError):

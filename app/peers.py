@@ -4,7 +4,7 @@ Wer mehrere Zeitserver betreibt (zu Hause, im Ferienhaus, im Verein), kann sie s
 Das Prinzip ist bewusst einfach und bleibt in deiner Hand:
 
 * Pull, selbst gehostet, opt-in: Auf der Gegenstelle legst du einen API-Schlüssel mit Recht „summary“ an und
-  trägst ihn hier mit Name und Dashboard-Adresse ein (System → Instanzen). Es gibt keinen zentralen Dienst,
+  trägst ihn hier mit Name und Dashboard-Adresse ein (System → Meine Server). Es gibt keinen zentralen Dienst,
   keine automatische Entdeckung und keinen Server des Projekts – nur Verbindungen zwischen deinen Instanzen.
 * Ohne Eintrag passiert nichts: kein Thread, keine DNS-Abfrage, keine Verbindung (tests/test_peers.py mit
   Socket-Attrappe). Der Abfrage-Thread startet mit dem ersten Eintrag und endet mit dem letzten.
@@ -87,8 +87,8 @@ NTP_PORT_ENV = "NTPGUI_PEER_NTP_PORT"  # nur für Tests und Rundgänge (Fake-NTP
 INVALID_TEXT = "Gegenstelle liefert ungültige Daten"
 # Vor dem ersten erfolgreichen Kontakt ein Text für 404, andere HTTP-Status, Weiterleitung und ungültige Daten:
 # So verrät ein frisch eingetragenes Ziel nicht genauer, welcher Dienst dort läuft.
-FOREIGN_TEXT = ("Gegenstelle antwortet nicht wie ntp-gui ab Version 1.14 – Adresse des Dashboards und Port "
-                "prüfen")
+FOREIGN_TEXT = ("Gegenstelle antwortet nicht wie ntp-gui ab Version 1.14. Prüfe Adresse und Port des "
+                "Dashboards")
 _KEY_PREFIX = "Gegenstelle lehnt den Schlüssel ab"
 _DATA_PREFIXES = (INVALID_TEXT, "Gegenstelle kennt", "Gegenstelle antwortet mit HTTP", "Weiterleitung abgelehnt")
 
@@ -176,7 +176,7 @@ def _blocked(host: str, env: dict | None = None) -> str | None:
     why = netguard.reason(target, "notify", env)
     if why is None:
         return None
-    hint = (" Für eine zweite Instanz auf demselben Rechner OUTBOUND_TARGETS=loopback in der Compose-Datei setzen."
+    hint = (" Läuft der andere Server auf demselben Rechner, setze OUTBOUND_TARGETS=loopback in der Compose-Datei."
             if netguard.unwrap(target).is_loopback else "")
     return f"Dieses Ziel ist gesperrt ({why}).{hint}"
 
@@ -185,7 +185,7 @@ def validate_url(text: Any, env: dict | None = None) -> str:
     """Dashboard-Adresse der Gegenstelle: http(s)://Host[:Port][/Präfix] – ohne Abfrage, Fragment, Zugangsdaten."""
     url = str(text if text is not None else "").strip()
     if not settings.http_url_ok(url, max_len=300):
-        raise PeerError("Adresse: http:// oder https:// mit Hostname bzw. IP, ohne Leerzeichen und ohne "
+        raise PeerError("Adresse: http:// oder https:// mit Name oder IP, ohne Leerzeichen und ohne "
                         "Benutzer/Passwort, z. B. http://192.168.1.20:8080 oder https://zeit.example.org")
     parts = urllib.parse.urlsplit(url)
     if parts.query or parts.fragment or "?" in url or "#" in url:
@@ -198,7 +198,7 @@ def validate_url(text: Any, env: dict | None = None) -> str:
     # nach der Namensauflösung: Zeigt der Name nicht ins eigene Netz, geht der Schlüssel nicht hinaus.
     if scheme == "http" and netguard.literal(host) is not None and not notify.local_host(host):
         raise PeerError("Über http:// geht der Schlüssel nur an Adressen im eigenen Netz (privat oder VPN wie "
-                        "WireGuard/Tailscale) – für eine öffentliche Adresse bitte https:// verwenden.")
+                        "WireGuard/Tailscale). Für eine öffentliche Adresse nimm https://.")
     path = parts.path.rstrip("/")
     return urllib.parse.urlunsplit((scheme, parts.netloc, path, "", ""))
 
@@ -218,15 +218,15 @@ def validate(data: Any, existing: dict | None = None, env: dict | None = None) -
     if key is None or (isinstance(key, str) and not key.strip() and base.get("key")):
         key = str(base.get("key") or "")
         if not key:
-            raise PeerError("Schlüssel: bitte den API-Schlüssel der Gegenstelle mit Recht „summary“ eintragen")
+            raise PeerError("Schlüssel: Trage den API-Schlüssel des anderen Servers ein (Recht „nur Status für meine Server“)")
         if notify._origin(url) != notify._origin(str(base.get("url") or "")):
             # Sonst ließe sich das Ziel auf einen fremden Server umbiegen, der den gespeicherten Schlüssel bekäme.
-            raise PeerError("Ziel geändert – der gespeicherte Schlüssel geht nicht an ein neues Ziel. "
-                            "Bitte den Schlüssel neu eingeben.")
+            raise PeerError("Die Adresse hat sich geändert. Bitte den Schlüssel neu eingeben: "
+                            "Der gespeicherte geht nicht an ein neues Ziel.")
     key = str(key).strip()
     if not _KEY_RE.match(key):
-        raise PeerError("Schlüssel: API-Schlüssel der Gegenstelle in der Form ntpg_… (dort unter System → "
-                        "Einstellungen → Dashboard & Zugang → API-Schlüssel mit Recht „summary“ anlegen)")
+        raise PeerError("Schlüssel: Form ntpg_…. Lege ihn auf dem anderen Server an, mit Recht „nur Status für meine Server“ (System → "
+                        "Einstellungen → Dashboard & Zugang → API-Schlüssel)")
     tolerance = validate_tolerance(data.get("tolerance_ms", base.get("tolerance_ms")))
     return {"name": name, "url": url, "key": key, "tolerance_ms": tolerance}
 
@@ -300,10 +300,10 @@ def save_peer(data: Any) -> dict:
                 conn.execute("UPDATE federation_peers SET name=?, url=?, key=?, tolerance_ms=?, updated=? WHERE id=?",
                              (clean["name"], clean["url"], clean["key"], clean["tolerance_ms"], now, peer_id))
             retarget = notify._origin(clean["url"]) != notify._origin(existing["url"])
-            title = "Eigene Instanz geändert"
+            title = "Meine Server: Eintrag geändert"
         else:
             if len(list_raw()) >= MAX_PEERS:
-                raise PeerError(f"Höchstens {MAX_PEERS} eigene Instanzen")
+                raise PeerError(f"Höchstens {MAX_PEERS} Server")
             clean = validate(data)
             peer_id = secrets.token_hex(5)
             slot = _free_slot({p["slot"] for p in list_raw() if isinstance(p.get("slot"), int)})
@@ -312,7 +312,7 @@ def save_peer(data: Any) -> dict:
                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (peer_id, clean["name"], clean["url"], clean["key"],
                                                                  now, now, clean["tolerance_ms"], slot))
             retarget = True
-            title = "Eigene Instanz eingetragen"
+            title = "Meine Server: Eintrag angelegt"
     _emit("settings", "info", f"{title}: {peer_id}", {"peer": peer_id})  # nur die Kennung, nie Adresse/Schlüssel
     if retarget:
         poller().reset(peer_id)  # neues Ziel: Zustand, Verlauf und offene Meldungen gehören zum alten
@@ -331,7 +331,7 @@ def delete_peer(peer_id: Any) -> bool:
         removed = store.execute("DELETE FROM federation_peers WHERE id=?", (peer_id,))
     if removed:
         poller().forget(peer_id)
-        _emit("settings", "info", f"Eigene Instanz entfernt: {peer_id}", {"peer": peer_id})
+        _emit("settings", "info", f"Meine Server: Eintrag entfernt: {peer_id}", {"peer": peer_id})
     return bool(removed)
 
 
@@ -450,12 +450,12 @@ def _describe(exc: BaseException) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         code = exc.code
         if 300 <= code < 400:
-            return f"Weiterleitung abgelehnt (HTTP {code}) – trag die Adresse des Dashboards direkt ein"
+            return f"Weiterleitung abgelehnt (HTTP {code}). Trage die Adresse des Dashboards direkt ein"
         if code in (401, 403):
-            return (f"Gegenstelle lehnt den Schlüssel ab (HTTP {code}) – dort einen Schlüssel mit Recht "
-                    "„summary“ anlegen und hier eintragen")
+            return (f"Gegenstelle lehnt den Schlüssel ab (HTTP {code}). Lege dort einen mit Recht "
+                    "„nur Status für meine Server“ an und trage ihn hier ein")
         if code == 404:
-            return "Gegenstelle kennt den Kurzzustand nicht (HTTP 404) – läuft dort ntp-gui ab Version 1.14?"
+            return "Gegenstelle kennt die Abfrage nicht (HTTP 404). Läuft dort ntp-gui ab Version 1.14?"
         return f"Gegenstelle antwortet mit HTTP {code}"
     text = notify._describe(exc)
     if text.startswith("Zeitüberschreitung"):
@@ -507,8 +507,8 @@ def fetch(base_url: str, key: str, timeout: float = TIMEOUT, peer: dict | None =
             raise FetchError(_timeout_text() if deadline.fired else _describe(exc)) from None
         text = str(reason)
         if text.startswith("Token über http://"):
-            text = ("Über http:// geht der Schlüssel nur an Adressen im eigenen Netz – dieser Name zeigt nicht ins "
-                    "eigene Netz. Bitte https:// verwenden.")
+            text = ("Über http:// geht der Schlüssel nur ins eigene Netz. Dieser Name zeigt woandershin. "
+                    "Nimm https://.")
         elif text.startswith("Weiterleitung abgelehnt"):
             text = text.replace("Zieladresse", "Adresse des Dashboards")
         raise FetchError(text) from None
@@ -535,7 +535,7 @@ class UnsyncedError(MeasureError):
     Schaltsekunden-Kennung 3 = nicht synchron). Zählt für das Abweichungsereignis wie eine Messung über der
     Toleranz – das ist der schwerste Fall, nicht „keine Messung“."""
 
-UNSYNCED_TEXT = "NTP-Antwort ohne gültige Zeit – Gegenstelle nicht synchron"
+UNSYNCED_TEXT = "Gegenstelle antwortet, hat aber selbst keine gültige Zeit"
 
 
 def ntp_port(env: dict | None = None) -> int:
@@ -600,7 +600,7 @@ def measure(base_url: str, query: Callable[..., dict | None] | None = None,
     if address is not None:
         known = netguard.parse(str(address).split("%", 1)[0])
         if known is None:
-            raise MeasureError("Adresse der Abfrage unbekannt – keine Gegenmessung")
+            raise MeasureError("Adresse der Abfrage unbekannt, darum keine Messung")
         addresses = [known]
     else:
         addresses = resolver(host, timeout)
@@ -620,9 +620,9 @@ def measure(base_url: str, query: Callable[..., dict | None] | None = None,
         break
     if target is None:
         if wrapped_seen:
-            raise MeasureError("Gegenmessung nicht über 6to4-/NAT64-Adressen – IPv4 oder direkte IPv6 eintragen")
+            raise MeasureError("Keine Messung über 6to4-/NAT64-Adressen. Trage die IPv4- oder direkte IPv6-Adresse ein")
         if public_seen:
-            raise MeasureError("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich")
+            raise MeasureError("Gemessen wird nur im eigenen Netz, diese Adresse ist öffentlich")
         raise MeasureError("Ziel gesperrt (OUTBOUND_TARGETS)" if addresses else "Name lässt sich nicht auflösen")
     try:
         address, port = egress.federation_ntp_target(target, ntp_port())
@@ -846,14 +846,14 @@ class Poller:
         if error is None and self.measurer is not None:
             try:
                 if not connected.get("address"):
-                    raise MeasureError("Adresse der Abfrage unbekannt – keine Gegenmessung")
+                    raise MeasureError("Adresse der Abfrage unbekannt, darum keine Messung")
                 ntp = {"t": now, "error": None, **self.measurer(peer["url"], address=connected["address"])}
             except MeasureError as exc:
                 ntp = {"t": now, "error": textsafe.clean(exc, 200), "offset_s": None, "rtt_s": None, "stratum": None}
                 if isinstance(exc, UnsyncedError):
                     ntp.update(unsynced=True, stratum=0)
             except Exception:  # noqa: BLE001
-                ntp = {"t": now, "error": "Gegenmessung fehlgeschlagen", "offset_s": None, "rtt_s": None,
+                ntp = {"t": now, "error": "Messung fehlgeschlagen", "offset_s": None, "rtt_s": None,
                        "stratum": None}
         events: list[tuple] = []
         with self.lock:
@@ -908,7 +908,7 @@ class Poller:
             if alarm["down"]:
                 kind = alarm["down_kind"] or "net"
                 alarm.update(down=False, down_kind=None)
-                out.append(self._event(peer, "down", "info", f"Eigene Instanz {name} {_DOWN_RESOLVED[kind]}", True))
+                out.append(self._event(peer, "down", "info", f"Mein Server {name} {_DOWN_RESOLVED[kind]}", True))
             return out
         if res["state"] != "error":
             return out
@@ -918,12 +918,12 @@ class Poller:
         if alarm["down"] and alarm["down_kind"] != kind:
             old = alarm["down_kind"] or "net"
             alarm.update(down=False, down_kind=None)
-            title = (f"Eigene Instanz {name} wieder erreichbar, {_DOWN_BUT[kind]}" if old == "net"
-                     else f"Eigene Instanz {name}: {_DOWN_ENDED[old]} – jetzt {_DOWN_NOW[kind]}")
+            title = (f"Mein Server {name} wieder erreichbar, {_DOWN_BUT[kind]}" if old == "net"
+                     else f"Mein Server {name}: {_DOWN_ENDED[old]} – jetzt {_DOWN_NOW[kind]}")
             out.append(self._event(peer, "down", "info", title, True))
         if not alarm["down"] and streak >= CONFIRM:
             alarm.update(down=True, down_kind=kind)
-            out.append(self._event(peer, "down", "warn", f"Eigene Instanz {name} {_DOWN_TITLES[kind]}", False))
+            out.append(self._event(peer, "down", "warn", f"Mein Server {name} {_DOWN_TITLES[kind]}", False))
         return out
 
     def _judge_offset(self, peer: dict, name: str, alarm: dict, res: dict, ntp: dict | None) -> list[tuple]:
@@ -949,14 +949,14 @@ class Poller:
         limit = numfmt.number(tolerance, 3, group=False)
         if over and not alarm["off"] and alarm["over_streak"] >= CONFIRM:
             alarm["off"] = True
-            title = (f"Eigene Instanz {name}: Gegenmessung ohne gültige Zeit (Gegenstelle nicht synchron)"
-                     if unsynced else f"Eigene Instanz {name}: Abweichung über Toleranz "
+            title = (f"Mein Server {name} hat keine gültige Zeit"
+                     if unsynced else f"Mein Server {name}: Abweichung über Toleranz "
                                       f"({_offset_text(offset)}, Toleranz {limit} ms)")
             out.append(self._event(peer, "offset", "warn", title, False))
         elif not over and alarm["off"] and alarm["under_streak"] >= CONFIRM:
             alarm["off"] = False
             out.append(self._event(peer, "offset", "info",
-                                   f"Eigene Instanz {name}: Abweichung wieder innerhalb der Toleranz "
+                                   f"Mein Server {name}: Abweichung wieder innerhalb der Toleranz "
                                    f"({limit} ms)", True))
         return out
 
@@ -976,7 +976,7 @@ class Poller:
         peer = {"id": peer_id}
         for what, flag in (("down", "down"), ("offset", "off")):
             if alarm.get(flag):
-                self.emit(*self._event(peer, what, "info", f"Meldung zu eigener Instanz {alarm['alias']} beendet – {why}",
+                self.emit(*self._event(peer, what, "info", f"Meldung zu meinem Server {alarm['alias']} beendet – {why}",
                                        True, quiet=True))
 
 
@@ -1038,14 +1038,14 @@ def _run(poll: Poller, stop: threading.Event) -> None:
             # Ein Lesefehler beendet die Überwachung nicht still: weiterlaufen und beim nächsten Takt neu lesen.
             if time.monotonic() - logged >= _UNREADABLE_LOG_EVERY:
                 logged = time.monotonic()
-                print("[web] Eigene Instanzen: Einträge gerade nicht lesbar – neuer Versuch im nächsten Takt",
+                print("[web] Meine Server: Einträge gerade nicht lesbar – neuer Versuch im nächsten Takt",
                       flush=True)
             stop.wait(TICK)
             continue
         try:
             poll.tick()
         except Exception as exc:  # noqa: BLE001 – nie den Thread verlieren
-            print(f"[web] Eigene Instanzen: {type(exc).__name__}", flush=True)
+            print(f"[web] Meine Server: {type(exc).__name__}", flush=True)
         stop.wait(TICK)
 
 

@@ -245,9 +245,8 @@ def note_prune_paused() -> None:
     try:
         _ensure()
         row = _clean("other", "warn", PRUNE_PAUSED_TITLE,
-                     {"hint": "Alte Einträge werden erst wieder nach Alter gelöscht, wenn chrony "
-                              "nicht „Not synchronised“ meldet und die Systemzeit höchstens 1 s "
-                              "abweicht. Die Größenobergrenze gilt weiter."}, "web")
+                     {"hint": "Alte Einträge werden erst wieder gelöscht, wenn die Uhr synchron ist und "
+                              "höchstens 1 s abweicht. Die Größengrenze gilt weiter."}, "web")
         with store.transaction() as conn:
             conn.execute("INSERT INTO events(t, kind, level, title, data, source) "
                          "VALUES (?, ?, ?, ?, ?, ?)", row)

@@ -117,16 +117,16 @@ def rotate() -> str:
                 # Nur Art und Ursache ins Log, ohne Pfad (str(exc) enthielte den Dateinamen).
                 print(f"[instance] Neue Kennung nicht gespeichert: {type(exc).__name__}: "
                       f"{exc.strerror or 'unbekannte Ursache'}", flush=True)
-                raise RotateError("Neue Instanz-Kennung nicht gespeichert (Details im Log). "
-                                  "Die bisherige Kennung bleibt gültig.") from exc
+                raise RotateError("Neue Kennung nicht gespeichert (Details im Log). "
+                                  "Die bisherige gilt weiter.") from exc
             _MEMORY.update(id=value, since=int(time.time()))
-            detail = {"note": "Nur für diesen Lauf: Das Datenverzeichnis ist nicht beschreibbar."}
+            detail = {"note": "Gilt nur bis zum Neustart: Das Datenverzeichnis ist nicht beschreibbar."}
         else:
             _MEMORY.clear()
             detail = None
     try:
         import events
-        events.emit("settings", "info", "Instanz-Kennung neu erzeugt", detail)
+        events.emit("settings", "info", "Kennung dieses Servers neu erzeugt", detail)
     except Exception:
         pass
     return value
@@ -137,5 +137,5 @@ def info() -> dict:
     with _LOCK:
         value, created = _current()
     return {"instance_id": value, "since": created,
-            "note": "Zufällige Kennung, nicht aus der Hardware abgeleitet. Sie verlässt die "
-                    "Instanz nie von selbst und lässt sich jederzeit neu erzeugen."}
+            "note": "Zufällig erzeugt, nicht aus der Hardware abgeleitet. Sie wird nie "
+                    "von selbst gesendet. Du kannst sie jederzeit neu erzeugen."}

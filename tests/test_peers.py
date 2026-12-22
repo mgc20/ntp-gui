@@ -354,7 +354,7 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(len(fake.hits), 1)
 
     def test_http_errors(self):
-        for status, words in ((401, "summary"), (403, "summary"), (404, "1.14"), (500, "HTTP 500")):
+        for status, words in ((401, "nur Status für meine Server"), (403, "nur Status für meine Server"), (404, "1.14"), (500, "HTTP 500")):
             with FakePeer(status=status) as fake, mock.patch.dict(os.environ, LOOPBACK):
                 with self.subTest(status=status), self.assertRaises(peers.FetchError) as ctx:
                     peers.fetch(fake.url(), KEY)

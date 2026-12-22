@@ -2,7 +2,7 @@
 // (OUTBOUND_TARGETS=loopback) und einer bösartigen Gegenstelle, die dieses Skript selbst bereitstellt.
 //
 // Geprüft:
-//  * Leerzustand (Prinzip erklärt, Link „Schlüssel mit Recht summary anlegen“) bei 390 px,
+//  * Leerzustand (Prinzip erklärt, Link „Schlüssel für meine Server anlegen“) bei 390 px,
 //  * gesperrte Ziele (169.254.169.254, link-local) werden beim Speichern mit Klartextfehler abgelehnt,
 //  * A und B tragen sich gegenseitig mit echtem summary-Schlüssel ein: Kachel mit Urteil binnen 60 s,
 //  * bösartige Gegenstelle: 1 MB Antwort und falsches Schema → vor dem ersten Erfolg der grobe Text
@@ -72,7 +72,7 @@ async function main() {
       await page.goto(`${B}/#/system/instanzen`, { waitUntil: "load" });
       await page.waitForSelector(".peer-empty", { timeout: 15000 });
       const link = await page.$eval(".peer-empty a", (a) => ({ href: a.getAttribute("href"), text: a.textContent }));
-      if (link.href !== "#/system/einstellungen?s=api&scope=summary" || !link.text.includes("summary")) found.push(`Leerzustand: Link ${JSON.stringify(link)}`);
+      if (link.href !== "#/system/einstellungen?s=api&scope=summary" || !link.text.includes("Schlüssel für meine Server")) found.push(`Leerzustand: Link ${JSON.stringify(link)}`);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/instanzen_leer_390.png`, fullPage: true });
       await pageChecks(page, found, "leer 390");
       // Dem Link folgen: Im Schlüssel-Dialog steht „summary“ schon ausgewählt, samt Erklärung.
@@ -134,7 +134,7 @@ async function main() {
         name: n.querySelector(".peer-name")?.textContent, tone: n.dataset.tone, text: n.textContent,
         title: n.querySelector(".peer-title")?.textContent || null })));
       const by = Object.fromEntries(tiles.map((tile) => [tile.name, tile]));
-      if (!by["Keller (B)"] || !/Urteil/.test(by["Keller (B)"].text)) found.push(`${width}: Kachel B ohne Urteil`);
+      if (!by["Keller (B)"] || !/Zustand.*(in Ordnung|Warnung|Störung)/.test(by["Keller (B)"].text)) found.push(`${width}: Kachel B ohne Urteil`);
       for (const name of ["Riesig", "Falsches Schema"]) {
         if (!by[name] || !by[name].text.includes(INVALID) || !by[name].text.includes(INVALID_BADGE) || by[name].tone !== "crit") found.push(`${width}: ${name} ohne „${INVALID}“`);
         if (by[name] && /Urteil/.test(by[name].text)) found.push(`${width}: ${name} zeigt Werte neben dem Fehler`);
@@ -178,7 +178,7 @@ async function main() {
         const b = [...document.querySelectorAll(".peer-tile")].find((n) => n.querySelector(".peer-name")?.textContent === "Keller (B)");
         return b ? { offset: b.querySelector(".peer-offset")?.textContent || "", alias: b.querySelector(".peer-alias")?.textContent || "" } : null;
       });
-      if (!info || !/\+\s?[45][,.]\d+\s?ms/.test(info.offset) || !info.offset.includes("über Toleranz")) found.push(`${width}: Abweichung zu mir: ${JSON.stringify(info)}`);
+      if (!info || !/\+\s?[45][,.]\d+\s?ms/.test(info.offset) || !info.offset.includes("über der Toleranz")) found.push(`${width}: Abweichung zu mir: ${JSON.stringify(info)}`);
       if (!info || !/^p\d+$/.test(info.alias)) found.push(`${width}: Pseudonym fehlt: ${JSON.stringify(info)}`);
       lines.push(`${width}: Gegenmessung ${JSON.stringify(info)} nach ${Math.round((Date.now() - started) / 1000)} s`);
       await pageChecks(page, found, `Gegenmessung ${width}`);

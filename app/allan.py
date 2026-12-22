@@ -67,12 +67,12 @@ SETTLE_SECONDS = 2700.0    # so lange nach Start/Sprung/Lücke weglassen (Einsch
 
 # Einordnung nach dem Wert um τ ≈ 1 h (Bruchteil, nicht ppm). Grenzen bewusst grob.
 LEVELS = [
-    (1e-9, "very_quiet", "sehr ruhig – so stabil wie ein temperaturgeführter Quarz (TCXO) oder ein Gerät in sehr "
-                         "gleichmäßiger Umgebung"),
-    (1e-8, "quiet", "typisch für einen Pi-Quarz ohne Temperaturkontrolle in ruhiger Umgebung (drinnen, "
-                    "gleichmäßige Last)"),
-    (1e-7, "typical", "typisch für einen Quarz ohne Temperaturkontrolle mit Temperatur- oder Lastwechseln"),
-    (math.inf, "restless", "unruhig – große Temperatursprünge, wechselnde Last oder eine unruhige Referenz"),
+    (1e-9, "very_quiet", "sehr ruhig, so stabil wie ein guter Quarz (TCXO) bei gleichmäßiger "
+                         "Temperatur"),
+    (1e-8, "quiet", "typisch für den einfachen Quarz eines Raspberry Pi bei gleichmäßiger "
+                    "Temperatur und Last"),
+    (1e-7, "typical", "typisch für einen einfachen Quarz bei wechselnder Temperatur oder Last"),
+    (math.inf, "restless", "unruhig: große Temperatursprünge, wechselnde Last oder eine schwankende Zeitquelle"),
 ]
 
 

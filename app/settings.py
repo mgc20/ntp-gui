@@ -44,13 +44,12 @@ SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 
 # Abschnitte in der Reihenfolge, in der das Dashboard sie zeigt.
 SECTIONS = [
-    ("ntp", "Zeitquellen (NTP)", "Woher dieser Server selbst seine Zeit bezieht."),
-    ("lan", "Zeitserver für das LAN", "Wer diesen Server fragen darf und wie er antwortet."),
-    ("nts", "NTS (Network Time Security)", "Kryptografisch abgesicherte Zeit – als Client und optional als Server."),
-    ("dns", "DNS für ntp-gui", "Über welche DNS-Server ntp-gui selbst die Namen seiner Zeitquellen auflöst – "
-            "gegen Schleifen, wenn der DNS im LAN Zeitserver-Namen auf ntp-gui umschreibt."),
-    ("gps", "GPS / GNSS", "Ein GPS-Empfänger als eigene Referenzuhr (Stratum 0)."),
-    ("ptp", "PTP (IEEE 1588)", "Präzisionszeit über das Netzwerk – braucht passende Hardware."),
+    ("ntp", "Zeitquellen (NTP)", "Woher dieser Server seine Zeit holt."),
+    ("lan", "Zeitserver im LAN", "Wer diesen Server fragen darf und wie er antwortet."),
+    ("nts", "NTS (Network Time Security)", "Zeit, die gegen Fälschung geschützt ist."),
+    ("dns", "DNS für ntp-gui", "Womit ntp-gui die Namen seiner Zeitquellen auflöst."),
+    ("gps", "GPS / GNSS", "Ein GPS-Empfänger als eigene Zeitquelle."),
+    ("ptp", "PTP (IEEE 1588)", "Sehr genaue Zeit übers Netzwerk, braucht passende Hardware."),
     ("web", "Dashboard", "Darstellung, Verlauf und Zugriffsschutz."),
 ]
 
@@ -158,7 +157,7 @@ def _as_number(kind: type, minimum=None, maximum=None) -> Callable[[Any], Any]:
         if isinstance(value, bool):
             raise ValidationError("Zahl erwartet")
         if isinstance(value, float) and not math.isfinite(value):
-            raise ValidationError("Zahl erwartet (endlicher Wert)")
+            raise ValidationError("Zahl erwartet")
         if kind is int and isinstance(value, float) and not value.is_integer():
             raise ValidationError(f"Ganze Zahl erwartet (nicht {value})")
         if not isinstance(value, (int, float)):
@@ -172,7 +171,7 @@ def _as_number(kind: type, minimum=None, maximum=None) -> Callable[[Any], Any]:
         except (TypeError, ValueError, OverflowError):
             raise ValidationError(f"„{textsafe.clean(value, 40)}“ ist keine gültige Zahl") from None
         if kind is float and not math.isfinite(number):
-            raise ValidationError("Zahl erwartet (endlicher Wert)")
+            raise ValidationError("Zahl erwartet")
         if minimum is not None and number < minimum:
             raise ValidationError(f"Mindestens {minimum}")
         if maximum is not None and number > maximum:
@@ -236,7 +235,7 @@ def _as_choice(*choices: str) -> Callable[[Any], str]:
 def _as_text(value: Any) -> str:
     text = str(value if value is not None else "").strip()
     if not _SAFE_TEXT_RE.match(text):
-        raise ValidationError("Steuerzeichen oder zu lang (max. 120 Zeichen)")
+        raise ValidationError("Höchstens 120 Zeichen, ohne Steuerzeichen")
     return text
 
 
@@ -250,8 +249,8 @@ def _as_bind_address(value: Any) -> str:
     except ValueError:
         address = None
     if address is None or getattr(address, "scope_id", None):
-        raise ValidationError(f"„{text[:60]}“ ist keine einzelne IP-Adresse. Trag genau eine Adresse "
-                              "ein, z. B. 192.168.1.5 – oder lass das Feld leer.")
+        raise ValidationError(f"„{text[:60]}“ ist keine einzelne IP-Adresse. Trag genau eine ein, "
+                              "z. B. 192.168.1.5, oder lass das Feld leer.")
     return str(address)
 
 
@@ -269,7 +268,7 @@ def _as_device(optional: bool = True) -> Callable[[Any], str]:
 def _as_interface(value: Any) -> str:
     text = str(value if value is not None else "").strip()
     if text and not _IFACE_RE.match(text):
-        raise ValidationError("Ungültiger Interface-Name, z. B. eth0 oder enp1s0")
+        raise ValidationError("Ungültiger Name der Netzwerkkarte. Richtig ist z. B. eth0 oder enp1s0")
     return text
 
 
@@ -281,7 +280,7 @@ def _as_host(value: Any) -> str:
     except ValueError:
         pass
     if not _HOST_RE.match(text):
-        raise ValidationError(f"„{text}“ ist kein gültiger Hostname oder keine IP-Adresse")
+        raise ValidationError(f"„{text}“ ist weder ein gültiger Hostname noch eine IP-Adresse")
     return text
 
 
@@ -310,8 +309,8 @@ def _as_cert_path(value: Any) -> str:
     text = str(value if value is not None else "").strip()
     if not cert_path_allowed(text):
         raise ValidationError(
-            "Absoluter Pfad unter " + ", ".join(r.rstrip("/") for r in NTS_CERT_ROOTS)
-            + " erwartet, ohne Leerzeichen und ohne „..“, z. B. /certs/live/npm-1/fullchain.pem")
+            "Pfad unter " + ", ".join(r.rstrip("/") for r in NTS_CERT_ROOTS)
+            + " erwartet, ohne Leerzeichen und „..“, z. B. /certs/live/npm-1/fullchain.pem")
     return text
 
 
@@ -391,8 +390,8 @@ def _as_link_url(value: Any) -> str:
     if not text:
         return ""
     if not http_url_ok(text):
-        raise ValidationError("http:// oder https:// mit Hostname bzw. IP, ohne Leerzeichen und ohne "
-                              "Benutzer/Passwort, z. B. http://zeitserver.lan:8080/")
+        raise ValidationError("Vollständige Adresse ohne Benutzer und Passwort erwartet, "
+                              "z. B. http://zeitserver.lan:8080/")
     return text
 
 
@@ -412,8 +411,8 @@ def _as_host_list(value: Any) -> list[str]:
         except ValueError:
             pass
         else:
-            raise ValidationError(f"„{text}“ ist eine IP-Adresse – hier sind nur Namen sinnvoll, "
-                                  "weil DNS-Umschreibung nur Namen umleiten kann")
+            raise ValidationError(f"„{text}“ ist eine IP-Adresse. Hier gehen nur Namen, "
+                                  "denn DNS kann nur Namen umleiten")
         if not _HOST_RE.match(text) or "." not in text:
             raise ValidationError(f"„{text}“ ist kein gültiger Hostname (z. B. time.example.com)")
         if text not in names:
@@ -463,35 +462,34 @@ def _as_allowed_hosts(value: Any) -> list[str]:
     for item in _list_items(value):
         text = item.rstrip(".").lower()
         if text == "*":
-            raise ValidationError("„*“ würde den Schutz vor DNS-Rebinding ganz abschalten – das geht nur "
-                                  "bewusst per WEB_ALLOWED_HOSTS=* in der Compose-Datei. Besser: einzelne "
-                                  "Namen oder „*.example.org“ für alle Unternamen")
+            raise ValidationError("„*“ schaltet den Schutz vor DNS-Rebinding ab. Das geht nur mit "
+                                  "WEB_ALLOWED_HOSTS=* in der Compose-Datei. Besser: einzelne Namen "
+                                  "oder „*.example.org“ für alle Unternamen")
         try:
             ipaddress.ip_address(text.strip("[]").split("%", 1)[0])
         except ValueError:
             pass
         else:
-            raise ValidationError(f"„{text}“ ist eine IP-Adresse – IP-Adressen sind immer erlaubt, "
-                                  "hier nur Namen eintragen")
+            raise ValidationError(f"„{text}“ ist eine IP-Adresse. Die sind immer erlaubt, "
+                                  "trag hier nur Namen ein")
         wildcard = text.startswith("*.")
         base = text[2:] if wildcard else text
         if "*" in base or not _HOST_RE.match(base) or base.endswith("."):
-            raise ValidationError(f"„{text}“ ist kein gültiger Name – erlaubt sind Namen wie "
-                                  "zeit.example.org oder „*.example.org“ für alle Unternamen (ohne Port)")
+            raise ValidationError(f"„{text}“ ist kein gültiger Name. Richtig ist z. B. "
+                                  "zeit.example.org oder „*.example.org“ für alle Unternamen, ohne Port")
         if "." not in base:
             if wildcard:
-                raise ValidationError(f"„{text}“ würde eine ganze Endung freigeben – mindestens "
+                raise ValidationError(f"„{text}“ gibt eine ganze Endung frei. Nötig ist mindestens "
                                       "„*.name.endung“, z. B. *.fritz.box")
-            raise ValidationError(f"„{text}“: einteilige Namen sind ohnehin erlaubt – hier nur Namen "
-                                  "mit Punkt, z. B. zeit.example.org")
+            raise ValidationError(f"„{text}“: Namen ohne Punkt (einteilig) sind immer erlaubt. "
+                                  "Trag hier nur Namen mit Punkt ein, z. B. zeit.example.org")
         if base.rsplit(".", 1)[-1].isdigit():
-            raise ValidationError(f"„{text}“ endet auf Ziffern – das liest der Browser als IP-Adresse, "
-                                  "nicht als Namen. IP-Adressen sind ohnehin erlaubt")
+            raise ValidationError(f"„{text}“ endet auf Ziffern, der Browser liest das als "
+                                  "IP-Adresse. IP-Adressen sind immer erlaubt")
         if wildcard and shared_suffix(base):
-            raise ValidationError(f"„{text}“ würde die Namen aller anderen Nutzer von „{base}“ freigeben "
-                                  "(DynDNS, Hosting oder öffentliche Endung) – dort kann sich jeder einen "
-                                  "Namen holen und auf dein Netz zeigen lassen. Trag nur deinen eigenen "
-                                  f"Namen ein, z. B. meinzeit.{base}")
+            raise ValidationError(f"„{text}“ gibt auch die Namen fremder Nutzer von „{base}“ frei. "
+                                  "Sie könnten ihre Namen auf dein Netz zeigen lassen. Trag nur deinen "
+                                  f"eigenen Namen ein, z. B. meinzeit.{base}")
         if text not in names:
             names.append(text)
     if len(names) > MAX_ALLOWED_HOSTS:
@@ -538,7 +536,7 @@ def _as_dns_servers(value: Any) -> list[str]:
         if item.startswith("["):
             host, _, rest = item[1:].partition("]")
             if rest and not rest.startswith(":"):
-                raise ValidationError(f"„{item}“: IPv6 mit Port als [Adresse]:Port schreiben")
+                raise ValidationError(f"„{item}“: IPv6 mit Port so schreiben: [Adresse]:Port")
             text, port = host, (_dns_port(rest[1:]) if rest else 53)
         elif item.count(":") == 1:
             text, _, raw_port = item.partition(":")
@@ -546,15 +544,15 @@ def _as_dns_servers(value: Any) -> list[str]:
         try:
             addr = _ip(text)
         except ValueError:
-            raise ValidationError(f"„{item}“ ist keine IP-Adresse – hier nur Adressen, z. B. 9.9.9.9 "
-                                  "(Namen bräuchten selbst wieder DNS)") from None
+            raise ValidationError(f"„{item}“ ist keine IP-Adresse. Hier gehen keine Namen, "
+                                  "richtig ist z. B. 9.9.9.9") from None
         if addr.version == 6 and addr.ipv4_mapped:
             addr = addr.ipv4_mapped  # ::ffff:127.0.0.1 ist 127.0.0.1
         if addr.is_unspecified or addr.is_multicast:
-            raise ValidationError(f"„{item}“ ist keine Unicast-Adresse")
+            raise ValidationError(f"„{item}“ ist keine Adresse eines einzelnen Servers")
         if addr.is_loopback and port == 53:
-            raise ValidationError(f"„{item}“ zeigt auf den Weiterleiter von ntp-gui selbst (Loopback, Port 53) "
-                                  "– das wäre eine Schleife")
+            raise ValidationError(f"„{item}“ ist der DNS-Weiterleiter von ntp-gui selbst. "
+                                  "ntp-gui würde sich im Kreis fragen")
         _dns_target_ok(item, addr)
         norm = str(addr) if port == 53 else (f"[{addr}]:{port}" if addr.version == 6 else f"{addr}:{port}")
         if norm not in out:
@@ -599,10 +597,10 @@ def _as_doh_urls(value: Any) -> list[str]:
     for item in _list_items(value):
         text = item[:-len("{?dns}")] if item.endswith("{?dns}") else item
         if not text.lower().startswith("https://") or not http_url_ok(text):
-            raise ValidationError(f"„{item}“: https:// mit Servername und Pfad erwartet, ohne Benutzer/Passwort, "
-                                  "z. B. https://dns.quad9.net/dns-query")
+            raise ValidationError(f"„{item}“: vollständige https-Adresse ohne Benutzer und Passwort "
+                                  "erwartet, z. B. https://dns.quad9.net/dns-query")
         if "#" in text:
-            raise ValidationError(f"„{item}“: kein #-Anteil erlaubt")
+            raise ValidationError(f"„{item}“: „#“ ist nicht erlaubt")
         host = re.match(r"https://(\[[^\]]*\]|[^/:?#]*)", text, re.I).group(1).strip("[]")
         try:
             literal = _ip(host)
@@ -630,7 +628,7 @@ def _as_dns_pins(value: Any) -> list[str]:
         except ValueError:
             raise ValidationError(f"„{item}“: „{ip}“ ist keine IP-Adresse") from None
         if addr.is_unspecified or addr.is_multicast or addr.is_loopback:
-            raise ValidationError(f"„{item}“: keine brauchbare Adresse")
+            raise ValidationError(f"„{item}“: Diese Adresse führt zu keinem DNS-Server")
         _dns_target_ok(item, addr)
         norm = f"{name}={addr}"
         if norm not in out:
@@ -653,7 +651,7 @@ def _as_network_list(value: Any) -> list[str]:
         try:
             networks.append(str(_net(item)))
         except ValueError:
-            raise ValidationError(f"„{item}“ ist kein Netz, z. B. 192.168.0.0/16") from None
+            raise ValidationError(f"„{item}“ ist kein Netz. Richtig ist z. B. 192.168.1.0/24") from None
     return networks
 
 
@@ -665,18 +663,18 @@ def _as_proxy_list(value: Any) -> list[str]:
     networks = []
     for item in _list_items(value):
         if item.lower() == "all":
-            raise ValidationError("„all“ geht hier nicht – dann könnte jeder seine Adresse fälschen. "
-                                  "Nur die Adresse des Proxys eintragen, z. B. 127.0.0.1/32")
+            raise ValidationError("„all“ geht hier nicht, sonst könnte jeder seine Adresse fälschen. "
+                                  "Trag nur die Adresse des Proxys ein, z. B. 127.0.0.1/32")
         try:
             net = _net(item)
         except ValueError:
-            raise ValidationError(f"„{item}“ ist keine Adresse und kein Netz, z. B. 127.0.0.1/32") from None
+            raise ValidationError(f"„{item}“ ist weder Adresse noch Netz. Richtig ist z. B. 127.0.0.1/32") from None
         if net.prefixlen == 0:
-            raise ValidationError(f"„{item}“ umfasst alle Adressen – nur die Adresse des Proxys eintragen")
+            raise ValidationError(f"„{item}“ umfasst alle Adressen. Trag nur die Adresse des Proxys ein")
         if str(net) not in networks:
             networks.append(str(net))
     if len(networks) > MAX_TRUSTED_PROXIES:
-        raise ValidationError(f"höchstens {MAX_TRUSTED_PROXIES} Einträge")
+        raise ValidationError(f"Höchstens {MAX_TRUSTED_PROXIES} Einträge")
     return networks
 
 
@@ -714,7 +712,7 @@ def _as_refclock_options(value: Any) -> str:
     for index, word in enumerate(tokens[:-1]):
         # chrony nimmt beim Refclock nur Stratum 0 bis 15 an, sonst bricht chronyd ab.
         if word == "stratum" and not 0 <= int(tokens[index + 1]) <= 15:
-            raise ValidationError("„stratum“ geht nur von 0 bis 15")
+            raise ValidationError("„stratum“ erlaubt nur 0 bis 15")
     return text
 
 
@@ -724,7 +722,7 @@ def _as_pps_options(value: Any) -> str:
     tokens = text.split()
     for word in ("refid", "lock", "poll"):
         if word in tokens:
-            raise ValidationError(f"„{word}“ setzt ntp-gui selbst – bitte weglassen")
+            raise ValidationError(f"„{word}“ setzt ntp-gui selbst. Bitte weglassen")
     return text
 
 
@@ -748,7 +746,7 @@ def _as_phc2sys_options(value: Any) -> str:
 def _as_makestep(value: Any) -> str:
     text = " ".join(str(value or "").split())
     if not re.match(r"^[0-9]+(\.[0-9]+)?\s-?[0-9]+$", text):
-        raise ValidationError("Format: Schwelle in Sekunden und Anzahl, z. B. „1.0 3“")
+        raise ValidationError("Zwei Zahlen erwartet: Sekunden und Anzahl der Messungen, z. B. „1.0 3“")
     return text
 
 
@@ -757,7 +755,7 @@ def _as_timezone(value: Any) -> str:
     text = str(value or "").strip()
     if text and (not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*", text) or len(text) > 64
                  or any(part in {".", ".."} for part in text.split("/"))):
-        raise ValidationError("Ungültige Zeitzone – Name wie Europe/Berlin oder right/UTC, kein Pfad")
+        raise ValidationError("Ungültige Zeitzone. Richtig ist z. B. Europe/Berlin oder right/UTC")
     return text
 
 
@@ -793,8 +791,8 @@ def _as_temp_sensor(value: Any) -> str:
     """„auto“, „off“ oder eine Kennung aus thermal.discover() – nie ein Pfad."""
     text = str(value if value is not None else "").strip() or "auto"
     if not _TEMP_SENSOR_RE.match(text):
-        raise ValidationError("„auto“, „off“ oder eine Sensor-Kennung aus dem Hardware-Check "
-                              "(z. B. thermal:cpu-thermal, hwmon:k10temp:temp1, w1:28-…)")
+        raise ValidationError("Erlaubt: „auto“, „off“ oder ein Name aus dem Hardware-Check, "
+                              "z. B. thermal:cpu-thermal")
     return text
 
 
@@ -925,705 +923,520 @@ SCHEMA: list[dict] = [
            [{"type": "pool", "host": "pool.ntp.org", "nts": False, "prefer": False,
              "noselect": False, "options": ""}],
            _as_sources, env=None,
-           help="Server, von denen dieser Zeitserver selbst die Zeit holt. „pool“ steht für "
-                "mehrere Server hinter einem Namen (z. B. de.pool.ntp.org), „server“ für genau "
-                "einen. Mit NTS werden die Antworten kryptografisch geprüft. „Bevorzugen“ macht "
-                "eine Quelle zur ersten Wahl, „nur beobachten“ zeigt sie an, ohne sie zu nutzen."),
+           help="Von diesen Servern holt ntp-gui die Zeit. Ein Pool bündelt mehrere Server unter einem "
+                "Namen. NTS schützt die Antworten vor Fälschung. „Bevorzugen“ macht eine Quelle zur "
+                "ersten Wahl. „Nur beobachten“ zeigt sie an, nutzt sie aber nicht."),
     _field("ntp_source_options", "ntp", "Optionen für alle Quellen", "text", "iburst",
            _as_source_options, env="NTP_SERVER_OPTIONS", advanced=True,
-           help="chrony-Optionen, die an jede Quelle angehängt werden. „iburst“ schickt beim "
-                "Start vier schnelle Anfragen, damit die erste Synchronisation Sekunden statt "
-                "Minuten dauert."),
+           help="chrony-Optionen, die für jede Quelle gelten. Der Standard „iburst“ fragt beim Start "
+                "viermal schnell nacheinander. So stimmt die Uhr nach Sekunden statt Minuten."),
     _field("ntp_pool_maxsources", "ntp", "Server je Pool", "int", 4,
            _as_number(int, 1, 16), env="NTP_POOL_MAXSOURCES", advanced=True,
-           help="Wie viele Server chrony aus einem Pool-Namen gleichzeitig nutzt."),
+           help="So viele Server nutzt chrony gleichzeitig aus einem Pool. Standard: 4."),
     _field("ntp_minsources", "ntp", "Mindestens übereinstimmende Quellen", "int", 1,
            _as_number(int, 1, 8), env="NTP_MINSOURCES",
-           help="Erst wenn so viele Quellen dieselbe Zeit nennen, stellt chrony die Uhr. "
-                "2 oder 3 schützt davor, dass eine einzelne falsche Quelle die Zeit verbiegt – "
-                "braucht dann aber auch so viele erreichbare Quellen."),
+           help="Erst wenn so viele Quellen dieselbe Zeit nennen, stellt chrony die Uhr. 2 oder 3 "
+                "schützt vor einer einzelnen falschen Quelle. Sind weniger erreichbar, wird die Uhr "
+                "nicht mehr gestellt."),
     _field("makestep", "ntp", "Uhr springen lassen", "text", "1.0 3", _as_makestep,
            env="MAKESTEP", advanced=True,
-           help="Normalerweise wird die Uhr sanft nachgeregelt. Ist sie beim Start um mehr als "
-                "die Schwelle (Sekunden) daneben, darf chrony in den ersten N Messungen "
-                "springen. Wichtig für Geräte ohne Echtzeituhr wie den Raspberry Pi."),
+           help="Erlaubt der Uhr, beim Start zu springen, statt sich langsam anzupassen. Erste Zahl: ab "
+                "dieser Abweichung in Sekunden. Zweite Zahl: nur in so vielen ersten Messungen. Wichtig "
+                "für Geräte ohne Echtzeituhr wie den Raspberry Pi."),
     _field("leapseclist", "ntp", "Schaltsekunden-Liste", "text", LEAPSECLIST_DEFAULT,
            _as_leapseclist, env="LEAPSECLIST", advanced=True,
-           help="Woher chrony bevorstehende Schaltsekunden kennt: die Liste der IERS aus dem "
-                "Paket tzdata. Standard ist richtig; leer schaltet die Ankündigung ab."),
+           help="Datei mit den angekündigten Schaltsekunden. Der Standard passt. Leer: chrony kündigt "
+                "keine Schaltsekunden an."),
     _field("leapsectz", "ntp", "Schaltsekunden-Zeitzone (alt)", "text", "", _as_timezone,
            env="LEAPSECTZ", advanced=True,
-           help="Nur für eigene Images mit „right/“-Zeitzonen. Leer lassen – dann "
-                "gilt die Schaltsekunden-Liste. Ist die Zone im Image nicht vorhanden, wird "
-                "die Liste genommen."),
+           help="Nur für eigene Images mit „right/“-Zeitzonen. Sonst leer lassen, dann gilt die "
+                "Schaltsekunden-Liste. Sie gilt auch, wenn die Zone im Image fehlt."),
 
     # --- LAN-Server --------------------------------------------------------
     _field("allow_networks", "lan", "Erlaubte Netze", "networks", PRIVATE_NETWORKS,
            _as_network_list, env="ALLOW_NETWORKS",
-           help="Nur Geräte aus diesen Netzen bekommen eine Antwort. Standard: alle privaten "
-                "Netze (10.x, 172.16–31.x, 192.168.x, IPv6 ULA und Link-Local). „all“ erlaubt "
-                "jedem – nur mit einer Firewall davor oder für einen bewusst öffentlichen Zeitserver. "
-                "Enthält die Liste öffentliche Adressen, gelten strengere Standards: Ratelimit „streng“ "
-                "und kein Inselbetrieb (beides lässt sich ausdrücklich anders einstellen); Dashboard und "
-                "Container-Log weisen darauf hin. Kommen die Anfragen über das Gateway des Docker-Netzes "
-                "(Portfreigabe mit userland-proxy, oft bei IPv6), sieht chrony nur diese private Adresse – "
-                "dann greift die Liste nicht nach der echten Adresse; die Übersicht meldet das."),
+           help="Nur Geräte aus diesen Netzen bekommen eine Antwort. Standard: alle privaten Netze. "
+                "„all“ nur für einen öffentlichen Zeitserver. Für öffentliche Adressen gelten strengere "
+                "Standards: Limit „streng“, kein Inselbetrieb. Kommen Anfragen über das Docker-Gateway, "
+                "schützt die Liste nicht."),
     _field("deny_networks", "lan", "Ausgenommene Netze", "networks", [], _as_network_list,
            env="DENY_NETWORKS", advanced=True,
-           help="Netze innerhalb der erlaubten, die trotzdem keine Antwort bekommen, z. B. ein "
+           help="Diese Netze bekommen keine Antwort, auch wenn sie oben erlaubt sind. Beispiel: ein "
                 "Gäste-WLAN."),
     _field("serve_unsynced", "lan", "Auch ohne Quelle Zeit ausliefern", "bool", True, _as_bool,
            env="SERVE_UNSYNCED",
-           hint="Inselbetrieb: Ist keine Quelle erreichbar, liefert der Server trotzdem seine eigene Uhrzeit aus – mit hohem Stratum.",
-           help="Inselbetrieb: Ist keine Quelle erreichbar, liefert der Server trotzdem die "
-                "eigene Uhrzeit aus (mit hohem Stratum, damit Clients sie als zweite Wahl "
-                "erkennen). Hält das LAN einheitlich, auch wenn das Internet ausfällt. Die Antworten "
-                "gelten dabei als gültig (kein Hinweis „nicht synchron“): Clients mit nur diesem Server "
-                "übernehmen die frei laufende Uhr. Standard: an – außer „Erlaubte Netze“ enthält "
-                "öffentliche Adressen, dann aus, damit Clients aus dem Internet bei einem Ausfall auf "
-                "andere Server ausweichen. Für einen öffentlichen Zeitserver aus lassen."),
+           help="Ohne erreichbare Quelle liefert der Server seine eigene Uhrzeit weiter aus "
+                "(Inselbetrieb). So bleiben die Geräte im LAN einheitlich. Kennt ein Gerät nur diesen "
+                "Server, übernimmt es auch eine falsche Zeit. Standard: an. Sind öffentliche Adressen "
+                "erlaubt: aus."),
     _field("local_stratum", "lan", "Stratum im Inselbetrieb", "int", 10,
            _as_number(int, 1, 15), env="LOCAL_STRATUM", advanced=True,
-           help="Wie „weit weg“ von einer echten Referenz sich der Server im Inselbetrieb "
-                "ausgibt. 10 ist üblich und sorgt dafür, dass echte Server Vorrang behalten. Ein Client, "
-                "der nur diesen Server kennt, übernimmt die Inselzeit trotzdem."),
-    _field("local_orphan", "lan", "Orphan-Modus (zwei Server im Verbund)", "bool", False, _as_bool,
+           help="Dieses Stratum meldet der Server im Inselbetrieb. Standard ist 10, damit Geräte echte "
+                "Zeitserver bevorzugen. Kennt ein Gerät nur diesen Server, übernimmt es die Zeit "
+                "trotzdem."),
+    _field("local_orphan", "lan", "Zwei Server als gegenseitiger Ersatz (Orphan)", "bool", False, _as_bool,
            env="LOCAL_ORPHAN", advanced=True,
-           help="Für zwei (oder mehr) ntp-gui-Server, die sich gegenseitig als Quelle eingetragen "
-                "haben (Typ „peer“ oder „server“). Fällt das Internet aus, einigen sie sich so auf "
-                "EINE gemeinsame Inselzeit, statt dass jeder seine eigene ausliefert: Es übernimmt "
-                "der Server mit der kleinsten Referenz-ID, der andere folgt ihm. Hängt „orphan“ an "
-                "die Zeile „local stratum …“ an und wirkt deshalb nur zusammen mit „Auch ohne "
-                "Quelle Zeit ausliefern“. Beide Server brauchen dasselbe Stratum im Inselbetrieb."),
+           help="Fällt das Internet aus, einigen sich deine Server auf eine gemeinsame Zeit. Dafür "
+                "müssen sie sich gegenseitig als Quelle eintragen. Nötig sind außerdem „Auch ohne Quelle "
+                "Zeit ausliefern“ und überall dasselbe „Stratum im Inselbetrieb“."),
     _field("ntp_ratelimit", "lan", "Anfragen begrenzen", "select", "schonend", _as_ratelimit,
            env="NTP_RATELIMIT", advanced=True,
-           options=[("schonend", "schonend – nur Überflutung bremsen"),
-                    ("streng", "streng – öffentlicher Server"),
-                    ("aus", "aus – alles beantworten")],
-           hint="Begrenzt, wie oft eine einzelne Adresse fragen darf (NTP und NTS-Schlüsselaustausch).",
-           help="Begrenzt, wie oft eine einzelne Adresse fragen darf (NTP und NTS-Schlüsselaustausch). "
-                "„schonend“ bremst nur Überflutung (im Mittel mehr als 4 Anfragen je Sekunde, Stöße bis 32) "
-                "und stört normale Clients nicht. Teilen sich Geräte eine Absenderadresse (NAT, Docker-Gateway), "
-                "gilt die Grenze für alle zusammen: im Dauerbetrieb reicht sie für etwa 250 Geräte (Abfrage "
-                "alle 64 s), starten aber mehr als etwa ein Dutzend gleichzeitig neu, bremst chrony kurz – "
-                "dann „aus“ wählen. "
-                "„streng“ erlaubt im Mittel eine Anfrage alle 2 s (Stöße bis 16) und einen "
-                "Schlüsselaustausch alle 8 s (Stöße bis 8) – passend, wenn Fremde den Server erreichen. "
-                "Gebremste Anfragen beantwortet chrony nur noch zum Teil (jede vierte), damit echte Clients "
-                "nicht ganz abreißen. Standard: „schonend“, bei öffentlichen Adressen unter „Erlaubte Netze“ "
-                "„streng“. NTP_RATELIMIT=true entspricht „streng“, false „aus“."),
+           options=[("schonend", "schonend – bremst nur Überflutung"),
+                    ("streng", "streng – für öffentliche Server"),
+                    ("aus", "aus – beantwortet alles")],
+           help="Begrenzt, wie oft eine Adresse fragen darf. „Schonend“: 4 Anfragen je Sekunde, genug "
+                "für etwa 250 Geräte hinter einer Adresse. „Streng“: eine Anfrage alle 2 s, Standard für "
+                "öffentliche Server. „Aus“ hilft, wenn viele Geräte hinter einer Adresse gleichzeitig "
+                "starten."),
     _field("ntp_port", "lan", "NTP-Port", "int", 123, _as_number(int, 1, 65535),
            env="NTP_PORT", advanced=True,
-           help="Standard ist 123. Nur ändern, wenn Clients einen anderen Port erwarten."),
+           help="Auf diesem UDP-Port antwortet der Zeitserver. Standard: 123. Nur ändern, wenn deine "
+                "Geräte einen anderen Port erwarten."),
     _field("bind_address", "lan", "Nur auf dieser Adresse lauschen", "text", "", _as_bind_address,
            env="BIND_ADDRESS", advanced=True, placeholder="alle Adressen",
-           help="Genau eine IP-Adresse dieses Hosts, z. B. 192.168.1.5. Leer lassen, um auf allen "
-                "Adressen zu antworten."),
+           help="Der Zeitserver antwortet nur auf dieser IP-Adresse des Hosts, z. B. 192.168.1.5. Leer: "
+                "auf allen Adressen."),
     _field("ntp_hw_timestamp", "lan", "Hardware-Zeitstempel für NTP", "bool", False, _as_bool,
            env="NTP_HW_TIMESTAMP", advanced=True,
-           help="Lässt die Netzwerkkarte die Zeitstempel der NTP-Pakete setzen statt des "
-                "Kernels. Bringt nur mit Host-Netzwerk und einer NIC mit Hardware-Zeitstempeln "
-                "etwas (siehe PTP-Seite)."),
-    _field("ntp_hw_timestamp_interface", "lan", "Interface für Hardware-Zeitstempel", "text", "*",
+           help="Die Netzwerkkarte stempelt die NTP-Pakete selbst, das ist genauer. Braucht "
+                "Host-Netzwerk und eine passende Karte. Ob deine es kann, steht auf der PTP-Seite."),
+    _field("ntp_hw_timestamp_interface", "lan", "Netzwerkkarte für Hardware-Zeitstempel", "text", "*",
            lambda v: "*" if str(v).strip() in {"", "*"} else _as_interface(v),
            env="NTP_HW_TIMESTAMP_INTERFACE", advanced=True,
-           help="„*“ für alle Interfaces, die es können."),
+           help="Name der Netzwerkkarte, z. B. eth0. Standard „*“ nimmt alle, die es können."),
     _field("clientmon_enable", "lan", "Uhren der Clients beobachten", "bool", True, _as_bool,
            env="CLIENTMON", restart=RESTART_NONE,
-           help="Schätzt aus den NTP-Anfragen, wie weit die Uhr jedes Geräts im LAN "
-                "danebenliegt – rein passiv, es wird nichts an die Geräte gesendet. So siehst "
-                "du, welche Geräte deinen Server wirklich nutzen und ob ihre Uhr stimmt. Die "
-                "Werte bleiben auf dieser Instanz. Wirkt ohne Neustart."),
+           help="Schätzt aus den NTP-Anfragen, wie weit die Uhr jedes Geräts danebenliegt. An die Geräte "
+                "wird dafür nichts gesendet. Die Werte bleiben auf diesem Server."),
     _field("clients_alarm_ms", "lan", "Alarm, wenn eine Client-Uhr abweicht", "int", 0,
            _as_number(int, 0, 86_400_000), env="CLIENTS_ALARM_MS", restart=RESTART_NONE,
            advanced=True, unit="ms", placeholder="0 = aus",
-           help="Ab dieser Abweichung (in Millisekunden) schreibt ntp-gui ein Ereignis „Uhr von … "
-                "weicht um … ab“ – das kann eine Benachrichtigung auslösen. Zählt erst, wenn zwei "
-                "Messungen hintereinander darüber liegen; „wieder im Rahmen“ meldet es erst unter "
-                "der Hälfte der Schwelle, damit ein Gerät an der Grenze nicht ständig hin und her "
-                "meldet. 0 = aus. Sinnvoll sind etwa 1000 ms (Uhr geht eine Sekunde falsch)."),
-    _field("clients_rdns", "lan", "Namen der Clients per DNS nachschlagen", "bool", False, _as_bool,
+           help="Ab dieser Abweichung entsteht ein Ereignis, auf Wunsch mit Benachrichtigung. Es zählt "
+                "nach zwei Messungen in Folge. Entwarnung kommt unter der halben Schwelle. 0 = aus, "
+                "sinnvoll sind etwa 1000 ms."),
+    _field("clients_rdns", "lan", "Client-Namen per DNS nachschlagen", "bool", False, _as_bool,
            env="CLIENTS_RDNS", restart=RESTART_NONE, advanced=True,
-           help="Zeigt auf der Detailseite eines Geräts seinen Namen aus dem DNS (Reverse-DNS, "
-                "z. B. „nas.fritz.box“). Standard: aus – die Frage verrät die Adresse deines Geräts "
-                "an den DNS-Server. Eingeschaltet fragt ntp-gui nur nach privaten LAN-Adressen, nur "
-                "beim Öffnen der Detailseite und nur, wenn jeder DNS-Server, über den die Frage gehen "
-                "kann, selbst eine private Adresse hat (System-DNS aus /etc/resolv.conf bzw. eigene "
-                "Server samt Rückfall). Bei DoT/DoH oder einem öffentlichen Server (Docker trägt z. B. "
-                "8.8.8.8 ein) wird nicht gefragt. Ein lokaler Zwischen-Resolver (127.0.0.53, "
-                "127.0.0.11) zählt als privat – wohin er weiterfragt, kann ntp-gui nicht sehen. "
-                "Der Name bleibt auf dieser Instanz."),
-    _field("clients_new_device_alarm", "lan", "Melden, wenn ein neues Gerät nach der Zeit fragt", "bool", False,
+           help="Zeigt auf der Detailseite den Namen eines Geräts aus dem DNS. ntp-gui fragt nur nach "
+                "LAN-Adressen und nur bei privaten DNS-Servern. Der DNS-Server erfährt dabei die Adresse "
+                "des Geräts. Leitet er die Frage weiter, sieht ntp-gui das nicht. Standard: aus."),
+    _field("clients_new_device_alarm", "lan", "Neue Geräte melden", "bool", False,
            _as_bool, env="CLIENTS_NEW_DEVICE_ALARM", restart=RESTART_NONE, advanced=True,
-           hint="Schreibt ein Ereignis, sobald ein Gerät zum ersten Mal nach der Zeit fragt, das ntp-gui noch nie gesehen hat.",
-           help="Schreibt ein Ereignis „Neues Gerät fragt nach der Zeit“, sobald ein Gerät zum ersten Mal "
-                "fragt, das ntp-gui noch nie gesehen hat – nützlich, um unbekannte Geräte im Netz zu "
-                "bemerken. Erkannt wird an der MAC-Adresse (im selben Netz) bzw. an der IPv4-Adresse; "
-                "IPv6-Adressen ohne MAC zählen nicht, weil Datenschutz-Adressen täglich wechseln. Die "
-                "ersten 24 Stunden lernt ntp-gui nur (sonst wäre zu Beginn jedes Gerät „neu“), danach "
-                "höchstens 5 Meldungen je Stunde. Standard: aus."),
+           help="Meldet, wenn ein unbekanntes Gerät zum ersten Mal nach der Zeit fragt. In den ersten 24 "
+                "Stunden lernt ntp-gui nur. Danach kommen höchstens 5 Meldungen je Stunde. Geräte, von "
+                "denen nur eine IPv6-Adresse bekannt ist, zählen nicht."),
     _field("enforce_hostnames", "lan", "Weitere Namen für „Zeitserver erzwingen“", "hostlist",
            [], _as_host_list, env="ENFORCE_HOSTNAMES", restart=RESTART_NONE, advanced=True,
            placeholder="z. B. time.example.com",
-           hint="Zusätzliche Zeitserver-Namen, die die Anleitungen zum Erzwingen per DNS-Umschreibung auf diesen Server umleiten.",
-           help="Zusätzliche Zeitserver-Namen, die die Anleitungen zum Erzwingen (DNS-"
-                "Umschreibung in AdGuard, Pi-hole, dnsmasq) auf diesen Server umleiten sollen – "
-                "etwa der fest eingetragene Server einer Kamera oder eines Fernsehers. Die "
-                "üblichen Namen (pool.ntp.org, time.windows.com, time.apple.com …) sind schon "
-                "enthalten. Mehrere Namen mit Komma oder Zeilenumbruch trennen."),
+           help="Diese Namen leiten die Anleitungen zum Erzwingen zusätzlich auf diesen Server um. Nötig "
+                "für Geräte mit fest eingetragenem Zeitserver, z. B. eine Kamera. Übliche Namen wie "
+                "pool.ntp.org sind schon enthalten."),
 
     # --- NTS ---------------------------------------------------------------
     _field("nts_nocerttimecheck", "nts", "Zertifikatszeit beim Start nicht prüfen", "bool", True,
            _as_bool, env="NTS_NOCERTTIMECHECK",
-           help="NTS prüft TLS-Zertifikate – dafür muss die Uhr ungefähr stimmen. Ein "
-                "Raspberry Pi ohne Echtzeituhr startet aber mit falscher Zeit. Diese Option "
-                "erlaubt beim allerersten Abgleich eine Ausnahme. Danach wird normal geprüft."),
+           help="NTS prüft Zertifikate, dafür muss die Uhr ungefähr stimmen. Diese Option erlaubt beim "
+                "allerersten Abgleich eine Ausnahme. Wichtig für Geräte ohne Echtzeituhr wie den "
+                "Raspberry Pi. Danach wird normal geprüft."),
     _field("nts_server_enable", "nts", "NTS-Server für das LAN anbieten", "bool", False, _as_bool,
            env="NTS_SERVER", advanced=True,
-           help="Bietet NTS auch den eigenen Clients an. Braucht ein TLS-Zertifikat, dem die "
-                "Clients vertrauen, und Clients, die NTS sprechen (chrony, NTPsec – Windows "
-                "und macOS können es nicht). Port 4460/tcp muss erreichbar sein."),
+           help="Bietet deinen Geräten abgesicherte Zeit an. Nötig sind ein Zertifikat, dem sie "
+                "vertrauen, und ein offener Port 4460/tcp. Geeignet sind chrony und NTPsec, nicht aber "
+                "Windows und macOS."),
     _field("nts_server_cert", "nts", "Zertifikat (PEM)", "text", "/config/nts.crt", _as_cert_path,
            env="NTS_SERVER_CERT", advanced=True,
-           help="Pfad zum Zertifikat im Container – unter /config, /certs oder /etc/letsencrypt. "
-                "Am besten die volle Kette (fullchain), damit Clients auch das Zwischenzertifikat "
-                "bekommen. Zertifikate eines Reverse Proxys lassen sich direkt nutzen: den "
-                "Zertifikatsordner von Nginx Proxy Manager (z. B. …/letsencrypt/live/npm-1/"
-                "fullchain.pem) oder Zoraxy (conf/certs/<domain>.pem) schreibgeschützt nach "
-                "/certs mounten. Ändert sich die Datei (Erneuerung), startet chronyd automatisch "
-                "neu, weil chrony Zertifikate nur beim Start liest."),
+           help="Pfad im Container unter /config, /certs oder /etc/letsencrypt. Nimm die volle Kette "
+                "(fullchain), auch vom Reverse Proxy. Binde dessen Ordner schreibgeschützt nach /certs "
+                "ein. Nach einer Erneuerung startet chronyd von selbst neu."),
     _field("nts_server_key", "nts", "Privater Schlüssel (PEM)", "text", "/config/nts.key", _as_cert_path,
            env="NTS_SERVER_KEY", advanced=True,
-           help="Pfad zum zugehörigen privaten Schlüssel, z. B. …/live/npm-1/privkey.pem (NPM) "
-                "oder conf/certs/<domain>.key (Zoraxy). ntp-gui kopiert Zertifikat und Schlüssel "
-                "beim Start in ein Verzeichnis, das nur chronyd lesen darf – die Originale dürfen "
-                "also root gehören."),
+           help="Pfad zum privaten Schlüssel, der zum Zertifikat gehört, z. B. "
+                "/certs/live/npm-1/privkey.pem. ntp-gui kopiert ihn so, dass nur chronyd ihn lesen kann. "
+                "Das Original darf root gehören."),
     _field("nts_server_name", "nts", "Öffentlicher Name des Servers", "text", "", _as_public_name,
            env="NTS_SERVER_NAME", advanced=True, placeholder="kein eigener Name",
-           help="Der Name, unter dem Clients diesen Server erreichen, z. B. time.example.com – "
-                "er muss im Zertifikat stehen. Gesetzt teilt chrony ihn den Clients nach dem "
-                "Schlüsselaustausch mit (ntsntpserver), und sie schicken ihre NTP-Pakete an "
-                "diesen Namen. Wichtig hinter einem Reverse Proxy: Ohne Namen gehen die "
-                "NTP-Pakete an die Adresse, mit der der Schlüsselaustausch lief – also an den "
-                "Proxy, der UDP 123 meist gar nicht weiterreicht."),
+           help="Unter diesem Namen erreichen deine Geräte den Server, z. B. time.example.com. Er muss "
+                "im Zertifikat stehen. Hinter einem Reverse Proxy ist er nötig: Sonst gehen die "
+                "NTP-Pakete an den Proxy statt hierher."),
     _field("nts_server_port", "nts", "NTS-KE-Port (TCP)", "int", 4460, _as_number(int, 1, 65535),
            env="NTS_SERVER_PORT", advanced=True,
-           help="Auf diesem TCP-Port nimmt chrony den TLS-Schlüsselaustausch (NTS-KE) an. "
-                "Standard ist 4460 – Clients erwarten ihn dort. Nur ändern, wenn ein Reverse "
-                "Proxy außen 4460 annimmt und intern an einen anderen Port weiterreicht."),
+           help="Auf diesem TCP-Port läuft der Schlüsselaustausch von NTS (NTS-KE). Clients erwarten den "
+                "Standard 4460. Nur ändern, wenn ein Reverse Proxy 4460 auf einen anderen Port "
+                "weiterleitet."),
 
     # --- DNS für ntp-gui ----------------------------------------------------
     _field("dns_mode", "dns", "DNS für ntp-gui", "select", "system",
            _as_choice("system", "servers", "dot", "doh"), env="DNS_MODE",
            options=[("system", "System-DNS des Containers (Standard)"),
-                    ("servers", "Eigene DNS-Server (klassisches DNS)"),
+                    ("servers", "Eigene DNS-Server (unverschlüsselt)"),
                     ("dot", "DNS-over-TLS (DoT)"), ("doh", "DNS-over-HTTPS (DoH)")],
-           help="Woher ntp-gui selbst Namen wie pool.ntp.org auflöst. „System-DNS“ ändert nichts. "
-                "Die anderen Modi starten einen kleinen Weiterleiter auf 127.0.0.1 im Container und "
-                "stellen /etc/resolv.conf darauf um – chronyd, NTS und die Prüfung „Zeitserver erzwingen“ "
-                "fragen dann deine Server statt des DNS im LAN. Wichtig, wenn AdGuard Home oder Pi-hole "
-                "Zeitserver-Namen auf ntp-gui umschreibt: Sonst fragt chronyd sich selbst. DoT und DoH "
-                "laufen verschlüsselt über 853/tcp bzw. 443/tcp und sind damit auch von einer "
-                "DNS-Umleitung per Firewall (Port 53) nicht betroffen. Steht in der Compose-Datei "
-                "„dns: 127.0.0.1“, gibt es keinen System-DNS mehr: Dann bei DoT/DoH die Server unter "
-                "„Feste Adressen“ eintragen oder „Eigene DNS-Server“ mit IP-Adressen nehmen."),
+           help="So löst ntp-gui die Namen seiner Zeitquellen auf. „System-DNS“ ändert nichts. Leitet "
+                "AdGuard Home oder Pi-hole Zeitserver-Namen hierher um, wähle etwas anderes. Sonst fragt "
+                "der Server sich selbst. DoT und DoH sind verschlüsselt."),
     _field("dns_servers", "dns", "DNS-Server (IP-Adressen)", "hostlist", [], _as_dns_servers,
            env="DNS_SERVERS", placeholder="z. B. 9.9.9.9 oder 1.1.1.1",
-           help="Für den Modus „Eigene DNS-Server“: IP-Adressen, optional mit Port (9.9.9.9:53, "
-                "[2620:fe::fe]:53). Nur Adressen, keine Namen – die bräuchten selbst wieder DNS. "
-                "Der Reihe nach gefragt; antwortet einer nicht, kommt der nächste dran. Achtung: "
-                "Leitet die Firewall Port 53 auf AdGuard/Pi-hole um, braucht ntp-gui dort eine Ausnahme "
-                "– oder du nimmst DoT/DoH."),
+           help="Für „Eigene DNS-Server“: IP-Adressen, auf Wunsch mit Port. ntp-gui fragt sie der Reihe "
+                "nach. Leitet deine Firewall Port 53 um, braucht ntp-gui dort eine Ausnahme. Oder du "
+                "nimmst DoT oder DoH."),
     _field("dns_dot", "dns", "DNS-over-TLS-Server", "hostlist", [], _as_dot_servers,
            env="DNS_DOT", placeholder="z. B. dns.quad9.net",
-           help="Für den Modus DoT: Servername, optional mit Port (Standard 853), z. B. dns.quad9.net, "
-                "one.one.one.one oder dns.digitale-gesellschaft.ch. Das Zertifikat wird gegen die "
-                "Zertifizierungsstellen des Systems und den Namen geprüft. Die Adresse des Servers "
-                "ermittelt ntp-gui über den System-DNS – oder du trägst sie unter „Feste Adressen“ "
-                "ein. Pflicht bei „dns: 127.0.0.1“ in der Compose-Datei: Dann fragte der System-DNS "
-                "wieder ntp-gui selbst, und der Name bliebe unauflösbar."),
+           help="Für DoT: Servername, auf Wunsch mit Port (Standard 853). Zertifikat und Name werden "
+                "geprüft. Steht „dns: 127.0.0.1“ in der Compose-Datei, trag die IP zusätzlich unter "
+                "„Feste Adressen“ ein."),
     _field("dns_doh", "dns", "DNS-over-HTTPS-Adressen", "hostlist", [], _as_doh_urls,
            env="DNS_DOH", placeholder="z. B. https://dns.quad9.net/dns-query",
-           hint="Für den Modus DoH: vollständige https-Adresse nach RFC 8484, z. B. https://dns.quad9.net/dns-query.",
-           help="Für den Modus DoH: vollständige https-Adresse nach RFC 8484, z. B. "
-                "https://dns.quad9.net/dns-query oder https://cloudflare-dns.com/dns-query. ntp-gui "
-                "schickt die Anfrage per POST, folgt keiner Weiterleitung und nutzt keinen Proxy. Steht "
-                "im Pfad eine Konto-Kennung (z. B. NextDNS), zeigen Status, Ereignisse, Diagnose und "
-                "API-Schlüssel mit Leserecht nur den Servernamen. Bei „dns: 127.0.0.1“ in der "
-                "Compose-Datei den Servernamen unter „Feste Adressen“ eintragen – sonst ist er "
-                "nicht auflösbar."),
+           help="Für DoH: vollständige https-Adresse des Servers. Steht eine Konto-Kennung im Pfad, "
+                "zeigt ntp-gui nur den Servernamen an. Steht „dns: 127.0.0.1“ in der Compose-Datei, trag "
+                "die IP zusätzlich unter „Feste Adressen“ ein."),
     _field("dns_pin", "dns", "Feste Adressen für DoT/DoH", "hostlist", [], _as_dns_pins,
            env="DNS_PIN", advanced=True, placeholder="z. B. dns.quad9.net=9.9.9.9",
-           hint="Optional, je Zeile Name=IP, z. B. dns.quad9.net=9.9.9.9 – dann braucht der Verbindungsaufbau keinen System-DNS.",
-           help="Optional, je Zeile Name=IP, z. B. dns.quad9.net=9.9.9.9. Dann fragt ntp-gui für den "
-                "Verbindungsaufbau keinen System-DNS – sinnvoll, wenn der DNS im LAN unzuverlässig ist "
-                "oder selbst umgeleitet wird. Das Zertifikat wird weiter gegen den Namen geprüft."),
-    _field("dns_fallback", "dns", "Rückfall auf den System-DNS", "bool", True, _as_bool,
+           help="Feste IP für einen DoT- oder DoH-Server, je Zeile Name=IP. Dann braucht ntp-gui für die "
+                "Verbindung keinen System-DNS. Sinnvoll, wenn der DNS im LAN unzuverlässig ist oder "
+                "umgeleitet wird."),
+    _field("dns_fallback", "dns", "System-DNS als Ersatz", "bool", True, _as_bool,
            env="DNS_FALLBACK", advanced=True,
-           hint="Antwortet keiner deiner Server, fragt ntp-gui den ursprünglichen DNS des Containers und meldet das als Ereignis.",
-           help="Antwortet keiner deiner Server, fragt ntp-gui den ursprünglichen DNS des Containers "
-                "und meldet das als Ereignis – lieber eine Antwort mit Schleifenrisiko als gar keine "
-                "Zeitquelle. Aus: Dann bleibt die Anfrage unbeantwortet, und nichts geht unverschlüsselt "
-                "hinaus – sinnvoll, wenn DoT/DoH aus Datenschutzgründen gewählt ist."),
+           help="Antwortet keiner deiner Server, fragt ntp-gui den System-DNS und meldet ein Ereignis. "
+                "Diese Anfrage ist unverschlüsselt. Aus: Es geht nichts unverschlüsselt hinaus, aber "
+                "Namen bleiben dann unaufgelöst."),
 
     # --- GPS ---------------------------------------------------------------
     _field("gps_enable", "gps", "GPS verwenden", "bool", False, _as_bool, env="GPS_ENABLE",
-           help="Startet gpsd und trägt den Empfänger als Referenzuhr in chrony ein."),
+           help="Startet gpsd und nutzt den GPS-Empfänger als Zeitquelle."),
     _field("gps_device", "gps", "Gerät", "device", "/dev/ttyACM0", _as_device(optional=False),
            env="GPS_DEVICE",
-           help="Der serielle Port des Empfängers. USB-Empfänger wie der VK-162 erscheinen als "
-                "/dev/ttyACM0, am Raspberry-Pi-UART meist /dev/ttyAMA0. Das Gerät muss per "
-                "„devices:“ in den Container gereicht werden."),
+           help="Serieller Anschluss des Empfängers. USB-Empfänger heißen meist /dev/ttyACM0, am "
+                "Raspberry-Pi-UART /dev/ttyAMA0. Das Gerät muss in der Compose-Datei unter „devices:“ "
+                "stehen."),
     _field("gps_offset", "gps", "Offset (Korrektur)", "float", 0.0, _as_number(float, -2.0, 2.0),
            env="GPS_OFFSET", unit="s",
-           help="Gleicht die feste Verspätung aus, mit der ein Empfänger die Zeit meldet. Bei "
-                "USB-Empfängern typisch 0,02–0,15 s. Den richtigen Wert misst und setzt die "
-                "automatische Kalibrierung selbst (GPS-Seite → „GPS kalibrieren“ zeigt den Stand)."),
+           help="Gleicht aus, dass der Empfänger die Zeit verspätet meldet. Bei USB typisch 0,02 bis "
+                "0,15 s. Die automatische Kalibrierung misst und setzt den Wert selbst."),
     _field("gps_delay", "gps", "Angenommene Unsicherheit (Delay)", "float", 0.2,
            _as_number(float, 0.0001, 1.0), env="GPS_DELAY", unit="s",
-           help="Wie stark chrony dem GPS misstraut. 0,2 s ist vorsichtig für unkalibrierte "
-                "Empfänger. Je kleiner, desto eher wird das GPS gegenüber Internet-Servern "
-                "gewählt. Nach der Kalibrierung schlägt der Assistent einen passenden Wert vor. "
-                "Ohne PPS und mit „Fehlerschranke: gemessen“ setzt ntp-gui den Wert selbst aus der "
-                "gemessenen Streuung – dann gilt dieser hier nur mit PPS oder im Modus „von Hand“."),
-    _field("gps_bound_mode", "gps", "Fehlerschranke ohne PPS", "select", "measured",
+           help="So stark misstraut chrony dem GPS. 0,2 s ist vorsichtig. Je kleiner der Wert, desto "
+                "eher gewinnt das GPS gegen Internet-Server. Ohne PPS gilt er nur, wenn „Max. Fehler "
+                "ohne PPS“ auf „von Hand“ steht."),
+    _field("gps_bound_mode", "gps", "Max. Fehler ohne PPS", "select", "measured",
            _as_choice("measured", "manual"), env="GPS_BOUND_MODE",
            options=[("measured", "gemessen (empfohlen)"),
                     ("manual", "von Hand")],
-           help="Ein GPS ohne PPS (z. B. VK-162) liefert die Zeit nur auf einige bis einige zehn "
-                "Millisekunden genau. „Gemessen“ gibt chrony eine ehrliche Fehlerschranke aus der "
-                "Streuung der letzten Stunden: chrony nimmt dann die guten Netzquellen und das GPS "
-                "von selbst, wenn das Internet schlecht wird oder ausfällt (Rückfallebene). Bis "
-                "genug gemessen ist, gilt vorsichtig ± 100 ms. Jede Anpassung steht im "
-                "Ereignisprotokoll und startet chronyd kurz neu. Mit PPS wirkt diese Einstellung "
-                "nicht – dort zählt der Impuls. „Von Hand“ nimmt Delay und Auflösung wie eingestellt."),
+           help="Größter möglicher Fehler, den chrony für das GPS annimmt. „Gemessen“ leitet ihn aus der "
+                "Streuung der letzten Stunden ab. Bis genug gemessen ist, gelten ± 100 ms. Jede "
+                "Anpassung startet chronyd kurz neu. „Von Hand“ nutzt Delay und Auflösung."),
     _field("gps_select", "gps", "Rolle bei der Quellenauswahl", "select", "auto",
            _as_choice("auto", "prefer", "noselect"), env="GPS_SELECT",
-           options=[("auto", "automatisch (ohne PPS: Rückfallebene)"),
+           options=[("auto", "automatisch – genaueste (Standard)"),
                     ("prefer", "bevorzugen – GPS ist erste Wahl"),
-                    ("noselect", "nur beobachten – nie zur Synchronisation")],
-           hint="„Automatisch“ nimmt die genaueste Quelle, „Bevorzugen“ macht das GPS zur Hauptquelle, „Nur beobachten“ misst nur.",
-           help="„Automatisch“: chrony nimmt die genaueste Quelle – ohne PPS ist das GPS damit die "
-                "Rückfallebene, wenn das Internet schlecht wird oder ausfällt. „Bevorzugen“ macht "
-                "das GPS zur Hauptquelle, solange es plausibel ist (sinnvoll bei Mobilfunk oder "
-                "ohne Internet). „Nur beobachten“ misst nur und nutzt das GPS nie – auch nicht bei "
-                "einem Internetausfall; praktisch zum Kalibrieren."),
+                    ("noselect", "nur beobachten – nie zum Stellen der Uhr")],
+           help="„Automatisch“ nimmt die genaueste Quelle. Ohne PPS ist das GPS dann Ersatz, wenn das "
+                "Internet ausfällt oder schlecht wird. „Bevorzugen“ macht das GPS zur Hauptquelle, "
+                "solange es plausibel ist. „Nur beobachten“ misst, nutzt das GPS aber nie."),
     _field("gps_pps_device", "gps", "PPS-Gerät", "device", "", _as_device(optional=True),
            env="GPS_PPS_DEVICE", placeholder="kein PPS",
-           help="Ein echter Sekundenimpuls (z. B. /dev/pps0 über GPIO am Raspberry Pi). "
-                "Macht die Zeit tausendfach genauer. Der VK-162 hat keinen PPS-Ausgang."),
+           help="Sekundenimpuls des Empfängers, z. B. /dev/pps0 über GPIO am Raspberry Pi. Macht die "
+                "Zeit rund tausendmal genauer. Der VK-162 hat keinen PPS-Ausgang."),
     _field("gps_pps_poll", "gps", "PPS-Abfrageintervall (2^n s)", "int", 3,
            _as_number(int, -4, 6), env="GPS_PPS_POLL", advanced=True,
-           help="Wie oft chrony die gesammelten PPS-Pulse auswertet: 3 bedeutet alle 8 Sekunden "
-                "(aus 8 Pulsen). Kleiner reagiert schneller, größer glättet stärker."),
+           help="So oft wertet chrony die Pulse aus. 3 bedeutet alle 8 Sekunden. Kleiner reagiert "
+                "schneller, größer glättet mehr."),
     _field("gps_pps_options", "gps", "Weitere PPS-Optionen", "text", "", _as_pps_options,
            env="GPS_PPS_OPTIONS", advanced=True,
-           help="Zusätzliche chrony-Optionen für die PPS-Zeile, z. B. „prefer“, „trust“ oder "
-                "„offset 0.0000025“ (Laufzeit des Antennenkabels/Pegelwandlers). Gilt für ein "
-                "/dev/pps-Gerät und für PPS über gpsd. Erlaubt sind nur bekannte refclock-Optionen."),
+           help="Zusätzliche chrony-Optionen für PPS, z. B. „prefer“ oder „trust“. „offset 0.0000025“ "
+                "gleicht die Laufzeit im Antennenkabel aus."),
     _field("gps_pps_shm", "gps", "PPS über gpsd", "bool", False, _as_bool, env="GPS_PPS_SHM",
            advanced=True,
-           help="Nutzt den PPS, den gpsd selbst erkennt (z. B. über die DCD-Leitung eines "
-                "seriellen Adapters), statt eines /dev/pps-Geräts."),
+           help="Nimmt den Sekundenimpuls von gpsd statt von einem /dev/pps-Gerät. Nötig bei seriellen "
+                "Adaptern, die ihn über die DCD-Leitung liefern."),
     _field("gps_speed", "gps", "Baudrate", "text", "", lambda v: _check_digits(v),
            env="GPS_SPEED", advanced=True, placeholder="automatisch",
-           help="Nur für serielle Empfänger mit fester Geschwindigkeit nötig. USB-Empfänger "
+           help="Nur für serielle Empfänger mit fester Geschwindigkeit, z. B. 9600. USB-Empfänger "
                 "erkennt gpsd selbst."),
     _field("gps_poll", "gps", "Abfrageintervall (2^n s)", "int", 3, _as_number(int, -4, 6),
            env="GPS_POLL", advanced=True,
-           help="Wie oft chrony die GPS-Zeit übernimmt: 3 bedeutet alle 8 Sekunden."),
+           help="So oft übernimmt chrony die GPS-Zeit. 3 bedeutet alle 8 Sekunden."),
     _field("gps_filter", "gps", "Medianfilter", "int", 3, _as_number(int, 0, 64),
            env="GPS_FILTER", advanced=True,
-           help="Aus so vielen Rohwerten nimmt chrony den Median – glättet USB-Ausreißer."),
+           help="Aus so vielen Messwerten nimmt chrony den mittleren (Median). Das glättet Ausreißer am "
+                "USB-Anschluss."),
     _field("gps_precision", "gps", "Auflösung", "float", 0.1, _as_number(float, 1e-9, 1.0),
            env="GPS_PRECISION", unit="s", advanced=True,
-           help="Wie fein die NMEA-Zeitangabe ist. 0,1 s ist vorsichtig; kalibriert passt 0,001."),
+           help="So fein ist die Zeitangabe des Empfängers. 0,1 s ist vorsichtig, nach der Kalibrierung "
+                "passt 0,001 s."),
     _field("gps_refid", "gps", "Name in der Quellenliste", "text", "GPS",
            lambda v: _check_refid(v), env="GPS_REFID", advanced=True,
-           help="Bis zu vier Zeichen, z. B. GPS oder NMEA."),
-    _field("gps_refclock_options", "gps", "Weitere Refclock-Optionen", "text", "",
+           help="So heißt das GPS in der Quellenliste. Bis zu vier Buchstaben oder Ziffern, z. B. GPS "
+                "oder NMEA."),
+    _field("gps_refclock_options", "gps", "Weitere GPS-Optionen", "text", "",
            _as_refclock_options, env="GPS_REFCLOCK_OPTIONS", advanced=True,
-           help="Zusätzliche chrony-Optionen für die GPS-Zeile, z. B. „trust“."),
+           help="Zusätzliche chrony-Optionen für das GPS, z. B. „trust“."),
     _field("gps_show_position", "gps", "Position anzeigen", "bool", False, _as_bool,
            env="GPS_SHOW_POSITION", restart=RESTART_NONE,
-           help="Zeigt Koordinaten im Dashboard und in der API. Standardmäßig aus, weil die "
-                "Position den Standort verrät."),
+           help="Zeigt die Koordinaten im Dashboard und in der API. Standard: aus, weil sie deinen "
+                "Standort verraten."),
     _field("gps_autocal", "gps", "Automatische Kalibrierung", "select", "auto",
            _as_choice("off", "suggest", "auto"), env="GPS_AUTOCAL", restart=RESTART_NONE,
            options=[("auto", "automatisch (Standard)"),
                     ("suggest", "vorschlagen – du entscheidest per Klick"),
-                    ("off", "aus – nichts vorschlagen, nichts ändern")],
-           help="USB-GPS-Empfänger liefern die Zeit (NMEA) mit einer festen Verspätung von "
-                "typisch 20–150 ms. ntp-gui misst sie laufend gegen deine Netzwerkquellen. "
-                "„Automatisch“ (Standard) stellt den Offset ohne dein Zutun nach: messen → "
-                "einen deutlichen Versatz einmal korrigieren → danach nur kleinen Drifts folgen "
-                "(nach je 24 h Messung), nie während einer GNSS-Störung, mit Eintrag im "
-                "Ereignisprotokoll – jede Änderung lässt sich dort zurücknehmen. „Vorschlagen“ zeigt "
-                "dir nur den passenden Offset, du übernimmst ihn selbst. Wirkt ohne Neustart; erst "
-                "das Übernehmen eines neuen Offsets startet chronyd neu."),
+                    ("off", "aus")],
+           help="Misst, wie verspätet dein Empfänger die Zeit meldet. „Automatisch“ korrigiert den "
+                "Offset selbst, aber nie während einer GPS-Störung. Dabei startet chronyd kurz neu. Jede "
+                "Änderung lässt sich zurücknehmen. „Vorschlagen“ zeigt nur den passenden Wert."),
     _field("gps_autocal_max_step_ms", "gps", "Größter Kalibrierschritt", "float", 5.0,
            _as_number(float, 0.1, 50.0), env="GPS_AUTOCAL_MAX_STEP_MS", unit="ms",
            restart=RESTART_NONE, advanced=True,
-           help="So weit darf die automatische Kalibrierung den Offset auf einmal "
-                "verschieben. Kleine Schritte sind sicherer: Liegt eine Messung daneben "
-                "(z. B. weil eine Netzwerkquelle selbst falsch geht), richtet sie wenig "
-                "Schaden an und wird beim nächsten Durchgang korrigiert."),
+           help="Um so viel darf die Automatik den Offset auf einmal ändern. Standard: 5 ms. Kleine "
+                "Schritte begrenzen den Schaden, wenn eine Messung falsch war."),
     _field("gps_autocal_min_hours", "gps", "Mindest-Messdauer vor dem Kalibrieren", "float", 6.0,
            _as_number(float, 0.5, 168.0), env="GPS_AUTOCAL_MIN_HOURS", unit="h",
            restart=RESTART_NONE, advanced=True,
-           help="Wie lange GPS und Netzwerkquellen gemeinsam gemessen haben müssen, bevor "
-                "ein Offset vorgeschlagen oder übernommen wird. Mehrere Stunden glätten "
-                "Tagesschwankungen der Netzlaufzeit – darum ist das Ergebnis dann belastbar."),
+           help="So lange müssen GPS und Netzwerkquellen gemeinsam messen, bevor ein neuer Offset kommt. "
+                "Standard: 6 Stunden. Länger gleicht Tagesschwankungen im Netz besser aus."),
     _field("gnss_guard", "gps", "Störungserkennung (Jamming/Spoofing)", "select", "report",
            _as_choice("off", "report", "lock"), env="GNSS_GUARD", restart=RESTART_NONE,
-           options=[("off", "aus – nicht prüfen"),
+           options=[("off", "aus"),
                     ("report", "nur melden (empfohlen)"),
                     ("lock", "automatisch sperren")],
-           hint="Prüft laufend, ob das GPS gestört oder gefälscht wird – nur melden oder das GPS bei starkem Befund sperren.",
-           help="ntp-gui prüft laufend, ob das GPS gestört oder gefälscht wird: gleichzeitiger "
-                "Signaleinbruch aller Satelliten, unnatürlich gleichmäßige Signale, GPS-Zeit weit "
-                "weg von den NTS-Quellen, Positionssprung. „Nur melden“ schreibt ein Ereignis und benachrichtigt. "
-                "„Automatisch sperren“ wählt das GPS bei einem starken Befund (Zeit oder Position, "
-                "nie bei reinem Signaleinbruch) per chronyc selectopts ab und gibt es nach 30 min "
-                "ohne Befund wieder frei – höchstens dreimal in Folge, danach nur von Hand. Erst "
-                "Praxisdaten sammeln, dann ggf. einschalten."),
-    _field("gnss_notify", "gps", "Störung benachrichtigen ab", "select", "stoerung",
+           help="Prüft, ob das GPS gestört oder gefälscht wird. „Nur melden“ schreibt ein "
+                "Ereignis. „Automatisch sperren“ schließt das GPS bei starkem Verdacht aus. Nach 30 "
+                "ruhigen Minuten wird es wieder frei, höchstens dreimal in Folge. Danach gibst du es "
+                "selbst frei."),
+    _field("gnss_notify", "gps", "GPS-Störung melden ab", "select", "stoerung",
            _as_choice("stoerung", "warnung", "hinweis"), env="GNSS_NOTIFY", restart=RESTART_NONE,
            advanced=True,
-           options=[("stoerung", "Störung – nur starke Befunde (empfohlen)"),
-                    ("warnung", "Warnung – auch zwei schwache Befunde"),
-                    ("hinweis", "Hinweis – jeder Befund")],
-           help="Ab welcher Stufe eine GNSS-Meldung über deine Benachrichtigungskanäle hinausgeht. "
-                "Schnee, ein Flugzeug oder ein Lkw vor dem Fenster lassen das Signal kurz "
-                "einbrechen – das ist ein „Hinweis“. Würde jeder davon gemeldet, lernt man, "
-                "Alarme zu ignorieren. Im Ereignisprotokoll steht immer alles. Was du hier "
-                "freigibst, geht auch an Kanäle, deren Mindeststufe höher liegt (z. B. „Warnung“) – "
-                "die Auswahl der Ereignisarten im Kanal gilt weiter."),
+           options=[("stoerung", "Störung – starker Verdacht (empfohlen)"),
+                    ("warnung", "Warnung – auch zwei schwache Anzeichen"),
+                    ("hinweis", "Hinweis – jedes Anzeichen")],
+           help="Ab dieser Stufe bekommst du eine Benachrichtigung über GPS-Störungen. Auch Schnee oder "
+                "ein Lkw stört den Empfang kurz, das ist nur ein „Hinweis“. Was du hier freigibst, geht "
+                "auch an Kanäle mit höherer Mindeststufe."),
 
     # --- PTP ---------------------------------------------------------------
     _field("ptp_enable", "ptp", "PTP verwenden", "bool", False, _as_bool, env="PTP_ENABLE",
-           help="Startet ptp4l. Setzt Host-Netzwerk voraus (network_mode: host) und für echte "
-                "Präzision eine Netzwerkkarte mit Hardware-Zeitstempeln – die PTP-Seite prüft das."),
-    _field("ptp_interface", "ptp", "Netzwerk-Interface", "interface", "", _as_interface,
+           help="Startet ptp4l für PTP. Braucht Host-Netzwerk (network_mode: host). Richtig genau wird "
+                "es nur mit Hardware-Zeitstempeln. Ob deine Netzwerkkarte sie kann, steht auf der "
+                "PTP-Seite."),
+    _field("ptp_interface", "ptp", "Netzwerkkarte", "interface", "", _as_interface,
            env="PTP_INTERFACE",
-           help="Das Interface, über das PTP läuft, z. B. eth0 oder enp1s0."),
+           help="Über diese Netzwerkkarte läuft PTP, z. B. eth0 oder enp1s0."),
     _field("ptp_mode", "ptp", "Rolle", "select", "auto", _as_choice("auto", "master", "slave"),
            env="PTP_MODE",
            options=[("auto", "automatisch (bester Takt im Netz)"),
-                    ("master", "Grandmaster – gibt den Takt vor"),
-                    ("slave", "Slave – übernimmt fremden Takt")],
-           hint="Mit GPS ist „Grandmaster“ richtig; „Slave“ passt, wenn es im Netz schon einen besseren Grandmaster gibt.",
-           help="Mit GPS ist „Grandmaster“ richtig: chrony stellt die Systemuhr nach GPS, "
-                "phc2sys überträgt sie auf die PTP-Uhr der Netzwerkkarte und ptp4l verteilt sie. "
-                "„Slave“ passt, wenn es im Netz schon einen besseren Grandmaster gibt – dann "
-                "stellt phc2sys umgekehrt die Systemuhr nach PTP. „Automatisch“ verhält sich "
-                "beim Uhrenstellen wie „Slave“; wer GPS-Zeit per PTP verteilen will, wählt "
-                "deshalb ausdrücklich „Grandmaster“."),
+                    ("master", "Grandmaster – gibt die Zeit vor"),
+                    ("slave", "Slave – übernimmt die Zeit")],
+           help="„Grandmaster“ gibt die Zeit im Netz vor, richtig mit GPS. „Slave“ übernimmt die Zeit "
+                "eines besseren Grandmasters. „Automatisch“ stellt die Uhr wie „Slave“. Willst du "
+                "GPS-Zeit verteilen, wähle ausdrücklich „Grandmaster“."),
     _field("ptp_profile", "ptp", "Profil", "select", "default",
            _as_choice("default", "aes67", "st2059", "gptp"), env="PTP_PROFILE",
            options=[("default", "Standard (IEEE 1588 Default-Profil)"),
                     ("aes67", "AES67 / Ravenna (Audio über IP)"),
                     ("st2059", "SMPTE ST 2059-2 (Broadcast)"),
                     ("gptp", "gPTP / IEEE 802.1AS (AVB/TSN)")],
-           help="Ein Profil legt passende Grundwerte fest, damit dieser Server mit bestimmten "
-                "Geräten zusammenspielt. Felder, die du selbst änderst, haben Vorrang. AES67 (Media-Profil): "
-                "UDPv4, End-to-End, 8 Sync/s, Announce alle 2 s und DSCP 46 (EF) für die "
-                "Pakete. SMPTE ST 2059-2 (Broadcast, ST 2110): Domain 127, UDPv4, End-to-End, 8 Sync/s, "
-                "4 Announce/s, Timeout 3 – eine Voreinstellung nach den Profilwerten, keine SMPTE-Zertifizierung; "
-                "Domain 0 und Announce-Intervall 1 gelten dort als „nicht geändert“ und werden zu 127 bzw. −2 – "
-                "wer sie braucht, nimmt das Profil Standard mit eigenen Werten. "
-                "gPTP (AVB/TSN, Automotive): Ethernet direkt (L2), Peer-to-Peer, transportSpecific 1, "
-                "Priority 248 und die übrigen Werte aus linuxptp configs/gPTP.cfg – alle "
-                "Switches im Weg müssen 802.1AS beherrschen."),
+           help="Setzt passende Grundwerte für bestimmte Geräte. Von dir geänderte Felder haben Vorrang. "
+                "Ausnahme bei ST 2059-2: Domain 0 und Announce-Intervall 1 gelten als nicht geändert und "
+                "werden 127 und −2. Für gPTP müssen alle Switches 802.1AS beherrschen."),
     _field("ptp_domain", "ptp", "Domain", "int", 0, _as_number(int, 0, 255), env="PTP_DOMAIN",
-           help="Getrennte PTP-Netze im selben LAN. Alle Teilnehmer brauchen dieselbe Domain; "
-                "0 ist der Standard. Mit dem Profil SMPTE ST 2059-2 gilt 127, solange hier 0 steht – "
-                "wer Domain 0 braucht, nimmt das Profil Standard mit eigenen Werten."),
+           help="Trennt mehrere PTP-Netze im selben LAN. Alle Teilnehmer brauchen dieselbe Zahl, "
+                "Standard ist 0. Im Profil ST 2059-2 wird aus 0 automatisch 127. Brauchst du dort 0, "
+                "nimm das Profil Standard mit eigenen Werten."),
     _field("ptp_transport", "ptp", "Transport", "select", "UDPv4",
            _as_choice("UDPv4", "UDPv6", "L2"), env="PTP_TRANSPORT",
            options=[("UDPv4", "UDP über IPv4 (Standard)"), ("UDPv6", "UDP über IPv6"),
                     ("L2", "Ethernet direkt (Layer 2)")],
-           help="Alle Teilnehmer müssen denselben Transport nutzen. UDPv4 funktioniert fast "
-                "überall."),
+           help="So reisen die PTP-Pakete durchs Netz. Alle Teilnehmer müssen dasselbe nutzen. UDP über "
+                "IPv4 passt fast überall."),
     _field("ptp_time_stamping", "ptp", "Zeitstempel", "select", "hardware",
            _as_choice("hardware", "software"), env="PTP_TIME_STAMPING",
            options=[("hardware", "Hardware (Nanosekunden)"),
                     ("software", "Software (Mikrosekunden)")],
-           help="Hardware-Zeitstempel sind auf Nanosekunden genau, brauchen aber eine passende "
-                "Netzwerkkarte. Mit Software-Zeitstempeln läuft PTP auf jeder Karte, ist dann aber nicht "
-                "genauer als gutes NTP."),
+           help="Hardware ist auf Nanosekunden genau, braucht aber eine passende Netzwerkkarte. Software "
+                "läuft auf jeder Karte, ist aber nicht genauer als gutes NTP."),
     _field("ptp_delay_mechanism", "ptp", "Laufzeitmessung", "select", "E2E",
            _as_choice("E2E", "P2P", "Auto"), env="PTP_DELAY_MECHANISM", advanced=True,
            options=[("E2E", "End-to-End (Standard)"), ("P2P", "Peer-to-Peer"),
                     ("Auto", "automatisch")],
-           help="E2E passt für normale Netze. P2P nur, wenn alle Switches es unterstützen."),
+           help="So misst PTP die Laufzeit im Netz. End-to-End passt für normale Netze. Peer-to-Peer "
+                "geht nur, wenn alle Switches es unterstützen."),
     _field("ptp_priority1", "ptp", "Priority 1", "int", 128, _as_number(int, 0, 255),
            env="PTP_PRIORITY1", advanced=True,
-           help="Kleinere Zahl = eher Grandmaster. Zum Erzwingen z. B. 100 setzen."),
+           help="Entscheidet zuerst, wer Grandmaster wird: Die kleinere Zahl gewinnt. Standard ist 128. "
+                "Um diesen Server durchzusetzen, nimm z. B. 100."),
     _field("ptp_priority2", "ptp", "Priority 2", "int", 128, _as_number(int, 0, 255),
            env="PTP_PRIORITY2", advanced=True,
-           help="Gleichstandsentscheidung nach Priority 1."),
+           help="Entscheidet, wenn Priority 1 und die Taktgüte gleich sind. Die kleinere Zahl gewinnt. "
+                "Standard: 128."),
     _field("ptp_clock_class", "ptp", "Clock Class", "int", 248, _as_number(int, 0, 255),
            env="PTP_CLOCK_CLASS", advanced=True,
-           hint="Wie gut der eigene Takt ist (IEEE 1588): 6 = an GPS gekoppelt, 7 = Holdover, 248 = Standard/unbekannt.",
-           help="Wie gut der eigene Takt ist (IEEE 1588): 6 = an eine primäre Referenz wie GPS "
-                "gekoppelt, 7 = gerade Holdover (Referenz verloren, läuft noch genau weiter), 248 = "
-                "Standard/unbekannt. Dieser Wert gilt beim Start von ptp4l. Als Grandmaster führt "
-                "ntp-gui die Angabe danach selbst nach dem Zustand von chrony nach: 6 erst, wenn "
-                "chrony stabil an GPS mit PPS hängt, 7 für eine Weile nach dem Verlust, sonst 248."),
+           help="Startwert für die Güte des eigenen Takts. 6 = an GPS gekoppelt, 7 = Freilauf, 248 = "
+                "Standard. Als Grandmaster passt ntp-gui den Wert danach selbst an."),
     _field("ptp_log_sync_interval", "ptp", "Sync-Intervall (2^n s)", "int", -3,
            _as_number(int, -7, 4), env="PTP_LOG_SYNC_INTERVAL", advanced=True,
-           help="-3 bedeutet 8 Sync-Nachrichten pro Sekunde."),
+           help="So oft sendet der Grandmaster die Zeit. -3 bedeutet 8 Nachrichten pro Sekunde."),
     _field("ptp_log_announce_interval", "ptp", "Announce-Intervall (2^n s)", "int", 1,
            _as_number(int, -3, 4), env="PTP_LOG_ANNOUNCE_INTERVAL", advanced=True,
-           help="Wie oft der Grandmaster sich ankündigt: 1 bedeutet alle 2 Sekunden. Alle "
-                "Teilnehmer sollten denselben Wert nutzen, sonst halten Slaves den Master "
-                "fälschlich für weg. Mit dem Profil SMPTE ST 2059-2 gilt −2, solange hier der "
-                "Standard 1 steht – wer 1 braucht, nimmt das Profil Standard mit eigenen Werten."),
+           help="So oft kündigt sich der Grandmaster an. 1 bedeutet alle 2 Sekunden. Alle Teilnehmer "
+                "sollten denselben Wert nutzen. Im Profil ST 2059-2 wird aus 1 automatisch −2. Brauchst "
+                "du dort 1, nimm das Profil Standard mit eigenen Werten."),
     _field("ptp_announce_receipt_timeout", "ptp", "Announce-Timeout (Anzahl)", "int", 3,
            _as_number(int, 2, 10), env="PTP_ANNOUNCE_RECEIPT_TIMEOUT", advanced=True,
-           help="Nach so vielen verpassten Announce-Nachrichten gilt der Master als ausgefallen "
-                "und die Auswahl beginnt neu."),
+           help="Nach so vielen verpassten Announce-Nachrichten gilt der Grandmaster als ausgefallen. "
+                "Dann wird ein neuer gewählt."),
     _field("ptp_log_min_delay_req_interval", "ptp", "Delay-Request-Intervall (2^n s)", "int", -3,
            _as_number(int, -7, 6), env="PTP_LOG_MIN_DELAY_REQ_INTERVAL", advanced=True,
-           help="Wie oft Slaves die Laufzeit zum Master messen dürfen (-3 = 8 pro Sekunde). "
-                "Als Master gibt dieser Server den Wert an die Slaves weiter."),
+           help="So oft dürfen Slaves die Laufzeit zum Grandmaster messen. -3 bedeutet 8-mal pro "
+                "Sekunde. Der Wert gilt, wenn dieser Server Grandmaster ist."),
     _field("ptp_summary_interval", "ptp", "Log-Zusammenfassung (2^n s)", "int", 4,
            _as_number(int, 0, 10), env="PTP_SUMMARY_INTERVAL", advanced=True,
-           help="Wie oft ptp4l eine Zusammenfassung ins Log schreibt (4 = alle 16 s)."),
+           help="So oft schreibt ptp4l eine Zusammenfassung ins Log. 4 bedeutet alle 16 Sekunden."),
     _field("ptp_alarm_ns", "ptp", "Alarm, wenn der PTP-Offset abweicht", "int", 0,
            _as_number(int, 0, 1_000_000_000), env="PTP_ALARM_NS", restart=RESTART_NONE,
            advanced=True, unit="ns", placeholder="0 = aus",
-           hint="Ab dieser Abweichung vom Master (in Nanosekunden, mindestens 60 s lang) schreibt ntp-gui ein Ereignis. 0 = aus.",
-           help="Ab dieser Abweichung vom Master (in Nanosekunden) schreibt ntp-gui ein Ereignis „PTP-Offset "
-                "über der Schwelle“ – das kann eine Benachrichtigung auslösen. Es zählt erst, wenn der Offset "
-                "mindestens 60 s am Stück darüber liegt; „wieder im Rahmen“ folgt, wenn er zweimal hintereinander "
-                "darunter liegt. Gilt nur, solange dieser Server einem Master folgt (als Grandmaster gibt es keinen "
-                "Offset). In der Anlaufzeit nach einem Neustart von ptp4l bleibt es still. 0 = aus. Sinnvoll sind "
-                "mit Hardware-Zeitstempeln etwa 1000 ns, mit Software-Zeitstempeln 100000 ns. Wirkt ohne Neustart."),
+           help="Meldet ein Ereignis, wenn die Uhr 60 s lang stärker als dieser Wert vom Grandmaster "
+                "abweicht. Gilt nur, solange dieser Server einem Grandmaster folgt. Sinnvoll sind 1000 ns mit Hardware- und "
+                "100000 ns mit Software-Zeitstempeln. 0 = aus."),
     _field("phc2sys_enable", "ptp", "Systemuhr und PTP-Uhr koppeln (phc2sys)", "bool", False,
            _as_bool, env="PHC2SYS_ENABLE",
-           hint="Verbindet die Systemuhr mit der PTP-Uhr (PHC) der Netzwerkkarte – nötig bei Hardware-Zeitstempeln.",
-           help="Verbindet die Systemuhr mit der PTP-Uhr (PHC) der Netzwerkkarte – nötig bei "
-                "Hardware-Zeitstempeln, in beide Richtungen: Als Grandmaster überträgt phc2sys "
-                "die von chrony per GPS/NTP gestellte Systemuhr auf die Karte (sonst verteilt "
-                "ptp4l eine frei laufende Kartenuhr); chrony stellt weiter die Systemuhr. Als "
-                "Slave überträgt phc2sys die PTP-Zeit auf die Systemuhr; dann stellt phc2sys die "
-                "Uhr, und chrony liefert sie nur noch aus (läuft mit -x). Bei Software-"
-                "Zeitstempeln gibt es keine Kartenuhr – dann wird phc2sys nicht gestartet."),
+           help="Hält die Uhr der Netzwerkkarte und die Systemuhr gleich. Nötig bei "
+                "Hardware-Zeitstempeln. Als Grandmaster folgt die Karte der Systemuhr. Als Slave stellt "
+                "phc2sys die Systemuhr, chrony liefert sie dann nur noch aus."),
     _field("phc2sys_options", "ptp", "phc2sys-Optionen", "text", "", _as_phc2sys_options,
            env="PHC2SYS_OPTIONS", advanced=True, placeholder="automatisch nach Rolle",
-           hint="Leer lassen = automatisch passend zur Rolle. Eigene Optionen ersetzen das.",
-           help="Leer lassen = automatisch passend zur Rolle: Grandmaster „-a -rr -m“ (Systemuhr "
-                "ist Quelle, die Karte folgt ihr; den UTC-Abstand von 37 s holt phc2sys aus "
-                "ptp4l), Slave und Automatisch „-a -r -m“ (Karte ist Quelle, die Systemuhr folgt). "
-                "Eigene Optionen ersetzen das. chrony läuft dann mit -x, sobald phc2sys die "
-                "Systemuhr stellen kann („-r“ ohne „-rr“, „-c CLOCK_REALTIME“ oder -s ohne -c)."),
+           help="Leer lassen: ntp-gui wählt passend zur Rolle. Eigene Optionen ersetzen diese Wahl ganz."),
     _field("phc_refclock", "ptp", "PTP-Hardwareuhr als chrony-Quelle", "device", "",
            _as_device(optional=True), env="PHC_REFCLOCK", placeholder="aus",
-           hint="PTP-zu-NTP-Brücke: chrony nutzt die PTP-Uhr der Netzwerkkarte (z. B. /dev/ptp0) als Referenz.",
-           help="PTP-zu-NTP-Brücke: chrony nutzt die PTP-Uhr der Netzwerkkarte (z. B. "
-                "/dev/ptp0) als Referenz und verteilt diese Zeit per NTP an Geräte ohne PTP."),
+           help="chrony nimmt die PTP-Uhr der Netzwerkkarte als Zeitquelle, z. B. /dev/ptp0. So bekommen "
+                "auch Geräte ohne PTP diese Zeit per NTP."),
 
     # --- Dashboard ---------------------------------------------------------
     _field("web_title", "web", "Titel", "text", "NTP / PTP Time Server", _as_text,
            env="WEB_TITLE", restart=RESTART_NONE, help="Überschrift im Dashboard."),
-    _field("federation_title", "web", "Titel im Verbund zeigen", "bool", False, _as_bool,
+    _field("federation_title", "web", "Titel im Status mitsenden", "bool", False, _as_bool,
            env="FEDERATION_TITLE", restart=RESTART_NONE, advanced=True,
-           hint="Nennt den Titel dieses Dashboards im Kurzzustand für deine eigenen anderen Instanzen.",
-           help="Nennt den Titel dieses Dashboards im Kurzzustand für deine eigenen anderen Instanzen "
-                "(GET /api/v1/summary, Schlüssel mit Recht „nur Kurzzustand“). Standard: aus – ein Titel beschreibt "
-                "oft einen Raum oder Ort. Enthält der Titel Adressen, Koordinaten, Hostnamen, URLs oder eine Straße "
-                "mit Hausnummer, geht er trotzdem nicht mit. Ist „MQTT an eigenen Broker“ an, steht der Titel "
-                "auch in <Präfix>/state (retained, bleibt also auf deinem Broker liegen). Wirkt ohne Neustart."),
+           help="Schickt den Titel im Status für deine anderen Server mit, bei MQTT auch in "
+                "<Präfix>/state. Dort bleibt er auf dem Broker gespeichert. Titel mit Adresse, Hostname "
+                "oder Koordinaten werden nie gesendet. Standard: aus."),
     _field("web_refresh_seconds", "web", "Aktualisierung", "float", 5.0,
            _as_number(float, 1.0, 300.0), env="WEB_REFRESH_SECONDS", unit="s",
-           restart=RESTART_NONE, help="Wie oft das Dashboard neue Werte holt."),
+           restart=RESTART_NONE, help="So oft holt das Dashboard neue Werte. Standard: 5 s."),
     _field("notify_dashboard_url", "web", "Adresse des Dashboards (für Links)", "text", "",
            _as_link_url, env="NOTIFY_DASHBOARD_URL", restart=RESTART_NONE, advanced=True,
            placeholder="z. B. http://zeitserver.lan:8080/",
-           hint="Wenn gesetzt, hängt jede Benachrichtigung einen Link auf die passende Seite dieses Dashboards an.",
-           help="Wenn gesetzt, hängt jede Benachrichtigung einen Link auf die passende Seite dieses "
-                "Dashboards an – ein Tipp auf dem Handy führt direkt zur GPS- oder Quellen-Seite. "
-                "Leer = kein Link. Der Link wird nicht gefiltert, weil du ihn selbst einträgst; trag "
-                "deshalb nur eine Adresse ein, die die Empfänger sehen dürfen."),
+           help="Benachrichtigungen enthalten dann einen Link auf die passende Seite. Leer: kein Link. "
+                "Alle Empfänger sehen diese Adresse."),
     _field("notify_lan_addresses", "web", "LAN-Adressen in Nachrichten", "bool", False, _as_bool,
            env="NOTIFY_LAN_ADDRESSES", restart=RESTART_NONE, advanced=True,
-           help="Benachrichtigungen über ein Gerät nennen seinen eigenen Namen (Clients → Gerät → Name), "
-                "ohne Namen „Gerät ohne Namen“. Eingeschaltet steht zusätzlich die private LAN-Adresse "
-                "dabei, z. B. „NAS (192.168.1.20)“. Standard: aus – die Nachricht läuft über fremde "
-                "Dienste (ntfy, Gotify, Apprise …), und die Adresse verrät dort den Aufbau deines Netzes. "
-                "MAC-Adressen und öffentliche IP-Adressen gehen nie hinaus."),
+           help="Nennt in Benachrichtigungen neben dem Gerätenamen auch die LAN-Adresse. Sie geht dann "
+                "an fremde Dienste wie ntfy und verrät den Aufbau deines Netzes. MAC-Adressen und "
+                "öffentliche IP-Adressen gehen nie hinaus. Standard: aus."),
     _field("history_interval", "web", "Messintervall für Diagramme", "float", 10.0,
            _as_number(float, 2.0, 600.0), env="HISTORY_INTERVAL", unit="s",
            restart=RESTART_NONE, advanced=True,
-           help="Alle wie viele Sekunden ein Messpunkt für die Verlaufsdiagramme entsteht."),
+           help="So oft entsteht ein Messpunkt für die Verlaufsdiagramme. Standard: 10 s."),
     _field("temp_sensor", "web", "Temperatursensor", "text", "auto", _as_temp_sensor,
            env="TEMP_SENSOR", restart=RESTART_NONE, advanced=True, placeholder="auto",
-           help="Welcher Sensor zu jedem Messpunkt die Temperatur liefert (Seite „Uhrqualität“). "
-                "„auto“ nimmt den Chip neben dem Quarz (Raspberry Pi: cpu-thermal, PC: x86_pkg_temp, "
-                "k10temp, coretemp), sonst einen DS18B20 am 1-Wire-Bus. „off“ schaltet die Aufzeichnung "
-                "ab. Die möglichen Kennungen listet der Hardware-Check. Wirkt ohne Neustart."),
+           help="Dieser Sensor liefert die Temperatur für die Seite „Uhrqualität“. „auto“ nimmt den Chip "
+                "neben dem Quarz, sonst einen DS18B20. „off“ zeichnet nichts auf. Die möglichen Namen "
+                "stehen im Hardware-Check."),
     _field("clock_public", "web", "Vollbild-Uhr ohne Anmeldung", "bool", False, _as_bool,
            env="CLOCK_PUBLIC", restart=RESTART_NONE, advanced=True,
-           help="Macht /clock und /api/v1/time auch ohne Passwort erreichbar – praktisch für einen "
-                "Wandmonitor oder ein altes Tablet. Sichtbar werden nur Uhrzeit, Ampel, Genauigkeit "
-                "und die Art der Quelle (GPS, NTP …), keine Einstellungen, Namen oder Adressen. "
-                "Eingeschaltet antwortet die Uhr über jeden Namen (keine Prüfung gegen DNS-Rebinding "
-                "nötig, weil nichts Schützenswertes darin steht). Den Namen der Quelle zeigt sie ohne "
-                "Anmeldung nur, wenn kein Passwort gesetzt ist und der Aufruf über einen erlaubten Namen "
-                "kommt. Alle anderen Seiten bleiben geprüft. Aus = die Uhr ist wie das Dashboard "
-                "geschützt. Wirkt ohne Neustart."),
+           help="Zeigt die Vollbild-Uhr (/clock) ohne Passwort, z. B. auf einem Wandmonitor. Sichtbar "
+                "sind nur Uhrzeit, Ampel, Genauigkeit, Art der Quelle, Zeitzone, On-Air-Signal und "
+                "Uhr-Profile. Einstellungen und Adressen bleiben geschützt."),
     _field("clock_profiles", "web", "Uhr-Profile", "clockprofiles", {}, _as_clock_profiles,
            restart=RESTART_NONE, advanced=True,
-           help="Benannte Einstellungen der Vollbild-Uhr für viele Bildschirme (/clock?p=name), bearbeitet unter "
-                "Uhr & Hardware → Anzeigen. Gespeichert werden nur Anzeigewerte der Uhr und ein Titel, höchstens "
-                "20 Profile. Ändert sich ein Profil, laden die Bildschirme es beim nächsten Abgleich neu. Mit "
-                "„Vollbild-Uhr ohne Anmeldung“ sind die Profile im LAN für alle lesbar. Wirkt ohne Neustart."),
+           help="Gespeicherte Ansichten der Vollbild-Uhr für mehrere Bildschirme (/clock?p=name), "
+                "höchstens 20. Du bearbeitest sie unter Uhr & Hardware → Anzeigen. Mit „Vollbild-Uhr "
+                "ohne Anmeldung“ kann sie jeder im LAN lesen."),
     _field("trusted_proxies", "web", "Vertrauenswürdige Proxys", "networks", [], _as_proxy_list,
            env="TRUSTED_PROXIES", restart=RESTART_NONE, advanced=True, placeholder="leer = niemandem trauen",
-           hint="Adressen deiner Reverse Proxys, z. B. 127.0.0.1/32 für einen Proxy auf demselben Host. Leer = niemandem trauen.",
-           help="Adressen deiner Reverse Proxys (Caddy, Nginx Proxy Manager, Zoraxy, Traefik), z. B. "
-                "127.0.0.1/32 für einen Proxy auf demselben Host (Anleitung: docs/integrationen/https.md). Nur von diesen Adressen glaubt ntp-gui die "
-                "Köpfe X-Forwarded-For und X-Forwarded-Proto: Dann nennt das Zugriffsprotokoll die echte "
-                "Adresse des Browsers statt des Proxys, und der HTTPS-Hinweis erkennt, ob der Browser "
-                "verschlüsselt verbunden ist. Leer (Standard) = niemandem trauen – sonst könnte jeder "
-                "Browser eine falsche Adresse vorgeben. Über Anmeldung und Zugriff entscheiden die Köpfe "
-                "nie. Einträge breiter als /24 (IPv4) bzw. /64 (IPv6) werden gespeichert, aber gewarnt: "
-                "Ein Proxy ist ein Gerät, kein Netz. Sieht ntp-gui Proxy-Köpfe von einer nicht "
-                "eingetragenen Adresse, bietet der Hinweis in der Übersicht an, genau diese Adresse per "
-                "Klick einzutragen. Wirkt ohne Neustart."),
+           help="Adressen deiner Reverse Proxys, z. B. 127.0.0.1/32 auf demselben Host. Nur ihnen glaubt "
+                "ntp-gui, welche Adresse der Browser hat und ob HTTPS läuft. Leer (Standard): keinem. "
+                "Trag einzelne Adressen ein, keine ganzen Netze."),
     _field("web_allowed_hosts", "web", "Erlaubte Namen", "hostlist", [], _as_allowed_hosts,
            restart=RESTART_NONE, placeholder="z. B. zeit.example.org oder *.fritz.box",
-           hint="Namen, über die du das Dashboard ohne Passwort öffnen darfst – zusätzlich zu IP-Adressen und lokalen Namen.",
-           help="Namen, über die du das Dashboard ohne Passwort öffnen darfst – zusätzlich zu IP-Adressen, "
-                "einteiligen und lokalen Namen (*.lan, *.local, *.home.arpa …), die immer gehen. Warum die "
-                "Liste? Schutz vor DNS-Rebinding: Eine fremde Webseite, die du besuchst, kann ihren eigenen "
-                "Namen kurz auf die Adresse deines Zeitservers zeigen lassen. Dein Browser hält das für "
-                "dieselbe Seite, und sie könnte Log, Status und Position aus deinem Netz lesen. Darum "
-                "beantwortet ntp-gui ohne Passwort nur Namen, die es kennt. Ein Name pro Zeile, "
-                "„*.example.org“ erlaubt alle Unternamen – aber nur unter deiner eigenen Domain: bei "
-                "DynDNS (duckdns.org, myfritz.net …) oder Endungen wie co.uk nur deinen eigenen Namen "
-                "eintragen, z. B. meinzeit.duckdns.org. „*“ allein (Schutz ganz aus) geht nur per "
-                "WEB_ALLOWED_HOSTS in der Compose-Datei; Namen von dort gelten zusätzlich und stehen unten. "
-                "Mit Passwort gilt ohnehin jeder Name. Wirkt ohne Neustart."),
+           help="Namen, über die du das Dashboard ohne Passwort öffnest. IP-Adressen und lokale Namen "
+                "wie *.lan gehen immer. Die Liste schützt vor DNS-Rebinding: Fremde Webseiten könnten "
+                "sonst über deinen Browser Daten lesen. Trag *.example.org nur für deine eigene Domain "
+                "ein."),
     _field("update_check", "web", "Update-Hinweis (fragt GitHub)", "bool", False, _as_bool,
            env="UPDATE_CHECK", restart=RESTART_NONE,
-           hint="Fragt einmal am Tag bei GitHub nach der neuesten ntp-gui-Version. Kein Download, kein automatisches Update.",
-           help="Fragt einmal am Tag zu einer zufälligen Uhrzeit bei GitHub nach der neuesten "
-                "ntp-gui-Version und zeigt „Neue Version x.y.z verfügbar“ samt Link zu den "
-                "Release-Notizen. Gesendet wird nur eine feste Anfrage mit dem User-Agent „ntp-gui“ – "
-                "ohne Version, ohne Kennung, ohne Daten dieser Instanz. Ehrlich gesagt: GitHub sieht "
-                "dabei einmal am Tag deine öffentliche IP-Adresse (grob ortbar) und dass hier "
-                "vermutlich ntp-gui läuft. Darum ist der Hinweis aus, bis du ihn einschaltest. Kein "
-                "Download, kein automatisches Update. Wirkt ohne Neustart."),
-    _field("heartbeat_url", "web", "Zeitwächter-Ping (Adresse)", "text", "", _as_heartbeat_url,
+           help="Fragt einmal am Tag bei GitHub nach einer neuen Version. GitHub sieht dabei deine "
+                "öffentliche IP-Adresse, sonst werden keine Daten gesendet. ntp-gui lädt nichts herunter "
+                "und aktualisiert sich nicht selbst. Standard: aus."),
+    _field("heartbeat_url", "web", "Lebenszeichen: Adresse", "text", "", _as_heartbeat_url,
            restart=RESTART_NONE, placeholder="leer = aus, z. B. http://kuma.lan:3001/api/push/…",
-           hint="Schickt regelmäßig ein Lebenszeichen an deinen eigenen Wächter (Uptime Kuma Push, Healthchecks). Leer = aus.",
-           help="Schickt regelmäßig ein Lebenszeichen an deinen eigenen Wächter (Uptime Kuma mit Monitor-Typ "
-                "„Push“, Healthchecks oder kompatibel). Bleibt es aus – Rechner aus, Container weg, Strom weg –, "
-                "schlägt der Wächter Alarm; das können die Benachrichtigungen von ntp-gui selbst nicht. Bei "
-                "kritischem Zustand meldet der Ping „ausgefallen“ (Healthchecks: …/fail, Uptime Kuma: "
-                "status=down). Gesendet wird nur eine GET-Anfrage ohne Inhalt mit dem User-Agent „ntp-gui“. "
-                "Ein Wächter im Internet sieht dabei deine öffentliche IP-Adresse (grob ortbar) und wie oft "
-                "der Ping kommt – am besten läuft er im eigenen Netz. Die Adresse enthält den Schlüssel des "
-                "Wächters: Sicherungen lassen sie weg, Lese-Schlüssel sehen sie nur gekürzt. Leer = aus, "
-                "dann verlässt nichts den Server. Wirkt ohne Neustart."),
-    _field("heartbeat_interval", "web", "Zeitwächter-Ping: Intervall", "int", 60, _as_number(int, 30, 3600),
+           help="Ruft regelmäßig diese Adresse deines Wächters auf (Uptime Kuma, Healthchecks). Bleibt "
+                "der Aufruf aus, schlägt der Wächter Alarm. Gesendet wird nur der Zustand, doch ein "
+                "Wächter im Internet sieht deine öffentliche IP-Adresse. Sicherungen enthalten die "
+                "Adresse nicht. Leer = aus."),
+    _field("heartbeat_interval", "web", "Lebenszeichen: Intervall", "int", 60, _as_number(int, 30, 3600),
            unit="s", restart=RESTART_NONE, advanced=True,
-           help="Alle wie viele Sekunden der Ping hinausgeht (30 bis 3600). Stell im Wächter eine Frist ein, "
-                "die etwas länger ist – z. B. Intervall 60 s, Uptime Kuma „Heartbeat Interval“ 90 s bzw. "
-                "Healthchecks „Period“ 1 Minute mit „Grace“ 2 Minuten."),
-    _field("heartbeat_mode", "web", "Zeitwächter-Ping: Art", "select", "auto",
+           help="So oft geht das Lebenszeichen hinaus, 30 bis 3600 s. Stell die Frist im Wächter etwas "
+                "länger ein, z. B. 90 s bei 60 s Intervall."),
+    _field("heartbeat_mode", "web", "Lebenszeichen: Art", "select", "auto",
            _as_choice("auto", "healthchecks", "kuma", "silent"), restart=RESTART_NONE, advanced=True,
-           options=[("auto", "Automatisch erkennen (Standard)"),
+           options=[("auto", "automatisch erkennen (Standard)"),
                     ("healthchecks", "Healthchecks: …/fail"),
                     ("kuma", "Uptime Kuma Push: status=down"),
-                    ("silent", "Nur Lebenszeichen (bei kritisch nichts)")],
-           help="Wie der Ping einen kritischen Zustand meldet. „Automatisch“ erkennt Uptime-Kuma-Push-Adressen "
-                "(…/api/push/<token>) und setzt dann status=up bzw. status=down; jede andere Adresse bekommt bei "
-                "kritischem Zustand „/fail“ angehängt (Healthchecks). „Nur Lebenszeichen“ passt für jeden "
-                "Wächter, der nur das Ausbleiben bemerkt: Bei kritischem Zustand geht dann nichts hinaus. "
-                "„Kritisch“ zählt erst, wenn der Zustand mindestens 2 Minuten anhält – ein kurzes Neuladen "
-                "der Zeitdienste löst keinen Alarm aus."),
+                    ("silent", "nur Lebenszeichen – bei Störung nichts")],
+           help="So meldet das Lebenszeichen eine Störung, die mindestens 2 Minuten dauert. "
+                "„Automatisch“ erkennt Uptime Kuma an der Adresse, sonst gilt Healthchecks. „Nur "
+                "Lebenszeichen“ sendet bei einer Störung nichts, für einfache Wächter."),
     _field("mqtt_enable", "web", "MQTT an eigenen Broker", "bool", False, _as_bool, restart=RESTART_NONE,
            advanced=True,
-           hint="Schickt den Kurzzustand an deinen eigenen MQTT-Broker (z. B. Mosquitto für Home Assistant). Standard aus.",
-           help="Schickt den Kurzzustand dieser Instanz an deinen eigenen MQTT-Broker (Mosquitto, der Broker von "
-                "Home Assistant …): retained unter <Präfix>/state, dazu <Präfix>/availability (online/offline, "
-                "Last Will). Nur senden – ntp-gui abonniert nichts und nimmt keine Befehle an. Hinaus gehen genau "
-                "die Felder des Kurzzustands (Urteil, Zustand, Stratum, Abweichung, Fehlerschranke, Art der "
-                "Referenz, GPS-Fix, Holdover, Version; den Titel nur, wenn „Titel im Verbund zeigen“ an ist) – keine "
-                "Position, keine Adressen, keine Namen von Quellen oder Geräten. Aus (Standard): kein Thread, keine "
-                "Verbindung. Wirkt ohne Neustart."),
+           help="Sendet den Status an deinen MQTT-Broker, z. B. für Home Assistant. Position, Adressen "
+                "sowie Quellen- und Gerätenamen gehen nie hinaus. Den Titel nennt er nur mit „Titel im "
+                "Status mitsenden“. ntp-gui nimmt keine Befehle an. Standard: aus."),
     _field("mqtt_url", "web", "MQTT: Broker", "text", "", _mqtt_check("validate_url"), restart=RESTART_NONE,
            advanced=True, placeholder="z. B. mqtts://broker.lan:8883 oder mqtt://192.168.1.10",
-           hint="mqtts:// (TLS, Zertifikat wird immer geprüft) oder mqtt:// – unverschlüsselt nur im eigenen Netz.",
-           help="Adresse deines Brokers: mqtts://host[:port] (TLS, Standard-Port 8883; das Zertifikat wird immer "
-                "geprüft, auch der Name) oder mqtt://host[:port] (unverschlüsselt, Port 1883 – nur zu Adressen im "
-                "eigenen Netz, geprüft nach der Namensauflösung). Link-local- und Metadaten-Adressen sind nie "
-                "erlaubt, der Rechner selbst (Loopback) nur mit OUTBOUND_TARGETS=loopback. Benutzer und Passwort "
-                "gehören in die eigenen Felder, nicht in die Adresse."),
+           help="Adresse deines Brokers. mqtts:// ist verschlüsselt (Port 8883), das Zertifikat wird "
+                "immer geprüft. mqtt:// ist unverschlüsselt (Port 1883) und geht nur im eigenen Netz. "
+                "Benutzer und Passwort gehören in die eigenen Felder."),
     _field("mqtt_user", "web", "MQTT: Benutzer", "text", "", _mqtt_check("validate_user"), restart=RESTART_NONE,
            advanced=True, placeholder="leer = ohne Anmeldung",
-           help="Benutzer am Broker (optional). Am besten ein eigener Benutzer, der nur unter dem Präfix schreiben "
-                "darf – siehe das ACL-Beispiel in der Hilfe."),
+           help="Benutzer am Broker, falls er eine Anmeldung verlangt. Am sichersten ist ein eigener "
+                "Benutzer, der nur unter dem Präfix schreiben darf."),
     _field("mqtt_password", "web", "MQTT: Passwort", "secret", "", _mqtt_check("validate_password"),
            restart=RESTART_NONE, advanced=True,
-           help="Passwort des Benutzers (nur zusammen mit einem Benutzer). Es steht nie im Klartext im Dashboard, "
-                "in der API, in Sicherungen oder im Diagnosepaket – dort nur „gesetzt“. Leer lassen behält das "
-                "gespeicherte Passwort. Es gilt nur für den Broker, mit dem es gespeichert wurde: Änderst du den "
-                "Broker (Schema, Host oder Port) oder setzt die Adresse zurück, wird es entfernt und muss neu "
-                "eingegeben werden."),
+           help="Passwort dieses Benutzers. Es wird nie angezeigt und fehlt in Sicherungen und "
+                "Diagnosepaketen. Leer lassen behält das gespeicherte. Änderst du den Broker, wird es "
+                "gelöscht und du gibst es neu ein."),
     _field("mqtt_prefix", "web", "MQTT: Themenpräfix", "text", "ntp-gui", _mqtt_check("validate_prefix"),
            restart=RESTART_NONE, advanced=True, placeholder="ntp-gui",
-           help="Präfix der Themen: <Präfix>/state, <Präfix>/event, <Präfix>/availability. Erlaubt sind A–Z, a–z, "
-                "0–9, _ und -, bis zu vier Teile mit / getrennt (z. B. haus/zeitserver). Platzhalter + und # "
-                "sind nicht erlaubt."),
+           help="So beginnen alle MQTT-Themen, z. B. ntp-gui/state. Erlaubt sind Buchstaben ohne "
+                "Umlaute, Ziffern, _ und -. Bis zu vier Teile, mit / getrennt."),
     _field("mqtt_interval", "web", "MQTT: Intervall", "int", 60, _as_number(int, 10, 3600), unit="s",
            restart=RESTART_NONE, advanced=True,
-           help="Alle wie viele Sekunden der Zustand neu gesendet wird (10 bis 3600, Standard 60)."),
+           help="So oft wird der Status gesendet, 10 bis 3600 s. Standard: 60 s."),
     _field("mqtt_events", "web", "MQTT: Ereignisse senden", "bool", False, _as_bool, restart=RESTART_NONE,
            advanced=True,
-           help="Schickt neue Ereignisse (wie im Ereignisprotokoll) nicht retained an <Präfix>/event: Art, Stufe, "
-                "Text und Zeit. Der Text läuft durch denselben Datenschutzfilter wie Benachrichtigungen – "
-                "Adressen, Hostnamen und Gerätenamen werden ersetzt. Standard aus."),
+           help="Sendet neue Ereignisse an <Präfix>/event. Adressen, Hostnamen und Gerätenamen ersetzt "
+                "vorher der Datenschutzfilter. Standard: aus."),
     _field("mqtt_discovery", "web", "MQTT: Home-Assistant-Discovery", "bool", False, _as_bool,
            restart=RESTART_NONE, advanced=True,
-           hint="Legt in Home Assistant automatisch Sensoren an – nur feste Namen, keine Adressen. Standard aus.",
-           help="Legt in Home Assistant automatisch Sensoren an (Themen unter homeassistant/…/config, retained): "
-                "Gesamturteil, Zustand, Abweichung, Fehlerschranke, Stratum, Referenz, Hinweise, GPS-Fix und "
-                "Holdover. Die Einträge enthalten nur feste Namen, das Präfix und die Version – keine Adressen. "
-                "Ausschalten löscht sie beim Broker, solange die Verbindung steht. Standard aus."),
+           help="Home Assistant legt dann von selbst Sensoren für den Status an. Gesendet werden nur "
+                "feste Namen, Präfix und Version, keine Adressen. Ausschalten entfernt die Sensoren, "
+                "solange der Broker verbunden ist. Standard: aus."),
     _field("mqtt_ca_file", "web", "MQTT: eigene CA-Datei", "text", "", _mqtt_check("validate_ca_name"),
            restart=RESTART_NONE, advanced=True, placeholder="leer = System-Zertifikate, z. B. mqtt-ca.pem",
-           help="Für einen Broker mit eigener Zertifizierungsstelle: Name einer PEM-Datei direkt im "
-                "Datenverzeichnis (nur der Dateiname, höchstens 256 KiB). Dann gilt nur diese CA. Die Prüfung "
-                "des Zertifikats lässt sich nicht abschalten."),
-    _field("ready_max_error_ms", "web", "Bereitschaft (/readyz): Fehlergrenze", "float", 100.0,
+           help="Nur für einen Broker mit eigener Zertifizierungsstelle: Name der PEM-Datei im "
+                "Datenverzeichnis, höchstens 256 KiB. Dann gilt nur diese Stelle. Das Zertifikat wird "
+                "immer geprüft."),
+    _field("ready_max_error_ms", "web", "/readyz: größter erlaubter Fehler", "float", 100.0,
            _as_number(float, 0.001, 10000.0), env="READY_MAX_ERROR_MS", unit="ms", restart=RESTART_NONE,
            advanced=True,
-           hint="/readyz meldet 200 nur, wenn chrony synchronisiert ist, eine Quelle ausgewählt hat und die "
-                "Fehlerschranke darunter liegt.",
-           help="Grenze für die strenge Bereitschaftsprüfung /readyz (für keepalived, Load-Balancer und "
-                "Uptime-Monitore): 200 nur, wenn chrony synchronisiert ist, gerade eine Quelle ausgewählt hat "
-                "(im Holdover nie) und die Fehlerschranke (|Offset| + Root-Dispersion + halber Root-Delay, wie chrony sie rechnet) "
-                "unter diesem Wert liegt, sonst 503. Der Standard 100 ms passt zu Internet-NTP; mit GPS und PPS "
-                "taugen z. B. 1 ms. /healthz bleibt unverändert (nur „chronyd antwortet“). Wirkt ohne Neustart."),
+           help="/readyz meldet nur dann 200 (bereit), wenn der größte mögliche Fehler darunter liegt. "
+                "Außerdem muss chrony synchron sein und eine Quelle nutzen. Sonst kommt 503. Der "
+                "Standard 100 ms passt für Internet-Zeit, mit PPS z. B. 1 ms."),
     _field("metrics_group_names", "web", "Gruppennamen in /metrics", "bool", False, _as_bool,
            env="METRICS_GROUP_NAMES", restart=RESTART_NONE, advanced=True,
-           hint="Zeigt in den Prometheus-Metriken je Client-Gruppe deren Namen. Aus (Standard): nur die Kennung (g1, g2 …).",
-           help="Zeigt in den Prometheus-Metriken je Client-Gruppe deren Namen (Label group). Standard aus: "
-                "Prometheus sieht nur die Kennung der Gruppe (Label group_id, z. B. g3). Gruppennamen beschreiben "
-                "oft Räume oder Orte – einschalten nur, wenn dein Monitoring sie sehen soll. Client-Adressen und "
-                "Gerätenamen stehen nie in /metrics, nur Summen. Wirkt ohne Neustart."),
+           help="Zeigt in den Prometheus-Metriken die Namen deiner Client-Gruppen statt nur Kennungen "
+                "wie g3. Gruppennamen verraten oft Räume oder Orte. Adressen und Gerätenamen stehen nie "
+                "in /metrics. Standard: aus."),
     _field("backup_nightly", "web", "Nächtliche Sicherung", "bool", False, _as_bool,
            env=None, restart=RESTART_NONE,
-           help="Legt jede Nacht gegen 3 Uhr (Ortszeit des Servers) eine Sicherung im Datenverzeichnis ab "
-                "(Ordner „sicherungen“, die letzten 7 Nächte). Inhalt wie beim Herunterladen unter "
-                "„Sichern“: ohne Position, ohne Passwort, Tokens und API-Schlüssel. Sie liegt auf "
-                "derselben Karte wie die Daten – gegen einen Kartendefekt hilft nur eine heruntergeladene "
-                "Kopie. Nichts wird hochgeladen. Wirkt ohne Neustart."),
+           help="Sichert jede Nacht gegen 3 Uhr in den Ordner „sicherungen“, die letzten 7 bleiben. "
+                "Position, Passwörter und Schlüssel fehlen darin. Nichts wird hochgeladen. Bei einem "
+                "Kartendefekt sind auch diese Sicherungen weg, lade deshalb regelmäßig eine herunter."),
 ]
 
 
@@ -1639,7 +1452,7 @@ def _check_refid(value: Any) -> str:
     if not _REFID_RE.match(text):
         raise ValidationError("1–4 Buchstaben oder Ziffern")
     if text.upper() == "PPS":
-        raise ValidationError("„PPS“ ist für den Sekundenimpuls reserviert – z. B. GPS oder NMEA nehmen")
+        raise ValidationError("„PPS“ ist für den Sekundenimpuls reserviert. Nimm z. B. GPS oder NMEA")
     return text
 
 
@@ -1771,13 +1584,13 @@ def env_number(name: str, default: float, low: float, high: float,
 ENV_ONLY = [
     ("WEB_PORT", "Port des Dashboards"),
     ("WEB_BIND", "Adresse des Dashboards"),
-    ("DISABLE_CLOCK_CONTROL", "Uhrensteuerung abschalten"),
+    ("DISABLE_CLOCK_CONTROL", "Uhr des Hosts nicht stellen"),
     ("EXTRA_CHRONY_CONF", "Zusätzliche chrony-Zeilen"),
     ("EXTRA_PTP4L_CONF", "Zusätzliche ptp4l-Zeilen"),
-    ("CLIENTLOGLIMIT", "Speicher für die Client-Liste"),
+    ("CLIENTLOGLIMIT", "Speicher für die Client-Liste (Byte)"),
     ("WEB_READONLY", "Einstellungen im Dashboard sperren"),
-    ("WEB_REQUIRE_AUTH", "Anmeldung erzwingen (ohne Zugang gesperrt)"),
-    ("OUTBOUND_TARGETS", "Erlaubte Ziele ausgehender Verbindungen"),
+    ("WEB_REQUIRE_AUTH", "Anmeldung erzwingen"),
+    ("OUTBOUND_TARGETS", "Erlaubte Ziele für Verbindungen nach außen"),
 ]
 
 
@@ -1813,19 +1626,18 @@ def _unreadable(reason: str, kept: str | None = None, copy: str | None = None, d
     extra = ""
     if detail:
         if kept:
-            extra += f" Die beschädigte Fassung ist zusätzlich als {kept} aufgehoben."
+            extra += f" Die beschädigte Datei ist als {kept} aufgehoben."
         if copy:
-            extra += (f" Die zuletzt fehlerfrei gespeicherte Fassung liegt als settings.json.bak daneben (Stand "
-                      f"{copy}); kopierst du sie über settings.json, gilt wieder dieser Stand.")
+            extra += (f" Daneben liegt settings.json.bak, die letzte fehlerfreie Fassung (Stand {copy}). "
+                      "Kopiere sie über settings.json, dann gilt wieder dieser Stand.")
     elif copy:
-        extra = (" Die zuletzt fehlerfrei gespeicherte Fassung liegt als settings.json.bak daneben; Einzelheiten "
-                 "stehen im Container-Log.")
-    return (f"settings.json im Datenverzeichnis ist nicht lesbar ({reason}). Das Dashboard läuft im Schutzmodus: "
-            "Ein dort gesetztes Passwort könnte sonst still wegfallen, und Speichern würde die Datei "
-            f"überschreiben.{extra} Repariere die Datei oder ersetze sie durch eine funktionierende Kopie; danach "
-            "entsperrt sich das Dashboard von selbst. Entfernst du sie, beginnt alles mit Standardwerten – dann ist "
-            "auch ein im Dashboard gesetztes Passwort weg und das Dashboard ohne Anmeldung erreichbar; setze vorher "
-            "WEB_USER/WEB_PASSWORD oder WEB_REQUIRE_AUTH=true in der Compose-Datei")
+        extra = (" Die letzte fehlerfreie Fassung liegt als settings.json.bak daneben. Einzelheiten stehen im "
+                 "Container-Log.")
+    return (f"settings.json im Datenverzeichnis ist nicht lesbar ({reason}). Das Dashboard ist deshalb gesperrt. "
+            f"So bleiben Passwort und Einstellungen geschützt.{extra} Repariere die Datei oder ersetze sie durch eine "
+            "funktionierende Kopie, dann entsperrt sich das Dashboard von selbst. Entfernst du sie, gelten wieder "
+            "die Standardwerte. Auch ein im Dashboard gesetztes Passwort ist dann weg, und jeder kommt ohne Anmeldung "
+            "hinein. Setze vorher WEB_USER/WEB_PASSWORD oder WEB_REQUIRE_AUTH=true in der Compose-Datei")
 
 
 # Letzte fehlerfrei gespeicherte Fassung (bei jedem erfolgreichen Schreiben aktualisiert) und aufgehobene
@@ -2261,8 +2073,8 @@ def save(changes: dict[str, Any], defaults: Any = None) -> dict[str, Any]:
     return result
 
 
-_DROPPED_WARNING = ("MQTT: Der Broker hat sich geändert – das gespeicherte Passwort gilt nicht für das neue Ziel "
-                    "und wurde entfernt. Bitte neu eingeben.")
+_DROPPED_WARNING = ("MQTT: Der Broker hat sich geändert. Das gespeicherte Passwort wurde deshalb entfernt. "
+                    "Bitte neu eingeben.")
 
 
 def _secrets_for_new_target(before: dict[str, Any], after: dict[str, Any], clean: dict[str, Any]) -> list[str]:
@@ -2433,7 +2245,7 @@ def public_schema(masked: bool = False) -> dict:
         elif masked and field["key"] in MASKED_FOR_READ:
             entry = dict(entry, value=mask_value(field["key"], entry["value"]),
                          env=mask_value(field["key"], entry["env"]) if entry["env"] is not None else None,
-                         error="Wert ungültig (Einzelheiten nur mit Admin-Recht)" if entry["error"] else None)
+                         error="Wert ungültig. Einzelheiten siehst du nur mit Verwaltungsrecht" if entry["error"] else None)
         hint, more = help_parts(field)
         fields.append({
             "key": field["key"], "section": field["section"], "label": field["label"],
@@ -2589,7 +2401,7 @@ def set_credentials(user: str, password: str | None) -> None:
                 raise ValidationError("Passwort: mindestens 8 Zeichen")
             weak = password_weakness(password, user)
             if weak and not weak.startswith("kürzer"):
-                raise ValidationError(f"Passwort zu einfach ({weak}) – bitte ein anderes wählen")
+                raise ValidationError(f"Passwort zu einfach ({weak}). Bitte ein anderes wählen")
             data["auth"] = {"user": user, "hash": hash_password(password)}
         _write_file(data)
 
@@ -2663,12 +2475,10 @@ def _migrate_1_2(data: dict) -> list[dict]:
         del stored[key]
         notes.append(_note(
             f"2-{key}", 2, f"NTS-{what}: Pfad zurückgesetzt",
-            f"Der gespeicherte Pfad für das {what} des NTS-Servers lag außerhalb der "
-            f"erlaubten Ordner ({', '.join(r.rstrip('/') for r in NTS_CERT_ROOTS)}). "
-            "Seit 1.2.0 nimmt ntp-gui nur noch Dateien von dort, weil die Datei für chronyd "
-            "kopiert wird – ein beliebiger Pfad hätte sonst z. B. Systemdateien lesbar machen "
-            "können. Es gilt wieder der Standard bzw. die Umgebungsvariable. Bitte das "
-            "Zertifikat nach /certs (schreibgeschützt) mounten und den Pfad neu eintragen.",
+            f"{what} des NTS-Servers: Aus Sicherheitsgründen sind nur noch diese Ordner erlaubt: "
+            f"{', '.join(r.rstrip('/') for r in NTS_CERT_ROOTS)}. Dein gespeicherter Pfad lag woanders "
+            "und gilt nicht mehr. Binde den Ordner schreibgeschützt nach /certs ein "
+            "und trag den Pfad neu ein.",
             [key]))
     return notes
 
@@ -2690,10 +2500,9 @@ def _migrate_2_3(data: dict) -> list[dict]:
         return []
     return [_note(
         "3-leapsectz", 3, "Schaltsekunden: jetzt über die Liste",
-        "Bisher hat chrony bevorstehende Schaltsekunden aus der Zeitzone „right/UTC“ gelesen. "
-        "Seit 1.3.1 basiert das Image auf Debian 13 „trixie“, und dort gibt es diese Zone nicht "
-        "mehr. ntp-gui nutzt stattdessen die offizielle Schaltsekunden-Liste "
-        f"({LEAPSECLIST_DEFAULT}). Du musst nichts tun – das Ergebnis ist dasselbe.",
+        "chrony liest Schaltsekunden jetzt aus der offiziellen Liste "
+        f"({LEAPSECLIST_DEFAULT}). Die bisherige Zeitzone „right/UTC“ gibt es im neuen Image nicht mehr. "
+        "Du musst nichts tun, das Ergebnis ist dasselbe.",
         ["leapsectz", "leapseclist"])]
 
 
@@ -2713,24 +2522,22 @@ def _migrate_3_4(data: dict) -> list[dict]:
             return []
     except ValidationError:
         return []
-    text = ("Die automatische GPS-Kalibrierung steht jetzt standardmäßig auf „automatisch“ (vorher "
-            "„vorschlagen“). ntp-gui misst die Verspätung deines Empfängers gegen die Netzwerkquellen und "
-            "stellt den Offset selbst nach – nie während einer GNSS-Störung, jede Änderung steht im "
-            "Ereignisprotokoll und lässt sich auf der GPS-Seite zurücknehmen. Du musst nichts tun. Lieber "
-            "selbst entscheiden: System → Einstellungen → GPS → „Automatische Kalibrierung“ auf „vorschlagen“.")
+    text = ("ntp-gui stellt den GPS-Offset jetzt selbst nach, aber nie während einer GPS-Störung. Jede Änderung "
+            "steht im Ereignisprotokoll und lässt sich auf der GPS-Seite zurücknehmen. Du musst nichts tun. Willst "
+            "du selbst entscheiden, wähle unter System → Einstellungen → GPS → „Automatische Kalibrierung“ den "
+            "Wert „vorschlagen“.")
     # Ein bewusst gesetzter Offset (z. B. gegen ein asymmetrisches Netz) – ausdrücklich nennen. GPS_OFFSET=0.0
     # aus den Compose-Vorlagen ist keine eigene Wahl.
     keys = ["gps_autocal"]
     env_offset = _offset_value(os.environ.get("GPS_OFFSET"))
     if env_offset:
-        text += (f" Achtung: Du setzt GPS_OFFSET={os.environ['GPS_OFFSET'].strip()} in der Compose-Datei. Ändert die "
-                 "Automatik den Offset, gilt der Wert aus der Oberfläche, und GPS_OFFSET wirkt nicht mehr. Hast du "
-                 "den Wert bewusst gewählt, stell die Kalibrierung auf „vorschlagen“.")
+        text += (f" Achtung: Du setzt GPS_OFFSET={os.environ['GPS_OFFSET'].strip()} in der Compose-Datei. Sobald "
+                 "die Automatik den Offset ändert, wirkt GPS_OFFSET nicht mehr. Soll dein Wert bleiben, wähle "
+                 "„vorschlagen“.")
         keys.append("gps_offset")
     elif _offset_value(stored.get("gps_offset")):
-        text += (f" Dein gespeicherter Offset ({numfmt.number(_offset_value(stored.get('gps_offset')), 6, group=False)} s) ist der Ausgangspunkt; die Automatik "
-                 "verstellt ihn nur, wenn die Messung deutlich etwas anderes zeigt. Hast du ihn bewusst anders "
-                 "gewählt (z. B. wegen eines asymmetrischen Netzes), stell die Kalibrierung auf „vorschlagen“.")
+        text += (f" Dein gespeicherter Offset ({numfmt.number(_offset_value(stored.get('gps_offset')), 6, group=False)} s) ist der Ausgangspunkt. Die Automatik "
+                 "ändert ihn nur, wenn die Messung deutlich abweicht. Soll dein Wert bleiben, wähle „vorschlagen“.")
         keys.append("gps_offset")
     return [_note("4-gps-autocal", 4, "GPS-Kalibrierung: jetzt automatisch", text, keys)]
 
@@ -2779,8 +2586,8 @@ def migrate_import(exported: dict) -> tuple[dict, list[str]]:
     if not isinstance(exported, dict) or not isinstance(exported.get("values"), dict):
         raise ValidationError("Datei enthält keine Einstellungen")
     if _schema_of(exported) > SCHEMA_VERSION:
-        raise ValidationError("Die Datei stammt aus einer neueren Version von ntp-gui – "
-                              "bitte zuerst aktualisieren")
+        raise ValidationError("Die Datei stammt aus einer neueren Version von ntp-gui. "
+                              "Bitte zuerst aktualisieren")
     data, notes = migrate_data({"schema": exported.get("schema", 1),
                                 "values": exported["values"]})
     return data["values"], [n["text"] for n in notes]

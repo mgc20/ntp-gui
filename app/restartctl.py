@@ -73,7 +73,7 @@ MAX_LOG = 20                # gemerkte Neustarts (für die Anzeige „zuletzt“
 # Feste Namen – nur diese werden angenommen (keine freien Texte in Zustand, Ereignis oder Metrik).
 LABELS = {
     "autocal": "GPS-Kalibrierung (Offset)",
-    "gps_bound": "GPS-Fehlerschranke",
+    "gps_bound": "GPS: max. Fehler",
 }
 SCOPES = ("chronyd", "all")   # nur chronyd neu laden bzw. alle Zeitdienste
 HELD = ("limit", "retry", "holdover")
@@ -256,8 +256,8 @@ class Coordinator:
         if not gone:
             return names
         rest = [n for n in names if n not in gone]
-        self._emit("info", f"Wartende automatische Änderung verworfen: {', '.join(LABELS[n] for n in gone)} – "
-                           "inzwischen von Hand geändert oder zurückgenommen, kein eigener Neustart nötig",
+        self._emit("info", f"Wartende automatische Änderung verworfen: {', '.join(LABELS[n] for n in gone)}. "
+                           "Du hast sie inzwischen selbst geändert oder zurückgenommen",
                    {"who": gone, "decision": "superseded"})
         if not rest:
             state["pending"] = None
@@ -345,7 +345,7 @@ class Coordinator:
                 taken = [n for n in names if n not in missing]
                 if taken:
                     self._emit("info", "Automatische Änderung mit dem letzten Neustart von chronyd übernommen: "
-                                       f"{', '.join(LABELS[n] for n in taken)} – kein eigener Neustart nötig",
+                                       f"{', '.join(LABELS[n] for n in taken)}",
                                {"who": taken, "decision": "taken_along"})
                 if not missing:
                     state["pending"] = None
@@ -361,7 +361,7 @@ class Coordinator:
                 names = missing
                 labels = [LABELS[n] for n in names]
                 self._emit("info", f"Der letzte Neustart von chronyd hat {', '.join(labels)} noch nicht übernommen "
-                                   "– es folgt ein eigener Neustart",
+                                   "– ein weiterer Neustart folgt",
                            {"who": names, "decision": "not_taken_along"})
             if now - since < COLLECT_SECONDS:
                 return {"decision": "collect", "who": names}
@@ -391,7 +391,7 @@ class Coordinator:
                 if first:
                     hours = max(0.0, free_at - now) / 3600.0
                     self._emit("warn", f"Tagesgrenze automatischer Neustarts erreicht ({MAX_PER_DAY} in 24 h): "
-                                       f"{', '.join(labels)} wartet noch etwa {hours:.0f} h – bis dahin gilt "
+                                       f"{', '.join(labels)} wartet noch etwa {hours:.0f} h. Bis dahin gilt "
                                        "die bisherige Einstellung",
                                {"who": names, "decision": "limit", "auto_24h": len(recent), "limit": MAX_PER_DAY,
                                 "free_at": round(free_at)})
@@ -411,7 +411,7 @@ class Coordinator:
                 pending.update(held="retry", next_try=now + RETRY_SECONDS)
                 self._save(state)
                 if first:
-                    self._emit("warn", f"Neustart von chronyd für {', '.join(labels)} ließ sich nicht anfordern – "
+                    self._emit("warn", f"Neustart von chronyd für {', '.join(labels)} hat nicht geklappt – "
                                        "neuer Versuch in 10 Minuten",
                                {"who": names, "decision": "failed"})
                 return {"decision": "failed", "who": names}
@@ -422,7 +422,7 @@ class Coordinator:
             what = "Zeitdienste" if scope == "all" else "chronyd"
             late = " (nach Tagesgrenze nachgeholt)" if pending.get("held") == "limit" else ""
             if beyond:
-                late = " (größere GPS-Fehlerschranke hat Vorrang vor der Tagesgrenze)"
+                late = " (trotz Tagesgrenze, weil der mögliche GPS-Fehler größer ist)"
             self._emit("info", f"{what} für automatische Änderungen neu gestartet{late}: {', '.join(labels)} "
                                f"({count} von {MAX_PER_DAY} in 24 h)",
                        {"who": names, "decision": "applied", "scope": scope, "auto_24h": count,
@@ -434,8 +434,8 @@ class Coordinator:
         pending.update(held="holdover", next_try=None)
         self._save(state)
         if first:
-            self._emit("info", f"Neustart von chronyd für {', '.join(labels)} zurückgestellt: Holdover-Test läuft – "
-                               "folgt nach dem Test (bis dahin gilt die bisherige Einstellung)",
+            self._emit("info", f"Neustart von chronyd für {', '.join(labels)} zurückgestellt, bis der "
+                               "Freilauf-Test endet. So lange gilt die bisherige Einstellung",
                        {"who": names, "decision": "deferred"})
         return {"decision": "deferred", "who": names}
 

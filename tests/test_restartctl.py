@@ -96,7 +96,7 @@ class CollectTest(Harness):
         self.assertEqual(len(self.events), 1)
         kind, level, title, data = self.events[0]
         self.assertEqual((kind, level), ("reload", "info"))
-        self.assertIn("GPS-Kalibrierung (Offset), GPS-Fehlerschranke", title)
+        self.assertIn("GPS-Kalibrierung (Offset), GPS: max. Fehler", title)
         self.assertIn("1 von 4 in 24 h", title)
         self.assertEqual(data["who"], ["autocal", "gps_bound"])
         self.assertEqual(data["decision"], "applied")
@@ -149,7 +149,7 @@ class HoldoverTest(Harness):
         self.assertEqual((status["auto_24h"], status["state"]), (0, "holdover"))
         self.assertEqual(self.coord.waiting("gps_bound")["state"], "holdover")
         self.assertEqual(len(self.events), 1)                       # ein Ereignis je Wartezeit
-        self.assertIn("zurückgestellt: Holdover-Test läuft", self.titles()[0])
+        self.assertIn("zurückgestellt, bis der Freilauf-Test endet", self.titles()[0])
         self.assertEqual(self.events[0][3]["decision"], "deferred")
         self.assertFalse(any("neu gestartet" in t for t in self.titles()))
         # Test vorbei: kurz warten (ein Neustart nach dem Test nähme die Änderung mit), dann eigener Neustart.
@@ -211,7 +211,7 @@ class LimitTest(Harness):
         status = self.coord.status()
         self.assertEqual(status["state"], "limit")
         self.assertEqual(status["next_try"], self.fired[0][0] + DAY)   # wenn der älteste aus dem Fenster fällt
-        self.assertEqual(status["pending"], ["GPS-Kalibrierung (Offset)", "GPS-Fehlerschranke"])
+        self.assertEqual(status["pending"], ["GPS-Kalibrierung (Offset)", "GPS: max. Fehler"])
         self.advance(DAY, step=60.0)
         self.assertEqual(len(self.fired), restartctl.MAX_PER_DAY + 1)
         self.assertGreaterEqual(self.fired[-1][0], self.fired[0][0] + DAY)
@@ -389,7 +389,7 @@ class GrowTest(Harness):
         results = self.advance(10)
         self.assertEqual([r["decision"] for r in results], ["applied"])
         self.assertEqual(len(self.fired), restartctl.MAX_PER_DAY + 1)
-        self.assertIn("Vorrang vor der Tagesgrenze", self.titles()[-1])
+        self.assertIn("trotz Tagesgrenze", self.titles()[-1])
         self.assertTrue(self.events[-1][3]["grow"])
 
     def test_reserve_is_bounded(self):
@@ -426,7 +426,7 @@ class FailureAndStateTest(Harness):
         self.advance(restartctl.RETRY_SECONDS - 60)
         self.assertEqual(len(self.gated), 1)
         self.assertEqual(len(self.titles("warn")), 1)
-        self.assertIn("ließ sich nicht anfordern", self.titles("warn")[0])
+        self.assertIn("hat nicht geklappt", self.titles("warn")[0])
         self.assertEqual(self.coord.status()["state"], "retry")
         self.ok[0] = True
         self.advance(120)
@@ -624,9 +624,9 @@ const t = (v) => typeof v === "string" ? v : text(v);
 const sys = {{ time: 1783000000, utc_offset: 7200 }};
 console.log(JSON.stringify({{
   idle: t(ov.restartsValue({{ auto_24h: 1, limit: 4, pending: [], state: "idle" }}, sys)),
-  collecting: t(ov.restartsValue({{ auto_24h: 0, limit: 4, pending: ["GPS-Fehlerschranke"], state: "collecting",
+  collecting: t(ov.restartsValue({{ auto_24h: 0, limit: 4, pending: ["GPS: max. Fehler"], state: "collecting",
     next_try: 1783000120 }}, sys)),
-  limit: t(ov.restartsValue({{ auto_24h: 4, limit: 4, pending: ["GPS-Fehlerschranke"], state: "limit",
+  limit: t(ov.restartsValue({{ auto_24h: 4, limit: 4, pending: ["GPS: max. Fehler"], state: "limit",
     next_try: 1783003600 }}, sys)),
   title: ov.restartsValue({{ auto_24h: 4, limit: 4, pending: ["A", "B"], state: "limit", next_try: 1783003600 }}, sys)
     .getAttribute("title"),
@@ -634,7 +634,7 @@ console.log(JSON.stringify({{
 }}));
 """, tz="America/New_York")
         self.assertEqual(out["idle"], "1 von 4 in 24 h")
-        self.assertEqual(out["collecting"], "0 von 4 in 24 h wird gesammelt")
+        self.assertEqual(out["collecting"], "0 von 4 in 24 h startet in Kürze neu")
         self.assertEqual(out["limit"], "4 von 4 in 24 h wartet bis 16:46")      # Zeit des Servers (UTC+2), nicht New York
         self.assertEqual(out["title"], "Wartet: A, B")
         self.assertIsNone(out["none"])
@@ -649,7 +649,7 @@ import {{ readFileSync }} from "node:fs";
 globalThis.fetch = async (u) => ({{ ok: true, json: async () => JSON.parse(readFileSync({static} + u.replace("/static", ""), "utf8")) }});
 const i18n = await import({mod("i18n.js")});
 const ov = await import({mod("pages/overview.js")});
-const r = {{ auto_24h: 4, limit: 4, pending: ["GPS-Kalibrierung (Offset)", "GPS-Fehlerschranke"],
+const r = {{ auto_24h: 4, limit: 4, pending: ["GPS-Kalibrierung (Offset)", "GPS: max. Fehler"],
   pending_ids: ["autocal", "gps_bound"], state: "limit", next_try: 1783003600 }};
 const de = ov.restartsValue(r).getAttribute("title");
 const old = ov.restartsValue({{ ...r, pending_ids: undefined }}).getAttribute("title");
@@ -659,10 +659,10 @@ await i18n.setLanguage("en");
 console.log(JSON.stringify({{ de, old, held, en: ov.restartsValue(r).getAttribute("title"),
   enHeld: text(ov.restartsValue({{ ...r, state: "holdover", next_try: null }})) }}));
 """)
-        self.assertEqual(out["de"], "Wartet: GPS-Kalibrierung (Offset), GPS-Fehlerschranke")
+        self.assertEqual(out["de"], "Wartet: GPS-Kalibrierung (Offset), GPS: max. Fehler")
         self.assertEqual(out["old"], out["de"])                                  # älterer Server ohne Kennungen
-        self.assertEqual(out["en"], "Waiting: GPS calibration (offset), GPS error bound")
-        self.assertEqual(out["held"], "4 von 4 in 24 h wartet auf Holdover-Test")
+        self.assertEqual(out["en"], "Waiting: GPS calibration (offset), GPS: max. error")
+        self.assertEqual(out["held"], "4 von 4 in 24 h wartet auf Freilauf-Test")
         self.assertEqual(out["enHeld"], "4 of 4 in 24 h waits for holdover test")
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -681,7 +681,7 @@ console.log(JSON.stringify({{
         self.assertEqual(out["plain"], "0.04 s (gemessen, ± 20 ms)")
         self.assertIn("0.04 s (bisher", out["limit"])
         self.assertIn("gespeichert: 0.06 s", out["limit"])
-        self.assertIn("wird mit dem nächsten Neustart von chronyd aktiv (Tagesgrenze automatischer Neustarts, frei ab 16:46)",
+        self.assertIn("gilt ab dem nächsten Neustart von chronyd (Tagesgrenze automatischer Neustarts erreicht, frei ab 16:46)",
                       out["limit"])
         self.assertIn("(in Kürze)", out["soon"])
         self.assertIn("wartet auf Neustart", out["limit"])            # kurzes Badge, der Satz steht darunter

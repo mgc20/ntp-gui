@@ -3,166 +3,119 @@
 export const HELP_BACKUP = {
   backup: {
     title: "Sichern und wiederherstellen",
-    text: "Eine Datei mit allem, was du sonst bei einer neuen SD-Karte oder einem neuen Container verlierst: "
-      + "Einstellungen, Verlauf der Messwerte, Ereignisprotokoll, Geräte mit eigenen Namen, Gruppen und Regeln, "
-      + "die GPS-Kalibrierung und die Benachrichtigungskanäle. **Nicht** drin: GPS-Position, Satellitenwinkel, "
-      + "Passwort, API-Schlüssel, Tokens der Kanäle sowie NTS-Schlüssel und -Zertifikate. Die Sicherung ist ein "
-      + "**Download** – ntp-gui lädt sie nirgendwohin hoch.",
+    text: "Eine Datei zum Herunterladen mit Einstellungen, Verlauf, Ereignissen, Geräten, Kalibrierung und "
+      + "Benachrichtigungskanälen. Damit ziehst du auf eine neue SD-Karte oder einen neuen Container um. "
+      + "**Nicht enthalten** sind GPS-Position, Passwort, API-Schlüssel, Tokens sowie NTS-Schlüssel und "
+      + "-Zertifikate. ntp-gui lädt die Datei nirgendwohin hoch.",
   },
   backup_privacy: {
     title: "Wer die Datei sehen darf",
-    text: "Die Sicherung enthält Daten über Geräte in deinem Netz: Adressen, eigene Namen und Notizen, wann ein "
-      + "Gerät nach der Zeit gefragt hat, dazu Servernamen und Netze aus den Einstellungen. Darum **nicht "
-      + "öffentlich teilen** (nicht in ein Issue, nicht in ein Forum). Für Fehlerberichte gibt es das gefilterte "
-      + "**Diagnosepaket** auf der Seite „Diagnose“. Der Dateiname enthält nur Datum und Uhrzeit, nicht den "
-      + "Namen dieses Servers.",
+    text: "Die Sicherung enthält IP- und MAC-Adressen, Namen und Notizen zu Geräten in deinem Netz sowie "
+      + "Servernamen. **Teile sie nicht öffentlich**, auch nicht in einem Forum oder Issue. Für Fehlerberichte "
+      + "gibt es das gefilterte **Diagnosepaket** auf der Seite „Diagnose“.",
   },
   backup_contents: {
     title: "Was gesichert wird",
-    text: "Genau festgelegte Tabellen und Spalten (eine **Positivliste**): Verlauf (Rohwerte und 5-Minuten-Mittel), "
-      + "Ereignisse, Geräte und ihre Messpunkte, eigene Namen und Notizen, Gruppen, Regeln, Stundenwerte der "
-      + "Clients, Benachrichtigungskanäle ohne Token. Die Datenbank wird dafür **neu angelegt** und nur mit diesen "
-      + "Werten gefüllt – eine Kopie der ganzen Datei enthielte in ihren freien Seiten noch gelöschte Werte. "
-      + "Neue Spalten späterer Versionen kommen erst hinein, wenn sie ausdrücklich freigegeben sind.",
+    text: "Verlauf, Ereignisse, Geräte mit Namen und Notizen, Gruppen, Regeln und Benachrichtigungskanäle ohne "
+      + "Token, dazu Einstellungen und Kalibrierung. ntp-gui sichert nur ausdrücklich freigegebene Daten. "
+      + "Gelöschte Werte stehen nicht in der Datei.",
   },
   backup_excluded: {
-    title: "Was nie in die Sicherung kommt",
-    text: "**Position** (gelernte GPS-Position, Höhe, Satellitenwinkel aus Antennentests und Störungserkennung) – "
-      + "daraus ließe sich dein Standort bestimmen. Koordinaten in Namen, Notizen und im Titel werden durch "
-      + "„[Position entfernt]“ ersetzt. **Geheimnisse**: Passwort-Hash, API-Schlüssel, Tokens der "
-      + "Benachrichtigungskanäle, ntfy-Themen, Apprise-Schlüssel, Webhook-Adressen mit Pfad (dort steckt oft eine geheime "
-      + "Kennung), DNS-over-HTTPS- und DNS-over-TLS-Server sowie feste DNS-Adressen (können eine Konto-Kennung enthalten, "
-      + "z. B. bei NextDNS), NTS-Schlüssel und -Zertifikate. Ohne zusätzliche Software "
-      + "gäbe es keine gute Verschlüsselung der Datei – darum bleiben Geheimnisse draußen und werden nach dem "
-      + "Wiederherstellen neu eingegeben. Die Vorschau nennt sie einzeln.",
+    title: "Was nie gesichert wird",
+    text: "**Position**: GPS-Koordinaten, Höhe und Satellitenwinkel; Koordinaten in Namen und Notizen werden "
+      + "ersetzt. **Geheimnisse**: Passwort, API-Schlüssel, Tokens, ntfy-Themen, geheime Webhook-Adressen, "
+      + "DNS-Server mit möglicher Konto-Kennung sowie NTS-Schlüssel und -Zertifikate. Die Datei ist nicht "
+      + "verschlüsselt. Gib Geheimnisse nach dem Wiederherstellen neu ein; die Vorschau listet sie auf.",
   },
   backup_restore: {
     title: "Wiederherstellen",
-    text: "Zwei Schritte: Datei wählen → ntp-gui prüft sie und zeigt eine **Vorschau** (es wird noch nichts "
-      + "geändert) → **Übernehmen**. Geprüft werden Größe (höchstens 200 MiB), nur die vier bekannten Dateien, "
-      + "keine Links oder Pfade, Prüfsummen und Version. Sicherungen einer **neueren** ntp-gui-Version werden "
-      + "abgelehnt, ältere umgewandelt. Vor dem Übernehmen sichert ntp-gui den jetzigen Stand automatisch im "
-      + "Datenverzeichnis (Ordner `sicherungen`). Übernommen werden Einstellungen, Verlauf, Ereignisse, Geräte, "
-      + "Namen, Gruppen, Regeln, Kalibrierung und Kanäle – sie **ersetzen** den jetzigen Stand. Jede Zeile wird dabei "
-      + "noch einmal gefiltert wie beim Erstellen (keine Position, keine Geheimnisse, nur gültige Adressen). API-Schlüssel, "
-      + "Passwort und GPS-Zustand bleiben, wie sie sind. **Alles oder nichts:** Geht etwas schief, bleibt der bisherige "
-      + "Stand. Die Zeitdienste starten nur neu, wenn sich Einstellungen ändern, die das brauchen. Die hochgeladene "
-      + "Datei bleibt höchstens 15 Minuten liegen.",
+    text: "Wähle eine Datei, prüfe die **Vorschau** und klicke auf **Übernehmen**. Der Inhalt **ersetzt** den "
+      + "jetzigen Stand; vorher legt ntp-gui automatisch eine Sicherung an. Passwort und API-Schlüssel "
+      + "bleiben. Schlägt etwas fehl, bleibt alles wie zuvor. Die Zeitdienste starten nur bei Bedarf neu. "
+      + "Möglich sind höchstens 200 MiB und keine Datei aus einer neueren ntp-gui-Version.",
   },
   backup_created: {
     title: "Sicherung vom",
-    text: "Zeitpunkt, zu dem die Sicherung erstellt wurde, und die ntp-gui-Version, die sie geschrieben hat. Nach dem "
-      + "Übernehmen steht „Wiederhergestellt aus Sicherung vom …“ im Ereignisprotokoll.",
+    text: "Zeitpunkt der Sicherung und die ntp-gui-Version, die sie erstellt hat.",
   },
   backup_history: {
     title: "Verlauf in der Sicherung",
-    text: "Zeitspanne vom ältesten bis zum neuesten Messpunkt (Diagramme der Übersicht, Kalibrierung, Allan-Abweichung) "
-      + "und die Zahl der Rohpunkte. Der Verlauf ersetzt den jetzigen bis zum Zeitpunkt der Sicherung. Messpunkte, die "
-      + "hier **nach** diesem Zeitpunkt entstanden sind – auch die seit dem Hochladen –, bleiben erhalten; so entsteht "
-      + "keine Lücke.",
+    text: "Zeitraum und Zahl der gesicherten Messpunkte. Beim Übernehmen ersetzen sie den Verlauf bis zum "
+      + "Zeitpunkt der Sicherung. Neuere Messpunkte auf diesem Server bleiben erhalten.",
   },
   backup_devices: {
     title: "Geräte in der Sicherung",
-    text: "Clients, die nach der Zeit gefragt haben (mit ihren Messpunkten der letzten 7 Tage und Stundenwerten), "
-      + "und wie viele davon einen eigenen Namen haben.",
+    text: "Zahl der Clients, die nach der Zeit gefragt haben, und wie viele davon einen eigenen Namen haben.",
   },
   backup_groups: {
     title: "Gruppen und Regeln",
-    text: "Eigene Client-Gruppen (Netz und Name) und Regeln je Gerät (stumm, erwartete Abfragen, eigene "
-      + "Schwellen). Jede Zeile wird beim Übernehmen wie bei einer Eingabe im Dashboard geprüft; ungültige "
-      + "fallen weg.",
+    text: "Deine Client-Gruppen und die Regeln je Gerät, etwa stumm oder eigene Schwellen. Ungültige Einträge "
+      + "werden beim Übernehmen weggelassen.",
   },
   backup_events: {
     title: "Ereignisse in der Sicherung",
-    text: "Einträge des Ereignisprotokolls. Daten zu einer Position oder zu Satelliten sind aus den Einträgen "
-      + "entfernt. Übernommene alte Ereignisse lösen keine Benachrichtigungen aus.",
+    text: "Einträge des Ereignisprotokolls, ohne Positions- und Satellitendaten. Übernommene Ereignisse lösen "
+      + "keine Benachrichtigungen aus.",
   },
   backup_calibration: {
     title: "Kalibrierung in der Sicherung",
-    text: "Datum der letzten Änderung im Protokoll der GPS-Kalibrierung und der gespeicherte GPS-Offset. Gesichert "
-      + "werden Protokoll und Messstand der automatischen Kalibrierung – eine Messung über viele Stunden muss "
-      + "nach dem Wiederherstellen nicht neu beginnen. Jeder Eintrag wird auf Zahlen und Aufbau geprüft; was nicht "
-      + "passt (z. B. Text statt Zahl), wird verworfen und hier genannt.",
+    text: "Letzte Änderung der GPS-Kalibrierung und der gespeicherte Offset. Auch der Messstand ist gesichert, "
+      + "die Messung beginnt also nicht von vorn. Ungültige Einträge werden verworfen und hier genannt.",
   },
   backup_channels: {
     title: "Benachrichtigungskanäle",
-    text: "Kanäle mit Name, Art, Ziel-Server und Filtern – **ohne** Token, ohne den geheimen Teil einer "
-      + "Webhook-Adresse, ohne ntfy-Thema (wer das Thema eines öffentlichen ntfy-Servers kennt, liest mit) und ohne "
-      + "Apprise-Schlüssel. Jeder Kanal wird wie bei einer Eingabe geprüft. Gibt es ihn hier schon (gleiche Kennung, "
-      + "gleiche Art, gleicher Server), behält er seine jetzigen Tokens und seinen Zustand aus der Sicherung. **Alle "
-      + "anderen kommen ausgeschaltet** – prüfe Ziel und Token unter System → Benachrichtigungen und schalte "
-      + "sie dort ein. Kanäle, die es nur hier gibt und die nicht in der Sicherung stehen, werden **gelöscht** – samt "
-      + "Token; auch die automatische Sicherung davor enthält keine Tokens. Steht ein Kanal mit gleicher Kennung, "
-      + "aber anderer Art oder anderem Server in der Sicherung, **ersetzt** ihn die Fassung aus der Sicherung – sein "
-      + "jetziger Server und Token gehen dabei verloren. Die Vorschau nennt je Kanal Art, Server, „neu“ oder "
-      + "„vorhanden“, was neu einzugeben ist und welche Kanäle wegfallen oder ersetzt werden.",
+    text: "Kanäle ohne Token und geheime Adressteile. Ist ein Kanal hier schon mit gleichem Server vorhanden, "
+      + "behält er seinen Token. **Alle anderen kommen ausgeschaltet**: Prüfe Ziel und Token unter System → "
+      + "Benachrichtigungen und schalte sie ein. **Vorsicht:** Kanäle, die nicht in der Sicherung stehen, "
+      + "werden samt Token gelöscht oder ersetzt. Die Vorschau zeigt, welche das sind.",
   },
   backup_settings: {
     title: "Einstellungen in der Sicherung",
-    text: "Die im Dashboard gespeicherten Werte. Sie ersetzen die jetzigen; Werte aus der Compose-Datei gelten "
-      + "danach wie gewohnt als Startwerte. Ändert sich etwas an Zeitquellen, GPS, PTP oder Netz, starten die "
-      + "Zeitdienste danach neu (wenige Sekunden). Ungültige Werte werden übersprungen und hier genannt.",
+    text: "Die im Dashboard gespeicherten Werte. Sie ersetzen die jetzigen. Betrifft das Zeitquellen, GPS, PTP "
+      + "oder Netz, starten die Zeitdienste kurz neu. Ungültige Werte werden übersprungen und hier genannt.",
   },
   backup_reenter: {
     title: "Bitte neu eingeben",
-    text: "Was absichtlich nicht in der Sicherung steht und nach dem Übernehmen fehlt: Tokens, ntfy-Themen, "
-      + "Apprise-Schlüssel und vollständige Adressen neuer Benachrichtigungskanäle, DNS-over-HTTPS- und "
-      + "DNS-over-TLS-Server, feste DNS-Adressen und die eigenen Instanzen im Verbund mit ihren Schlüsseln (System → "
-      + "Instanzen). Was hier schon eingetragen ist, bleibt erhalten.",
+    text: "Das steht aus Sicherheitsgründen nicht in der Sicherung: Tokens, geheime Adressen, eigene DNS-Server "
+      + "mit Verschlüsselung, feste DNS-Adressen und die Einträge unter **System → Meine Server**. Was hier "
+      + "schon eingetragen ist, bleibt erhalten.",
   },
   backup_security: {
     title: "Sicherheitsrelevante Einstellungen",
-    text: "Einstellungen, die Zugang und Erreichbarkeit betreffen, Daten hinausschicken oder die ausgelieferte Zeit "
-      + "bestimmen: Lausch-Adresse, erlaubte Netze, vertrauenswürdige Proxys, erlaubte Namen, Vollbild-Uhr ohne "
-      + "Anmeldung, LAN-Adressen in Nachrichten, Update-Hinweis, Zeit- und DNS-Server, NTP- und NTS-Port, "
-      + "NTS-Zertifikat, Inselbetrieb mit Stratum, Ratenbegrenzung, Uhr-Sprünge (makestep), Mindestzahl der "
-      + "Quellen und Optionen von Quellen und GPS. Ändert die Sicherung eine davon, steht sie hier mit altem und "
-      + "neuem Wert. Stammt die Datei nicht sicher von dir, übernimm sie nicht.",
+    text: "Diese Änderungen betreffen den Zugang, senden Daten nach außen oder bestimmen die verteilte Zeit. Du "
+      + "siehst jeweils den alten und neuen Wert. Stammt die Datei nicht sicher von dir, **übernimm sie "
+      + "nicht**.",
   },
   backup_changes: {
     title: "Weitere Änderungen",
-    text: "Alle übrigen Einstellungen, die sich beim Übernehmen ändern, jeweils mit jetzigem und neuem Wert. "
-      + "Geheimnisse (Tokens, DNS-over-HTTPS-Adressen) stehen nicht in der Sicherung und erscheinen hier nie.",
+    text: "Alle übrigen Einstellungen, die sich beim Übernehmen ändern, mit jetzigem und neuem Wert. Geheimnisse "
+      + "erscheinen hier nie.",
   },
   backup_busy: {
     title: "Während der Übernahme",
-    text: "Der Austausch läuft in einem Zug, damit nie ein halber Stand entsteht. Solange warten andere Zugriffe auf "
-      + "die Datenbank – das Dashboard reagiert einige Sekunden lang nicht (bei viel Verlauf auf einem Raspberry Pi "
-      + "auch länger). Danach ist alles sofort sichtbar, auch die Geräte der laufenden Client-Messung.",
+    text: "Das Dashboard reagiert einige Sekunden nicht, auf einem Raspberry Pi mit viel Verlauf auch länger. "
+      + "Warte einfach ab; danach ist alles wieder da.",
   },
   backup_stored: {
     title: "Gespeicherte Sicherungen",
-    text: "Sicherungen im Datenverzeichnis (`/var/lib/chrony/ntp-gui/sicherungen`): automatisch vor jeder "
-      + "Wiederherstellung (die letzten 5), vor einem Update (die letzten 3, nur im Datenverzeichnis) und – mit dem "
-      + "Schalter „Nächtliche Sicherung“ – jede Nacht (die letzten 7). Sie liegen auf derselben Karte wie die Daten; gegen einen Kartendefekt hilft nur eine "
-      + "heruntergeladene Kopie.",
+    text: "Sicherungen im Datenverzeichnis. ntp-gui behält die letzten 5 vor einer Wiederherstellung und die "
+      + "letzten 3 vor einem Update. Ist die nächtliche Sicherung an, bleiben auch die letzten 7 Nächte. Sie "
+      + "liegen auf demselben Datenträger wie die Daten. Gegen einen Defekt hilft nur eine heruntergeladene "
+      + "Kopie.",
   },
   backup_update: {
     title: "Sicherung vor einem Update",
-    text: "Startet ntp-gui mit einer anderen Version als beim letzten Mal, kopiert es **vor** jeder Umstellung "
-      + "die Einstellungsdatei (settings.json) und die Datenbank `ntp-gui.db` unverändert in einen Ordner `vor-update-<alte Version>-<Zeit>` "
-      + "unter `sicherungen`; die letzten 3 bleiben. Das geht schnell und ist genau der Stand, den die alte Version "
-      + "braucht, falls du zurück willst. Weil die Kopie roh ist (Passwort-Hash, Schlüssel, Tokens der Kanäle, "
-      + "gespeicherte Position), lässt sie sich **nicht herunterladen** – sie bleibt im Datenverzeichnis, nur für den "
-      + "Dienst lesbar. Zurückspielen: siehe „Ältere Version gestartet“ in der Hilfe zum Update. Schlägt die Kopie "
-      + "fehl (z. B. Datenträger voll), startet ntp-gui trotzdem und zeigt einen Hinweis. Abschalten: "
-      + "`BACKUP_BEFORE_UPDATE=false`. Welche bleiben, geht nach der Reihenfolge des Anlegens, nicht nach der Uhrzeit "
-      + "im Namen; die gerade angelegte bleibt immer. "
-      + "**Alte Werte leben darin weiter:** Nach einem Passwortwechsel, einem widerrufenen API-Schlüssel oder einem "
-      + "gelöschten Kanal stehen die alten Werte noch in diesen Ordnern. Das Dashboard löscht sie nicht; entfernen "
-      + "kannst du sie von Hand mit `docker compose exec ntp-gui sh -c 'rm -rf "
-      + "/var/lib/chrony/ntp-gui/sicherungen/vor-update-*'` (danach gibt es keinen Rückweg mit dem alten Stand mehr).",
+    text: "Beim ersten Start einer anderen Version kopiert ntp-gui Einstellungen und Datenbank in einen Ordner "
+      + "`vor-update-…`; die letzten 3 bleiben. Abschalten mit `BACKUP_BEFORE_UPDATE=false`. **Vorsicht:** "
+      + "Darin stehen auch alte Schlüssel, Tokens und das alte Passwort als Hash; herunterladen geht deshalb "
+      + "nicht. Von Hand löschen, dann ohne Rückweg: `docker compose exec ntp-gui sh -c 'rm -rf "
+      + "/var/lib/chrony/ntp-gui/sicherungen/vor-update-*'`.",
   },
   backup_nightly: {
     title: "Nächtliche Sicherung",
-    text: "Gegen 3 Uhr (Ortszeit des Servers) legt ntp-gui eine Sicherung im Datenverzeichnis ab und behält die "
-      + "letzten 7 Nächte. Inhalt wie beim Herunterladen. Standard: aus – jede Sicherung schreibt einige MB auf "
-      + "die SD-Karte. Nichts wird hochgeladen. Schlägt sie fehl (z. B. Datenträger voll), entsteht ein "
-      + "Ereignis der Art „Sicherung“ – und damit eine Benachrichtigung – sowie ein Hinweis in der Übersicht; "
-      + "die nächste gelungene Sicherung meldet „behoben“. Ist die letzte nächtliche Sicherung älter als "
-      + "48 Stunden, weist die Übersicht ebenfalls darauf hin (frühestens 48 Stunden nach dem Einschalten). "
-      + "Der Fehlertext nennt nur die Ursache, keine Pfade. Ist der Datenträger ganz voll, kommt die "
-      + "Benachrichtigung erst, wenn wieder Platz ist; der Hinweis in der Übersicht erscheint sofort.",
+    text: "Legt gegen 3 Uhr eine Sicherung im Datenverzeichnis ab und behält die letzten 7. Standard ist aus, "
+      + "weil jede einige MB auf die SD-Karte schreibt. Nichts wird hochgeladen. Schlägt sie fehl oder ist die "
+      + "letzte älter als 48 Stunden, zeigt die Übersicht einen Hinweis.",
   },
 };
 

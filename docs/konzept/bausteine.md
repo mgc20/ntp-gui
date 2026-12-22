@@ -151,7 +151,7 @@ aus Debian verschwindet. Tests in CI gegen `eclipse-mosquitto` bzw. das Debian-P
 
 1. **Erste Nicht-stdlib-Abhängigkeit (paho-mqtt):** paho ist stabil, aber seit 29.04.2024 ohne
    Release. Alternative ohne neue Abhängigkeit für die erste Stufe: Home Assistant per
-   REST-Sensor gegen `/api/v1` (nur Doku, siehe [version-1.4.md](version-1.4.md#offene-fragen)).
+   REST-Sensor gegen `/api/v1` (nur Doku, siehe [version-1.4.md](version-1.4.md#4-offene-fragen)).
    Lohnt MQTT in 1.4 schon, oder erst, wenn Nutzer danach fragen?
 2. ~~**Übergang trixie**~~ – entschieden ([E2](entscheidungen.md)): `leapseclist` sofort, mit
    Migration (umgesetzt in 1.3.1).

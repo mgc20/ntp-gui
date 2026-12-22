@@ -105,7 +105,7 @@ Neue Pakete, neue Rechte, neue Tests, Doku. Wann überprüfen wir die Entscheidu
 - **Kontext:** Das Dashboard braucht HTTP, JSON-API, Anmeldung.
 - **Entscheidung:** `http.server` (`ThreadingHTTPServer`), keine Frameworks, keine pip-Pakete.
 - **Abwägung:** Flask/FastAPI wären bequemer, bringen aber eine Abhängigkeitskette, die wir pinnen und überwachen müssten. Das Dashboard ist für das LAN gedacht; für Internet-Exposition gibt es die Reverse-Proxy-Anleitung aus 1.2. Nachteil: Routing, Sicherheits-Header und Größenlimits bauen wir selbst – das ist überschaubar und getestet.
-- **Folge:** Neue Funktionen dürfen „nur stdlib“ nur mit Begründung verlassen (z. B. MQTT, siehe [version-1.4.md](version-1.4.md#22-mqtt-und-home-assistant)). HTTPS bleibt opt-in über `ssl` oder Reverse Proxy.
+- **Folge:** Neue Funktionen dürfen „nur stdlib“ nur mit Begründung verlassen (z. B. MQTT, siehe [version-1.4.md](version-1.4.md#2-mqtt-und-home-assistant)). HTTPS bleibt opt-in über `ssl` oder Reverse Proxy.
 
 ### 6.3 GitHub-Issues für die Hardware-Kompatibilitätsliste
 - **Kontext:** Die Community soll Hardware-Erfahrungen teilen; daraus entstehen Start-Offsets für GPS-Empfänger.

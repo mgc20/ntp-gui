@@ -120,7 +120,7 @@ class TrustFixHintTest(unittest.TestCase):
         # 1.6.1: Die Adresse steht im Text (über sie lief ein Schlüssel im Klartext – bis 1.6.0 nannte sie die
         # HTTP-Warnung), aber nie als „Eingetragen wird genau diese Adresse“, sondern mit Rückfrage.
         self.assertNotIn("Eingetragen wird genau diese Adresse", hint["text"])
-        self.assertIn("192.168.1.66 kam nur mit Lese-Schlüssel – darum kein Knopf", hint["text"])
+        self.assertIn("192.168.1.66 kam nur mit Lese-Schlüssel, darum gibt es keinen Knopf", hint["text"])
         self.assertEqual(self.watch.untrusted, {})
 
     def test_older_proxy_stays_first(self):

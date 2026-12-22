@@ -66,7 +66,7 @@ CHRONY_COMMANDS = [
 CHRONY_ARGS = dict(CHRONY_COMMANDS)
 CSV_COLUMNS = {
     "sources": "Modus,Zustand,Name/IP,Stratum,Poll,Reach,LastRx,Offset (korrigiert),Offset (gemessen),"
-               "Fehlerschranke (auf 10 ms gerundet)",
+               "Max. Fehler (auf 10 ms gerundet)",
     "sourcestats": "Name/IP,Messpunkte,Läufe,Spanne,Frequenz (ppm),Frequenz-Schiefe (ppm),Offset,Std.-Abw.",
     "selectdata": "Zustand,Name/IP,Auth,Optionen (konfiguriert …),Optionen (wirksam …),Letzte Messung,Score,"
                   "Intervall unten,Intervall oben (Netzquellen auf 10 ms gerundet),Schaltsekunde",
@@ -108,9 +108,9 @@ class LeakError(RuntimeError):
     def __init__(self, findings: list[dict]) -> None:
         self.findings = findings
         kinds = sorted({f.get("kind", "?") for f in findings})
-        super().__init__("Export abgebrochen: Die Schlussprüfung hat noch personenbezogene oder "
-                         f"ortsbezogene Daten gefunden ({', '.join(kinds)}). Bitte melde das als Fehler – "
-                         "es wurde nichts exportiert.")
+        super().__init__("Nichts exportiert: Die Schlussprüfung hat noch persönliche oder "
+                         f"ortsbezogene Daten gefunden ({', '.join(kinds)}). Bitte melde das "
+                         "als Fehler.")
 
 
 # ---------------------------------------------------------------------------
@@ -452,7 +452,7 @@ def _collect_hints(cfg: dict, options: dict) -> dict:
 def _collect_logs(cfg: dict, options: dict) -> str:
     lines = _log_lines(LOG_LINES)
     if not lines:
-        return "# Kein Log vorhanden (ntp-gui.log fehlt – Dashboard ohne Supervisor gestartet?)"
+        return "# Kein Log vorhanden (ntp-gui.log fehlt)"
     return "\n".join(lines)
 
 
@@ -1311,8 +1311,8 @@ def bundle_locked(cfg: dict, options: dict | None = None, reuse: str | None = No
             if (_last and reuse == _last.get("token") and _last.get("reuse_key") == _reuse_key(cfg, options)
                     and time.monotonic() - _last.get("t", 0.0) < REUSE_SECONDS):
                 return _last["bundle"], _last.get("filename") or filename_for()
-            raise StaleError("Die Vorschau gilt nicht mehr (älter als 10 Minuten, andere Schalter oder "
-                             "Einstellungen, oder inzwischen eine andere Vorschau). Bitte neu erstellen.")
+            raise StaleError("Die Vorschau gilt nicht mehr (nach 10 Minuten oder nach geänderten "
+                             "Schaltern oder Einstellungen). Bitte neu erstellen.")
         if _last and _last.get("key") == key and _last.get("t", 0.0) >= arrived:
             return _last["bundle"], _last.get("filename") or filename_for()
         result = _produce(cfg, options)
@@ -1349,7 +1349,7 @@ def start_job(cfg: dict, options: dict) -> str:
             if _jobs[job_id]["key"] == key:
                 return job_id
         if len(pending) >= JOB_MAX_PENDING:
-            raise BusyError("Es werden gerade schon Diagnosepakete erstellt – bitte warten, bis sie fertig sind.")
+            raise BusyError("Es wird schon ein Diagnosepaket erstellt. Warte, bis es fertig ist.")
         job_id = secrets.token_hex(16)
         job = {"key": key, "started": time.monotonic(), "done": threading.Event(), "ended": 0.0}
         _jobs[job_id] = job

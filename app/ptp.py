@@ -373,7 +373,7 @@ _GM_RETRY = 30.0           # nach einem Fehler
 _REASON_TEXT = {
     "gps_pps": "an GPS+PPS gekoppelt", "gps_pps_settling": "PPS noch nicht stabil",
     "gps_nmea": "GPS ohne PPS", "ntp": "über NTP synchronisiert", "ptp": "über PTP-Uhr",
-    "refclock": "Referenzuhr", "holdover": "Holdover nach GPS-Verlust",
+    "refclock": "Referenzuhr", "holdover": "Freilauf nach GPS-Verlust",
     "unsynced": "nicht synchronisiert",
 }
 

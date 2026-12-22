@@ -241,7 +241,7 @@ class BackupTestBase(_DataDir, unittest.TestCase):
             backup.stage_upload(io.BytesIO(data), len(data))
         text = str(caught.exception)
         for word in words:
-            self.assertIn(word, text)
+            self.assertIn(word.casefold(), text.casefold())
         # Nichts geschrieben: Daten wie vorher, kein Upload liegen geblieben, nichts außerhalb.
         self.assertEqual(snapshot(), self.before)
         self.assertEqual(Path(settings.SETTINGS_FILE).read_bytes(), settings_before)
@@ -1367,7 +1367,7 @@ class RestoreSafetyTest(BackupTestBase):
             with self.assertRaises(backup.RestoreError) as caught:
                 backup.apply(staged["token"])
         self.assertTrue(calls)
-        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assertIn("Nichts wurde geändert", str(caught.exception))
         self.assertNotIn("Kein Platz", str(caught.exception))
         self.assert_unchanged_fresh()
         self.assertEqual([n for n in os.listdir(self.data_dir) if n.startswith(".alt-")], [])
@@ -1390,7 +1390,7 @@ class RestoreSafetyTest(BackupTestBase):
         with mock.patch.object(backup.store, "connect", side_effect=lambda *a: FailingCommit(real(*a))):
             with self.assertRaises(backup.RestoreError) as caught:
                 backup.apply(staged["token"])
-        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assertIn("Nichts wurde geändert", str(caught.exception))
         self.assert_unchanged_fresh()
 
     # --- Zugang während des Wiederherstellens ----------------------------------------------------------
@@ -1444,7 +1444,7 @@ class RestoreSafetyTest(BackupTestBase):
                 mock.patch.object(settings.tempfile, "mkstemp", side_effect=mkstemp):
             with self.assertRaises(backup.RestoreError) as caught:
                 backup.apply(staged["token"])
-        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assertIn("Nichts wurde geändert", str(caught.exception))
         self.assert_unchanged_fresh()
         self.assertTrue(settings.verify_password("neues-passwort-4711", settings.stored_credentials()["hash"]))
 
@@ -2090,7 +2090,7 @@ class HttpTest(_DataDir, unittest.TestCase):
         finally:
             backup._UPLOAD_SLOT.release()
         self.assertEqual(status, 409, raw)
-        self.assertIn("gerade schon", json.loads(raw)["error"])
+        self.assertIn("schon eine Sicherung", json.loads(raw)["error"])
 
     def test_nur_eine_neue_sicherung_gleichzeitig(self):
         self.assertTrue(server.BACKUP_DOWNLOAD_SLOT.acquire(blocking=False))

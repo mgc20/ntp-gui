@@ -294,10 +294,10 @@ console.log(JSON.stringify({{
 }}));
 """)
         self.assertEqual(out["empty"], "Noch nichts da")
-        self.assertEqual(out["error"], "Konnte die Daten nicht laden (HTTP 404) – neuer Versuch läuft.")
+        self.assertEqual(out["error"], "Konnte die Daten nicht laden (HTTP 404). Neuer Versuch läuft.")
         self.assertIn("is-error", out["errorClass"])
         self.assertEqual(out["loading"], "Lade die Liste …")
-        self.assertEqual(out["failed"], "Konnte die Liste nicht laden (HTTP 500) – neuer Versuch läuft.")
+        self.assertEqual(out["failed"], "Konnte die Liste nicht laden (HTTP 500). Neuer Versuch läuft.")
 
     def test_chart_card_klappt_flach_und_leer_zusammen(self):
         out = self.run_js(f"""

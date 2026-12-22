@@ -196,7 +196,7 @@ class History:
                 store.migrate("history", _SCHEMA, candidate)
                 self.db_path, self.backend = candidate, "sqlite"
             except Exception as exc:  # Rückfall wie 1.2
-                self.error = f"SQLite nicht nutzbar ({exc}) – Verlauf nur im Speicher"
+                self.error = f"SQLite nicht nutzbar ({exc}) – der Verlauf geht beim Neustart verloren"
                 print(f"[web] {self.error}", flush=True)
         self._samples: deque[dict] = deque(maxlen=self.size or LEGACY_SIZE)
 
@@ -1182,8 +1182,8 @@ def calibrate(samples: list[dict], gps_name: str, current_offset: float,
     }
     if len(diffs) < 10:
         result.update(status="insufficient",
-                      message="Noch zu wenige gemeinsame Messungen. Es braucht GPS-Werte und "
-                              "mindestens eine aktive Netzwerkquelle gleichzeitig.")
+                      message="Noch zu wenige Messungen. Nötig sind gleichzeitige Werte vom GPS und "
+                              "von mindestens einer Netzquelle.")
         return result
 
     median = _median(diffs)
@@ -1207,12 +1207,12 @@ def calibrate(samples: list[dict], gps_name: str, current_offset: float,
     )
     if result["duration_seconds"] < 1800:
         result.update(status="preliminary",
-                      message="Vorläufiger Wert. Für einen belastbaren Offset mindestens 30 "
-                              "Minuten, besser einige Stunden messen lassen.")
+                      message="Vorläufiger Wert. Miss mindestens 30 "
+                              "Minuten, besser einige Stunden.")
     elif abs(median) < max(0.5 * mad, 0.0005):
         result.update(status="calibrated",
-                      message="Das GPS ist bereits gut kalibriert – die Abweichung liegt im "
-                              "Rauschen.")
+                      message="Das GPS ist gut kalibriert. Die Abweichung ist kleiner "
+                              "als die übliche Streuung.")
     else:
         result.update(status="ready",
                       message="Genug Messungen für einen belastbaren Vorschlag.")

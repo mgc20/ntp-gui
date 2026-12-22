@@ -15,13 +15,13 @@ const LEVEL_TEXT = { info: "alles ab Info", warn: "ab Warnung", crit: "nur Kriti
 // Was die Felder „Thema“ und „Token“ je Kanalart bedeuten.
 const TYPE_FIELDS = {
   webhook: { url: "z. B. http://homeassistant.lan:8123/api/webhook/ntp", topic: null,
-    secret: "Signatur-Schlüssel (optional)", secretHelp: "Wenn gesetzt, trägt jede Anfrage den Header `X-NTPGUI-Signature: sha256=<HMAC>` – so prüft dein Empfänger, dass die Meldung wirklich von hier kommt." },
+    secret: "Signatur-Schlüssel (optional)", secretHelp: "Damit trägt jede Anfrage den Header `X-NTPGUI-Signature: sha256=<HMAC>`. So kann dein Empfänger prüfen, dass die Meldung von hier kommt." },
   ntfy: { url: "z. B. https://ntfy.sh oder http://ntfy.lan", topic: "Thema", topicHint: "z. B. zeitserver-8f3k",
-    secret: "Zugangs-Token (optional)", secretHelp: "Nur nötig, wenn dein ntfy-Server das Thema schützt (`tk_…`). Auf ntfy.sh ohne Token gilt: Wer das Thema kennt, liest mit – nimm einen schwer zu ratenden Namen." },
+    secret: "Zugangs-Token (optional)", secretHelp: "Nur nötig, wenn dein ntfy-Server das Thema schützt (`tk_…`). Auf ntfy.sh liest jeder mit, der das Thema kennt. Nimm einen schwer zu ratenden Namen." },
   gotify: { url: "z. B. http://gotify.lan", topic: null, secret: "App-Token",
-    secretHelp: "In Gotify unter **Apps** eine App anlegen und deren Token hier eintragen." },
+    secretHelp: "Leg in Gotify unter **Apps** eine App an und trag ihr Token hier ein." },
   apprise: { url: "z. B. http://apprise:8000", topic: "Konfigurations-Schlüssel", topicHint: "z. B. ntp",
-    secret: "Apprise-URLs (statt Schlüssel)", secretHelp: "Entweder einen in der Apprise-API gespeicherten **Schlüssel** angeben (empfohlen) oder hier direkt Apprise-URLs wie `mailto://…` oder `tgram://…` – die enthalten Zugangsdaten und werden deshalb wie ein Token behandelt." },
+    secret: "Apprise-URLs (statt Schlüssel)", secretHelp: "Empfohlen: ein **Schlüssel** aus der Apprise-API. Oder trag hier Apprise-URLs wie `mailto://…` oder `tgram://…` ein. Sie enthalten Zugangsdaten und werden wie ein Token geschützt." },
 };
 
 // E-Mail (1.16): Server, Port und Verschlüsselung bilden das Ziel; Absender, Empfänger, Benutzer, CA-Datei und die
@@ -139,7 +139,7 @@ export function channelCard(ctx, cfg, channel, disabled) {
   return el("li", { class: "notify-channel" },
     el("div", { class: "notify-channel-head" },
       el("strong", { text: channel.name }), " ", badge(channel.type_label || channel.type, "info"), " ",
-      el("span", { class: "mono muted", text: channel.id, title: "Kennung – so steht der Kanal im Ereignisprotokoll" }), " ",
+      el("span", { class: "mono muted", text: channel.id, title: "Kennung: So steht der Kanal im Ereignisprotokoll" }), " ",
       badge(stateText, tone), infoButton("notify_status", "Zustellstand")),
     kv([
       ["Ziel", el("span", { class: "mono", text: target }), "notify_target"],
@@ -149,7 +149,7 @@ export function channelCard(ctx, cfg, channel, disabled) {
       mail ? [t("pages.notify_email.row_digest"), mail.digest ? t("pages.notify_email.digest_on", { hour: cfg.email?.digest_hour ?? 6 })
         : t("pages.notify_email.digest_off"), "notify_email"] : null,
       ["Filter", `${LEVEL_TEXT[channel.min_level] || channel.min_level} · ${kindsText(channel, cfg)}`, "notify_filter"],
-      ["Entprellen", channel.debounce_min ? `gleiche Meldung höchstens alle ${channel.debounce_min} min` : "aus", "notify_debounce"],
+      ["Wiederholung", channel.debounce_min ? `gleiche Meldung frühestens nach ${channel.debounce_min} min` : "aus", "notify_debounce"],
       ["Höchstens", `${channel.rate_per_hour} je Stunde`, "notify_rate"],
       ["„Behoben“ melden", channel.resolved ? "ja, mit Dauer" : "nein", "notify_resolved"],
       ["Zuletzt zugestellt", fmtWhen(st.last_ok), "notify_status"],
@@ -228,14 +228,14 @@ export function editorCard(ctx, cfg, disabled) {
   const topic = fields.topic ? el("input", { type: "text", maxlength: 64, value: d.topic, disabled, "aria-label": fields.topic, placeholder: fields.topicHint }) : null;
   topic?.addEventListener("input", () => set({ topic: topic.value.trim() }));
   const isMail = d.type === "email";
-  const secretPlaceholder = () => (secretInvalid(d) ? (isMail ? t("pages.notify_email.password_stale") : "neues Ziel – Token bitte neu eingeben")
-    : d.secretSet ? (isMail ? t("pages.notify_email.password_set") : "gesetzt – leer lassen, um es zu behalten") : "");
+  const secretPlaceholder = () => (secretInvalid(d) ? (isMail ? t("pages.notify_email.password_stale") : "neues Ziel: Token bitte neu eingeben")
+    : d.secretSet ? (isMail ? t("pages.notify_email.password_set") : "gesetzt, leer lassen = behalten") : "");
   const secret = el("input", { type: "password", autocomplete: "new-password", value: d.secret, disabled,
     "aria-label": isMail ? t("pages.notify_email.password") : fields.secret, placeholder: secretPlaceholder() });
   secret.addEventListener("input", () => set({ secret: secret.value }));
   const staleNote = el("p", { class: "field-error", role: "status", hidden: secretInvalid(d) ? null : true,
     text: isMail ? t("pages.notify_email.stale_note")
-      : "Ziel oder Art geändert: Das gespeicherte Token geht nicht an ein neues Ziel – bitte neu eingeben oder „entfernen“ wählen." });
+      : "Ziel oder Art geändert. Gib das Token neu ein oder wähle „entfernen“: ntp-gui schickt das gespeicherte nicht an ein neues Ziel." });
   const targetChanged = () => {
     secret.placeholder = secretPlaceholder();
     staleNote.hidden = !secretInvalid(d);
@@ -288,7 +288,7 @@ export function editorCard(ctx, cfg, disabled) {
     saveButton.disabled = true;
     try {
       await apiPost("/api/notify/channels", body);
-      toast(d.id ? "Gespeichert" : "Kanal angelegt – schick am besten gleich eine Testnachricht");
+      toast(d.id ? "Gespeichert" : "Kanal angelegt. Schick am besten gleich eine Testnachricht");
       ui.notifySaving = false;
       ui.notifyDraft = null;
       ui.notifyErrors = null;
@@ -306,14 +306,14 @@ export function editorCard(ctx, cfg, disabled) {
     text: d.id ? "Speichern" : "Kanal anlegen", onclick: save });
   return card(d.id ? `Kanal „${d.name}“ bearbeiten` : "Neuer Kanal", { id: "notify-editor", help: "notify_channel" },
     el("div", { class: "fields" },
-      fieldBlock("Name", "notify_channel", name, "Nur für dich – steht in der Liste und in lokalen Ereignissen, nie in der Nachricht."),
+      fieldBlock("Name", "notify_channel", name, "Nur für dich. Der Name steht nie in einer Nachricht."),
       fieldBlock("Art", d.type === "webhook" ? "notify_webhook" : d.type === "apprise" ? "notify_apprise" : isMail ? "notify_email" : "notify_types", type, d.type === "apprise"
-        ? "Apprise-API läuft als eigener Container neben ntp-gui und leitet an Telegram, Matrix, Signal und über 100 weitere Dienste weiter (Compose-Beispiel in der Hilfe)."
+        ? "Die Apprise-API läuft als eigener Container und leitet an Telegram, Matrix, Signal und über 100 weitere Dienste weiter. Ein Compose-Beispiel steht in der Hilfe."
         : isMail ? t("pages.notify_email.type_hint") : null),
       isMail ? emailFields(cfg, d, disabled, targetChanged) : null,
       isMail ? null : fieldBlock("Adresse", "notify_target", url, d.urlHidden
-        ? "Gespeichert ist eine Adresse mit Pfad – der Pfad wird nicht angezeigt, weil dort oft ein Zugangsschlüssel steckt. Leer lassen behält sie."
-        : "Nur `http://` oder `https://`. Weiterleitungen werden nicht befolgt – trag die endgültige Adresse ein."),
+        ? "Der Pfad der gespeicherten Adresse bleibt verborgen, weil dort oft ein Schlüssel steckt. Leer lassen = Adresse behalten."
+        : "Nur `http://` oder `https://`. Trag die endgültige Adresse ein: ntp-gui folgt keinen Weiterleitungen."),
       topic && !isMail ? fieldBlock(fields.topic, "notify_target", topic, null) : null,
       fieldBlock(isMail ? t("pages.notify_email.password") : fields.secret, isMail ? "notify_email" : "notify_secret",
         el("div", { class: "notify-secret" }, secret, clear, staleNote), isMail ? t("pages.notify_email.password_hint") : fields.secretHelp),
@@ -321,9 +321,9 @@ export function editorCard(ctx, cfg, disabled) {
         switchControl(d.email.digest, t("pages.notify_email.digest"), (v) => { d.email.digest = v; }, disabled),
         t("pages.notify_email.digest_hint", { hour: cfg.email?.digest_hour ?? 6 })) : null,
       fieldBlock("Ab Stufe", "notify_filter", level, null),
-      fieldBlock("Arten", "notify_filter", kinds, d.kinds.length ? "Nur die markierten Arten." : "Keine markiert = **alle** Arten (auch künftige)."),
+      fieldBlock("Arten", "notify_filter", kinds, d.kinds.length ? "Nur die markierten Arten." : "Keine markiert = **alle**, auch künftige."),
       fieldBlock("Entprellen", "notify_debounce", number("debounce_min", 0, 1440, "Entprellen in Minuten", "min"),
-        "Gleiche Meldung (gleiche Art, gleiches Gerät/gleicher Dienst) höchstens so oft. 0 = aus."),
+        "So lange kommt dieselbe Meldung nicht noch einmal. 0 = aus."),
       fieldBlock("Höchstens je Stunde", "notify_rate", number("rate_per_hour", 1, 600, "Höchstens je Stunde", "Nachrichten"), null),
       fieldBlock("„Behoben“ melden", "notify_resolved", switchControl(d.resolved, "Behoben melden", (v) => set({ resolved: v }), disabled), null),
       fieldBlock("Aktiv", "notify_enabled", switchControl(d.enabled, "Kanal aktiv", (v) => set({ enabled: v }), disabled), null)),
@@ -476,10 +476,10 @@ export function render(ctx) {
   const out = [];
   // Eine Zeile sichtbar; Datenschutzfilter, Entprellen und „behoben“ stehen im ⓘ der Karte.
   out.push(card("Benachrichtigungen", { help: "notify", class: "explain",
-    sub: "Meldet Probleme dorthin, wo du sie siehst: aufs Handy (ntfy, Gotify), in Home Assistant (Webhook) oder über Apprise. "
-      + "Per E-Mail über dein eigenes Mail-Relay, per Apprise auch Telegram, Matrix … "
-      + "Jede Nachricht läuft durch denselben **Datenschutzfilter** wie das Diagnosepaket: keine Koordinaten, keine öffentlichen IP-Adressen, keine eigenen Hostnamen. "
-      + "Gleiche Meldungen werden **entprellt**, und wenn ein Problem vorbei ist, kommt „behoben“ mit der Dauer. Ohne Kanal verlässt nichts den Server." }));
+    sub: "Meldet Probleme aufs Handy (ntfy, Gotify), an Home Assistant (Webhook), per E-Mail über dein Mail-Relay oder über Apprise. "
+      + "Ist ein Problem vorbei, kommt „behoben“ mit der Dauer. "
+      + "Der **Datenschutzfilter** entfernt Koordinaten, öffentliche IP-Adressen und eigene Hostnamen. "
+      + "Ohne Kanal verlässt keine Meldung den Server." }));
   const failed = cfg === undefined ? ctx.dataError?.("notify", "/api/notify") : null;
   if (cfg === undefined && !failed) {
     out.push(card("Kanäle", {}, emptyState("Wird geladen …")));
@@ -487,19 +487,19 @@ export function render(ctx) {
   }
   if (failed) {
     out.push(card("Kanäle", { class: "card-alert" }, emptyState(failed.status === 401 || failed.status === 403
-      ? "Die Kanäle sieht nur, wer das Verwaltungsrecht hat (Passwort oder Schlüssel mit „verwalten“)."
+      ? "Dafür brauchst du das Verwaltungsrecht: das Passwort oder einen Schlüssel mit „verwalten“."
       : `Konnte die Kanäle nicht laden (${failed.message || `HTTP ${failed.status}`}).`)));
     return out;
   }
   if (!cfg) {
-    out.push(card("Kanäle", { class: "card-alert" }, emptyState("Konnte die Kanäle nicht laden – dafür braucht es das Verwaltungsrecht.")));
+    out.push(card("Kanäle", { class: "card-alert" }, emptyState("Konnte die Kanäle nicht laden. Dafür brauchst du das Verwaltungsrecht.")));
     return out;
   }
-  if (ctx.readonly) out.push(card("Gesperrt", { class: "card-alert" }, emptyState("`WEB_READONLY=true` ist gesetzt – Kanäle lassen sich nur ansehen.")));
+  if (ctx.readonly) out.push(card("Gesperrt", { class: "card-alert" }, emptyState("`WEB_READONLY=true` ist gesetzt. Du kannst Kanäle nur ansehen.")));
   const channels = cfg.channels || [];
   const list = channels.length
     ? el("ul", { class: "notify-list" }, channels.map((c) => channelCard(ctx, cfg, c, disabled)))
-    : emptyState("Noch kein Kanal angelegt. Am schnellsten geht **ntfy**: App aufs Handy, ein Thema ausdenken, hier eintragen, Testnachricht senden.");
+    : emptyState("Noch kein Kanal. Am schnellsten geht **ntfy**: Installier die App auf dem Handy, denk dir ein Thema aus, trag es hier ein und schick eine Testnachricht.");
   const full = channels.length >= ((cfg.limits || {}).channels || 10);
   out.push(card("Kanäle", { help: "notify_channel",
     actions: ui.notifyDraft ? null : el("button", { type: "button", class: "button primary", text: "+ Kanal", disabled: disabled || full ? true : null,
@@ -509,9 +509,9 @@ export function render(ctx) {
   out.push(heartbeatCard(ctx, cfg.heartbeat, disabled));
   out.push(mqttCard(ctx, cfg.mqtt, disabled));
   out.push(card("Link zum Dashboard", { help: "notify_link" },
-    kv([["Adresse", cfg.dashboard_url ? el("span", { class: "mono", text: cfg.dashboard_url }) : "nicht gesetzt – Nachrichten ohne Link", "notify_link"]]),
+    kv([["Adresse", cfg.dashboard_url ? el("span", { class: "mono", text: cfg.dashboard_url }) : "nicht gesetzt, Nachrichten ohne Link", "notify_link"]]),
     el("p", { class: "field-help" }, rich("Einstellen unter **System → Einstellungen → Dashboard & Zugang → Erweitert** (`NOTIFY_DASHBOARD_URL`). "),
       el("a", { href: "#/system/einstellungen?s=web", text: "Zu den Einstellungen →" }))));
-  out.push(el("p", { class: "field-help notify-foot" }, `Stand ${fmtTime(serverTime())} · Wiederholung nach 30 s, 2 min und 10 min, danach verworfen (steht dann im Ereignisprotokoll).`));
+  out.push(el("p", { class: "field-help notify-foot" }, `Stand ${fmtTime(serverTime())}. Klappt eine Zustellung nicht, versucht ntp-gui es nach 30 s, 2 min und 10 min erneut. Danach verwirft es die Nachricht und vermerkt das im Ereignisprotokoll.`));
   return out;
 }

@@ -1813,7 +1813,7 @@ class FalsetickerReviewTest(unittest.TestCase):
     def test_hint_text_softened_and_nts_only(self):
         det, _ = self.run_bias(0)
         text = det.signals["falseticker"].text
-        self.assertIn("vermutlich ein Kalibrierfehler", text)
+        self.assertIn("Vermutlich ein Kalibrierfehler", text)
         self.assertIn("Antenne und Umgebung", text)
         self.assertNotIn("das ist ein Kalibrierfehler", text)
         self.assertRegex(text, r"rund \+5[01] ms")

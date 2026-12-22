@@ -574,9 +574,9 @@ class Monitor:
         try:
             sock = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(ETH_P_ALL))
         except PermissionError:
-            self.reason = ("Keine Berechtigung zum Mitlesen (CAP_NET_RAW fehlt). Dem Container fehlt "
-                           "NET_RAW – wurde sie per cap_drop entfernt, ergänze `cap_add: [NET_RAW]` und "
-                           "erstelle den Container neu. Gemessen wird trotzdem nichts gesendet.")
+            self.reason = ("ntp-gui darf die Anfragen nicht mitlesen (CAP_NET_RAW fehlt). Wurde "
+                           "NET_RAW per cap_drop entfernt, ergänze `cap_add: [NET_RAW]` und "
+                           "erstelle den Container neu. Das Mitlesen sendet nie etwas.")
             return False
         except OSError as exc:
             self.reason = f"Mitlesen nicht möglich: {exc.strerror or exc}"
@@ -1022,9 +1022,9 @@ def nat_hint(clients: dict[str, dict], gateway: str | None) -> str | None:
     if not clients or not gateway:
         return None
     if set(clients) == {gateway}:
-        return (f"Alle Anfragen kommen von {gateway}, dem Gateway des Containers. Vermutlich schreibt "
-                "Docker die Absender um (Bridge-Netz mit userland-proxy oder IPv6-Weiterleitung). Dann "
-                "lassen sich die Geräte nicht unterscheiden – mit `network_mode: host` siehst du die echten "
+        return (f"Alle Anfragen kommen von {gateway}, dem Gateway des Containers. Vermutlich ersetzt "
+                "Docker die echten Absender. Dann "
+                "lassen sich die Geräte nicht unterscheiden. Mit `network_mode: host` siehst du die echten "
                 "Adressen.")
     return None
 

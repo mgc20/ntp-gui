@@ -295,12 +295,12 @@ def _system_resolvers() -> list[str] | None:
 
 def _public_resolver_reason(resolvers: list[str] | None) -> str | None:
     if not resolvers:
-        return ("Der System-DNS ist unbekannt (/etc/resolv.conf ohne lesbare nameserver-Zeile) – "
-                "deshalb wird nicht nachgeschlagen.")
+        return ("Der System-DNS ist unbekannt (/etc/resolv.conf nennt keinen Server). "
+                "ntp-gui schlägt deshalb keine Namen nach.")
     public = [r for r in resolvers if not is_lan(r)]
     if public:
-        return (f"Der System-DNS enthält einen öffentlichen Server ({public[0]}) – die Frage nach einer "
-                "LAN-Adresse ginge ins Internet, deshalb wird nicht nachgeschlagen. Docker trägt z. B. "
+        return (f"Im System-DNS steht ein öffentlicher Server ({public[0]}). Damit deine "
+                "LAN-Adressen nicht ins Internet gehen, schlägt ntp-gui keine Namen nach. Docker trägt z. B. "
                 "8.8.8.8 ein, wenn der Host nur 127.0.0.53 kennt.")
     return None
 
@@ -313,23 +313,23 @@ def rdns_allowed(ip: str, cfg: dict, resolvers: Callable[[], list[str] | None] =
     Stub (127.0.0.53, Dockers 127.0.0.11) zählt als privat – wohin er weiterfragt, sieht
     ntp-gui nicht; das hast du mit dem Einschalten bewusst in Kauf genommen (Hilfe-Text)."""
     if not cfg.get("clients_rdns", False):
-        return "In den Einstellungen ausgeschaltet („Namen der Clients per DNS nachschlagen“)."
+        return "In den Einstellungen ausgeschaltet („Client-Namen per DNS nachschlagen“)."
     if not is_lan(ip):
-        return "Keine private Adresse – die Frage ginge an öffentliche DNS-Server."
+        return "Keine private Adresse. Die Frage ginge an öffentliche DNS-Server."
     try:
         import dnsfwd
         mode = dnsfwd.effective_mode(cfg)
     except Exception:  # noqa: BLE001
         mode = "system"
     if mode in ("dot", "doh"):
-        return ("ntp-gui nutzt DNS-over-TLS/HTTPS – die Frage nach einer LAN-Adresse ginge an einen "
-                "öffentlichen Dienst, deshalb wird nicht nachgeschlagen.")
+        return ("ntp-gui nutzt DNS-over-TLS/HTTPS. Damit deine LAN-Adressen nicht zu einem "
+                "öffentlichen Dienst gehen, schlägt ntp-gui keine Namen nach.")
     if mode == "servers":
         servers = [str(s) for s in cfg.get("dns_servers") or []]
         hosts = [dnsfwd.split_host_port(s, 53)[0] for s in servers]
         if not hosts or not all(is_lan(h) for h in hosts):
-            return ("Unter den eigenen DNS-Servern ist ein öffentlicher – die Frage nach einer "
-                    "LAN-Adresse ginge ins Internet, deshalb wird nicht nachgeschlagen.")
+            return ("Unter deinen DNS-Servern ist ein öffentlicher. Damit deine "
+                    "LAN-Adressen nicht ins Internet gehen, schlägt ntp-gui keine Namen nach.")
         # Auch ohne „Rückfall“ prüfen, wohin resolv.conf gerade zeigt: Ist der Weiterleiter nicht aktiv
         # (abgestürzt, resolv.conf nicht übernommen), ginge die Frage an den ursprünglichen DNS –
         # bei Docker oft 8.8.8.8. Zeigt resolv.conf auf den Weiterleiter (127.0.0.1), ist das privat.
@@ -490,43 +490,43 @@ def guess_software(entry: dict, mac: dict | None = None, hostnames: Iterable[str
     if version == 3 and poll_ok and 10 <= poll <= 17:
         add("windows", 3, f"NTP-Version 3 und {_poll_text(poll)} – typisch für den Windows-Zeitdienst")
     elif version == 3:
-        add("windows", 1, "NTP-Version 3 – nutzen vor allem Windows und ältere SNTP-Clients")
-        add("sntp", 1, "NTP-Version 3 – nutzen vor allem Windows und ältere SNTP-Clients")
+        add("windows", 1, "NTP-Version 3, typisch für Windows und ältere einfache Geräte (SNTP)")
+        add("sntp", 1, "NTP-Version 3, typisch für Windows und ältere einfache Geräte (SNTP)")
     if version in (1, 2):
         add("sntp", 3, f"NTP-Version {version} – sehr alter oder sehr einfacher Client")
     if state == clientmon.OBFUSCATED:
-        add("chrony", 3, "Sendezeit absichtlich verschleiert (Zufallszahl) – machen chrony, NTPsec und OpenNTPD")
+        add("chrony", 3, "Zufallszahl statt Uhrzeit, typisch für chrony, NTPsec und OpenNTPD")
         if poll_ok and 6 <= poll <= 10:
             add("chrony", 1, f"{_poll_text(poll)} – Standardbereich von chrony")
     if state == clientmon.NO_TIMESTAMP:
-        add("sntp", 3, "Sendezeit leer (Nullen) – typisch für schlanke SNTP-Clients in Mikrocontrollern")
+        add("sntp", 3, "Keine Uhrzeit in der Anfrage, typisch für kleine Geräte mit SNTP")
     if state in (clientmon.OK, clientmon.WRONG_CLOCK) and version == 4:
         if bare:
-            add("timesyncd", 2, "NTP-Version 4, nur Sendezeit gefüllt (Stratum, Referenz leer) – "
-                                "so fragen systemd-timesyncd und andere schlanke Clients")
+            add("timesyncd", 2, "NTP-Version 4, nur die Uhrzeit ausgefüllt, typisch für "
+                                "systemd-timesyncd und andere einfache Clients")
             add("sntp", 1, "Nur Sendezeit gefüllt – schlanker SNTP-Client")
             add("apple", 1, "Nur Sendezeit gefüllt – fragen auch Apple-Geräte so")
             if isinstance(interval, (int, float)) and 30 <= interval <= 2100:
-                add("timesyncd", 1, f"Abstand der Anfragen etwa {_fmt_seconds(interval)} – im Bereich "
-                                    "von systemd-timesyncd (32 s … 34 min)")
+                add("timesyncd", 1, f"Fragt etwa alle {_fmt_seconds(interval)}, passend zu "
+                                    "systemd-timesyncd (32 s … 34 min)")
         elif isinstance(stratum, int) and stratum > 0:
-            add("ntpd", 3, f"Echte Sendezeit und eigenes Stratum ({stratum}) im Kopf – macht der "
-                           "klassische ntpd (oder ein anderer vollständiger NTP-Client)")
+            add("ntpd", 3, f"Uhrzeit und eigenes Stratum ({stratum}) in der Anfrage, typisch für den "
+                           "klassischen ntpd")
             if poll_ok and 6 <= poll <= 10:
                 add("ntpd", 1, f"{_poll_text(poll)} – Standardbereich von ntpd")
     if isinstance(interval, (int, float)) and interval >= 3000 and bare is not False:
-        add("sntp", 1, f"Fragt nur etwa alle {_fmt_seconds(interval)} – typisch für IoT-Geräte "
-                       "(ESP-IDF fragt standardmäßig stündlich)")
+        add("sntp", 1, f"Fragt nur etwa alle {_fmt_seconds(interval)}, typisch für IoT-Geräte "
+                       "(ESP-IDF fragt stündlich)")
     if vendor:
         if "apple" in vendor:
             add("apple", 4, f"Hersteller laut MAC: {mac.get('vendor')}")
         elif "microsoft" in vendor:
             add("windows", 2, f"Hersteller laut MAC: {mac.get('vendor')}")
         elif any(v in vendor for v in _IOT_VENDORS):
-            add("sntp", 3, f"Hersteller laut MAC: {mac.get('vendor')} – baut vor allem Funkmodule/IoT-Technik")
+            add("sntp", 3, f"Hersteller laut MAC: {mac.get('vendor')}, baut vor allem Funkmodule und IoT-Technik")
     if (mac or {}).get("random"):
-        add("apple", 1, "Zufällige (private) MAC-Adresse – nutzen iPhone, Android und Windows im WLAN")
-        add("mobile", 2, "Zufällige (private) MAC-Adresse – nutzen iPhone, Android und Windows im WLAN")
+        add("apple", 1, "Zufällige MAC-Adresse, typisch für iPhone, Android und Windows im WLAN")
+        add("mobile", 2, "Zufällige MAC-Adresse, typisch für iPhone, Android und Windows im WLAN")
     if names:
         if _APPLE_HINT.search(names):
             add("apple", 3, "Name deutet auf ein Apple-Gerät hin")
@@ -679,11 +679,11 @@ def measurable_reason(entry: dict) -> str:
     if state == clientmon.OK:
         return f"Das Gerät schickt seine echte Uhrzeit mit ({counts})."
     if state == clientmon.WRONG_CLOCK:
-        return (f"Das Gerät schickt eine Uhrzeit, die gleichbleibend mehr als einen Tag danebenliegt – "
-                f"die Uhr ist wirklich falsch gestellt ({counts}).")
+        return (f"Die Uhr des Geräts ist falsch gestellt. Sie liegt gleichbleibend mehr als einen Tag "
+                f"daneben ({counts}).")
     if state == clientmon.OBFUSCATED:
-        return (f"Das Gerät schreibt absichtlich eine Zufallszahl statt seiner Uhrzeit in die Anfrage "
-                f"({obf} von {total} Anfragen) – gutes Verhalten gegen Mitlesen, nur messen lässt es sich so nicht.")
+        return (f"Das Gerät schickt zum Schutz eine Zufallszahl statt seiner Uhrzeit "
+                f"({obf} von {total} Anfragen). Das ist gut, nur messen lässt es sich so nicht.")
     if state == clientmon.NO_TIMESTAMP:
         return f"Das Gerät schickt keine Uhrzeit mit, nur Nullen ({nots} von {total} Anfragen)."
     return "Noch keine Anfrage gesehen."
@@ -702,8 +702,8 @@ _PROBE_LAST: dict[str, float] = {}
 _PROBE_RECENT: list[float] = []
 
 
-LINK_LOCAL_PROBE = ("Link-lokale Adresse – Nachmessen nicht möglich: Für fe80::-Adressen bräuchte die Anfrage "
-                    "die Netzwerkschnittstelle, und die merkt sich die passive Messung nicht.")
+LINK_LOCAL_PROBE = ("Adressen mit fe80:: lassen sich nicht nachmessen: ntp-gui weiß nicht, an welcher "
+                    "Netzwerkkarte das Gerät hängt.")
 
 
 class ProbeLimited(Exception):
@@ -807,19 +807,19 @@ def probe(ip: Any, known: Callable[[str], bool], query: Callable[..., dict | Non
     if is_link_local(addr):
         raise MetaError(LINK_LOCAL_PROBE)
     if not known(addr):
-        raise MetaError("Dieses Gerät hat diesen Server bisher nicht gefragt – nachgemessen werden nur bekannte Clients.")
+        raise MetaError("Dieses Gerät hat hier noch nie nach der Zeit gefragt. Nachmessen geht nur bei bekannten Clients.")
     _reserve(addr, time.monotonic() if now is None else now)
     reply = query(addr)
     stamp = time.time()
     if reply is None:
         return {"ip": addr, "t": stamp, "answered": False,
-                "text": "antwortet nicht auf NTP (normal für die meisten Geräte)"}
+                "text": "antwortet nicht auf NTP (bei den meisten Geräten normal)"}
     if reply.get("kod") is not None:
         return {"ip": addr, "t": stamp, "answered": True, "offset": None, "rtt": reply.get("rtt"),
                 "stratum": 0, "text": f"antwortet, hat aber selbst keine gültige Zeit (Stratum 0, „{reply['kod']}“)"}
     return {"ip": addr, "t": stamp, "answered": True, "offset": reply.get("offset"), "rtt": reply.get("rtt"),
             "stratum": reply.get("stratum"), "leap": reply.get("leap"), "version": reply.get("version"),
-            "text": "antwortet auf NTP – das Gerät ist selbst ein Zeitserver"}
+            "text": "antwortet auf NTP, ist also selbst ein Zeitserver"}
 
 
 # ---------------------------------------------------------------------------
@@ -860,8 +860,8 @@ def detail(ip: Any, cfg: dict, since: float | None = None,
         "rdns_skipped": rdns_reason,
         "mac": mac,
         "measurable_reason": (measurable_reason(entry) if entry or history or not chrony_row
-                              else "Die eigene Messung hat noch keine Anfrage gesehen – chronyd kennt das Gerät aber "
-                                   "schon (Zähler in der Karte „Laut chrony“)."),
+                              else "Die Messung hat noch keine Anfrage gesehen. chronyd kennt das Gerät "
+                                   "schon (Karte „Laut chrony“)."),
         "software": software,
         "silent": silent_reason(entry, time.time()) if entry else None,
         "probe_allowed": is_lan(addr) and not is_link_local(addr) and bool(entry),

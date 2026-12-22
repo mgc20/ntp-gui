@@ -63,7 +63,7 @@ MAX_SOURCES = 32
 CAUSE_LABEL = {"dns": "DNS-Umschreibung", "nat": "NAT-Umleitung", "self_ip": "eigene Adresse als Quelle"}
 EVIDENCE_LABEL = {
     "address": "Adresse ist eine eigene",
-    "reply": "Antwort trägt eigene Referenz-ID, eigenen Stratum und eigene Referenzzeit",
+    "reply": "Antwort hat die Referenz-ID, das Stratum und die Referenzzeit dieses Servers",
     "probe": "Gegenprobe: dort antwortet dieser Server",
 }
 
@@ -307,22 +307,21 @@ def _label(host: str | None, addr: str) -> str:
 def sentence(host: str | None, addr: str, cause: str) -> str:
     label = _label(host, addr)
     if cause == "dns":
-        return f"{label} zeigt auf dich selbst – vermutlich DNS-Umschreibung ohne Ausnahme für ntp-gui"
+        return f"{label} zeigt auf ntp-gui selbst – vermutlich schreibt dein DNS-Server den Namen um"
     if cause == "nat":
-        return f"{label} zeigt auf dich selbst – vermutlich NAT-Umleitung ohne Ausnahme für ntp-gui"
-    return "Eine Zeitquelle ist eine eigene Adresse von ntp-gui – chronyd fragt sich selbst"
+        return f"{label} zeigt auf ntp-gui selbst – vermutlich leitet dein Router NTP um"
+    return "Eine Zeitquelle ist eine eigene Adresse von ntp-gui"
 
 
 REMEDY = {
-    "dns": "Der DNS-Server im LAN schreibt den Namen auf ntp-gui um, und ntp-gui fragt denselben DNS. "
-           "Abhilfe: unter System → Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server (DoT/DoH) "
-           "eintragen, oder im "
-           "DNS-Server eine Ausnahme für die IP von ntp-gui anlegen (AdGuard: „client=~<IP>“ in der Regel "
-           "bzw. eigener Client ohne Umschreibung).",
-    "nat": "Der Router leitet ausgehendes NTP (UDP 123) auch von ntp-gui auf ntp-gui um. Abhilfe: in der "
-           "NAT-Regel die Adresse von ntp-gui als Quelle ausnehmen (UniFi: Quelle ≠ ntp-gui) oder ntp-gui "
-           "in ein eigenes Netz legen, auf das die Regel nicht wirkt.",
-    "self_ip": "In der Quellenliste steht eine Adresse, unter der ntp-gui selbst erreichbar ist. Trag dort "
+    "dns": "Trag unter System → Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server (DoT/DoH) "
+           "ein. Oder nimm ntp-gui im "
+           "DNS-Server von der Umschreibung aus (AdGuard: „client=~<IP>“ in der Regel "
+           "oder eigener Client ohne Umschreibung).",
+    "nat": "Der Router leitet auch die NTP-Anfragen (UDP 123) von ntp-gui auf ntp-gui um. Nimm in der "
+           "NAT-Regel die Adresse von ntp-gui als Quelle aus (UniFi: Quelle ≠ ntp-gui). Oder leg ntp-gui "
+           "in ein Netz, für das die Regel nicht gilt.",
+    "self_ip": "In der Quellenliste steht eine Adresse von ntp-gui selbst. Trag dort "
                "einen fremden Server ein.",
 }
 
@@ -582,7 +581,7 @@ def insights(loops: list[dict] | None) -> list[dict]:
     for cause, items in by_cause.items():
         lines = "; ".join(dict.fromkeys(item.get("title") or "" for item in items))
         out.append({"level": "crit", "title": titles.get(cause, "Schleife"),
-                    "text": f"{lines}. chronyd fragt dann sich selbst und hat keine echte Quelle. "
+                    "text": f"{lines}. chronyd fragt sich dann selbst und hat keine echte Quelle. "
                             + REMEDY.get(cause, ""),
                     "action": actions.get(cause, "sources"), "key": keys.get(cause, "loop_nat")})
     return out

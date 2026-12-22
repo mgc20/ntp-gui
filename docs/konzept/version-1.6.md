@@ -150,7 +150,7 @@ unabhängiger Prüfung auf Korrektheit sowie Sicherheit und Datenschutz.
   „± 1,000 ms“, Zeitraum-Knöpfe, leere Diagramme) entstehen, weil jede Seite ihre eigenen
   Bausteine hat.
 - **Aufwand:** ◆◆ (Bausteine 1–2 PT, Navigation 1 PT, Einstellungen 2.0 2–3 PT, Texte kürzen
-  1–2 PT – reine Textarbeit, gut mit KI-Hilfe).
+  1–2 PT – reine Textarbeit).
 - **Umsetzungsskizze:**
   1. **Bausteine in `ui.js`:** `statCard`, `kvRow`, `rangePicker` (eine Komponente für Minuten bis
      Tage), `emptyState`/`errorState`, `chartCard` (klappt flache und leere Diagramme auf eine Zeile

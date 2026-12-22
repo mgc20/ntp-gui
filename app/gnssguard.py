@@ -683,8 +683,8 @@ class Detector:
                   "references": len(refs), "ref_kind": kind}
         text = f"GPS-Zeit weicht {fmt_ms(deviation)} vom Median von {len(refs)} {source} ab" if cond else ""
         if cond and abs(wandered) >= TIME_ANCHOR_WANDER - 1e-6:
-            text += (f" – der gewohnte Abstand war seit dem Start bzw. der letzten Änderung der GPS-Einstellungen "
-                     f"schon um {fmt_ms(wandered)} gewandert (langsames Wegziehen?)")
+            text += (f". Seit dem Start oder der letzten GPS-Einstellung ist der Abstand schon um {fmt_ms(wandered)} "
+                     f"gewandert. Vielleicht zieht jemand die Zeit langsam weg")
         return cond, detail, text
 
     # --- Position -------------------------------------------------------------------------------
@@ -868,7 +868,7 @@ class Detector:
             "cn0_drop": self._check_cn0(now, sats),
             "uniform": self._check_uniform(sats),
             "falseticker": ((obs.get("gps_state") == "x") if obs.get("gps_state") not in (None, "?") else None,
-                            {}, "chrony hält das GPS für einen Falseticker (die Netzquellen sind sich einig)"),
+                            {}, "chrony meint, das GPS geht falsch. Die Netzquellen sind sich einig"),
             "time": self._check_time(now, obs),
             "position": self._check_position(now, obs),
         }
@@ -927,32 +927,32 @@ class Detector:
         strong = lasting and nts and not pps_ok and (gross or not self._ft_excused)
         if pps_ok:
             ft.text = ("Die NMEA-Zeit liegt " + (f"{fmt_ms(diff)} " if diff is not None else "")
-                       + "neben dem Netz, die Zeit kommt aber vom PPS (genutzt) – "
-                       "die NMEA-Zeile nummeriert nur die Sekunden, das ist keine Störung"
-                       + ("; die automatische Kalibrierung gleicht den Offset nach und nach an" if self.autocal == "auto"
-                          else "; mit kalibriertem Offset verschwindet der Hinweis"))
+                       + "neben dem Netz. Das ist keine Störung: Die genaue Zeit kommt vom PPS, "
+                       "die NMEA-Zeit zählt nur die Sekunden"
+                       + (". Die automatische Kalibrierung gleicht das nach und nach aus" if self.autocal == "auto"
+                          else ". Nach einer Kalibrierung verschwindet der Hinweis"))
         elif strong:
-            ft.text = (f"chrony hält das GPS seit {int((now - ft.since) // 60)} min für einen Falseticker "
-                       f"– {last.get('references')} NTS-Quellen sind sich einig"
+            ft.text = (f"chrony meint seit {int((now - ft.since) // 60)} min, das GPS geht falsch. "
+                       f"{last.get('references')} NTS-Quellen sind sich einig"
                        + (f", die GPS-Zeit weicht {fmt_ms(diff)} vom Netz ab" if diff is not None else ""))
         elif self._ft_excused and diff is not None and abs(diff) >= TIME_THRESHOLD_MIN:
             # Für den Text der ruhigere Wert: Median der letzten 30 min, sobald es ihn gibt.
             typical = _num(last.get("time_base_median")) if last.get("time_baseline") else None
             diff = diff if typical is None else typical
             sign = "+" if diff > 0 else "−"
-            where = (f"GPS liegt seit dem Start bzw. der letzten Änderung der GPS-Einstellungen gleichbleibend "
-                     f"rund {sign}{fmt_ms(diff)} neben dem Netz")
-            fix = ("die automatische Kalibrierung korrigiert das nach einigen Stunden Messung selbst "
-                   "(Plan: GPS-Seite → „GPS kalibrieren“)" if self.autocal == "auto"
-                   else "Offset kalibrieren (GPS-Seite → „GPS kalibrieren“)")
+            where = (f"Das GPS liegt gleichbleibend rund {sign}{fmt_ms(diff)} neben dem Netz, seit dem Start "
+                     f"oder der letzten GPS-Einstellung")
+            fix = ("Die automatische Kalibrierung korrigiert das nach einigen Stunden "
+                   "(GPS-Seite → „GPS kalibrieren“)" if self.autocal == "auto"
+                   else "Offset kalibrieren: GPS-Seite → „GPS kalibrieren“")
             if nts:
-                ft.text = (f"{where} – vermutlich ein Kalibrierfehler, keine Störung: {fix}; stimmt der Versatz "
-                           "danach nicht, Antenne und Umgebung prüfen")
+                ft.text = (f"{where}. Vermutlich ein Kalibrierfehler, keine Störung. {fix}. Bleibt der Versatz "
+                           "danach, prüfe Antenne und Umgebung")
             else:
-                ft.text = (f"{where} – {fix}; stimmt der Versatz danach nicht, Antenne und Umgebung prüfen "
-                           "(ohne zwei NTS-Quellen ist der Vergleich weniger sicher)")
+                ft.text = (f"{where}. {fix}. Bleibt der Versatz danach, prüfe Antenne und Umgebung. "
+                           "Mit weniger als zwei NTS-Quellen ist der Vergleich unsicherer")
         else:
-            ft.text = "chrony hält das GPS für einen Falseticker (die Netzquellen sind sich einig)"
+            ft.text = "chrony meint, das GPS geht falsch. Die Netzquellen sind sich einig"
         ft.strength = "strong" if strong else "weak"
 
     def active(self) -> list[_Signal]:
@@ -1179,14 +1179,14 @@ class Guard:
             refid = str(cfg.get("gps_refid") or "GPS")
             targets = self.targets(select, refid)
             if not targets:
-                raise GuardError(f"chrony kennt keine Quelle „{refid}“ – läuft chronyd, ist das GPS eingesteckt?",
+                raise GuardError(f"chrony kennt keine Quelle „{refid}“. Läuft chronyd? Ist das GPS eingesteckt?",
                                  conflict=True)
             sources = self._fetch_sources() if sources is None else sources
             if sources is not None:
                 self.other_sources = self.count_others(select, sources, set(targets))
             if manual and not force and self.other_sources == 0:
-                raise GuardError("Keine andere auswählbare Zeitquelle – ohne GPS liefe die Uhr frei (Holdover) und "
-                                 "driftet mit der Zeit weg. Sperren nur mit ausdrücklicher Bestätigung "
+                raise GuardError("Es gibt keine andere nutzbare Zeitquelle. Ohne GPS läuft die Uhr frei und wird mit "
+                                 "der Zeit ungenau. Trotzdem sperren geht nur mit Bestätigung "
                                  "(„Trotzdem sperren“).", conflict=True)
             try:
                 selectctl.hold(LOCK_OWNER, targets, select)
@@ -1206,7 +1206,7 @@ class Guard:
                            {"subject": "gps-sperre", "targets": targets, "manual": True, "resolves": False})
             else:
                 rest = ("Freigabe nach 30 min ohne Störungssignal" if auto_release
-                        else f"nach {MAX_AUTO_RELEASES} automatischen Freigaben bleibt die Sperre bis zur Freigabe von Hand")
+                        else f"nach {MAX_AUTO_RELEASES} automatischen Freigaben musst du die Sperre von Hand aufheben")
                 self._emit("warn", f"GPS automatisch gesperrt: {reason} – {rest}",
                            {"subject": "gps-sperre", "targets": targets, "manual": False,
                             "auto_release": auto_release, "repeat": state["repeats"]})
@@ -1221,8 +1221,8 @@ class Guard:
                 return self.lock_status()
             released, failed = selectctl.release(LOCK_OWNER, select)
             if failed:
-                raise GuardError("Freigabe ging nicht – chronyd antwortet nicht. Wird beim nächsten Durchgang "
-                                 "erneut versucht.", conflict=True)
+                raise GuardError("Freigabe fehlgeschlagen: chronyd antwortet nicht. ntp-gui versucht es gleich "
+                                 "noch einmal.", conflict=True)
             if manual:
                 state.update(repeats=0, auto_releases=0)
                 # Läuft die Störung noch, nicht sofort wieder automatisch sperren: Wer von Hand
@@ -1338,7 +1338,7 @@ class Guard:
             self._anchor_fp = fp
             self.detector.reset_time()
             self._store_anchor(None)
-            self._emit("info", "GPS-Einstellungen geändert – der gewohnte Zeitabstand GPS ↔ Netz wird neu gelernt",
+            self._emit("info", "GPS-Einstellungen geändert – der übliche Abstand zwischen GPS und Netz wird neu gelernt",
                        {"subject": "gnss-grundlinie", "resolves": False})
 
     @staticmethod
@@ -1399,7 +1399,7 @@ class Guard:
         elif stage == "ok" and self.stage != "ok":
             stale = [k for k, c in result["changes"].items() if c == "off" and self.detector.signals[k].stale]
             self.stage = stage
-            self._finish_episode("keine Messwerte mehr (kein 3D-Fix oder GPS-Quelle unerreichbar) – der Befund "
+            self._finish_episode("keine Messwerte mehr (kein 3D-Fix oder GPS nicht erreichbar), der Befund "
                                  "lässt sich nicht mehr prüfen" if stale
                                  else "alle Signale seit einigen Minuten unauffällig")
         self.stage = stage
@@ -1432,8 +1432,8 @@ class Guard:
         names = " und ".join(state.get("targets") or []) or "GPS"
         hours = round((now - self._freerun_since) / 3600.0)
         how = "von Hand" if state.get("manual") else "automatisch"
-        self._emit("crit", f"GPS gesperrt, Uhr läuft frei: {names} seit über {hours} h {how} gesperrt und "
-                           "keine andere auswählbare Zeitquelle – die Uhr driftet. Sperre aufheben (GNSS-Seite) "
+        self._emit("crit", f"GPS gesperrt, Uhr läuft frei: {names} seit über {hours} h {how} gesperrt, "
+                           "keine andere nutzbare Zeitquelle. Die Uhr wird ungenau. Sperre aufheben (GNSS-Seite) "
                            "oder eine Netzquelle erreichbar machen.",
                    {"subject": "gps-sperre", "freerun": True, "hours": hours, "manual": bool(state.get("manual")),
                     "resolves": False})
@@ -1549,8 +1549,8 @@ class Guard:
                 if not self._skip_noted:
                     self._skip_noted = "holdover" if testing else True
                     have = "unbekannt (chronyd antwortet nicht)" if self.other_sources is None else self.other_sources
-                    self._emit("warn", f"GPS-Sperre ausgelassen: keine andere Zeitquelle – ohne GPS liefe die Uhr frei "
-                                       f"(andere auswählbare Netzquellen: {have}, nötig: {AUTO_LOCK_MIN_OTHERS})",
+                    self._emit("warn", f"GPS-Sperre ausgelassen: Ohne GPS liefe die Uhr frei "
+                                       f"(andere nutzbare Netzquellen: {have}, nötig: {AUTO_LOCK_MIN_OTHERS})",
                                {"subject": "gps-sperre-ausgelassen", "others": self.other_sources, "resolves": False})
                 return
             if state["series_t"] is not None and self.wall() - state["series_t"] > SERIES_RESET:
@@ -1669,15 +1669,15 @@ def insights(status: dict[str, Any]) -> list[dict[str, Any]]:
         out.append({"level": "crit" if stage == "stoerung" else "warn", "key": "gnss_stage", "action": "gps",
                     "title": "GNSS-Störung erkannt" if stage == "stoerung" else "GNSS-Empfang auffällig",
                     "text": ("; ".join(texts) or "Mehrere Signale schlagen an")
-                    + ". Die GPS-Seite zeigt die Befunde – bei „Störung“ ist das GPS als Zeitquelle verdächtig."})
+                    + ". Einzelheiten stehen auf der GPS-Seite. Bei „Störung“ kann die GPS-Zeit falsch sein."})
     lock = status.get("lock") or {}
     if lock.get("locked"):
         how = "von Hand" if lock.get("manual") else "automatisch"
         others = lock.get("other_sources")
         rest = ("hält sich an die Netzquellen." if others is None or others > 0
-                else "hat gerade keine andere auswählbare Quelle – die Uhr läuft frei und driftet mit der Zeit.")
+                else "hat keine andere nutzbare Quelle. Die Uhr läuft frei und wird mit der Zeit ungenau.")
         out.append({"level": "warn", "key": "gnss_lock", "action": "gps", "title": f"GPS {how} gesperrt",
-                    "text": f"chrony nutzt das GPS gerade nicht (selectopts noselect) und {rest} "
+                    "text": f"chrony nutzt das GPS gerade nicht und {rest} "
                             + ("Freigabe automatisch nach 30 min ohne Störung."
                                if lock.get("auto_release") else "Freigabe auf der GPS-Seite.")})
     return out

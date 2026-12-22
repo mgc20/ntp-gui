@@ -176,13 +176,13 @@ def clean_server_ip(value: Any, env: dict | None = None) -> str:
         return ""
     ip = netguard.parse(text)
     if ip is None or len(text) > 45:
-        raise DeviceError("Adresse dieser Instanz: eine IPv4- oder IPv6-Adresse (ohne Namen), z. B. 192.168.1.10")
+        raise DeviceError("Adresse dieses Servers: eine IPv4- oder IPv6-Adresse, kein Name, z. B. 192.168.1.10")
     why = netguard.reason(ip, "notify", env)
     if why is not None:
-        raise DeviceError(f"Adresse dieser Instanz: nicht verwendbar ({why})", code="NETGUARD_BLOCKED")
+        raise DeviceError(f"Adresse dieses Servers: nicht verwendbar ({why})", code="NETGUARD_BLOCKED")
     if not netguard.local_address(ip) and netguard.mode(env) != "public":
-        raise DeviceError("Adresse dieser Instanz: öffentliche Adresse – hier gehört die Adresse im eigenen Netz "
-                          "hin (privat oder VPN), z. B. 192.168.1.10", code="NETGUARD_BLOCKED")
+        raise DeviceError("Adresse dieses Servers: Das ist eine öffentliche Adresse. Nötig ist die Adresse im eigenen "
+                          "Netz (privat oder VPN), z. B. 192.168.1.10", code="NETGUARD_BLOCKED")
     return str(ip)
 
 
@@ -220,13 +220,13 @@ def target_reason(ip, env: dict | None = None) -> str | None:
     """Warum diese Adresse kein Prüfziel sein darf – None, wenn sie erlaubt ist."""
     why = netguard.reason(ip, "notify", env)
     if why is not None:
-        hint = (" Für ein Gerät auf demselben Rechner OUTBOUND_TARGETS=loopback in der Compose-Datei setzen."
+        hint = (" Läuft das Gerät auf demselben Rechner, setze OUTBOUND_TARGETS=loopback in der Compose-Datei."
                 if netguard.unwrap(ip).is_loopback else "")
         return f"Dieses Ziel ist gesperrt ({why}).{hint}"
     if ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip:
-        return "6to4- und NAT64-Adressen werden nicht geprüft – IPv4 oder direkte IPv6 eintragen."
+        return "6to4- und NAT64-Adressen prüft ntp-gui nicht. Trage die IPv4- oder direkte IPv6-Adresse ein."
     if not netguard.local_address(ip):
-        return "Öffentliche Adresse – geprüft werden nur Geräte im eigenen Netz (privat oder VPN)."
+        return "Öffentliche Adresse: ntp-gui prüft nur Geräte im eigenen Netz (privat oder VPN)."
     return None
 
 
@@ -234,12 +234,12 @@ def clean_address(value: Any, env: dict | None = None) -> str:
     """IP-Adresse oder Hostname eines Geräts im eigenen Netz. Namen prüft die Abfrage nach der Auflösung."""
     text = str(value if value is not None else "").strip()
     if not text or len(text) > 253:
-        raise DeviceError("Adresse: IP-Adresse oder Name des Geräts im eigenen Netz, z. B. 192.168.1.20 oder "
+        raise DeviceError("Adresse: IP-Adresse oder Name im eigenen Netz, z. B. 192.168.1.20 oder "
                           "nas.fritz.box")
     if text.endswith(".") and not text.endswith(".."):
         text = text[:-1]   # Schlusspunkt (voll qualifizierter Name) VOR der Prüfung entfernen
     if not text:
-        raise DeviceError("Adresse: IP-Adresse oder Name des Geräts im eigenen Netz, z. B. 192.168.1.20 oder "
+        raise DeviceError("Adresse: IP-Adresse oder Name im eigenen Netz, z. B. 192.168.1.20 oder "
                           "nas.fritz.box")
     ip = netguard.literal(text)
     if ip is None and (text.lower() == "localhost" or text.lower().endswith(".localhost")):
@@ -627,7 +627,7 @@ def pick_target(address: str, resolver: Callable[[str], list] = _resolve) -> Any
         else:
             blocked = True
     if public and not blocked:
-        raise CheckError("Name zeigt auf eine öffentliche Adresse – geprüft werden nur Geräte im eigenen Netz")
+        raise CheckError("Name zeigt auf eine öffentliche Adresse. ntp-gui prüft nur Geräte im eigenen Netz")
     if addresses:
         raise CheckError("Ziel gesperrt (OUTBOUND_TARGETS, link-local oder Metadaten-Dienst)")
     raise CheckError("Name lässt sich nicht auflösen")
@@ -670,8 +670,8 @@ def run_chronyc(address: str, command: str, timeout: float = CHRONYC_TIMEOUT) ->
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace")[:500].lower()
         if "not authorised" in err or "not authorized" in err:
-            raise CheckError("chronyc: Gerät erlaubt keine Abfrage von dieser Instanz (cmdallow fehlt)")
-        raise CheckError("chronyc: keine Antwort (UDP-Port 323, bindcmdaddress/cmdallow am Gerät prüfen)")
+            raise CheckError("chronyc: Das Gerät lässt diesen Server nicht fragen (cmdallow fehlt)")
+        raise CheckError("chronyc: keine Antwort. Prüfe am Gerät UDP-Port 323 und bindcmdaddress/cmdallow")
     return out
 
 
@@ -946,7 +946,7 @@ class Poller:
             if alarm["foreign"] and not device.get("expect_follow"):
                 alarm["foreign"] = False
                 out.append(self._event(device, "follow", "info",
-                                       f"Meldung zu eigenem Gerät {name} beendet – soll ntp-gui nicht mehr folgen",
+                                       f"Meldung zu eigenem Gerät {name} beendet – es soll ntp-gui nicht mehr folgen",
                                        True, quiet=True))
         elif follows is False:
             alarm.update(foreign_streak=alarm["foreign_streak"] + 1, follow_streak=0)
@@ -1084,10 +1084,10 @@ def snippet(device_address: str, own_ip: str) -> str:
     bind, own = _snippet_parts(device_address, own_ip)
     dev = netguard.parse(device_address)
     family = ("IPv6", "::1") if dev is not None and dev.version == 6 else ("IPv4", "127.0.0.1")
-    return ("# /etc/chrony/chrony.conf (bzw. /etc/chrony.conf) auf dem Gerät\n"
-            f"# Monitoring-Port UDP 323 über {family[0]} auf der LAN-Adresse des Geräts (statt {family[1]}) …\n"
+    return ("# /etc/chrony/chrony.conf (oder /etc/chrony.conf) auf dem Gerät\n"
+            f"# Abfragen (UDP 323) über {family[0]} an der LAN-Adresse des Geräts erlauben, statt {family[1]} …\n"
             f"bindcmdaddress {bind}\n"
-            "# … und nur diese ntp-gui-Instanz fragen lassen (nur lesende Abfragen)\n"
+            "# … aber nur von diesem ntp-gui aus und nur lesend\n"
             f"cmdallow {own}\n")
 
 
@@ -1096,7 +1096,7 @@ def snippet_shell(device_address: str, own_ip: str) -> str:
     bind, _own = _snippet_parts(device_address, own_ip)
     return ("# auf dem Gerät: chronyd neu starten\n"
             "sudo systemctl restart chrony   # bzw. chronyd\n"
-            "# Test von dieser Instanz aus\n"
+            "# Test von diesem Server aus\n"
             f"chronyc -h {bind} tracking\n")
 
 

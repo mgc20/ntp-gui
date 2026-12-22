@@ -455,7 +455,8 @@ class ConnectionLimitTest(unittest.TestCase):
     def test_limit_from_environment(self):
         text = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
         self.assertIn('env_number("WEB_MAX_CONNECTIONS"', text)
-        self.assertIn("`WEB_MAX_CONNECTIONS`", (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("`WEB_MAX_CONNECTIONS`",
+                      (ROOT / "docs" / "handbuch" / "einstellungen.md").read_text(encoding="utf-8"))
 
 
 class PerSourceLimitTest(unittest.TestCase):
@@ -514,11 +515,13 @@ class PerSourceLimitTest(unittest.TestCase):
     def test_loopback_keeps_reserved_places(self):
         sources = [f"127.0.1.{n}" for n in range(1, 20)]
         held = []
-        for source in sources:
-            held += [self._idle(source) for _ in range(server.per_source_limit(self.LIMIT))]
-        self._settle(self.LIMIT - server.local_reserve(self.LIMIT))
-        self.assertEqual(self.httpd.active_connections, self.LIMIT - server.local_reserve(self.LIMIT))
-        self.assertEqual(self._healthz("127.0.0.1"), 200, "Healthcheck ohne reservierten Platz")
+        # Auf langsamen Rechnern würden leere Verbindungen sonst schon vor der Messung geschlossen.
+        with mock.patch.object(server, "BUSY_IDLE_TIMEOUT", 60):
+            for source in sources:
+                held += [self._idle(source) for _ in range(server.per_source_limit(self.LIMIT))]
+            self._settle(self.LIMIT - server.local_reserve(self.LIMIT))
+            self.assertEqual(self.httpd.active_connections, self.LIMIT - server.local_reserve(self.LIMIT))
+            self.assertEqual(self._healthz("127.0.0.1"), 200, "Healthcheck ohne reservierten Platz")
 
     def test_empty_connection_closed_early_when_busy(self):
         with mock.patch.object(server, "BUSY_IDLE_TIMEOUT", 0.5):

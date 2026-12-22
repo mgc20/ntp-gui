@@ -210,8 +210,8 @@ def _open_error_text(code: str | None, dev: str) -> str | None:
     if not code:
         return None
     if code == "EPERM":
-        return (f"EPERM: Öffnen von {dev} verweigert – im Container fehlt die Freigabe der "
-                "Gerätenummer (device_cgroup_rules).")
+        return (f"EPERM: {dev} lässt sich nicht öffnen, die Gerätenummer ist im Container nicht "
+                "freigegeben (device_cgroup_rules).")
     if code == "EACCES":
         return f"EACCES: keine Leserechte für {dev}."
     if code == "ENOENT":
@@ -547,45 +547,45 @@ def receivers_info(cfg: dict, platform_: dict, perms: dict, pps_list: list[dict]
         tone = "info"
         chip = USB_SERIAL_DRIVERS.get(driver, driver or "?")
         if not gps_like and not gpsd:
-            verdict = (f"Serielles Gerät an {name} ({product}, {interface}) – ob ein GPS-Empfänger "
-                       "dranhängt, zeigt gpsd, sobald GPS eingeschaltet ist.")
+            verdict = (f"Serielles Gerät an {name} ({product}, {interface}). Ob ein GPS-Empfänger "
+                       "dranhängt, siehst du, sobald GPS eingeschaltet ist.")
         elif pps_path == "none":
             tip = ("Modul mit PPS-Ausgang an GPIO" if is_pi else
                    "Empfänger mit PPS an einer echten seriellen Schnittstelle (DCD) oder eine PCIe-Timecard")
-            verdict = (f"Dein Empfänger: {product} – USB, kein PPS möglich → Genauigkeit 1–10 ms; "
-                       f"für µs: {tip}.")
+            verdict = (f"Dein Empfänger: {product} am USB, ohne PPS. Genauigkeit 1–10 ms. "
+                       f"Für µs: {tip}.")
             tone = "warn"
         elif pps_path == "dcd_usb":
             if name in pps_seen_on or (name in ldisc and ldisc[name]["state"] == "live"):
-                verdict = (f"Dein Empfänger: {product} über USB-Seriell-Adapter ({chip}): PPS über die "
-                           "DCD-Leitung erkannt → ~1 ms (USB-Takt). "
+                verdict = (f"Dein Empfänger: {product} über USB-Seriell-Adapter ({chip}). PPS über die "
+                           "DCD-Leitung erkannt: etwa 1 ms genau, begrenzt durch USB. "
                            + ("„PPS über gpsd“ ist eingeschaltet." if cfg.get("gps_pps_shm")
                               else "„PPS über gpsd“ einschalten."))
                 tone = "good"
             elif gpsd_pps is None or not gps_on:
-                verdict = (f"Dein Empfänger: {product} über USB-Seriell-Adapter ({chip}). PPS nur, wenn "
-                           "das Board den Impuls auf DCD legt – ob gpsd einen sieht, zeigt sich mit "
+                verdict = (f"Dein Empfänger: {product} über USB-Seriell-Adapter ({chip}). PPS geht nur, wenn "
+                           "das Board den Impuls auf die DCD-Leitung legt. Das zeigt sich bei "
                            "eingeschaltetem GPS. Ohne PPS: 1–10 ms.")
             else:
-                verdict = (f"Dein Empfänger: {product} über USB-Seriell-Adapter ({chip}). PPS nur, wenn "
-                           "das Board den Impuls auf DCD legt – gpsd hat bisher keinen gesehen. "
+                verdict = (f"Dein Empfänger: {product} über USB-Seriell-Adapter ({chip}). PPS geht nur, wenn "
+                           "das Board den Impuls auf die DCD-Leitung legt. Bisher kam keiner an. "
                            "Ohne PPS: 1–10 ms.")
                 tone = "warn"
         elif pps_path == "gpio":
             pps_name = pps_dev["dev"] if pps_dev else "/dev/pps0"
             if live_gpio:
-                verdict = (f"Dein Empfänger: {product} am {interface} mit PPS an GPIO ({pps_name}) → "
-                           "~1 µs. Stratum 1 in Bestform.")
+                verdict = (f"Dein Empfänger: {product} am {interface} mit PPS an GPIO ({pps_name}). Das ergibt "
+                           "etwa 1 µs, besser geht es nicht.")
                 tone = "good"
             else:
                 verdict = (f"Dein Empfänger: {product} am {interface}. Die PPS-Quelle {pps_name} (GPIO) "
-                           "ist da, liefert aber keine Impulse – Fix abwarten, Pin und Overlay prüfen.")
+                           "ist da, liefert aber keine Impulse. Warte auf den Fix, dann prüfe Pin und Overlay.")
                 tone = "warn"
         elif pps_path == "dcd_uart":
             pps_name = ldisc[name]["dev"] if name in ldisc else "gpsd"
             live = (name in ldisc and ldisc[name]["state"] == "live") or name in pps_seen_on
             verdict = (f"Dein Empfänger: {product} an der seriellen Schnittstelle {name} mit PPS über "
-                       f"die DCD-Leitung ({pps_name}) → ~1–5 µs."
+                       f"die DCD-Leitung ({pps_name}): etwa 1–5 µs genau."
                        + ("" if live else " Bisher kamen aber keine Impulse an."))
             tone = "good" if live else "warn"
         elif pps_path == "possible_gpio":
@@ -593,10 +593,10 @@ def receivers_info(cfg: dict, platform_: dict, perms: dict, pps_list: list[dict]
                        "schalte ihn mit „dtoverlay=pps-gpio,gpiopin=<n>“ frei.")
         else:
             verdict = (f"Empfänger an der seriellen Schnittstelle {name} ({driver or 'Treiber unbekannt'}). "
-                       "NMEA ergibt 1–10 ms; PPS ginge über die DCD-Leitung („PPS über gpsd“).")
+                       "Ohne PPS: 1–10 ms. Mit PPS über die DCD-Leitung („PPS über gpsd“) wird es genauer.")
         if gpsd and gpsd["timing"]:
-            verdict += (f" Timing-Modul ({gpsd['module'] or 'u-blox TIM'}) – ideal für PPS; im Stand "
-                        "mit bekannter Position genauer.")
+            verdict += (f" Timing-Modul ({gpsd['module'] or 'u-blox TIM'}), ideal für PPS. Fest montiert "
+                        "und mit bekannter Position ist es genauer.")
         result.append({
             "tty": name, "dev": f"/dev/{name}", "stable_path": by_id.get(name, ""),
             "host_present": True, "in_container": in_container, "usable": usable,
@@ -817,25 +817,25 @@ def classify_nic(nic: dict[str, Any], hypervisor: str | None,
     phc_name = clock_names.get(os.path.basename(nic.get("phc") or ""), "")
     if not nic.get("physical") or nic.get("virtual_nic") or driver in NIC_VIRTUAL:
         cls = "virtual"
-        note = (f"Virtuelle Netzwerkkarte ({driver or 'ohne Treiber'}) – keine Hardware-Zeitstempel. "
-                "Echtes PTP nur mit einer Karte per PCI-Passthrough.")
+        note = (f"Virtuelle Netzwerkkarte ({driver or 'ohne Treiber'}) ohne Hardware-Zeitstempel. "
+                "Genaues PTP braucht eine Karte per PCI-Passthrough.")
     elif driver in {"e1000", "e1000e"} and hypervisor:
         cls = "virtual"
-        note = (f"Vom Hypervisor nachgebildete Intel-Karte ({driver}) – keine echten "
+        note = (f"Nachgebildete Intel-Karte der VM ({driver}), keine echten "
                 "Hardware-Zeitstempel.")
     elif nic.get("wireless"):
         cls = "none"
-        note = "WLAN kann keine PTP-Hardware-Zeitstempel. PTP braucht ein Kabel."
+        note = "WLAN kann keine Hardware-Zeitstempel. PTP braucht ein Kabel."
     elif driver == "bcmgenet":
         if phc_name == "bcm_phy_ptp" or hw:
-            cls, note = "good", "Compute Module 4: Hardware-Zeitstempel über die PHY (bcm_phy_ptp)."
+            cls, note = "good", "Compute Module 4: Hardware-Zeitstempel über den Netzwerk-Chip (bcm_phy_ptp)."
         else:
-            cls, note = "none", ("bcmgenet ohne PTP-fähige PHY (Raspberry Pi 4) – nur "
+            cls, note = "none", ("Der Netzwerk-Chip (bcmgenet, Raspberry Pi 4) kann kein PTP. Es gibt nur "
                                  "Software-Zeitstempel.")
     elif driver in NIC_GOOD:
         if ethtool and not hw:
             cls, note = "limited", (f"Der Treiber {driver} kann PTP, ethtool meldet aber keine "
-                                    "Hardware-Zeitstempel (Kernel zu alt oder Funktion aus?).")
+                                    "Hardware-Zeitstempel. Vielleicht ist der Kernel zu alt oder die Funktion aus.")
         else:
             cls, note = "good", f"{driver}: Hardware-Zeitstempel und PTP-Uhr – gut für PTP."
     elif driver in NIC_IF_ETHTOOL:
@@ -844,15 +844,15 @@ def classify_nic(nic: dict[str, Any], hypervisor: str | None,
         elif ethtool:
             cls, note = "none", f"{driver}: laut ethtool ohne Hardware-Zeitstempel."
         else:
-            cls, note = "unknown", f"{driver}: je nach Board mit oder ohne PTP – ethtool fehlt."
+            cls, note = "unknown", f"{driver}: je nach Board mit oder ohne PTP. ethtool fehlt zum Prüfen."
     elif driver in NIC_LIMITED:
         if ethtool and not hw:
             cls, note = "none", f"{driver}: laut ethtool ohne Hardware-Zeitstempel."
         else:
             cls, note = "limited", (
-                f"{driver} (z. B. Intel I217/I218/I219) hat eine PTP-Uhr, es gibt aber Berichte über "
-                "falsche Taktfrequenz und Zeitstempel, die unter Last ausfallen. Funktioniert oft, "
-                "für verlässliches PTP besser eine i210/i226.")
+                f"{driver} (z. B. Intel I217/I218/I219) hat eine PTP-Uhr. Es gibt aber Berichte über "
+                "falschen Takt und fehlende Zeitstempel unter Last. "
+                "Für verlässliches PTP nimm besser eine i210 oder i226.")
     elif driver in NIC_NONE:
         cls, note = "none", f"{driver}: keine Hardware-Zeitstempel – nur Software-PTP."
     elif hw:
@@ -945,21 +945,21 @@ def _row(key: str, title: str, status: str, text: str, fix: str | None = None,
 
 
 def _fix_devices(dev: str) -> tuple[str, str]:
-    return (f"Im Compose unter „devices:“ die Zeile „- {dev}:{dev}“ einkommentieren (oder ergänzen) "
-            "und den Container neu erzeugen (docker compose up -d) – Geräte gibt Docker nur beim "
-            "Erzeugen weiter.",
+    return (f"Ergänze in der Compose-Datei unter „devices:“ die Zeile „- {dev}:{dev}“. "
+            "Erstelle dann den Container neu (docker compose up -d), ein Neustart "
+            "reicht nicht.",
             f"devices:\n  - {dev}:{dev}")
 
 
 def _fix_cgroup(dev: str, major: int | None, env_name: str | None = None) -> tuple[str, str]:
     num = str(major) if major is not None else "<Major aus /proc/devices>"
-    text = (f"{dev} ist im Container sichtbar, aber das Öffnen wird verweigert (EPERM): Für die "
-            f"Gerätenummer {num} fehlt die Freigabe. Im Compose unter „device_cgroup_rules:“ die "
-            f"Zeile „- \"c {num}:* rwm\"“ ergänzen")
+    text = (f"{dev} ist im Container sichtbar, lässt sich aber nicht öffnen (EPERM). "
+            f"Die Gerätenummer {num} ist nicht freigegeben. Ergänze in der Compose-Datei unter „device_cgroup_rules:“ die "
+            f"Zeile „- \"c {num}:* rwm\"“")
     if env_name and major is not None:
-        text += (f" (nutzt deine Compose-Datei dort ${{{env_name}}}, genügt „{env_name}={major}“ "
-                 "in der .env)")
-    text += f". Alternativ das Gerät einzeln unter „devices:“ eintragen: - {dev}:{dev}."
+        text += (f". Steht dort ${{{env_name}}}, genügt „{env_name}={major}“ "
+                 "in der .env")
+    text += f". Oder trage das Gerät einzeln unter „devices:“ ein: - {dev}:{dev}."
     return text, f'device_cgroup_rules:\n  - "c {num}:* rwm"'
 
 
@@ -997,15 +997,15 @@ def _pi_power_row(pi: dict) -> dict[str, Any]:
     what = pi.get("summary") or pistate.summary(pi) or ""
     if pistate.low_voltage(pi):
         return _row("pi_power", title, "limited",
-                    f"{what}. Unterspannung lässt den Pi den Takt senken, die Last und die Temperatur am "
-                    "Quarz schwanken – im Verlauf als Sprünge in Frequenz und Offset sichtbar, im "
+                    f"{what}. Der Pi senkt dann den Takt, Last und Temperatur schwanken. Das gibt "
+                    "Sprünge in Frequenz und Zeitabweichung, im "
                     f"schlimmsten Fall startet der Pi neu. {pistate.POWER_HINT}")
     if any(e.get("now") or e.get("since_boot") for e in (throttled, capped, soft)):
         return _row("pi_power", title, "limited",
-                    f"{what}. Die Spannung reicht, aber der Pi senkt den Takt – meist wegen Hitze. "
+                    f"{what}. Die Spannung reicht, aber der Pi senkt den Takt, meist wegen Hitze. "
                     f"{pistate.COOLING_HINT}")
     return _row("pi_power", title, "ok",
-                "Keine Unterspannung und keine Drosselung seit dem Start des Pi gemeldet."
+                "Seit dem Start keine Unterspannung und keine Drosselung."
                 if uv.get("since_boot") is not None else "Gerade keine Unterspannung gemeldet.")
 
 
@@ -1031,15 +1031,15 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     if chronyd.get("pid") or tracking:
         if perms["network"] == "bridge":
             rows.append(_row("ntp_server", "NTP-Server", "ok",
-                             "Liefert Zeit an Clients auf Port 123/udp. Im Bridge-Netz erscheinen die "
-                             "Clients wegen NAT mit der Docker-Adresse; für echte Client-IPs "
+                             "Liefert Zeit an Clients auf Port 123/udp. Im Bridge-Netz erscheinen alle "
+                             "Clients mit einer Docker-Adresse. Echte Client-Adressen gibt es mit "
                              "„network_mode: host“.", "network_mode: host", active=True))
         else:
             rows.append(_row("ntp_server", "NTP-Server", "ok",
                              "Liefert Zeit an Clients auf Port 123/udp.", active=True))
     else:
         rows.append(_row("ntp_server", "NTP-Server", "unknown",
-                         "chronyd antwortet gerade nicht – das Container-Log nennt den Grund.",
+                         "chronyd antwortet gerade nicht. Den Grund nennt das Container-Log.",
                          active=True))
 
     # --- Uhr stellen ---------------------------------------------------------
@@ -1048,25 +1048,25 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     if desktop:
         rows.append(_row("clock_control", "Uhr stellen", "limited",
                          "Docker Desktop/WSL2: chrony stellt nur die Uhr der Docker-VM, nicht die von "
-                         "Windows/macOS. Als Zeitserver fürs LAN taugt das nur eingeschränkt.",
+                         "Windows/macOS. Als Zeitserver fürs LAN taugt das nur bedingt.",
                          active=True))
     elif not perms["sys_time"]:
         rows.append(_row("clock_control", "Uhr stellen", "change",
-                         "Es fehlt das Recht SYS_TIME – chrony liefert dann nur aus und stellt die Uhr "
-                         "nicht. Im Compose unter „cap_add:“ die Zeile „- SYS_TIME“ ergänzen.",
+                         "Es fehlt das Recht SYS_TIME: chrony liefert Zeit aus, stellt die Uhr aber "
+                         "nicht. Ergänze in der Compose-Datei unter „cap_add:“ die Zeile „- SYS_TIME“.",
                          "cap_add:\n  - SYS_TIME", active=True))
     elif disabled:
         rows.append(_row("clock_control", "Uhr stellen", "limited",
-                         "Die Uhrensteuerung ist mit DISABLE_CLOCK_CONTROL abgeschaltet: chrony liefert "
-                         "die Zeit des Hosts aus, ohne sie zu korrigieren.", active=True))
+                         "Uhr stellen ist abgeschaltet (DISABLE_CLOCK_CONTROL). chrony liefert "
+                         "die Zeit des Hosts aus und korrigiert sie nicht.", active=True))
     elif ptp_on and cfg.get("phc2sys_enable") and ptp_mode == "slave":
         rows.append(_row("clock_control", "Uhr stellen", "ok",
-                         "phc2sys stellt die Systemuhr nach der PTP-Uhr (PTP-Slave), chrony läuft mit -x "
-                         "und liefert nur aus.", active=True))
+                         "phc2sys stellt die Systemuhr nach der PTP-Uhr (PTP-Slave). chrony "
+                         "liefert die Zeit nur aus (-x).", active=True))
     elif chronyd.get("clock_control") is False:
         rows.append(_row("clock_control", "Uhr stellen", "limited",
-                         "SYS_TIME ist vorhanden, chronyd läuft aber mit -x und stellt die Uhr nicht "
-                         "(Uhrensteuerung abgeschaltet oder phc2sys regelt).", active=True))
+                         "chronyd stellt die Uhr nicht (-x), obwohl SYS_TIME vorhanden ist. "
+                         "Entweder ist das abgeschaltet oder phc2sys stellt sie.", active=True))
     else:
         text = "chrony darf die Systemuhr stellen (SYS_TIME vorhanden)."
         if ptp_on and cfg.get("phc2sys_enable") and ptp_mode == "master":
@@ -1080,26 +1080,26 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         cert, key = cfg.get("nts_server_cert") or "", cfg.get("nts_server_key") or ""
         cert_dir = os.path.dirname(cert) or "/config"
         if cert_dir == "/config":
-            where = "Lege nts.crt und nts.key in ./config und hänge den Ordner ein."
+            where = "Lege nts.crt und nts.key in ./config und binde den Ordner ein."
             mount = "volumes:\n  - ./config:/config:ro"
         else:
-            where = (f"Hänge den Ordner mit Zertifikat und Schlüssel lesbar als {cert_dir} in den "
-                     "Container ein (Pfad auf dem Host anpassen).")
+            where = (f"Binde den Ordner mit Zertifikat und Schlüssel lesbar als {cert_dir} in den "
+                     "Container ein. Den Pfad auf dem Host passt du an.")
             mount = f"volumes:\n  - <Ordner auf dem Host>:{cert_dir}:ro"
         rows.append(_row("nts", "NTS", "change",
-                         f"NTS-Server ist eingeschaltet, aber Zertifikat ({cert}) oder Schlüssel ({key}) "
-                         f"sind im Container nicht lesbar. {where}", mount, active=nts_active))
+                         f"NTS-Server ist an, aber der Container kann Zertifikat ({cert}) oder Schlüssel ({key}) "
+                         f"nicht lesen. {where}", mount, active=nts_active))
         rows[-1]["cause"] = "nts_server_files"
     elif not rtc["present"] and not cfg.get("nts_nocerttimecheck"):
         rows.append(_row("nts", "NTS", "change",
-                         "Ohne Echtzeituhr startet das Gerät mit falscher Zeit; NTS scheitert dann an der "
-                         "Zertifikatsprüfung. „Zertifikatszeit beim Start nicht prüfen“ einschalten "
-                         "(NTS_NOCERTTIMECHECK=true) oder RTC-Modul/Akku nachrüsten.",
+                         "Ohne Echtzeituhr startet das Gerät mit falscher Zeit, dann scheitert NTS an der "
+                         "Zertifikatsprüfung. Schalte „Zertifikatszeit beim Start nicht prüfen“ ein "
+                         "(NTS_NOCERTTIMECHECK=true) oder rüste ein RTC-Modul oder einen Akku nach.",
                          _env_fix(NTS_NOCERTTIMECHECK='"true"'), active=nts_active))
     elif not rtc["present"]:
         rows.append(_row("nts", "NTS", "ok",
-                         "NTS als Client geht. Keine Echtzeituhr – „Zertifikatszeit beim Start nicht "
-                         "prüfen“ bleibt an (so eingestellt).", active=nts_active))
+                         "NTS als Client geht. Das Gerät hat keine Echtzeituhr, darum bleibt „Zertifikatszeit beim Start nicht "
+                         "prüfen“ an.", active=nts_active))
     elif synced and rtc["drift_seconds"] is not None and abs(rtc["drift_seconds"]) > 120:
         hint = " (Pi 5: Akku an J5 fehlt?)" if plat["board"]["family"] in {"pi5", "cm5"} else ""
         rows.append(_row("nts", "NTS", "limited",
@@ -1108,8 +1108,8 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
                          "braucht „Zertifikatszeit beim Start nicht prüfen“.", active=nts_active))
     else:
         rows.append(_row("nts", "NTS", "ok",
-                         f"NTS als Client geht; die Echtzeituhr ({rtc['name'] or 'rtc0'}) hält die Zeit "
-                         "auch über einen Neustart.", active=nts_active))
+                         f"NTS als Client geht. Die Echtzeituhr ({rtc['name'] or 'rtc0'}) hält die Zeit "
+                         "auch bei einem Neustart.", active=nts_active))
 
     # --- GPS (NMEA) ----------------------------------------------------------
     main = next((r for r in receivers if r["configured"] and r["_gps_like"]), None) \
@@ -1119,11 +1119,11 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     if main is None:
         text = "Kein GPS-Empfänger angeschlossen."
         if desktop:
-            text += " Unter Docker Desktop/WSL2 kommen USB-Geräte ohnehin nicht im Container an."
+            text += " Unter Docker Desktop/WSL2 erreichen USB-Geräte den Container nicht."
         elif receivers:
             text = ("Kein GPS-Empfänger erkannt. Serielle Ports sind da ("
                     + ", ".join(r["dev"] for r in receivers)
-                    + ") – ob ein Empfänger dranhängt, zeigt gpsd nach dem Einschalten von GPS.")
+                    + "). Ob ein Empfänger dranhängt, siehst du, sobald GPS eingeschaltet ist.")
         rows.append(_row("gps_usb", title_usb, "no" if not receivers else "unknown", text,
                          _env_fix(GPS_ENABLE='"true"', GPS_DEVICE=receivers[0]["dev"]) if receivers else None,
                          active=gps_on))
@@ -1142,11 +1142,11 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
                      or main["usable"] is None and main["configured"] and not gps_status.get("running")):
             major = main["_major"] if main["_major"] is not None else "<Major>"
             rows.append(_row("gps_usb", title_usb, "change",
-                             f"gpsd kann {main['dev']} nicht öffnen. Zwei mögliche Gründe: Der Port ist am "
-                             "Host belegt (gpsd oder ModemManager: sudo systemctl disable --now gpsd.socket "
-                             "gpsd ModemManager) – oder, weil /dev des Hosts eingehängt ist, fehlt die "
-                             f"Freigabe der Gerätenummer: im Compose unter „device_cgroup_rules:“ die Zeile "
-                             f"„- \"c {major}:* rwm\"“ ergänzen.",
+                             f"gpsd kann {main['dev']} nicht öffnen. Mögliche Gründe: Am Host belegt gpsd "
+                             "oder ModemManager den Port (Abhilfe: sudo systemctl disable --now gpsd.socket "
+                             "gpsd ModemManager). Oder die "
+                             f"Gerätenummer ist nicht freigegeben. Ergänze dann in der Compose-Datei unter „device_cgroup_rules:“ die Zeile "
+                             f"„- \"c {major}:* rwm\"“.",
                              f'device_cgroup_rules:\n  - "c {major}:* rwm"', active=gps_on))
         elif not gps_on:
             rows.append(_row("gps_usb", title_usb, "change",
@@ -1158,29 +1158,29 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         elif not main["configured"]:
             rows.append(_row("gps_usb", title_usb, "change",
                              f"In den Einstellungen steht „{cfg.get('gps_device')}“, der Empfänger hängt "
-                             f"aber an {main['dev']}. GPS-Gerät umstellen.",
+                             f"aber an {main['dev']}. Stelle „GPS-Gerät“ um.",
                              _env_fix(GPS_DEVICE=main["stable_path"] or main["dev"]),
                              accuracy="1–10 ms", active=True))
         elif not gps_status.get("running"):
             rows.append(_row("gps_usb", title_usb, "no",
-                             "gpsd antwortet nicht – das Container-Log nennt den Grund (Gerät belegt, "
-                             "falscher Pfad?).", active=True))
+                             "gpsd antwortet nicht. Den Grund nennt das Container-Log, z. B. Gerät belegt "
+                             "oder falscher Pfad.", active=True))
         elif main["gpsd"] is not None and not main["gpsd"]["activated"]:
             rows.append(_row("gps_usb", title_usb, "no",
-                             f"gpsd kann {main['dev']} nicht öffnen (belegt durch gpsd oder ModemManager am "
-                             "Host?). Am Host: sudo systemctl disable --now gpsd.socket gpsd ModemManager",
+                             f"gpsd kann {main['dev']} nicht öffnen. Vielleicht belegt gpsd oder ModemManager am "
+                             "Host den Port. Abhilfe dort: sudo systemctl disable --now gpsd.socket gpsd ModemManager",
                              active=True))
         else:
             role = rep["gps"].get("role") or {}
             role_text = f" Rolle: {role['label']}." if role.get("label") and role.get("role") != "off" else ""
             if role.get("role") == "fallback":
-                role_text = (f" Rolle: Rückfallebene – chrony stützt sich auf gute Netzquellen; das GPS übernimmt, "
-                             "wenn das Internet schlecht wird oder ausfällt, und wird bis dahin höchstens mit kleinem "
-                             f"Gewicht mitgerechnet (Fehlerschranke ± {numfmt.number(role['bound'] * 1000)} ms).")
+                role_text = (f" Rolle: Rückfallebene. chrony stützt sich auf gute Netzquellen. Das GPS übernimmt, "
+                             "wenn sie schlecht werden oder ausfallen. Größter möglicher "
+                             f"Fehler: ± {numfmt.number(role['bound'] * 1000)} ms.")
             rows.append(_row("gps_usb", title_usb, "ok",
-                             f"Empfänger {label} ({main['interface']}) liefert Zeit über NMEA – "
-                             "Genauigkeit 1–10 ms nach Kalibrierung ("
-                             + ("macht ntp-gui selbst, Stand: GPS-Seite → „GPS kalibrieren“)."
+                             f"Empfänger {label} ({main['interface']}) liefert Zeit über NMEA. "
+                             "Genauigkeit nach der Kalibrierung: 1–10 ms ("
+                             + ("kalibriert wird automatisch, Stand: GPS-Seite → „GPS kalibrieren“)."
                                 if cfg.get("gps_autocal") == "auto" else "GPS-Seite → „GPS kalibrieren“).")
                              + role_text, accuracy="1–10 ms", active=True))
 
@@ -1198,14 +1198,14 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     dcd_usb = next((r for r in receivers if r["pps_path"] == "dcd_usb"), None)
     uart_dcd = next((r for r in receivers if r["pps_path"] in {"dcd_uart", "unknown"}
                      and r["tty"] not in {os.path.basename(p["path"]) for p in kernel_pps}), None)
-    gpio_overlay = ("# NUR mit einem GPS-Modul/HAT, dessen PPS-Pin an GPIO18 angeschlossen ist –\n"
-                    "# nicht mit einem USB-Stick. /dev/pps0 entsteht erst durch dieses Overlay;\n"
-                    "# vorher lässt „devices:“ den Containerstart scheitern. Das Overlay lädt beim\n"
-                    "# Booten zuerst und bekommt /dev/pps0; ein /dev/pps*, das gpsd an einem USB-\n"
-                    "# Empfänger anlegt, rückt dann eine Nummer weiter und bleibt ungenutzt.\n"
+    gpio_overlay = ("# NUR für ein GPS-Modul oder HAT mit PPS-Pin an GPIO18, nicht für einen USB-Stick.\n"
+                    "# /dev/pps0 entsteht erst durch dieses Overlay. Vorher scheitert der\n"
+                    "# Containerstart an der Zeile unter „devices:“. Ein /dev/pps*, das gpsd für einen\n"
+                    "# USB-Empfänger anlegt, bekommt dann eine höhere Nummer und bleibt\n"
+                    "# ungenutzt.\n"
                     "# /boot/firmware/config.txt (am Host), danach neu starten:\n"
                     "dtoverlay=pps-gpio,gpiopin=18\n\n"
-                    "# im Compose:\ndevices:\n  - /dev/pps0:/dev/pps0\n"
+                    "# in der Compose-Datei:\ndevices:\n  - /dev/pps0:/dev/pps0\n"
                     "environment:\n  GPS_PPS_DEVICE: /dev/pps0")
     if src:
         how = {"gpio": "GPIO", "ldisc": f"DCD ({src['path']})"}.get(src["kind"], src["name"])
@@ -1220,9 +1220,9 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
             # Am Host noch nie ein Impuls: Einbinden in den Container brächte nichts.
             pin = " (GPIO18?)" if src["kind"] == "gpio" else ""
             rows.append(_row("gps_pps", title_pps, "no",
-                             f"{src['dev']} ({src['name']}) gibt es am Host, er hat dort aber noch nie einen "
-                             f"Impuls gezählt – Einbinden in den Container bringt deshalb nichts. Erst "
-                             f"Fix abwarten, Kabel/Pin prüfen{pin}.", None, acc, pps_active))
+                             f"{src['dev']} ({src['name']}) gibt es am Host, dort kam aber noch nie ein "
+                             f"Impuls an. In den Container einbinden hilft darum nicht. Warte erst auf den "
+                             f"Fix, dann prüfe Kabel und Pin{pin}.", None, acc, pps_active))
         elif problem:
             rows.append(_row("gps_pps", title_pps, "change",
                              f"PPS-Quelle {src['dev']} ({src['name']}) am Host erkannt"
@@ -1237,23 +1237,23 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         elif blocked:
             rows.append(_row("gps_pps", title_pps, "change",
                              f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])} über {how}, chrony nutzt ihn aber "
-                             f"nicht: Das eingetragene PPS-Gerät {cfg['gps_pps_device']} ist im Container nicht "
-                             "nutzbar. In den Einstellungen „PPS-Gerät“ leeren und „PPS über gpsd“ einschalten.",
+                             f"nicht: Das eingetragene PPS-Gerät {cfg['gps_pps_device']} fehlt im Container oder ist "
+                             "gesperrt. Leere „PPS-Gerät“ in den Einstellungen und schalte „PPS über gpsd“ ein.",
                              _env_fix(GPS_PPS_DEVICE='""', GPS_PPS_SHM='"true"'), acc, pps_active))
         elif by_gpsd and not src["configured"] and not cfg.get("gps_pps_shm"):
             rows.append(_row("gps_pps", title_pps, "change",
                              f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])} über {how}, wird aber nicht "
-                             "genutzt. In den Einstellungen „PPS über gpsd“ einschalten.",
+                             "genutzt. Schalte in den Einstellungen „PPS über gpsd“ ein.",
                              _env_fix(GPS_PPS_SHM='"true"'), acc, pps_active))
         elif not by_gpsd and not src["configured"]:
             rows.append(_row("gps_pps", title_pps, "change",
                              f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])} über {how}, ist aber nicht "
-                             f"eingetragen. In den Einstellungen „PPS-Gerät“ auf {src['dev']} setzen.",
+                             f"eingetragen. Stelle „PPS-Gerät“ in den Einstellungen auf {src['dev']}.",
                              _env_fix(GPS_PPS_DEVICE=src["dev"]), acc, pps_active))
         elif not gps_on:
             rows.append(_row("gps_pps", title_pps, "change",
-                             f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])}, GPS ist aber aus. PPS "
-                             "braucht GPS (NMEA) für die volle Sekunde – GPS einschalten.",
+                             f"{src['dev']} liefert {_fmt_rate(src['rate_hz'])}, GPS ist aber aus. Schalte GPS "
+                             "ein: PPS kennt nur den Beginn einer Sekunde, nicht die Uhrzeit.",
                              _env_fix(GPS_ENABLE='"true"'), acc, False))
         elif src["state"] == "live":
             rows.append(_row("gps_pps", title_pps, "ok",
@@ -1267,18 +1267,18 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         if gpsd_pps.get("seen"):
             fix = None if cfg.get("gps_pps_shm") else _env_fix(GPS_PPS_SHM='"true"')
             rows.append(_row("gps_pps", title_pps, "limited",
-                             "PPS über USB-Seriell (DCD) erkannt: ~1 ms – besser als NMEA, aber kein µs."
+                             "PPS über USB-Seriell (DCD) erkannt: etwa 1 ms. Das ist besser als NMEA, aber kein µs."
                              + ("" if cfg.get("gps_pps_shm") else " „PPS über gpsd“ einschalten."),
                              fix, "~1 ms", pps_active))
         elif not gps_on:
             rows.append(_row("gps_pps", title_pps, "unknown",
-                             f"{dcd_usb['product']} hängt an einem USB-Seriell-Adapter: PPS ginge über DCD "
-                             "(~1 ms), wenn das Board den Impuls dorthin legt. Das zeigt sich erst mit "
+                             f"{dcd_usb['product']} hängt an einem USB-Seriell-Adapter. PPS geht hier nur, "
+                             "wenn das Board den Impuls auf die DCD-Leitung legt (etwa 1 ms). Das zeigt sich erst mit "
                              "eingeschaltetem GPS.", None, "~1 ms", False))
         else:
             rows.append(_row("gps_pps", title_pps, "no",
-                             f"{dcd_usb['product']} über USB-Seriell-Adapter: gpsd hat keinen PPS auf der "
-                             "DCD-Leitung gesehen – das Board führt den Impuls wohl nicht heraus. Für µs: "
+                             f"{dcd_usb['product']} über USB-Seriell-Adapter: Auf der DCD-Leitung kam kein PPS an. "
+                             "Vermutlich führt das Board den Impuls nicht heraus. Für µs: "
                              + ("Modul mit PPS an GPIO." if is_pi else "Empfänger mit PPS an DCD einer "
                                 "echten seriellen Schnittstelle oder PCIe-Timecard."),
                              gpio_overlay if is_pi else None, None, pps_active))
@@ -1294,30 +1294,30 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         usb_only = main is not None and main["pps_path"] == "none"
         if on_uart and not usb_only:
             rows.append(_row("gps_pps", title_pps, "change",
-                             "Empfänger am Pi-UART, aber keine PPS-Quelle. Hat dein HAT/Modul einen PPS-Pin "
-                             "(meist GPIO18 oder GPIO4): in /boot/firmware/config.txt "
-                             "„dtoverlay=pps-gpio,gpiopin=18“ eintragen, neu starten, dann "
-                             "/dev/pps0 in den Container geben.", gpio_overlay, "~1 µs", pps_active))
+                             "Empfänger am Pi-UART, aber keine PPS-Quelle. Hat dein HAT oder Modul einen PPS-Pin "
+                             "(meist GPIO18 oder GPIO4)? Dann trage in /boot/firmware/config.txt "
+                             "„dtoverlay=pps-gpio,gpiopin=18“ ein, starte neu und binde "
+                             "/dev/pps0 in den Container ein.", gpio_overlay, "~1 µs", pps_active))
         elif usb_only:
             rows.append(_row("gps_pps", title_pps, "no",
-                             f"Dein Empfänger ({main['product']}, USB-Modem-Gerät) kann keinen PPS an den "
-                             "Rechner liefern. Für µs: Modul mit PPS-Ausgang an GPIO18 "
-                             "(z. B. GPS-HAT), dann „dtoverlay=pps-gpio,gpiopin=18“.",
+                             f"Dein Empfänger ({main['product']}, USB-Modem-Gerät) kann kein PPS "
+                             "liefern. Für µs brauchst du ein Modul mit PPS-Ausgang an GPIO18 "
+                             "(z. B. GPS-HAT) und „dtoverlay=pps-gpio,gpiopin=18“.",
                              gpio_overlay, None, pps_active))
         else:
             rows.append(_row("gps_pps", title_pps, "no",
-                             "Keine PPS-Quelle. Am Raspberry Pi geht µs mit einem GPS-Modul oder HAT mit "
+                             "Keine PPS-Quelle. Für µs braucht der Raspberry Pi ein GPS-Modul oder HAT mit "
                              "PPS-Ausgang an GPIO18 und „dtoverlay=pps-gpio,gpiopin=18“.",
                              gpio_overlay, None, pps_active))
     elif main is not None and main["pps_path"] == "none":
         rows.append(_row("gps_pps", title_pps, "no",
-                         f"Dein Empfänger ({main['product']}, USB-Modem-Gerät) kann keinen PPS an den "
-                         "Rechner liefern. Für µs: Modul mit PPS-Ausgang an der DCD-Leitung einer echten "
+                         f"Dein Empfänger ({main['product']}, USB-Modem-Gerät) kann kein PPS "
+                         "liefern. Für µs brauchst du ein Modul mit PPS an der DCD-Leitung einer echten "
                          "seriellen Schnittstelle oder eine PCIe-Timecard.", None, None, pps_active))
     elif uart_dcd:
         rows.append(_row("gps_pps", title_pps, "unknown" if not gps_on else "no",
-                         f"Serielle Schnittstelle {uart_dcd['dev']}: PPS ginge über die DCD-Leitung "
-                         "(„PPS über gpsd“), gpsd hat aber "
+                         f"Serielle Schnittstelle {uart_dcd['dev']}: PPS ist über die DCD-Leitung möglich "
+                         "(„PPS über gpsd“). gpsd hat aber "
                          + ("noch nicht geprüft (GPS ist aus)." if not gps_on else "keinen Impuls gesehen."),
                          None, "~5–10 µs", pps_active))
     else:
@@ -1331,9 +1331,9 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         ttys = ", ".join(sorted({p["path"] for p in acm_ldisc}))
         for row in rows:
             if row["key"] == "gps_pps":
-                row["text"] += (f" Hinweis: {names} hat gpsd selbst an {ttys} angelegt. Ein USB-Empfänger wie "
-                                "dieser liefert darüber nie einen Impuls – diese Zeile also nicht unter "
-                                "„devices:“ eintragen.")
+                row["text"] += (f" Hinweis: {names} hat gpsd selbst an {ttys} angelegt. Bei einem USB-Empfänger "
+                                "kommt darüber nie ein Impuls. Trag das Gerät also nicht unter "
+                                "„devices:“ ein.")
                 break
 
     # --- PTP mit Hardware-Zeitstempeln ---------------------------------------
@@ -1347,16 +1347,16 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     ptp_note = ""
     if any((c["n_external_timestamps"] or 0) > 0 or (c["n_pins"] or 0) > 0 for c in clocks
            if c["kind"] == "nic"):
-        ptp_note = (" Profi-Option: PPS direkt an den SDP-Pin der Karte (ts2phc) – wird von ntp-gui "
-                    "nicht unterstützt.")
+        ptp_note = (" PPS direkt am SDP-Pin der Karte (ts2phc) unterstützt ntp-gui "
+                    "nicht.")
     if desktop:
         rows.append(_row("ptp_hw", title_hw, "no",
                          "Docker Desktop/WSL2: Der Container sieht keine echte Netzwerkkarte.",
                          active=hw_active))
     elif perms["network"] == "bridge":
         rows.append(_row("ptp_hw", title_hw, "change",
-                         "Der Container läuft im Bridge-Netz und sieht nur ein virtuelles Interface. PTP "
-                         "braucht „network_mode: host“ (Multicast und die echte Karte).",
+                         "Der Container läuft im Bridge-Netz und sieht nur eine virtuelle Netzwerkkarte. PTP "
+                         "braucht „network_mode: host“ für Multicast und die echte Karte.",
                          "network_mode: host", active=hw_active))
     elif not good:
         physical = [n for n in nics if n.get("nic_class") != "virtual"]
@@ -1366,12 +1366,12 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         elif not physical:
             names = ", ".join(f"{n['name']}: {n.get('driver') or 'virtuell'}" for n in nics)
             rows.append(_row("ptp_hw", title_hw, "no",
-                             f"Virtuelle Netzwerkkarte ({names}) – Hardware-PTP nur per PCI-Passthrough "
-                             "einer echten Karte in die VM.", active=hw_active))
+                             f"Virtuelle Netzwerkkarte ({names}). Hardware-PTP geht nur, wenn die VM eine echte "
+                             "Karte per PCI-Passthrough bekommt.", active=hw_active))
         elif all(n.get("nic_class") == "unknown" for n in physical):
             rows.append(_row("ptp_hw", title_hw, "unknown",
-                             "ethtool fehlt – ob die Karte Hardware-Zeitstempel kann, lässt sich nicht "
-                             "prüfen.", active=hw_active))
+                             "ethtool fehlt. Ob die Karte Hardware-Zeitstempel kann, ist darum "
+                             "unbekannt.", active=hw_active))
         else:
             names = ", ".join(f"{n['name']}: {n.get('driver') or '?'}" for n in physical)
             rows.append(_row("ptp_hw", title_hw, "no",
@@ -1383,8 +1383,8 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         label = f"{nic['name']} ({nic.get('driver') or '?'})"
         if not perms["net_admin"]:
             rows.append(_row("ptp_hw", title_hw, "change",
-                             f"{label} kann Hardware-Zeitstempel, aber es fehlt NET_ADMIN. Im Compose unter "
-                             "„cap_add:“ die Zeilen „- NET_ADMIN“ und „- NET_RAW“ einkommentieren.",
+                             f"{label} kann Hardware-Zeitstempel, aber NET_ADMIN fehlt. Ergänze in der Compose-Datei unter "
+                             "„cap_add:“ die Zeilen „- NET_ADMIN“ und „- NET_RAW“.",
                              cap_fix, "< 1 µs", hw_active))
         elif phc and _access_problem(phc, "PTP_MAJOR"):
             text, fix = _access_problem(phc, "PTP_MAJOR")  # type: ignore[misc]
@@ -1396,8 +1396,8 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
             rows.append(_row("ptp_hw", title_hw, "change", f"{label}: {text}", fix, "< 1 µs", hw_active))
         elif chosen_if is not None and chosen_if is not nic and ptp_on:
             rows.append(_row("ptp_hw", title_hw, "change",
-                             f"In den Einstellungen ist {chosen_if['name']} gewählt, das kann keine "
-                             f"Hardware-Zeitstempel. {label} kann es – Interface umstellen.",
+                             f"In den Einstellungen ist {chosen_if['name']} gewählt, ohne "
+                             f"Hardware-Zeitstempel. {label} hat welche: Stelle „Netzwerkkarte“ um.",
                              _env_fix(PTP_INTERFACE=nic["name"]), "< 1 µs", hw_active))
         elif nic.get("nic_class") == "limited":
             rows.append(_row("ptp_hw", title_hw, "limited", f"{label}: {nic.get('nic_note')}{ptp_note}",
@@ -1406,8 +1406,8 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
             extra = " (PCI-Passthrough)" if nic.get("passthrough") else ""
             clock_text = f"die PTP-Uhr {nic['phc']}" if nic.get("phc") else "eine PTP-Uhr"
             rows.append(_row("ptp_hw", title_hw, "ok",
-                             f"{label}{extra} hat Hardware-Zeitstempel und {clock_text} – "
-                             f"Genauigkeit unter 1 µs (je nach Switch).{ptp_note}",
+                             f"{label}{extra} hat Hardware-Zeitstempel und {clock_text}. "
+                             f"Genauigkeit unter 1 µs, je nach Switch.{ptp_note}",
                              None if (not ptp_on or chosen_if is nic) else _env_fix(PTP_INTERFACE=nic["name"]),
                              "< 1 µs", hw_active))
     hw_row = rows[-1]
@@ -1420,11 +1420,11 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
                          "Docker Desktop/WSL2: kein Zugriff auf das echte Netz.", active=sw_active))
     elif perms["network"] == "bridge":
         rows.append(_row("ptp_sw", "PTP mit Software-Zeitstempeln", "change",
-                         "PTP braucht „network_mode: host“ – im Bridge-Netz kommt Multicast nicht an.",
+                         "PTP braucht „network_mode: host“. Im Bridge-Netz kommt Multicast nicht an.",
                          "network_mode: host", active=sw_active))
     elif sw_nics:
         rows.append(_row("ptp_sw", "PTP mit Software-Zeitstempeln", "ok",
-                         f"Geht auf {', '.join(n['name'] for n in sw_nics)}, aber nicht genauer als gutes "
+                         f"Geht auf {', '.join(n['name'] for n in sw_nics)}, ist aber nicht genauer als gutes "
                          "NTP (µs bis ms).", None, "10 µs – 1 ms", sw_active))
     else:
         rows.append(_row("ptp_sw", "PTP mit Software-Zeitstempeln", "unknown",
@@ -1437,23 +1437,23 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     if hw_row["status"] in {"ok", "limited"}:
         nic = good[0]
         rows.append(_row("ptp_to_ntp", title_bridge, "ok",
-                         f"Geht: ptp4l als Slave auf {nic['name']}, chrony nutzt {nic.get('phc')} als "
-                         "Referenzuhr und verteilt die PTP-Zeit per NTP an Geräte ohne PTP.",
+                         f"Geht: ptp4l läuft als Slave auf {nic['name']}. chrony nutzt {nic.get('phc')} als "
+                         "Quelle und verteilt die PTP-Zeit per NTP an Geräte ohne PTP.",
                          _env_fix(PTP_ENABLE='"true"', PTP_MODE="slave", PTP_INTERFACE=nic["name"],
                                   PHC_REFCLOCK=nic.get("phc") or "/dev/ptp0"),
                          hw_row["accuracy"], bridge_active))
     elif hw_row["status"] == "change":
         rows.append(_row("ptp_to_ntp", title_bridge, "change",
-                         "Geht, sobald „PTP mit Hardware-Zeitstempeln“ eingerichtet ist (siehe dort).",
+                         "Geht, sobald „PTP mit Hardware-Zeitstempeln“ eingerichtet ist.",
                          hw_row["fix"], "< 1 µs", bridge_active))
     elif sw_row["status"] == "ok":
         rows.append(_row("ptp_to_ntp", title_bridge, "limited",
-                         "Ohne PTP-Hardwareuhr gibt es kein /dev/ptp für chrony; ptp4l müsste die "
-                         "Systemuhr direkt stellen (phc2sys entfällt) – nicht genauer als NTP.",
+                         "Ohne PTP-Hardwareuhr müsste ptp4l die Systemuhr direkt stellen. "
+                         "Das ist nicht genauer als NTP.",
                          None, "10 µs – 1 ms", bridge_active))
     else:
         rows.append(_row("ptp_to_ntp", title_bridge, "no",
-                         "Geht nicht: weder Hardware- noch Software-PTP ist hier möglich (siehe oben).",
+                         "Geht nicht: Weder Hardware- noch Software-PTP ist hier möglich.",
                          active=bridge_active))
 
     # --- GPS → PTP -----------------------------------------------------------
@@ -1466,31 +1466,31 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         if gps_pps_row["status"] == "ok":
             rows.append(_row("gps_to_ptp", title_gm, "ok",
                              "Geht: chrony stellt die Systemuhr per GPS+PPS, phc2sys (-a -rr) überträgt sie "
-                             "auf die PTP-Uhr der Karte, ptp4l verteilt sie. Clock Class 6 erst nach "
-                             f"stabilem PPS-Lock setzen.{ptp_note}", gm_fix, gps_pps_row["accuracy"],
+                             "auf die PTP-Uhr der Karte, ptp4l verteilt sie. Setze Clock Class 6 erst, wenn "
+                             f"PPS stabil läuft.{ptp_note}", gm_fix, gps_pps_row["accuracy"],
                              gm_active))
         elif gps_pps_row["status"] == "change":
             rows.append(_row("gps_to_ptp", title_gm, "change",
-                             "Geht, sobald „GPS + PPS“ eingerichtet ist (siehe dort). Danach: PTP als "
+                             "Geht, sobald „GPS + PPS“ eingerichtet ist. Danach: PTP als "
                              f"Grandmaster mit phc2sys.{ptp_note}", gps_pps_row["fix"], "~1 µs", gm_active))
         elif gps_pps_row["status"] == "limited":
             rows.append(_row("gps_to_ptp", title_gm, "limited",
-                             "Möglich, aber PPS kommt nur über USB-Seriell (~1 ms) – PTP verteilt dann eine "
-                             f"auf etwa 1 ms genaue Zeit.{ptp_note}", gm_fix, "~1 ms", gm_active))
+                             "Möglich, aber PPS kommt nur über USB-Seriell. PTP verteilt dann eine "
+                             f"nur auf etwa 1 ms genaue Zeit.{ptp_note}", gm_fix, "~1 ms", gm_active))
         elif gps_ok["status"] in {"ok", "change"} and main is not None:
             rows.append(_row("gps_to_ptp", title_gm, "limited",
-                             "Technisch möglich, aber wenig sinnvoll: Ohne PPS ist die GPS-Zeit nur auf "
-                             "Millisekunden genau, PTP würde sie nanosekundengenau verteilen. Für einen "
-                             f"echten Grandmaster braucht es GPS mit PPS.{ptp_note}",
+                             "Möglich, aber wenig sinnvoll: Ohne PPS ist die GPS-Zeit nur auf "
+                             "Millisekunden genau. PTP macht sie nicht genauer. Für einen "
+                             f"echten Grandmaster brauchst du GPS mit PPS.{ptp_note}",
                              None, "1–10 ms", gm_active))
         else:
             rows.append(_row("gps_to_ptp", title_gm, "no",
-                             "Kein GPS-Empfänger mit PPS – siehe „GPS + PPS“. Ohne GPS verteilt ein "
+                             "Kein GPS-Empfänger mit PPS (siehe „GPS + PPS“). Ohne GPS verteilt ein "
                              f"Grandmaster nur die NTP-Zeit (Clock Class 248).{ptp_note}",
                              None, None, gm_active))
     elif hw_row["status"] == "change":
         rows.append(_row("gps_to_ptp", title_gm, "change",
-                         "Zuerst „PTP mit Hardware-Zeitstempeln“ einrichten (siehe dort), dann GPS mit PPS.",
+                         "Richte zuerst „PTP mit Hardware-Zeitstempeln“ ein, dann GPS mit PPS.",
                          hw_row["fix"], None, gm_active))
     else:
         rows.append(_row("gps_to_ptp", title_gm, "no",
@@ -1505,20 +1505,20 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
 
     # --- Warnungen -----------------------------------------------------------
     if perms["privileged"]:
-        warnings.append("Der Container läuft privilegiert: gut für den ersten Hardware-Check, für den "
-                        "Dauerbetrieb besser gezielt cap_add/devices verwenden.")
+        warnings.append("Der Container läuft privilegiert. Das ist gut für den ersten Test. Im "
+                        "Dauerbetrieb gib ihm besser nur, was er braucht (cap_add/devices).")
     if desktop:
-        warnings.append("Docker Desktop/WSL2 erkannt: USB, PPS und PTP sind dort praktisch nicht nutzbar.")
+        warnings.append("Docker Desktop/WSL2: USB, PPS und PTP sind hier praktisch nicht nutzbar.")
     if nics and not any(n.get("ethtool") for n in nics):
-        warnings.append("ethtool fehlt – Hardware-Zeitstempel der Netzwerkkarten sind nicht prüfbar.")
+        warnings.append("ethtool fehlt. ntp-gui kann Hardware-Zeitstempel der Netzwerkkarten nicht prüfen.")
     if synced and rtc["present"] and rtc["drift_seconds"] is not None and abs(rtc["drift_seconds"]) > 120:
         warnings.append(f"Die Echtzeituhr weicht um {numfmt.number(abs(rtc['drift_seconds']), group=False)} s ab.")
     if ptp_on and cfg.get("ptp_clock_class") == 6 and gps_pps_row["status"] != "ok":
-        warnings.append("PTP Clock Class 6 („an GPS gekoppelt“) ist gesetzt, aber GPS+PPS läuft nicht – "
-                        "Clients vertrauen dann einer ungenauen Zeit. 248 setzen, bis PPS stabil ist.")
+        warnings.append("PTP Clock Class 6 („an GPS gekoppelt“) ist gesetzt, aber GPS+PPS läuft nicht. "
+                        "Clients vertrauen dann einer ungenauen Zeit. Setze 248, bis PPS stabil ist.")
     if gps_on and main is not None and main["tty_driver"] == "ftdi_sio" and gpsd_pps.get("seen"):
-        warnings.append("FTDI-Adapter: Der latency_timer (Standard 16 ms) kann PPS über DCD verzögern; "
-                        "am Host auf 1 setzen (/sys/bus/usb-serial/devices/<tty>/latency_timer).")
+        warnings.append("FTDI-Adapter: Der latency_timer (Standard 16 ms) kann PPS über DCD verzögern. "
+                        "Setze ihn am Host auf 1 (/sys/bus/usb-serial/devices/<tty>/latency_timer).")
     return rows, warnings
 
 

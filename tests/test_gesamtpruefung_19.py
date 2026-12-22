@@ -371,11 +371,15 @@ class DocsTest(unittest.TestCase):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         part = text[text.index("## Update-Hinweise"):]
         part = part[:part.index("### Update-Hinweis (opt-in)")]
-        self.assertIn("### Von 1.8 auf 1.9", part)
+        self.assertIn('<a id="von-18-auf-19"></a>', part)  # Ziel der Links aus dem Dashboard
+        self.assertIn("CHANGELOG.md", part)
+        self.assertIn("## [1.9.0]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        handbook = "\n".join((ROOT / "docs" / "handbuch" / f"{name}.md").read_text(encoding="utf-8")
+                             for name in ("einstellungen", "benachrichtigungen", "zugang", "betrieb"))
         for needle in ("NTP_RATELIMIT", "CLIENTLOGLIMIT", "OUTBOUND_TARGETS=loopback", "WEB_PASSWORD",
                        "990", "SETUID"):
-            self.assertIn(needle, part)
-        self.assertNotIn("gelten die Änderungen nur im Speicher", part)
+            self.assertIn(needle, handbook)
+        self.assertNotIn("gelten die Änderungen nur im Speicher", part + handbook)
 
     def test_password_file_must_be_overwritten(self):
         vps = (ROOT / "docs" / "integrationen" / "vps.md").read_text(encoding="utf-8")

@@ -240,13 +240,13 @@ class SummaryScopeTest(unittest.TestCase):
         self.assertIn("federation_title", backup.SECURITY_SETTINGS)
 
     def test_docs(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("/api/v1/summary", readme)
-        self.assertIn("FEDERATION_TITLE", readme)
+        handbook = (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8")
+        self.assertIn("/api/v1/summary", handbook)
+        self.assertIn("FEDERATION_TITLE", handbook)
         helptext = (ROOT / "app/static/js/help-api.js").read_text(encoding="utf-8")
         self.assertIn("federation_summary", helptext)
         self.assertIn("/api/v1/summary", helptext)
-        self.assertIn("`unknown`", readme)
+        self.assertIn("`unknown`", handbook)
         self.assertIn("unknown", helptext)
         labels = {}
         for lang in ("de", "en"):
@@ -258,8 +258,8 @@ class SummaryScopeTest(unittest.TestCase):
         self.assertEqual(labels["de"], [apikeys.SCOPE_LABELS[scope] for scope in apikeys.SCOPES])
         self.assertFalse(set(labels["de"]) & set(labels["en"]))
         de = json.loads((ROOT / "app/static/i18n/de.json").read_text(encoding="utf-8"))
-        self.assertIn("eigene Instanzen", de["settings"]["apikey"]["scope_summary"])
-        self.assertTrue(de["settings"]["apikey"]["scope_summary_note"].startswith("Für eigene andere Instanzen"))
+        self.assertIn("meine Server", de["settings"]["apikey"]["scope_summary"])
+        self.assertTrue(de["settings"]["apikey"]["scope_summary_note"].startswith("Damit fragt ein anderer deiner Server"))
         page = (ROOT / "app/static/js/pages/settings.js").read_text(encoding="utf-8")
         self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check", "backup"];', page)
         self.assertEqual(list(apikeys.SCOPES), ["read", "admin", "clock", "summary", "check", "backup"])
@@ -363,7 +363,7 @@ class SummaryHttpTest(unittest.TestCase):
         status, payload = self.request("POST", "/api/apikeys", {"name": "Zweitinstanz", "scope": "summary"}, basic)
         self.assertEqual(status, 200)
         self.assertEqual(payload["scope"], "summary")
-        self.assertIn("eigene Instanzen", payload["scope_label"])
+        self.assertIn("meine Server", payload["scope_label"])
         self.assertTrue(apikeys.revoke(payload["id"]))
 
 

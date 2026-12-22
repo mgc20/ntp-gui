@@ -59,7 +59,7 @@ Container mehr Rechte gibt (z. B. `privileged: true`), betreibt ihn außerhalb d
 - **Das Dashboard gehört ins LAN oder hinter einen Reverse Proxy**, nicht ungeschützt ins Internet.
   Dass es ohne gesetztes Verwaltungspasswort im LAN lesbar und änderbar ist, ist so gewollt und keine
   Lücke. Für Server, die aus dem Internet erreichbar sind, gibt es `WEB_REQUIRE_AUTH=true` (ohne Zugang
-  gesperrt), siehe README → „Anmeldung und Zugang“ und die VPS-Anleitung. Ein Dashboard, das ohne
+  gesperrt), siehe [Zugang](docs/handbuch/zugang.md) und die VPS-Anleitung. Ein Dashboard, das ohne
   Passwort direkt aus dem Internet erreichbar ist, ist kein unterstützter Betrieb.
 - **Überlastung durch viele Absender (verteilte Angriffe)** auf NTP oder das Dashboard ist keine
   meldepflichtige Lücke; Ratelimit und Verbindungsgrenzen bremsen einzelne Absender, gegen verteilte
@@ -69,7 +69,8 @@ Container mehr Rechte gibt (z. B. `privileged: true`), betreibt ihn außerhalb d
   Verwalter im Dashboard einstellen kann** (z. B. eigene Zeitquellen), ist keine Rechteausweitung.
 - **NTP für alle Adressen** (`ALLOW_NETWORKS=all`) ist eine bewusste Entscheidung des Betreibers.
   ntp-gui setzt dann strengere Standards (Ratelimit, kein Inselbetrieb) und weist darauf hin; eine
-  Firewall davor ersetzt das nicht. Siehe README → „Öffentlich erreichbarer Zeitserver“.
+  Firewall davor ersetzt das nicht. Siehe
+  [Öffentlich erreichbarer Zeitserver](docs/handbuch/einstellungen.md#öffentlich-erreichbarer-zeitserver).
 - **PTP hat keine Authentifizierung** (Eigenschaft von IEEE 1588, nicht von ntp-gui). Wer im
   selben Netzsegment Pakete senden kann, kann sich als Grandmaster ausgeben. PTP gehört deshalb in
   ein vertrauenswürdiges Netz; das ist keine meldepflichtige Lücke.

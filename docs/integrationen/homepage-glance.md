@@ -1,21 +1,12 @@
 # ntp-gui auf Homepage und Glance
 
-Beide Startseiten lesen JSON-Schnittstellen per „Custom API“-Widget. ntp-gui liefert alles
-Nötige unter `/api/v1/status`; ein API-Schlüssel mit Recht **nur lesen** genügt
-(**Einstellungen → Dashboard & Zugang → API-Schlüssel**). Ohne Dashboard-Passwort geht es auch ohne Schlüssel.
+Beide Startseiten zeigen Werte aus `/api/v1/status` mit einem „Custom API“-Widget. Du brauchst einen API-Schlüssel
+mit dem Recht **nur lesen** (**System → Einstellungen → Dashboard & Zugang → API-Schlüssel**). Ohne
+Dashboard-Passwort geht es ohne Schlüssel.
 
-Der Schlüssel steht in der Widget-Konfiguration – leg ihn als Umgebungsvariable bzw. Secret
-ab, nicht im Klartext in einem Repository.
-
-> **Der Schlüssel reist im Klartext.** ntp-gui spricht selbst nur HTTP. Bei `http://` kann jeder
-> im selben Netz den `Authorization`-Header mitlesen – und ein Lese-Schlüssel zeigt in
-> `/api/v1/status` Client-Adressen, Quellennamen und Einstellungen. Darum: entweder per
-> `https://` über einen Reverse-Proxy (Caddy, Traefik, nginx) abfragen oder nur innerhalb
-> eines vertrauenswürdigen Netzsegments. Und für jede Integration einen eigenen Lese-Schlüssel
-> anlegen – dann widerrufst du bei Bedarf genau den einen.
->
-> Die Beispiele unten nutzen `http://zeitserver.lan:8080` der Kürze halber. Mit Proxy wird daraus
-> z. B. `https://zeitserver.example.lan`.
+> **Der Schlüssel ist über `http://` im Netz mitlesbar.** Er zeigt Client-Adressen, Quellennamen und
+> Einstellungen. Nimm darum [HTTPS](https.md) oder ein vertrauenswürdiges Netz, und je Programm einen eigenen
+> Schlüssel. Speichere ihn als Umgebungsvariable oder Secret, nicht im Repository.
 
 ## Homepage (gethomepage.dev)
 
@@ -58,12 +49,11 @@ ab, nicht im Klartext in einem Repository.
               format: number
 ```
 
-`HOMEPAGE_VAR_NTPGUI_KEY=ntpg_…` als Umgebungsvariable im Homepage-Container setzen.
-Homepage zeigt höchstens vier Felder pro Widget; statt `client_count` passt z. B. auch
-`gps.satellites_used` (Satelliten) oder `tracking.ref_name` (Referenz).
+Setz `HOMEPAGE_VAR_NTPGUI_KEY=ntpg_…` als Umgebungsvariable im Homepage-Container.
 
-`siteMonitor` auf `/healthz` färbt die Kachel rot, wenn chrony nicht antwortet – `/healthz`
-braucht keine Anmeldung.
+- Homepage zeigt höchstens vier Felder. Statt `client_count` passt z. B. `gps.satellites_used` oder
+  `tracking.ref_name`.
+- `siteMonitor` färbt die Kachel rot, wenn chrony nicht antwortet. Das geht ohne Anmeldung.
 
 ## Glance
 
@@ -103,24 +93,21 @@ braucht keine Anmeldung.
     <div class="size-h6 color-subdue margin-top-10">Referenz: {{ .JSON.String "tracking.ref_name" }}</div>
 ```
 
-`NTPGUI_KEY=ntpg_…` als Umgebungsvariable im Glance-Container setzen (Glance ersetzt
-`${…}` in der Konfiguration).
+Setz `NTPGUI_KEY=ntpg_…` als Umgebungsvariable im Glance-Container.
 
 ## Homarr und andere
 
-Alles mit einem generischen JSON-Widget funktioniert genauso: `GET /api/v1/status` mit
-`Authorization: Bearer ntpg_…`. Die wichtigsten Felder:
+Jedes Widget, das JSON liest, geht genauso: `GET /api/v1/status` mit `Authorization: Bearer ntpg_…`.
 
 | Feld | Bedeutung |
 |---|---|
-| `tracking.synchronised` | `true`, wenn chrony mit einer Quelle synchron ist |
-| `tracking.stratum` | 1 = direkt an GPS/PPS, 2 = eine NTP-Stufe dahinter |
+| `tracking.synchronised` | `true`, wenn die Uhr synchron ist |
+| `tracking.stratum` | 1 = direkt an GPS oder PPS, 2 = eine Stufe dahinter |
 | `tracking.system_time_offset` | Abweichung der Systemuhr in Sekunden |
-| `tracking.ref_name` | aktuelle Referenz (z. B. `PPS`, `ptbtime1.ptb.de`) |
+| `tracking.ref_name` | aktuelle Quelle, z. B. `PPS` oder `ptbtime1.ptb.de` |
 | `client_count` | bekannte NTP-Clients |
 | `gps.satellites_used` | benutzte Satelliten (nur mit GPS) |
 | `update.available` | `true`, wenn der Update-Hinweis eine neuere Version kennt |
-| `insights` | Liste der Hinweise mit `level` (`info`, `warn`, `crit`) und `title` |
+| `insights` | Hinweise mit `level` (`info`, `warn`, `crit`) und `title` |
 
-Für eine kleine Anzeige ohne die großen Listen (Quellen, Clients) reicht `/api/v1/time`
-(`synchronised`, `accuracy`, `stratum`, `source_kind`).
+Für eine kleine Anzeige reicht `/api/v1/time` (`synchronised`, `accuracy`, `stratum`, `source_kind`).

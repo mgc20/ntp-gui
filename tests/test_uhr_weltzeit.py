@@ -537,10 +537,10 @@ class TexteUndSeiteTest(unittest.TestCase):
             self.assertIn(key, core, "auch im eingebauten Kern (vor dem Laden des Katalogs)")
 
     def test_doku_nennt_die_parameter(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        handbook = (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8")
         help_text = (JS / "help-uhr.js").read_text(encoding="utf-8")
         guide = (ROOT / "docs" / "integrationen" / "studiouhr.md").read_text(encoding="utf-8")
-        for name, text in (("README", readme), ("help-uhr.js", help_text), ("studiouhr.md", guide)):
+        for name, text in (("uhr.md", handbook), ("help-uhr.js", help_text), ("studiouhr.md", guide)):
             for word in ("tzl=", "layout=world", "+1 Tag", "16 Zeichen", "sechs Zeitzonen", "Standort", "h12=1", "Bildwände"):
                 self.assertIn(word, text, f"{name}: {word}")
 

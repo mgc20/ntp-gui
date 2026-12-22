@@ -281,8 +281,8 @@ export function fmtServerDateTime(sys, lang = null) {
 
 // Hinweis bei Verbindungsverlust: seit wann die angezeigten Werte nicht mehr frisch sind.
 export function staleText(lastOkMs, zone = null) {
-  if (!isNum(lastOkMs)) return "Keine Verbindung zum Server – die angezeigten Werte sind veraltet.";
-  return `Keine Verbindung zum Server – Werte veraltet seit ${fmtTime(lastOkMs / 1000, true, zone)}. Neuer Versuch läuft.`;
+  if (!isNum(lastOkMs)) return "Keine Verbindung zum Server. Die Werte sind veraltet.";
+  return `Keine Verbindung zum Server. Werte veraltet seit ${fmtTime(lastOkMs / 1000, true, zone)}. Neuer Versuch läuft.`;
 }
 
 // Serveruhr im Browser fortschreiben: Die Uhr des Betrachter-PCs kann vor- oder nachgehen, Zeitstempel des
@@ -337,7 +337,7 @@ export function sourceLabel(source) {
 // bliebe die Anzeige ohne Veraltet-Hinweis auf dem letzten Stand stehen und „Lade …“ für immer.
 export const API_TIMEOUT_MS = 20000;
 export const POST_TIMEOUT_MS = 60000;
-export const UNEXPECTED_RESPONSE = "Unerwartete Antwort des Servers (keine gültigen Daten). Steht ein Proxy oder eine Anmeldeseite davor?";
+export const UNEXPECTED_RESPONSE = "Unerwartete Antwort des Servers. Steht ein Proxy oder eine Anmeldeseite davor?";
 
 function timeoutSignal(ms) {
   if (!(ms > 0)) return { signal: undefined, done() {} };
@@ -521,7 +521,7 @@ export async function apiUpload(path, file, type = "application/gzip") {
 // 1.5.3: Läuft ein Holdover-Test, bricht jeder Neustart von chronyd ihn ab – Zusatz für Rückfragen.
 export function holdoverNote(ctx) {
   return ctx?.status?.holdover_active
-    ? " Achtung: Gerade läuft ein Holdover-Test – der Neustart bricht ihn ab (das Ergebnis bis jetzt bleibt erhalten)."
+    ? " Achtung: Gerade läuft ein Freilauf-Test. Der Neustart bricht ihn ab. Das Ergebnis bis jetzt bleibt erhalten."
     : "";
 }
 
