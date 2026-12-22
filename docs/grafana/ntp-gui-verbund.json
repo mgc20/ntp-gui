@@ -1,7 +1,7 @@
 {
-  "title": "ntp-gui Verbund",
+  "title": "ntp-gui: Meine Server",
   "uid": "ntp-gui-verbund",
-  "description": "Alle eigenen ntp-gui-Instanzen auf einen Blick: Abfragbarkeit, Synchronisierung, Abweichung, Fehlerschranke und die Gegenmessung im Verbund. Anleitung: docs/integrationen/uhren-im-haus.md.",
+  "description": "Alle eigenen ntp-gui-Server auf einen Blick: abfragbar, synchron, Abweichung, größter möglicher Fehler und Gegenmessung. Anleitung: docs/integrationen/uhren-im-haus.md.",
   "tags": [
     "ntp-gui",
     "zeit",
@@ -52,11 +52,11 @@
             "value": "ntp-gui"
           }
         ],
-        "description": "Name des Scrape-Jobs, unter dem Prometheus die ntp-gui-Instanzen abfragt (job_name)."
+        "description": "Name des Scrape-Jobs, unter dem Prometheus die ntp-gui-Server abfragt (job_name)."
       },
       {
         "name": "instance",
-        "label": "Instanz",
+        "label": "Server",
         "type": "query",
         "datasource": {
           "type": "prometheus",
@@ -83,7 +83,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Alle eigenen Instanzen",
+      "title": "Meine Server",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -97,7 +97,7 @@
       "id": 13,
       "type": "stat",
       "title": "Nicht abfragbar",
-      "description": "Instanzen im Scrape-Job, die Prometheus zuletzt nicht abfragen konnte (up == 0) – Instanz aus, Netz weg oder falsche Adresse. Sie fehlen dann in allen anderen Feldern.",
+      "description": "Server im Scrape-Job, die Prometheus zuletzt nicht abfragen konnte (up == 0): Server aus, Netz weg oder falsche Adresse. Sie fehlen dann in allen anderen Feldern.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -159,7 +159,7 @@
       "id": 2,
       "type": "stat",
       "title": "chronyd antwortet",
-      "description": "Abfragbare Instanzen, bei denen chronyd antwortet (ntpgui_up == 1). Instanzen, die Prometheus gar nicht erreicht, zählt das Feld „Nicht abfragbar“.",
+      "description": "Abfragbare Server, bei denen chronyd antwortet (ntpgui_up == 1). Server, die Prometheus gar nicht erreicht, zählt das Feld „Nicht abfragbar“.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -217,7 +217,7 @@
       "id": 3,
       "type": "stat",
       "title": "Synchron",
-      "description": "Instanzen, deren Uhr mit einer Quelle synchron ist (ntpgui_synchronised == 1).",
+      "description": "Server, deren Uhr mit einer Quelle synchron ist (ntpgui_synchronised == 1).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -275,7 +275,7 @@
       "id": 4,
       "type": "stat",
       "title": "Nicht synchron",
-      "description": "Instanzen ohne Synchronisierung (ntpgui_synchronised == 0) – Inselbetrieb oder kurz nach dem Start.",
+      "description": "Server ohne Synchronisierung (ntpgui_synchronised == 0) – Inselbetrieb oder kurz nach dem Start.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -337,7 +337,7 @@
       "id": 5,
       "type": "stat",
       "title": "Spreizung der Abweichung",
-      "description": "Größte minus kleinste Abweichung der Systemuhr über alle gewählten Instanzen – wie weit die eigenen Zeitserver auseinanderliegen.",
+      "description": "Größte minus kleinste Abweichung der Systemuhr über alle gewählten Server – wie weit die eigenen Zeitserver auseinanderliegen.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -402,8 +402,8 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Größte Fehlerschranke",
-      "description": "Größter Wert von ntpgui_max_error_seconds über alle gewählten Instanzen.",
+      "title": "Größter möglicher Fehler",
+      "description": "Größter Wert von ntpgui_max_error_seconds über alle gewählten Server.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -469,7 +469,7 @@
       "id": 7,
       "type": "stat",
       "title": "Gegenstellen nicht erreichbar",
-      "description": "Einträge unter System → Instanzen, deren letzte Abfrage scheiterte (ntpgui_federation_peer_up == 0), über alle Instanzen.",
+      "description": "Einträge unter System → Meine Server, deren letzte Abfrage scheiterte (ntpgui_federation_peer_up == 0), über alle Server.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -530,8 +530,8 @@
     {
       "id": 8,
       "type": "table",
-      "title": "Instanzen",
-      "description": "Je Instanz der letzte Stand: abfragbar (up), chronyd antwortet, synchron, Stratum, Abweichung, Fehlerschranke und nutzbare Quellen. Nicht abfragbare Instanzen stehen mit Abfragbar 0 und leeren Werten darin.",
+      "title": "Server",
+      "description": "Je Server der letzte Stand: abfragbar (up), chronyd antwortet, synchron, Stratum, Abweichung, größter möglicher Fehler und nutzbare Quellen. Nicht abfragbare Server stehen mit Abfragbar 0 und leeren Werten darin.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -646,9 +646,9 @@
               "Value #B": "Synchron",
               "Value #C": "Stratum",
               "Value #D": "Abweichung",
-              "Value #E": "Fehlerschranke",
+              "Value #E": "Max. Fehler",
               "Value #F": "Nutzbare Quellen",
-              "instance": "Instanz",
+              "instance": "Server",
               "Value #G": "Abfragbar"
             },
             "indexByName": {
@@ -736,7 +736,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Fehlerschranke"
+              "options": "Max. Fehler"
             },
             "properties": [
               {
@@ -763,8 +763,8 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Abweichung je Instanz",
-      "description": "ntpgui_system_time_offset_seconds je Instanz.",
+      "title": "Abweichung je Server",
+      "description": "ntpgui_system_time_offset_seconds je Server.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -818,8 +818,8 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Fehlerschranke je Instanz",
-      "description": "ntpgui_max_error_seconds je Instanz (logarithmisch).",
+      "title": "Max. Fehler je Server",
+      "description": "ntpgui_max_error_seconds je Server (logarithmisch).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -877,8 +877,8 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Stratum je Instanz",
-      "description": "ntpgui_stratum je Instanz – ein Sprung zeigt einen Wechsel der Referenz.",
+      "title": "Stratum je Server",
+      "description": "ntpgui_stratum je Server – ein Sprung zeigt einen Wechsel der Referenz.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -932,8 +932,8 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Gegenmessung im Verbund",
-      "description": "ntpgui_federation_peer_offset_seconds: Abweichung jeder eingetragenen Gegenstelle aus Sicht der abfragenden Instanz (Gegenstelle nur als Pseudonym p1 … p16).",
+      "title": "Gegenmessung der eigenen Server",
+      "description": "ntpgui_federation_peer_offset_seconds: Abweichung jeder eingetragenen Gegenstelle aus Sicht des abfragenden Servers (Gegenstelle nur als Pseudonym p1 … p16).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

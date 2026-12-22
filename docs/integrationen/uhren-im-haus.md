@@ -8,7 +8,7 @@ windows_exporter. ntp-gui selbst installiert nichts auf deinen Geräten.
 | [`docs/prometheus/uhren-im-haus.yml`](../prometheus/uhren-im-haus.yml) | Alarmregeln für Linux und Windows |
 | [`docs/prometheus/uhren-im-haus.targets.json`](../prometheus/uhren-im-haus.targets.json) | Beispiel für die Liste deiner Rechner (`file_sd`) |
 | [`docs/grafana/uhren-im-haus.json`](../grafana/uhren-im-haus.json) | Board „Uhren im Haus“ |
-| [`docs/grafana/ntp-gui-verbund.json`](../grafana/ntp-gui-verbund.json) | Board „ntp-gui Verbund“ für mehrere eigene ntp-gui-Server |
+| [`docs/grafana/ntp-gui-verbund.json`](../grafana/ntp-gui-verbund.json) | Board „ntp-gui: Meine Server“ für mehrere eigene ntp-gui-Server |
 
 Ohne Prometheus prüft ntp-gui einzelne Geräte selbst: [Eigene Geräte](eigene-geraete.md). Board und Regeln für
 ntp-gui stehen in [grafana-prometheus.md](grafana-prometheus.md).
@@ -96,7 +96,7 @@ wählst du die Rechner aus (**Linux**, **Windows**, **Zeitserver**).
 Das Board zeigt synchrone Rechner, die größte Abweichung, Verläufe und den letzten Stand. Für chrony-Rechner gilt
 das Feld „Größter geschätzter Fehler“.
 
-## 3. Grafana: Board „ntp-gui Verbund“
+## 3. Grafana: Board „ntp-gui: Meine Server“
 
 Dieses Board zeigt mehrere eigene ntp-gui-Server nebeneinander. Trag sie alle in den
 [Scrape-Job von ntp-gui](grafana-prometheus.md) ein und importiere `ntp-gui-verbund.json`. Stell oben unter

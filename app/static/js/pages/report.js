@@ -403,9 +403,28 @@ function header(data, zone) {
 
 // --- Jahreskalender ---------------------------------------------------------------------------------------------
 const DAYS_URL = "/api/history/days";
+const FILL_FIRST_MS = 5000;     // dann doppelt so lange, höchstens so oft wie der Server selbst nachsieht
+const FILL_MAX_MS = 600_000;
+const fill = { timer: null, wait: FILL_FIRST_MS };
+
+// Nach dem ersten Start rechnet der Server die früheren Tage erst im Hintergrund aus. Bis dahin ist der Kalender leer,
+// obwohl der Verlauf schon ältere Tage kennt: nach kurzer Zeit erneut fragen, solange die Karte zu sehen ist.
+function refill(ctx, data) {
+  if (data.days?.length || !data.report_from || data.report_from >= data.today) { fill.wait = FILL_FIRST_MS; return; }
+  if (fill.timer) return;
+  fill.timer = setTimeout(() => {
+    fill.timer = null;
+    if (!document.querySelector(".kalender-card")) { fill.wait = FILL_FIRST_MS; return; }
+    if (document.hidden) { refill(ctx, data); return; }
+    fill.wait = Math.min(fill.wait * 2, FILL_MAX_MS);
+    ctx.expire("history-days");
+    ctx.data("history-days", DAYS_URL, 600);
+  }, fill.wait);
+}
 
 function calendarCard(ctx, range) {
   const data = ctx.data("history-days", DAYS_URL, 600);
+  if (data) refill(ctx, data);
   const body = data
     ? calendarView(data, { state: ctx.uiState, current: range.von && range.von === range.bis ? range.von : null,
       hasReport: (day) => Boolean(data.report_from) && day >= data.report_from, onDay: (day) => go({ von: day, bis: day }) })

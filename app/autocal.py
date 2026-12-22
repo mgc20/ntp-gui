@@ -464,9 +464,9 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
             why = ("Nach „Neu lernen“ korrigiert ntp-gui einen großen Versatz erst nach "
                    "24 h Messung ohne GNSS-Störung")
         else:
-            why = (f"Für eine Korrektur in einem Schritt fehlen verlässliche Netzquellen (jetzt "
-                   f"{int(current_network)} genutzt, davon {int(current_nts)} mit NTS; nötig sind zwei mit NTS "
-                   f"oder drei ohne über {_hours(FAST_PLAIN_SECONDS)})")
+            why = ("Für eine Korrektur in einem Schritt fehlen verlässliche Netzquellen. "
+                   f"Jetzt genutzt: {int(current_network)}, davon {int(current_nts)} mit NTS. "
+                   f"Nötig sind zwei mit NTS oder drei ohne über {_hours(FAST_PLAIN_SECONDS)}")
         next_at = now + (SMALL_MIN_SECONDS - duration)
         return _result("none", f"Abweichung {_signed_ms(bias)}. {why}. ntp-gui misst weiter. Spätestens am "
                        f"{_when(next_at)} korrigiert es sonst in kleinen Schritten.", cfg, phase="measure",
@@ -1340,12 +1340,11 @@ def _clock(t: float) -> str:
     return time.strftime("%H:%M", time.localtime(t))
 
 
-HOLD_TEXT = ("Gesperrt wegen GNSS-Störung – hier entscheidest du. Hast du Empfänger oder Antenne gewechselt, "
+HOLD_TEXT = ("Gesperrt wegen GNSS-Störung, hier entscheidest du. Hast du Empfänger oder Antenne gewechselt, "
              "drück auf der GPS-Seite unter „GNSS-Störungen“ auf „Neu lernen“. ntp-gui misst dann neu und "
              "korrigiert selbst. Sonst übernimm nichts, sondern prüfe Antenne und Umgebung. Die Ursache kann ein "
              "Störsender oder ein gefälschtes Signal sein (Spoofing). "
-             "Die Sperre endet von selbst, sobald die letzten 24 h ohne Warnung "
-             "und Störung waren.")
+             "Die Sperre endet nach 24 h ohne Warnung und Störung von selbst.")
 
 PHASE_TONES = {"off": "muted", "measure": "info", "correct": "good", "follow": "good", "calibrated": "good",
                "drift_wait": "good", "step_wait": "info", "hold": "crit", "check": "warn", "waiting": "warn",
@@ -1450,14 +1449,14 @@ def _plan(cfg: dict, mode: str, phase: dict, manual: dict | None, fast: bool,
                 f"Die Messung beginnt ab {_when(manual['measuring_since'])} neu. ")
     if mode == "suggest":
         return head + phase["text"] + " Im Modus „vorschlagen“ ändert sich nichts von allein."
-    how = (f"Ablauf: mindestens {_hours(max(_cfg_float(cfg, 'gps_autocal_min_hours', 6.0) * 3600, FAST_MIN_SECONDS))} messen "
-           "→ einen großen Versatz (ab 10 ms, geprüft an zwei NTS-Quellen oder drei Netzquellen über 12 h) "
-           "in einem Schritt korrigieren, außer nach einer Rücknahme "
-           f"→ danach höchstens {step} je Tag, jeweils nach 24 h Messung."
+    how = (f"ntp-gui misst mindestens {_hours(max(_cfg_float(cfg, 'gps_autocal_min_hours', 6.0) * 3600, FAST_MIN_SECONDS))}. "
+           "Einen Versatz ab 10 ms korrigiert es in einem Schritt, außer nach einer Rücknahme. Dafür müssen ihn zwei "
+           "NTS-Quellen oder über 12 h drei Netzquellen bestätigen. "
+           f"Danach ändert es höchstens {step} je Tag, jeweils nach 24 h Messung."
            if fast else
-           f"Ablauf: mindestens {min_h} messen → in Schritten von höchstens {step} je 24 h korrigieren "
-           "(so vorsichtig nur mit PPS, als bevorzugte Quelle oder mit max. Fehler von Hand) → danach nur "
-           "kleine Änderungen, jeweils nach 24 h Messung.")
+           f"ntp-gui misst mindestens {min_h}. Dann korrigiert es höchstens {step} je 24 h. So vorsichtig ist es nur mit "
+           "PPS, als bevorzugte Quelle oder mit max. Fehler von Hand. Danach folgen nur kleine Änderungen, jeweils "
+           "nach 24 h Messung.")
     tail = ""
     if manual and phase["key"] not in {"hold", "check"}:
         tail = (" Schneller geht es mit „Vorschlag übernehmen“ im Kalibrier-Assistenten, "

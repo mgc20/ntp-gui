@@ -22,7 +22,7 @@ import { t, initI18n, setLanguage, language, LANGUAGES, onLanguageChange } from 
 import { NAV, resolve, route, tabsOf, navOf, stampEntry, hashChange } from "./routes.js";
 import { pageTopic, topicHref } from "./helpnav.js";
 import { createShortcuts, shortcutList } from "./shortcuts.js";
-import { captureFocus, restoreFocus, renderGate } from "./focus.js";
+import { captureFocus, restoreFocus, renderGate, afterQueue } from "./focus.js";
 import { createTabState, enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "./tabstate.js";
 
 // Routentabelle, alte Routen und Reiter stehen in routes.js (ohne DOM, in Node getestet).
@@ -167,7 +167,7 @@ function put(key, url, result) {
 }
 
 // --- Rendern -----------------------------------------------------------------
-let pendingAfter = [];
+const after = afterQueue();
 
 // Tastaturfokus, Cursor und Markierung über das Neuzeichnen retten: focus.js.
 // Neuzeichnen im Hintergrund (Refresh, nachgeladene Daten, Fenstergröße) wartet, solange jemand in einem
@@ -197,7 +197,7 @@ function render({ background = false } = {}) {
     return;
   }
   const scroll = window.scrollY;
-  pendingAfter = [];
+  after.begin();
   // 1.6 (T7): Ereignismarker für alle Zeitdiagramme der Seite (höchstens 31 Tage, einmal je Minute).
   setChartMarkers(CHART_PAGES.has(page.id) ? data("chart-markers", `/api/timeline/markers?range=${MARKER_RANGE}`, 60)?.markers : []);
   const ctx = {
@@ -209,7 +209,7 @@ function render({ background = false } = {}) {
     readonly: Boolean(state.status?.ui?.readonly),
     setRange: (seconds) => { state.range = seconds; storageSet("ntp-gui-range", seconds); refresh(); },
     rerender: () => render(),
-    afterRender: (fn) => pendingAfter.push(fn),
+    afterRender: (fn) => after.add(fn),
     data, dataError, invalidate, expire, put,
     watchReload,
     refresh: () => refresh(),
@@ -223,7 +223,7 @@ function render({ background = false } = {}) {
   }
   const focus = captureFocus(main, document.activeElement);
   main.replaceChildren(...nodes.filter(Boolean), pageHelpLink(page.id));
-  for (const fn of pendingAfter) { try { fn(); } catch (error) { console.error(error); } }
+  after.flush();
   restoreFocus(main, focus, document.activeElement, document.body);
   window.scrollTo(0, scroll);
 }

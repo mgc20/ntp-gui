@@ -249,6 +249,42 @@ console.log(JSON.stringify({ frames: frames.length, time: bus.time() }));
         self.assertIsNone(out["time"])
 
 
+class ServerzeitTest(NodeTest):
+    def test_achsen_in_der_zeitzone_des_servers(self):
+        """Browser in UTC, Server in Berlin bzw. mit festem Abstand: Ticks auf runden Ortszeiten des Servers, auch
+        über die Umstellung (23 und 25 Stunden) und bei halben Stunden."""
+        out = self.run_js(f"""
+const ch = await import({mod("charts.js")});
+const util = await import({mod("util.js")});
+const at = (text) => Date.parse(text) / 1000;
+const ticks = (from, to, max) => ch.timeTicks(at(from), at(to), max).ticks.map((t) => ch.fmtStamp(t, 90000));
+const iso = (from, to, max) => ch.timeTicks(at(from), at(to), max).ticks.map((t) => new Date(t * 1000).toISOString().slice(11, 16));
+const out = {{ before: ticks("2026-07-01T00:30:00Z", "2026-07-02T00:30:00Z", 4) }};
+util.noteServerZone({{ tz_name: "Europe/Berlin", utc_offset: 7200 }});
+Object.assign(out, {{
+  day: ticks("2026-07-01T00:30:00Z", "2026-07-02T00:30:00Z", 4),
+  days: iso("2026-10-23T06:00:00Z", "2026-10-27T06:00:00Z", 5),
+  spring: ticks("2026-03-28T23:30:00Z", "2026-03-29T05:30:00Z", 6),
+  autumn: iso("2026-10-24T21:30:00Z", "2026-10-25T04:30:00Z", 7),
+  offsets: [at("2026-01-01T00:00:00Z"), at("2026-07-01T00:00:00Z") + 0.5].map((t) => util.zoneOffset(t)),
+}});
+util.noteServerZone({{ tz_name: "Asia/Kolkata" }});
+out.half = iso("2026-07-01T00:00:00Z", "2026-07-01T03:00:00Z", 3);
+util.noteServerZone({{ utc_offset: -3600 }});
+out.fixed = iso("2026-07-01T00:30:00Z", "2026-07-02T00:30:00Z", 4);
+util.noteServerZone(null);
+console.log(JSON.stringify(out));
+""")
+        self.assertEqual(out["before"], ["01.07. 06:00", "01.07. 12:00", "01.07. 18:00", "02.07. 00:00"])
+        self.assertEqual(out["day"], ["01.07. 06:00", "01.07. 12:00", "01.07. 18:00", "02.07. 00:00"])
+        self.assertEqual(out["days"], ["22:00", "22:00", "23:00", "23:00"])
+        self.assertEqual(out["spring"], [f"29.03. {h}:00" for h in ("01", "03", "04", "05", "06", "07")])
+        self.assertEqual(out["autumn"], ["22:00", "23:00", "00:00", "02:00", "03:00", "04:00"])
+        self.assertEqual(out["offsets"], [3600, 7200])
+        self.assertEqual(out["half"], ["00:30", "01:30", "02:30"])
+        self.assertEqual(out["fixed"], ["01:00", "07:00", "13:00", "19:00"])
+
+
 class RasterTest(NodeTest):
     def test_letztes_von_ungerade_vielen_offenen_diagrammen_wird_breit(self):
         out = self.run_js(f"""

@@ -4,7 +4,7 @@
 //  * Clients-Seite verlinkt den Konfigurator; #/clients/einrichten zeigt Eingaben, Formate und die chrony-Ausgabe,
 //  * weitere Server und Poll-Intervall landen in der Ausgabe (minpoll 6), jedes Format hat eine Prüfzeile,
 //  * NTS wird ohne aktiven NTS-Server nicht angeboten,
-//  * „Diese Instanz“ ist mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt; das Feld
+//  * „Dieser Server“ ist mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt; das Feld
 //    endet nicht rechts von den übrigen Eingabefeldern,
 //  * Windows: Download der .reg-Datei mit Kopfzeile und CRLF,
 //  * eingeschleuste Zeichen (Anführungszeichen, Semikolon) werden mit Klartextfehler abgelehnt,

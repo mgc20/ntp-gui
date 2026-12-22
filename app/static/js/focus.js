@@ -78,3 +78,19 @@ export function renderGate(schedule) {
     focusOut() { if (deferred && !pressed) schedule(); },
   };
 }
+
+// ctx.afterRender: Aufgaben, die die fertige Seite brauchen (Diagramm zeichnen, hinrollen). Während des Zeichnens
+// warten sie auf flush(). Danach – etwa in einem Klick nach ctx.rerender() – steht die Seite schon: sofort ausführen.
+export function afterQueue(onError = (error) => console.error(error)) {
+  let queue = null;
+  const run = (fn) => { try { fn(); } catch (error) { onError(error); } };
+  return {
+    begin() { queue = []; },
+    add(fn) { if (queue) queue.push(fn); else run(fn); },
+    flush() {
+      const list = queue || [];
+      queue = null;
+      list.forEach(run);
+    },
+  };
+}

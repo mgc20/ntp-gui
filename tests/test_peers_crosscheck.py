@@ -164,9 +164,17 @@ class MeasureTest(unittest.TestCase):
 
     def test_real_query_against_fake_server_with_five_ms(self):
         with FakeNtp(offset=0.005) as ntp, mock.patch.dict(os.environ, {**LOOPBACK, peers.NTP_PORT_ENV: str(ntp.port)}):
-            result = peers.measure("http://127.0.0.1:8080")
+            # Bei Last kommt die Antwort spät. Der Fehler einer NTP-Messung ist höchstens die halbe Umlaufzeit,
+            # darum zählt für die 2 ms eine Messung, deren Umlaufzeit das hergibt.
+            count, end = 0, time.monotonic() + 30
+            while True:
+                result = peers.measure("http://127.0.0.1:8080")
+                count += 1
+                self.assertEqual(ntp.hits, count)
+                self.assertAlmostEqual(result["offset_s"], 0.005, delta=result["rtt_s"] / 2 + 0.0005)
+                if result["rtt_s"] < 0.003 or time.monotonic() > end:
+                    break
         self.assertAlmostEqual(result["offset_s"], 0.005, delta=0.002)
-        self.assertEqual(ntp.hits, 1)
 
 
 class ToleranceAndAliasTest(unittest.TestCase):

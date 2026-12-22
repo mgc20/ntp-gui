@@ -695,8 +695,8 @@ def phc2sys_plan(cfg: dict, env: dict | None = None) -> dict:
                      "die Systemuhr auf die Karte (-a -rr).")
     if custom and mode == "master" and plan["nocontrol"]:
         notes.append(f"WARNUNG: Eigene phc2sys-Optionen „{custom}“ als PTP-Grandmaster: "
-                     "Die Systemuhr folgt dann der Uhr der Netzwerkkarte, chronyd läuft mit -x und "
-                     "GPS/NTP werden nicht genutzt. phc2sys-Optionen leer lassen "
+                     "Die Systemuhr folgt dann der Uhr der Netzwerkkarte. chronyd läuft mit -x, "
+                     "GPS und NTP bleiben ungenutzt. phc2sys-Optionen leer lassen "
                      f"oder „{PHC2SYS_AUTO['master']}“ eintragen.")
     if custom and "-a" in tokens and ("-rr" in tokens or tokens.count("-r") >= 2):
         if mode != "master":

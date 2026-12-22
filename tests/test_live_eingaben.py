@@ -130,6 +130,35 @@ console.log(JSON.stringify({ select: focus.holdsTyping(box, sel), outside: focus
         self.assertEqual(out, {"select": True, "outside": False})
 
 
+class AfterQueueTest(NodeTest):
+    def test_waehrend_und_nach_dem_zeichnen(self):
+        """ctx.afterRender: beim Zeichnen gesammelt, danach (Klick: rerender(), dann afterRender()) sofort."""
+        out = self.run_js(f"""
+const {{ afterQueue }} = await import({mod("focus.js")});
+const log = [], errors = [];
+const after = afterQueue((error) => errors.push(error.message));
+after.begin();
+after.add(() => log.push("a"));
+after.add(() => {{ throw new Error("kaputt"); }});
+after.add(() => {{ log.push("b"); after.add(() => log.push("c")); }});
+log.push("gezeichnet");
+after.flush();
+log.push("fertig");
+after.add(() => log.push("sofort"));
+after.add(() => {{ throw new Error("auch"); }});
+after.flush();
+console.log(JSON.stringify({{ log, errors }}));
+""")
+        self.assertEqual(out, {"log": ["gezeichnet", "a", "b", "c", "fertig", "sofort"], "errors": ["kaputt", "auch"]})
+
+    def test_seite_nutzt_die_schlange(self):
+        app = (JS / "app.js").read_text(encoding="utf-8")
+        body = app[app.index("function render({"):app.index("function pageHelpLink")]
+        self.assertLess(body.index("after.begin()"), body.index("page.module.render(ctx)"))
+        self.assertLess(body.index("main.replaceChildren(...nodes"), body.index("after.flush()"))
+        self.assertIn("afterRender: (fn) => after.add(fn)", body)
+
+
 class RenderGateTest(NodeTest):
     SETUP = f"""
 const {{ renderGate }} = await import({mod("focus.js")});

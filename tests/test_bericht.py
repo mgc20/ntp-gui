@@ -749,6 +749,40 @@ console.log(JSON.stringify({{ old: click("2026-11-08"), fresh: click("2026-11-10
         self.assertIn("/api/history/days", out["urls"])
         self.assertIn("Lade Jahreskalender", out["waiting"])
 
+    def test_calendar_asks_again_after_first_start(self):
+        """Leerer Kalender trotz älterem Verlauf: Der Server rechnet noch. Die Seite fragt mit wachsendem Abstand
+        nach, bis Tage da sind – und nur, solange die Karte zu sehen ist."""
+        catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
+        out = self.run_js(f"""
+const i18n = await import(JS + "/i18n.js");
+i18n._setCatalogs({{ de: {catalog} }}, "de");
+const timers = [];
+globalThis.setTimeout = (fn, ms) => {{ timers.push([fn, ms]); return timers.length; }};
+let shown = true;
+document.querySelector = (sel) => (sel === ".kalender-card" && shown ? {{}} : null);
+const page = await import(JS + "/pages/report.js");
+const empty = {{ days: [], first_day: null, today: "2026-11-11", report_from: "2026-11-09" }};
+const day = {{ day: "2026-11-10", synced_pct: 100, holdover_pct: 0, coverage_pct: 100, max_offset_s: 1e-4 }};
+let days = empty, expired = 0;
+const c = ctx({{ data: (key, url) => (url === "/api/history/days" ? days : null), expire: (key) => {{ expired += key === "history-days"; }} }});
+const waits = [];
+const draw = () => {{ const n = timers.length; page.render(c); page.render(c); return timers.slice(n).map((x) => x[1]); }};
+const fire = () => timers[timers.length - 1][0]();
+waits.push(draw()); fire(); waits.push(draw()); fire(); waits.push(draw());
+const asked = expired;
+shown = false; fire();                                    // andere Seite: nicht mehr fragen
+const gone = expired;
+shown = true; waits.push(draw());                         // zurück: wieder von vorn
+document.hidden = true; fire(); const hidden = expired; document.hidden = false;
+days = {{ ...empty, days: [day], first_day: day.day }}; fire();
+waits.push(draw());                                       // Tage da: Ruhe
+days = {{ ...empty, report_from: "2026-11-11" }}; waits.push(draw());   // neue Installation: nichts zu rechnen
+days = {{ ...empty, report_from: null }}; waits.push(draw());
+console.log(JSON.stringify({{ waits, asked, gone, hidden }}));
+""")
+        self.assertEqual(out["waits"], [[5000], [10000], [20000], [5000], [], [], []])
+        self.assertEqual((out["asked"], out["gone"], out["hidden"]), (2, 2, 2))
+
     def test_render(self):
         catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
         out = self.run_js(f"""

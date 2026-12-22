@@ -230,6 +230,22 @@ export function fmtZoned(unix, zone, options = {}, lang = null, method = "toLoca
   return new Date((unix + z.shift) * 1000)[method](tag, { ...options, timeZone: z.timeZone });
 }
 
+// Abstand der Serverzeit zu UTC in Sekunden zum Zeitpunkt unix (mit der Sommer-/Winterzeit dieses Tages).
+const OFFSET_FORMATS = new Map();
+export function zoneOffset(unix, zone = null) {
+  const z = serverZone(zone) || SERVER_ZONE;
+  if (!z) return -new Date(unix * 1000).getTimezoneOffset() * 60;
+  if (z.timeZone === "UTC") return z.shift;
+  if (!OFFSET_FORMATS.has(z.timeZone)) {
+    OFFSET_FORMATS.set(z.timeZone, new Intl.DateTimeFormat("en-US", { timeZone: z.timeZone, hourCycle: "h23", year: "numeric",
+      month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+  }
+  const whole = Math.floor(unix);
+  const part = {};
+  for (const { type, value } of OFFSET_FORMATS.get(z.timeZone).formatToParts(whole * 1000)) part[type] = Number(value);
+  return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute, part.second) / 1000 - whole;
+}
+
 // zone: system-Objekt des Servers (tz_name/utc_offset) oder ein Offset in Sekunden.
 export function fmtTime(unix, seconds = true, zone = null) {
   const options = seconds ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { hour: "2-digit", minute: "2-digit" };

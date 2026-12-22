@@ -2,7 +2,8 @@
 
 * peers.group_state: wer übernimmt bei einem Ausfall – 1, 2 und 3 Server, unbekannt, Plätze.
 * peers.api_payload: veraltete Antwort, ältere Version, kaputte oder widersprüchliche Auskunft gelten als unbekannt.
-* Das Gesamtbild steht nur in GET /api/peers, nicht in Metriken, Diagnose oder der Antwort an andere Server.
+* Das Gesamtbild steht nur in GET /api/peers, nicht in Metriken, MQTT, Bericht, Diagnose, Sicherung
+  oder der Antwort an andere Server.
 * Konfigurator: NTP-Adresse geht vor, vorgewählt wird nur, wessen NTP-Messung gelang.
 * Bewegung (node): nur nach neuer Messung, höchstens einmal, nie bei „weniger Bewegung“ oder im verborgenen Tab; Pendel.
 * Vollbild (/clock?servers=1): die offene Uhr liefert weder Daten noch Code; Zustand „unbekannt“ nach 30 s ohne Antwort.
@@ -13,6 +14,9 @@ import json
 import os
 import shutil
 import sys
+import tarfile
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,11 +27,16 @@ import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenk
 import test_frontend_states as front  # noqa: E402
 import test_peers as base  # noqa: E402
 
+import backup  # noqa: E402
 import clientconf  # noqa: E402
+import egress  # noqa: E402
+import history  # noqa: E402
 import peers  # noqa: E402
+import report  # noqa: E402
 import server  # noqa: E402
 import settings  # noqa: E402
 import sharedtime  # noqa: E402
+import store  # noqa: E402
 import summary  # noqa: E402
 
 DE = (front.STATIC / "i18n" / "de.json").read_text(encoding="utf-8")
@@ -173,6 +182,42 @@ class ApiTest(unittest.TestCase):
         for other in (peers.metrics_info(), peers.diagnostics_info(), peers.partner_info()):
             self.assertNotIn("outage", json.dumps(other))
         self.assertNotIn("group", summary.FIELDS + summary.PEER_FIELDS)
+
+    def test_nicht_in_mqtt_bericht_sicherung(self):
+        tmp = tempfile.mkdtemp(prefix="ntpgui-gesamtbild-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for patch in (mock.patch.object(settings, "DATA_DIR", tmp),
+                      mock.patch.object(settings, "SETTINGS_FILE", os.path.join(tmp, "settings.json"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        store.close_all()
+        self.addCleanup(store.close_all)
+        self.told()
+        group = self.group()
+        self.assertEqual(group["ready"], 2)     # es gibt etwas, das auslaufen könnte
+
+        state = server.summary_payload()
+        texts = {"MQTT": egress.mqtt_state(state).decode()}
+        self.assertLessEqual(set(json.loads(texts["MQTT"])), set(summary.FIELDS))
+        with self.assertRaises(egress.MqttRejected):
+            egress.mqtt_state({**state, "group": group})
+
+        hist = history.History(None, os.path.join(tmp, "history.json.gz"))
+        for n in range(12):
+            hist.add({"t": int(time.time()) - 60 * n, "offset": 1e-5, "stratum": 1})
+        texts["Bericht"] = json.dumps(report.build(hist, None, None, time.time(), scrub=server.report_titles))
+
+        settings.save({"web_title": "Zeit"})
+        path = os.path.join(tmp, "sicherung.tar.gz")
+        backup.create(path, "1.0.0")
+        with tarfile.open(path, "r:gz") as archive:
+            texts["Sicherung"] = b"".join(archive.extractfile(m).read() for m in archive.getmembers()
+                                          if m.isfile()).decode("latin-1")
+        self.assertIn("web_title", texts["Sicherung"])
+        for where, text in texts.items():
+            for word in ('"group"', "outage", "own_source", "Keller", "192.168.1.20", "a" * 10):
+                with self.subTest(where=where, word=word):
+                    self.assertNotIn(word, text)
 
     def test_konfigurator(self):
         self.told()

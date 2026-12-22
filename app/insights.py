@@ -549,9 +549,9 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
             name = source.get("hostname") or source.get("name")
             if not source.get("authenticated") and (auth.get("nak") or not auth.get("cookies")):
                 add("warn", f"NTS mit {name} klappt nicht",
-                    "ntp-gui bekommt von diesem Server keine NTS-Schlüssel. Häufige Ursachen: TCP-Port 4460 ist "
-                    "nach außen gesperrt, die Uhr geht beim Start zu falsch für das TLS-Zertifikat "
-                    "oder der Server kann kein NTS.",
+                    "ntp-gui bekommt von diesem Server keine NTS-Schlüssel. Meist ist TCP-Port 4460 nach außen "
+                    "gesperrt. Oder die Uhr geht beim Start zu falsch für das TLS-Zertifikat, oder der Server "
+                    "kann kein NTS.",
                     action="sources", key=f"nts:{source.get('name')}")
 
     out.extend(nts_server_insights(status.get("nts_server") or {}))

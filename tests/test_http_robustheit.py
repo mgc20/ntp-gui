@@ -523,6 +523,14 @@ class PerSourceLimitTest(unittest.TestCase):
             self.assertEqual(self.httpd.active_connections, self.LIMIT - server.local_reserve(self.LIMIT))
             self.assertEqual(self._healthz("127.0.0.1"), 200, "Healthcheck ohne reservierten Platz")
 
+    def test_burst_of_connections_waits_in_the_queue(self):
+        """Verbindungen, die schneller kommen als die Annahme, warten – der Kernel verwirft sie nicht (sonst 1 s Pause)."""
+        httpd = server.make_server("127.0.0.1", 0)     # nimmt noch nichts an
+        self.addCleanup(httpd.server_close)
+        for _ in range(60):
+            sock = socket.create_connection(httpd.server_address[:2], timeout=0.9)
+            self.addCleanup(sock.close)
+
     def test_empty_connection_closed_early_when_busy(self):
         with mock.patch.object(server, "BUSY_IDLE_TIMEOUT", 0.5):
             for n in range(1, 8):

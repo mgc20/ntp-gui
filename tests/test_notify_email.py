@@ -12,6 +12,7 @@ import socket
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -375,6 +376,18 @@ class DeliveryTest(EmailBase):
             with self.assertRaisesRegex(notify.DeliveryError, "Zeitüberschreitung"):
                 notify.deliver(ch, {"title": "x", "text": "y", "level": "warn"})
             self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_timeout_is_named_even_if_the_timer_is_late(self):
+        """Unter Last läuft das Zeitlimit des Sockets vor dem Timer ab – gemeldet wird trotzdem die Frist."""
+        class LateTimer(threading.Timer):
+            def run(self):
+                self.finished.wait(30)
+
+        with TestSMTP(stall=True) as server, mock.patch.object(notify, "TIMEOUT", 0.3), \
+                mock.patch.object(notify.threading, "Timer", LateTimer):
+            ch = self.stored(self.save(server)["id"])
+            with self.assertRaisesRegex(notify.DeliveryError, "Zeitüberschreitung"):
+                notify.deliver(ch, {"title": "x", "text": "y", "level": "warn"})
 
     def test_recipient_refused(self):
         with TestSMTP(reject_rcpt=(RCPT,)) as server:

@@ -1242,7 +1242,7 @@ class _Deadline:
         self.local_only = local_only
         self.plain_text = plain_text
         self.end = time.monotonic() + seconds
-        self.fired = False
+        self._fired = False
         self._lock = threading.Lock()
         self._socks: list[socket.socket] = []
         # Adresse, mit der zuletzt tatsächlich verbunden wurde (nach Auflösung und netguard-Prüfung) – der Verbund
@@ -1255,9 +1255,15 @@ class _Deadline:
     def remaining(self) -> float:
         return self.end - time.monotonic()
 
+    @property
+    def fired(self) -> bool:
+        """Frist abgelaufen? Die Uhr zählt, nicht nur der Timer: Auf einem ausgelasteten Rechner meldet sich das
+        Zeitlimit des Sockets vor ihm, und der Fehler hieße sonst „Verbindung getrennt“ statt „Zeitüberschreitung“."""
+        return self._fired or self.remaining() <= 0
+
     def fire(self) -> None:
         with self._lock:
-            self.fired = True
+            self._fired = True
             socks = list(self._socks)
         for sock in socks:
             try:

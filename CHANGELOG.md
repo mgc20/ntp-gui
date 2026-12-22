@@ -53,9 +53,17 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   „Gemeinsame Zeit“. Beides zugleich lässt sich nicht speichern.
 - **Sicherung:** enthält jetzt den Jahreskalender. **1.16 und älter können eine Sicherung aus 1.17 deshalb nicht
   einspielen.** Ältere Sicherungen gehen weiter; der vorhandene Jahreskalender bleibt dabei stehen.
+- **Vorlagen für Grafana und Prometheus** nutzen die neuen Namen. Das Board „ntp-gui Verbund“ heißt „ntp-gui: Meine
+  Server“. Kennungen, Dateinamen, Metriken und Regelnamen bleiben.
+- **Texte:** Mehrere Hinweise und Fehlermeldungen sind kürzer.
 
 ### Behoben
 
+- **Diagramme:** Achsen und Werte unter dem Mauszeiger stehen in der Zeitzone des Servers, nicht mehr in der des Browsers.
+- **Verbindungen:** Kommen viele auf einmal, wartet keine mehr eine Sekunde oder länger auf das Dashboard.
+- **Zeitüberschreitung:** Benachrichtigungen, Lebenszeichen und die Abfrage deiner Server nennen sie auch bei hoher Last
+  richtig, statt „Verbindung getrennt“ oder „nicht erreichbar“.
+- **Bearbeiten und Fehler beim Speichern:** Die Seite rollt jetzt zum Formular oder zur Meldung.
 - **Zwei Server als gegenseitiger Ersatz (Orphan):** Folgt ein Server dem anderen ohne echte Quelle, galt er als
   synchron. Jetzt zeigt er Inselbetrieb, `/readyz` antwortet mit `503`, der Verlauf zeigt Freilauf und PTP gibt die
   Zeit nicht mehr als rückführbar aus. Auch die Fehlersuche für Geräte warnt dann.

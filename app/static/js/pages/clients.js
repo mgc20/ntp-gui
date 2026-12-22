@@ -454,8 +454,8 @@ function enforceSection(ctx, ip) {
       el("h3", { class: "mini-head" }, "Prüfung ", infoButton("enforce_check")),
       checkResult ? checkView(checkResult)
         : el("p", { class: "empty-note" }, `${tr("pages.clients.check_line")} `, infoButton(null, "Was „Prüfen“ macht", {
-          title: "Prüfung", text: "„Prüfen“ fragt ein paar bekannte Namen über den DNS-Server dieses Containers ab und schickt je eine "
-          + "NTP-Anfrage an die Antwort und an zwei öffentliche Server. Sonst werden keine Daten übertragen." }))),
+          title: "Prüfung", text: "„Prüfen“ fragt ein paar bekannte Namen über den DNS-Server dieses Containers ab. Dann schickt "
+          + "es je eine NTP-Anfrage an die Antwort und an zwei öffentliche Server. Sonst werden keine Daten übertragen." }))),
     selfTest(ctx.status, data.server_ip));
 }
 

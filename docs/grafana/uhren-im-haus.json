@@ -318,7 +318,7 @@
       "id": 4,
       "type": "stat",
       "title": "Größte Abweichung (Linux, ohne chrony)",
-      "description": "Größter Betrag von node_timex_offset_seconds über alle gewählten Linux-Rechner. Nur bei Diensten, die die Kernel-PLL nutzen (systemd-timesyncd, ntpd), aussagekräftig – chrony führt die Uhr über die Frequenz nach, dort bleibt der Wert 0; für chrony-Rechner zählen Synchron, Fehlerschranke und geschätzter Fehler.",
+      "description": "Größter Betrag von node_timex_offset_seconds über alle gewählten Linux-Rechner. Nur bei Diensten, die die Kernel-PLL nutzen (systemd-timesyncd, ntpd), aussagekräftig – chrony führt die Uhr über die Frequenz nach, dort bleibt der Wert 0; für chrony-Rechner zählen Synchron, größter möglicher Fehler und geschätzter Fehler.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -383,7 +383,7 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Größte Fehlerschranke (Linux)",
+      "title": "Größter möglicher Fehler (Linux)",
       "description": "Größter Wert von node_timex_maxerror_seconds – wächst ohne Synchronisierung stetig bis 16 s.",
       "datasource": {
         "type": "prometheus",
@@ -516,7 +516,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Abweichung je Linux-Rechner (timesyncd, ntpd)",
-      "description": "node_timex_offset_seconds: Abstand der Kernel-Uhr zu ihrer Zeitquelle, wie systemd-timesyncd oder ntpd ihn der Kernel-PLL melden. Nur bei Diensten, die die Kernel-PLL nutzen (systemd-timesyncd, ntpd), aussagekräftig – chrony führt die Uhr über die Frequenz nach, dort bleibt der Wert 0; für chrony-Rechner zählen Synchron, Fehlerschranke und geschätzter Fehler.",
+      "description": "node_timex_offset_seconds: Abstand der Kernel-Uhr zu ihrer Zeitquelle, wie systemd-timesyncd oder ntpd ihn der Kernel-PLL melden. Nur bei Diensten, die die Kernel-PLL nutzen (systemd-timesyncd, ntpd), aussagekräftig – chrony führt die Uhr über die Frequenz nach, dort bleibt der Wert 0; für chrony-Rechner zählen Synchron, größter möglicher Fehler und geschätzter Fehler.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -570,7 +570,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Fehlerschranke je Linux-Rechner",
+      "title": "Max. Fehler je Linux-Rechner",
       "description": "node_timex_maxerror_seconds: größter möglicher Fehler laut Kernel (logarithmisch).",
       "datasource": {
         "type": "prometheus",
@@ -630,7 +630,7 @@
       "id": 8,
       "type": "table",
       "title": "Linux-Rechner",
-      "description": "Je Rechner der letzte Stand: synchron (1/0), Abweichung (bei chrony immer 0), Fehlerschranke und geschätzter Fehler.",
+      "description": "Je Rechner der letzte Stand: synchron (1/0), Abweichung (bei chrony immer 0), größter möglicher Fehler und geschätzter Fehler.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -707,9 +707,9 @@
             "renameByName": {
               "Value #A": "Synchron",
               "Value #B": "Abweichung",
-              "Value #C": "Fehlerschranke",
+              "Value #C": "Max. Fehler",
               "Value #D": "Geschätzter Fehler",
-              "instance": "Instanz"
+              "instance": "Rechner"
             },
             "indexByName": {
               "instance": 0,
@@ -757,7 +757,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Fehlerschranke"
+              "options": "Max. Fehler"
             },
             "properties": [
               {
@@ -1164,8 +1164,8 @@
     {
       "id": 17,
       "type": "timeseries",
-      "title": "ntp-gui: Abweichung und Fehlerschranke",
-      "description": "Zum Vergleich: Abweichung (ntpgui_system_time_offset_seconds) und Fehlerschranke (ntpgui_max_error_seconds) der Zeitserver, denen die Geräte folgen sollen.",
+      "title": "ntp-gui: Abweichung und Max. Fehler",
+      "description": "Zum Vergleich: Abweichung (ntpgui_system_time_offset_seconds) und größter möglicher Fehler (ntpgui_max_error_seconds) der Zeitserver, denen die Geräte folgen sollen.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1193,7 +1193,7 @@
             "uid": "${datasource}"
           },
           "expr": "ntpgui_max_error_seconds{instance=~\"$ntpgui\"}",
-          "legendFormat": "Fehlerschranke {{instance}}",
+          "legendFormat": "Max. Fehler {{instance}}",
           "refId": "B",
           "range": true
         }

@@ -2494,10 +2494,9 @@ def host_allowed(header: str | None, nts_name: str = "", extra=None) -> bool:
 
 def host_rejection_text(host: str) -> str:
     return (f"Zugriff über den Namen „{host}“ abgelehnt. Ohne Passwort antwortet ntp-gui nur auf "
-            "IP-Adressen, localhost, den eigenen Hostnamen, einteilige Namen, lokale Namen (*.local, "
-            "*.lan, *.home.arpa, *.internal) und erlaubte Namen. Das schützt vor DNS-Rebinding: Sonst könnte "
-            "jede Webseite, die du besuchst, Log, Status und Position aus deinem "
-            "Netz lesen. Abhilfe: Öffne das Dashboard über die IP-Adresse und erlaube den Namen unter System → Einstellungen → "
+            "IP-Adressen, localhost, eigene, einteilige und erlaubte Namen sowie *.local, *.lan, *.home.arpa "
+            "und *.internal. Sonst könnte jede Webseite, die du besuchst, Log, Status und Position aus deinem "
+            "Netz lesen (DNS-Rebinding). Abhilfe: Öffne das Dashboard über die IP-Adresse und erlaube den Namen unter System → Einstellungen → "
             "Dashboard & Zugang → „Erlaubte Namen“. Oder setze die Umgebungsvariable "
             f"WEB_ALLOWED_HOSTS={host} (mehrere mit Komma, „*.example.org“ für alle Unternamen). Oder "
             "setze ein Passwort, im Dashboard oder per WEB_USER/WEB_PASSWORD: Dann gilt jeder Name. "
@@ -3101,10 +3100,9 @@ class Handler(BaseHTTPRequestHandler):
             if first:
                 _REJECTED_HOSTS.add(host)
         if first:
-            print(f"[web] Anfrage für unbekannten Host-Namen „{host}“ abgelehnt (Schutz vor DNS-Rebinding) – "
-                  "erlauben unter System → Einstellungen → Dashboard & Zugang → „Erlaubte Namen“, "
-                  "mit WEB_ALLOWED_HOSTS "
-                  "oder ein Passwort setzen.", flush=True)
+            print(f"[web] Anfrage für unbekannten Host-Namen „{host}“ abgelehnt (Schutz vor DNS-Rebinding). "
+                  "Erlaube ihn unter System → Einstellungen → Dashboard & Zugang → „Erlaubte Namen“ oder "
+                  "mit WEB_ALLOWED_HOSTS. Oder setze ein Passwort.", flush=True)
         text = host_rejection_text(host)
         self.close_connection = True  # ein evtl. POST-Body bleibt ungelesen
         path = urlparse(self.path).path
@@ -4459,6 +4457,9 @@ class QuietHTTPServer(ThreadingHTTPServer):
             print("[web] Weitere Fehler dieser Art in dieser Minute nicht mehr im Log", file=sys.stderr, flush=True)
 
     max_connections = MAX_CONNECTIONS_DEFAULT
+    # Warteschlange bis zur Annahme. Mit dem Standard (5) verwirft der Kernel bei einem Stoß neue Verbindungen, und
+    # der Browser versucht es erst nach 1 s, 3 s … wieder. Eine wartende Verbindung belegt noch keinen Thread.
+    request_queue_size = 128
 
     def __init__(self, *args, **kwargs):
         self._conn_lock = threading.Lock()

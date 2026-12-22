@@ -465,8 +465,8 @@ class TransportWatch:
         if any(other is not None and other > entries[0]["at"] for other in fixed):
             return ("Seitdem kamen nur noch geschützte Zugriffe. Der Hinweis verschwindet 1 Stunde nach "
                     "dem letzten ungeschützten von selbst.")
-        return ("Der Hinweis verschwindet 1 Stunde nach dem letzten ungeschützten Zugriff, wenn danach "
-                "nur noch geschützte kommen, sonst nach 24 Stunden.")
+        return ("Der Hinweis verschwindet 24 Stunden nach dem letzten ungeschützten Zugriff. Kommen "
+                "danach nur noch geschützte, reicht 1 Stunde.")
 
     def _fresh(self, table: dict, now: float, fixed) -> list[dict[str, Any]]:
         """fixed: Zeitpunkte, die einen Eintrag als behoben gelten lassen – oder eine Funktion key → Zeitpunkte."""
@@ -520,7 +520,7 @@ class TransportWatch:
             advice = []
             if "direct_proxy" in causes:
                 advice.append("„eingetragener Proxy, aber ohne jeden Proxy-Kopf“ hat zwei mögliche Gründe. Dein "
-                              "Proxy reicht die Anfrage ohne X-Forwarded-For/-Proto weiter, dann kann ntp-gui das "
+                              "Proxy reicht die Anfrage ohne X-Forwarded-For/-Proto weiter. Dann kann ntp-gui das "
                               "Protokoll nicht prüfen, und bis ntp-gui läuft es ohnehin über HTTP. Oder ein "
                               "Programm auf dem Proxy-Gerät ruft http://…:8080 direkt auf. " + PROTO_HELP)
             if "direct" in causes:
@@ -566,9 +566,9 @@ class TransportWatch:
                                    "„Forwarded: proto=…“")
             remote = any(not e.get("loopback") for e in noproto)
             if remote:
-                certainty = ("Ob dein Browser mit dem Proxy HTTPS spricht, ist unbekannt. Sicher ist: Der "
-                             "Proxy läuft auf einem anderen Gerät, und der Weg von dort zu ntp-gui ist "
-                             "unverschlüsselt (siehe „Strecke Proxy → ntp-gui ist unverschlüsselt“).")
+                certainty = ("Ob dein Browser mit dem Proxy HTTPS spricht, ist unbekannt. Der Proxy läuft "
+                             "auf einem anderen Gerät. Der Weg von dort zu ntp-gui ist auf "
+                             "jeden Fall unverschlüsselt (siehe „Strecke Proxy → ntp-gui ist unverschlüsselt“).")
             else:
                 certainty = ("Ob dein Browser HTTPS nutzt, ist unbekannt. Der Proxy läuft auf diesem "
                              "Rechner, das ist also kein Hinweis auf Klartext. ntp-gui kann es nur nicht prüfen.")
@@ -577,8 +577,8 @@ class TransportWatch:
                 "title": "Eingetragener Proxy meldet nicht, ob HTTPS benutzt wurde",
                 "text": f"{'; '.join(parts)}. Der Proxy steht in „Vertrauenswürdige Proxys“, aber "
                         f"{'; '.join(what.values())}. {certainty} " + PROTO_HELP + " "
-                        "Der Hinweis verschwindet 1 Stunde nach dem letzten Zugriff ohne Kopf, wenn derselbe "
-                        "Proxy danach nur noch Zugriffe mit Kopf schickt, sonst nach 24 Stunden.",
+                        "Der Hinweis verschwindet 24 Stunden nach dem letzten Zugriff ohne Kopf. Kommen von "
+                        "diesem Proxy danach nur noch Zugriffe mit Kopf, reicht 1 Stunde.",
             })
         if hop:
             out.append({
