@@ -828,7 +828,7 @@ def _known_names(cfg: dict) -> list[str]:
     names.update(_cert_names(cfg))
     names.update(host for host in (_url_host(cfg.get(key)) for key in ("mqtt_url", "notify_dashboard_url"))
                  if host and not _is_common(host))
-    names.update(host for host in (_url_host(peer.get("url")) for peer in _own_servers())
+    names.update(host for peer in _own_servers() for host in (_url_host(peer.get("url")), peer.get("nts_name"))
                  if host and not _is_common(host))
     for env in ("HOSTNAME", "NTPGUI_PUBLIC_NAME"):
         if os.environ.get(env):

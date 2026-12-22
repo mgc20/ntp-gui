@@ -18,8 +18,22 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 - **Meine Server, Karte „Alle Server“:** zeigt, wie viele Server bereit sind, woher ihre Zeit kommt, wie weit die Uhren
   auseinanderliegen und wer bei einem Ausfall übernimmt. Server mit älterer Version stehen als „unbekannt“ da. Die
   Übersicht nennt die Zahl in einer Zeile. Ohne eingetragenen Server ändert sich nichts.
+- **Meine Server, lebende Skizze und Pendel:** Trifft eine neue Messung ein, leuchtet die Linie des Servers einmal auf. Ein
+  Pendel je Server zeigt den Abstand der Uhren stark vergrößert, mit Maßstab. Ohne neue Messung, bei „weniger Bewegung“
+  und im verborgenen Tab steht alles still.
+- **Vollbild „Meine Server“:** `/clock?servers=1` zeigt unter der Uhr jeden Server mit Zustand und Abweichung, etwa für den
+  Wandmonitor. Nur für Angemeldete: Die Uhr ohne Anmeldung nennt weder Namen noch Anzahl oder Zustand.
 - **Meine Server, Karte „Gemeinsame Zeit“:** Platz und Server direkt dort einstellen, mit Vorschau und „Rückgängig“.
   „Als Zeitquelle nutzen“ übernimmt die Adresse eines Servers.
+- **Meine Server, Einstellungen vergleichen:** Auf Klick liest ntp-gui Schwellen, Anzeige und Quellenauswahl eines
+  eigenen Servers und zeigt die Unterschiede. Übernommen wird nur hier und einzeln, mit Vorschau und „Rückgängig“. Der
+  hinterlegte Schlüssel braucht das Recht „nur lesen“. Neuer Endpunkt `POST /api/v1/peers/compare`.
+- **Meine Server, NTS prüfen:** je Eintrag einschaltbar, ab Werk aus. ntp-gui prüft höchstens stündlich NTS und
+  Zertifikat des anderen Servers (Ablauf, Name, Kette), nur im eigenen Netz oder VPN, und meldet Probleme als Ereignis. Neue
+  Felder `nts_check`, `nts_name` und `nts` in `/api/v1/peers`.
+- **Rücksicht beim Neustart:** Ist kein anderer eigener Server bereit, fragt das Dashboard vor einem Neustart der
+  Zeitdienste nach. Automatische Neustarts der GPS-Automatik warten dann höchstens 30 Minuten. Ohne eingetragenen
+  Server bleibt alles wie bisher. `GET /api/v1/status` nennt den Zustand als `restart_alone`.
 - **API:** `GET /api/v1/peers` liefert `group` mit dem Gesamtbild und je Eintrag `time_address`.
 - **Meine Server:** neues Feld „NTP-Adresse“ (`ntp_address`) für Server hinter einem Reverse Proxy.
 - **Lebenszeichen empfangen:** ntp-gui warnt, wenn sich ein eigener Server oder eine Aufgabe nicht mehr meldet, etwa ein

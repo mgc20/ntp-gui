@@ -42,6 +42,9 @@ Automatiken jetzt hier durch:
     gezählt); nach dem Test noch COLLECT_SECONDS, damit ein Neustart des Tests sie mitnehmen kann, dann
     ein eigener. Das Anwenden selbst geht weiter über holdover.reload_or_defer – beginnt der Test genau
     in dem Moment, gilt dasselbe.
+  * Meine Server: Meldet sich gerade kein anderer eigener Server als bereit, wartet der Neustart höchstens
+    PEER_WAIT_SECONDS (monotone Uhr, ein Ereignis) und läuft dann trotzdem. Ohne Eintrag oder ohne Auskunft
+    wartet nichts. Die Wartezeit steht nur im Arbeitsspeicher und beginnt nach einem Neustart von ntp-gui neu.
 Jede Entscheidung (angewandt, Tagesgrenze, mitgenommen, zurückgestellt, nicht anforderbar) ist ein
 Ereignis der Art „reload“. Der Zustand steht in DATA_DIR/neustarts.json (überlebt einen Neustart von ntp-gui), in
 /api/status („restarts“), auf der Übersicht (Kachel Dienste) und in /metrics.
@@ -68,6 +71,7 @@ RETRY_SECONDS = 600.0       # Anforderung gescheitert (kein Supervisor?): neuer 
 CLOCK_SLACK = 300.0         # Zeitpunkte so weit in der Zukunft gelten noch (Uhr leicht zurückgestellt)
 TAKE_ALONG_MARGIN = 30.0    # ein anderer Neustart nimmt die Änderung nur mit, wenn er so lange danach endete
 GROW_RESERVE = 4            # zusätzliche Plätze in 24 h nur für eine größere GPS-Fehlerschranke
+PEER_WAIT_SECONDS = 1800.0  # so lange höchstens auf einen anderen eigenen Server warten, der bereit ist
 MAX_LOG = 20                # gemerkte Neustarts (für die Anzeige „zuletzt“)
 
 # Feste Namen – nur diese werden angenommen (keine freien Texte in Zustand, Ereignis oder Metrik).
@@ -76,7 +80,7 @@ LABELS = {
     "gps_bound": "GPS: max. Fehler",
 }
 SCOPES = ("chronyd", "all")   # nur chronyd neu laden bzw. alle Zeitdienste
-HELD = ("limit", "retry", "holdover")
+HELD = ("limit", "retry", "holdover", "peers")
 
 
 def _default_path() -> str:
@@ -102,6 +106,12 @@ def _default_started() -> float | None:
 def _default_busy() -> bool:
     import holdover
     return holdover.TEST.running()
+
+
+def _default_other_ready() -> bool | None:
+    """Ist ein anderer eigener Server bereit? None: kein Eintrag oder keine Aussage – dann wartet nichts."""
+    import peers
+    return peers.other_ready()
 
 
 def _default_verify(who: str) -> bool | None:
@@ -156,7 +166,9 @@ class Coordinator:
                  emit: Callable[..., Any] | None = None, gate: Callable[[Callable[[], Any]], bool] | None = None,
                  started: Callable[[], float | None] | None = None, busy: Callable[[], bool] | None = None,
                  verify: Callable[[str], bool | None] | None = None,
-                 wanted: Callable[[str], float | None] | None = None) -> None:
+                 wanted: Callable[[str], float | None] | None = None,
+                 other_ready: Callable[[], bool | None] | None = None,
+                 mono: Callable[[], float] = time.monotonic) -> None:
         self.lock = threading.RLock()
         self._path = path or _default_path
         self.wall = wall
@@ -166,6 +178,9 @@ class Coordinator:
         self._busy = busy or _default_busy
         self._verify = verify or _default_verify
         self._wanted = wanted or _default_wanted
+        self._other_ready = other_ready or _default_other_ready
+        self.mono = mono
+        self._peer_wait: float | None = None   # monotoner Beginn des Wartens auf einen anderen Server
         self.triggers: dict[str, Callable[[], bool] | None] = {"chronyd": None, "all": None}
         self.last_error: str | None = None
 
@@ -295,6 +310,7 @@ class Coordinator:
             if not pending:
                 pending = {"since": now, "last": now, "who": {}, "held": None, "next_try": None,
                            "grow": False, "checked": None}
+                self._peer_wait = None
             pending["last"] = max(now, pending.get("last") or now)
             if pending["who"].get(who) != "all":
                 pending["who"][who] = scope
@@ -323,6 +339,7 @@ class Coordinator:
             state = self._load()
             pending = state.get("pending")
             if not pending:
+                self._peer_wait = None
                 return None
             names = sorted(pending["who"])
             labels = [LABELS[n] for n in names]
@@ -396,6 +413,15 @@ class Coordinator:
                                {"who": names, "decision": "limit", "auto_24h": len(recent), "limit": MAX_PER_DAY,
                                 "free_at": round(free_at)})
                 return {"decision": "limit", "who": names, "free_at": free_at}
+            if self._wait_for_peer():
+                first = pending.get("held") != "peers"
+                if first:
+                    pending.update(held="peers", next_try=None)
+                    self._save(state)
+                    self._emit("info", f"Neustart von chronyd für {', '.join(labels)} wartet höchstens "
+                                       f"{int(PEER_WAIT_SECONDS // 60)} Minuten, bis ein anderer deiner Server bereit ist",
+                               {"who": names, "decision": "peers"})
+                return {"decision": "peers" if first else "wait", "who": names, "held": "peers"}
             scope = "all" if "all" in pending["who"].values() else "chronyd"
             trigger = self.triggers.get(scope) or self.triggers.get("chronyd")
             try:
@@ -415,6 +441,7 @@ class Coordinator:
                                        "neuer Versuch in 10 Minuten",
                                {"who": names, "decision": "failed"})
                 return {"decision": "failed", "who": names}
+            self._peer_wait = None
             state["auto"] = (state["auto"] + [now])[-MAX_LOG:]
             state["pending"] = None
             self._save(state)
@@ -428,6 +455,19 @@ class Coordinator:
                        {"who": names, "decision": "applied", "scope": scope, "auto_24h": count,
                         "limit": MAX_PER_DAY, "grow": grow})
             return {"decision": "applied", "who": names, "scope": scope}
+
+    def _wait_for_peer(self) -> bool:
+        """Noch auf einen bereiten anderen Server warten? Höchstens PEER_WAIT_SECONDS je anstehendem Neustart."""
+        try:
+            alone = self._other_ready() is False
+        except Exception:
+            alone = False
+        if not alone:
+            return False
+        now = self.mono()
+        if self._peer_wait is None:
+            self._peer_wait = now
+        return now - self._peer_wait < PEER_WAIT_SECONDS
 
     def _hold_for_holdover(self, state: dict, pending: dict, names: list[str], labels: list[str]) -> dict:
         first = pending.get("held") != "holdover"

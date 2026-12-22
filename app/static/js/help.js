@@ -46,8 +46,8 @@ export const HELP = {
     title: "Automatische Neustarts",
     text: "Ändert die GPS-Automatik einen Wert, muss chronyd neu starten. ntp-gui sammelt solche Änderungen zwei "
       + "Minuten und erlaubt **höchstens 4 Neustarts in 24 Stunden**. Nur ein größer werdender möglicher "
-      + "GPS-Fehler darf bis zu 4 weitere auslösen. Während eines Freilauf-Tests wartet die Änderung. Bis zum "
-      + "Neustart gilt der alte Wert. Was du selbst speicherst, wirkt sofort und zählt nicht mit.",
+      + "GPS-Fehler darf bis zu 4 weitere auslösen. Während eines Freilauf-Tests wartet die Änderung. Ist "
+      + "keiner deiner anderen Server bereit, wartet sie höchstens 30 Minuten. Was du selbst speicherst, wirkt sofort.",
   },
   overview_events: {
     title: "Letzte Ereignisse",

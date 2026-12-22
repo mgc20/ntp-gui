@@ -2,6 +2,7 @@
 // Fehlerschranke und Antennen-Test. Daten: GET /api/gps/quality und /api/gps/antenna.
 // Alles landet als Text im DOM (el/textContent) – auch die Namen der Messungen.
 import { el, fmtNumber, fmtDate, isNum, rich, apiPost, holdoverNote } from "../util.js";
+import { aloneNote } from "../restartwarn.js";
 import { card, kv, infoButton, badge, emptyState, loadingOr, toast } from "../ui.js";
 
 const LEVEL = {
@@ -72,7 +73,7 @@ const SOURCE_LABEL = {
 };
 
 async function resetBound(ctx, button) {
-  if (!window.confirm(`Größten möglichen Fehler auf den vorsichtigen Standard (± 100 ms) zurücksetzen? chrony startet dafür kurz neu.${holdoverNote(ctx)}`)) return;
+  if (!window.confirm(`Größten möglichen Fehler auf den vorsichtigen Standard (± 100 ms) zurücksetzen? chrony startet dafür kurz neu.${holdoverNote(ctx)}${aloneNote(ctx)}`)) return;
   button.disabled = true;
   try {
     const result = await apiPost("/api/gps/bound", { action: "reset" });

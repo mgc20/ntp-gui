@@ -490,7 +490,8 @@ export function restartsValue(r, system = {}) {
   const [label, tone] = r.state === "limit" ? [tr("overview.auto_restarts.limit", { time: at }), "warn"]
     : r.state === "retry" ? [tr("overview.auto_restarts.retry", { time: at }), "warn"]
       : r.state === "holdover" ? [tr("overview.auto_restarts.holdover"), "muted"]
-        : [tr("overview.auto_restarts.collecting"), "muted"];
+        : r.state === "peers" ? [tr("overview.auto_restarts.peers"), "muted"]
+          : [tr("overview.auto_restarts.collecting"), "muted"];
   // Feste Kennungen (pending_ids) übersetzen; ohne sie (älterer Server) die Namen aus dem Status.
   const ids = Array.isArray(r.pending_ids) && r.pending_ids.length === pending.length ? r.pending_ids : null;
   const names = pending.map((name, i) => {

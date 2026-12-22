@@ -230,6 +230,9 @@ Sollen sie auch ohne Internet und GPS dieselbe Zeit behalten, gib jedem einen fe
 Starten alle ohne Internet und GPS neu, liefert keiner Zeit. Für genau zwei Server gibt es weiter den Schalter **Zwei Server als
 gegenseitiger Ersatz (Orphan)** (`LOCAL_ORPHAN`).
 
+Auf Klick vergleicht ntp-gui auch die [Einstellungen](docs/handbuch/api.md#einstellungen-vergleichen) deiner Server. Auf Wunsch prüfen
+sie gegenseitig [NTS und Zertifikat](docs/handbuch/api.md#nts-gegenseitig-prüfen).
+
 ### Wanduhr und Studiouhr
 
 `http://<host>:8080/clock` zeigt eine große, genaue Uhr für Tablet, Fernseher oder OBS. Es gibt acht Designs, Countdown, Weltzeit und

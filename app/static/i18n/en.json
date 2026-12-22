@@ -138,7 +138,8 @@
       "who": {
         "autocal": "GPS calibration (offset)",
         "gps_bound": "GPS: max. error"
-      }
+      },
+      "peers": "waits for another server"
     }
   },
   "settings": {
@@ -304,7 +305,8 @@
         "collecting": "shortly",
         "limit": "daily limit of automatic restarts reached, free from {time}",
         "holdover": "after the holdover test",
-        "retry": "retry {time}"
+        "retry": "retry {time}",
+        "peers": "as soon as another server is ready, after 30 min at the latest"
       }
     },
     "clients": {
@@ -762,7 +764,8 @@
         "reference": "Kind of source",
         "title": "Title",
         "error": "Last error",
-        "offset_me": "Offset to this server"
+        "offset_me": "Offset to this server",
+        "nts": "NTS"
       },
       "never": "never",
       "editor": {
@@ -784,7 +787,12 @@
         "ntp_address_hint": "e.g. 192.168.1.20",
         "ntp_address_note": "Fixed IP in your own network or VPN. Only needed if the dashboard is behind a reverse proxy.",
         "tolerance": "Tolerance (ms)",
-        "tolerance_note": "If the other clock is off by more twice in a row, an event is recorded. Empty = 1 ms."
+        "tolerance_note": "If the other clock is off by more twice in a row, an event is recorded. Empty = 1 ms.",
+        "nts_check": "Check NTS",
+        "nts_check_note": "Checks NTS and the certificate at most once an hour. Only in your own network or VPN.",
+        "nts_name": "Certificate name (if different)",
+        "nts_name_hint": "e.g. time.example.org",
+        "nts_name_note": "Empty = name from the dashboard address. Needed if that is only an IP address."
       },
       "foot": "As of {time} · query every {interval} s, time limit {timeout} s · OUTBOUND_TARGETS={targets}",
       "offset_ok": "within tolerance",
@@ -793,7 +801,24 @@
       "spark_label": "Offset to this server over 24 h, tolerance {tol}",
       "spark_foot": "At most 24 h, since start · band = tolerance {tol}",
       "spark_empty": "History from the second measurement · tolerance {tol}",
-      "load_failed_title": "My servers not loaded"
+      "load_failed_title": "My servers not loaded",
+      "nts": {
+        "pending": "not checked yet",
+        "ok": "fine",
+        "ok_until": "fine, certificate valid until {date}",
+        "target": "cannot be checked: the address is not in your own network",
+        "expiring": "certificate expires on {date}",
+        "net": "does not answer",
+        "tls": "refuses the connection",
+        "nts": "does not answer as expected",
+        "selfsigned": "certificate is self-signed",
+        "chain": "certificate chain cannot be verified",
+        "expired": "certificate has expired",
+        "early": "certificate is not valid yet",
+        "name": "certificate is not valid for the expected name",
+        "cert": "certificate is invalid",
+        "checked": "checked {time}"
+      }
     },
     "report": {
       "title": "Report",
@@ -1163,6 +1188,15 @@
         "within": "within tolerance",
         "clipped": "beyond the scale",
         "two": "The clocks differ. Only a third server shows which one is wrong."
+      },
+      "seen": "last {time}",
+      "wall": "Full screen",
+      "wall_title": "Clock and all servers for a wall monitor",
+      "pulse_note": "A line lights up briefly when a new measurement arrives.",
+      "pendulum": {
+        "title": "Pendulum",
+        "note": "Greatly magnified: the edge of the scale is ± {range}. The centre is this server.",
+        "still": "not measured, at rest"
       }
     },
     "sharedtime": {
@@ -1183,6 +1217,29 @@
       "changed": "Changed elsewhere in the meantime. Check the new state.",
       "applied": "Order applied.",
       "undo": "Undo"
+    },
+    "compare": {
+      "button": "Compare settings",
+      "title": "Compare settings",
+      "sub": "Here and on “{name}”. Values are applied only here, one at a time.",
+      "close": "Close",
+      "loading": "Reading …",
+      "setting": "Setting",
+      "here": "Here",
+      "action": "Apply",
+      "same": "{n} of {total} compared values are the same.",
+      "all_same": "All {total} compared values are the same.",
+      "state": {
+        "same": "same",
+        "missing": "unknown there",
+        "invalid": "invalid there"
+      },
+      "on": "on",
+      "off": "off",
+      "undo": "Undo",
+      "changed": "Changed elsewhere in the meantime. Check the new state.",
+      "need_read": "The stored key may only read the status. Create one with the scope “read only” on the other server and enter it in this entry.",
+      "key_rejected": "The other server rejects the stored key."
     }
   },
   "setup": {
@@ -1675,6 +1732,7 @@
         "eink": "E-ink",
         "lock": "Lock controls",
         "signal": "Show on-air signal",
+        "servers": "Show my servers (signed in only)",
         "test": "Test pattern (link only)",
         "goal": "Built-in countdown",
         "pomo": "Pomodoro: work",
@@ -1790,7 +1848,15 @@
     "egg_leet": "13:37 – leet.",
     "egg_dst_forward": "Today the clock goes forward by {min} minutes.",
     "egg_dst_back": "Today the clock goes back by {min} minutes.",
-    "egg_konami": "Binary clock unlocked until you reload."
+    "egg_konami": "Binary clock unlocked until you reload.",
+    "servers": {
+      "title": "My servers",
+      "login": "Signed-in users only. Open the dashboard in this browser first.",
+      "none": "No server added yet.",
+      "loading": "loading …",
+      "lost": "No answer, state unknown.",
+      "self": "reference"
+    }
   },
   "update_note": {
     "title_up": "What’s new in {to}",
@@ -1947,5 +2013,9 @@
       }
     },
     "load_failed": "{what} not loaded"
+  },
+  "restart": {
+    "alone": "The restart briefly interrupts the time service, and no other server reports as ready.",
+    "ask": "Restart anyway?"
   }
 }

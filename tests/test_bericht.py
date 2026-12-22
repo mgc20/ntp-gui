@@ -484,6 +484,8 @@ class HttpTest(unittest.TestCase):
             mock.patch.object(settings, "SETTINGS_FILE", os.path.join(cls.tmp.name, "settings.json")),
             mock.patch.object(server, "RUN_DIR", cls.tmp.name),
             mock.patch.dict(os.environ, {"WEB_USER": "admin", "WEB_PASSWORD": "geheim123"}),
+            # Zustand der Uhr nicht von einem früheren Testmodul übernehmen.
+            mock.patch.dict(events._CLOCK, plausible=None, at=None, noted=False, held=False),
         ]
         for patch in cls.patches:
             patch.start()

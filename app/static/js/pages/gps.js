@@ -1,5 +1,6 @@
 import { el, fmtSeconds, fmtDuration, fmtNumber, fmtIsoUtc, fmtDate, isNum, rich, apiPost, holdoverNote, fmtZoned, serverZone } from "../util.js";
 import { t as tr } from "../i18n.js";
+import { aloneNote } from "../restartwarn.js";
 import { card, statCard, kv, infoButton, badge, emptyState, errorState, loadingOr, toast, chartCard } from "../ui.js";
 import { lineChart, skyPlot, snrBars } from "../charts.js";
 import { stateBadge, reasonCell, reasonDiffers, hasMeasurement } from "./sources.js";
@@ -121,7 +122,7 @@ function autocalReference(decision) {
 }
 
 async function rollbackAutocal(ctx, button, change) {
-  const text = `Offset von ${configSeconds(change.new_offset)} auf ${configSeconds(change.old_offset)} zurücksetzen? chrony startet dafür kurz neu.${holdoverNote(ctx)}`;
+  const text = `Offset von ${configSeconds(change.new_offset)} auf ${configSeconds(change.old_offset)} zurücksetzen? chrony startet dafür kurz neu.${holdoverNote(ctx)}${aloneNote(ctx)}`;
   if (!window.confirm(text)) return;
   button.disabled = true;
   try {
@@ -322,7 +323,7 @@ function calibrationCard(ctx, gpsSource) {
         if ((hold || disturbed) && !window.confirm("Die Störungserkennung meldet gerade eine Warnung oder Störung beim GPS"
           + (hold ? " (die automatische Kalibrierung ist deshalb gesperrt)" : "") + ". Der Versatz kann jetzt von einem "
           + "gefälschten Signal stammen. Prüfe zuerst Antenne und Umgebung. Trotzdem übernehmen?")) return;
-        if (holdoverNote(ctx) && !window.confirm(`Offset ${configSeconds(cal.suggested_offset)} übernehmen? chrony startet dafür kurz neu.${holdoverNote(ctx)}`)) return;
+        if ((holdoverNote(ctx) || aloneNote(ctx)) && !window.confirm(`Offset ${configSeconds(cal.suggested_offset)} übernehmen? chrony startet dafür kurz neu.${holdoverNote(ctx)}${aloneNote(ctx)}`)) return;
         button.disabled = true;
         try {
           const changes = { gps_offset: cal.suggested_offset, gps_select: role.value };
@@ -394,7 +395,7 @@ export function delayCell(cfg, system = {}) {
     if (!isNum(bound.saved) || !wait) return text;
     const time = isNum(wait.next_try) ? fmtZoned(wait.next_try, serverZone(system) ? system : null,
       { hour: "2-digit", minute: "2-digit" }, null, "toLocaleTimeString") : "–";
-    const when = tr(`pages.gps.bound_when.${["limit", "holdover", "retry"].includes(wait.state) ? wait.state : "collecting"}`, { time });
+    const when = tr(`pages.gps.bound_when.${["limit", "holdover", "retry", "peers"].includes(wait.state) ? wait.state : "collecting"}`, { time });
     // Kurzes Badge (bricht nicht um), der ganze Satz als umbrechender Text darunter.
     return el("span", {}, `${text} `, badge(tr("pages.gps.bound_badge"), wait.state === "retry" ? "warn" : "info"),
       el("span", { class: "kv-note", text: tr("pages.gps.bound_pending",

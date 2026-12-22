@@ -4,6 +4,8 @@
 * peers.api_payload: veraltete Antwort, ältere Version, kaputte oder widersprüchliche Auskunft gelten als unbekannt.
 * Das Gesamtbild steht nur in GET /api/peers, nicht in Metriken, Diagnose oder der Antwort an andere Server.
 * Konfigurator: NTP-Adresse geht vor, vorgewählt wird nur, wessen NTP-Messung gelang.
+* Bewegung (node): nur nach neuer Messung, höchstens einmal, nie bei „weniger Bewegung“ oder im verborgenen Tab; Pendel.
+* Vollbild (/clock?servers=1): die offene Uhr liefert weder Daten noch Code; Zustand „unbekannt“ nach 30 s ohne Antwort.
 * Oberfläche (node): Modell der Skizze, Skala mit fehlenden Werten, Sätze, Karten nur mit Eintrag.
 """
 
@@ -314,6 +316,100 @@ console.log(JSON.stringify({{ text: text(empty), asked: [...new Set(asked)], lin
         self.assertIsNone(out["line"])
         self.assertIsNone(out["loading"])
         self.assertEqual(out["filled"], "Meine Server: 1 von 2 bereit, 1 unbekannt")
+
+    MOTION = f"""
+const mo = await import({front.mod("servermotion.js")});
+const at = (last_ok, id = "a") => ({{ peers: [{{ id, status: {{ last_ok }} }}] }});
+const src = (name, last_rx, state = "*") => ({{ sources: [{{ name: "x", last_rx: 1, state: "+" }}, {{ name, last_rx, state }}] }});
+"""
+
+    def test_neu_ist_nur_eine_neue_messung(self):
+        out = self.js(self.MOTION + """
+const m = mo.createMotion();
+const peers = [at(null), at(null), at(100), at(100), at(160), at(150), at(null), at(220), { peers: [] }, at(280)].map((d) => m.peers(d).length);
+const own = [src("GPS", 9), src("GPS", 14), src("GPS", 14), src("GPS", 2), src("GPS", 2), src("PPS", 1), src("PPS", 8), src("PPS", 0),
+  src("PPS", null), src("PPS", 1), src("PPS", 0, "+"), {}].map((s) => m.own(s).length);
+console.log(JSON.stringify({ peers, own }));
+""")
+        # Erster Stand ist nur der Vergleich; auch eine zurückgestellte Uhr (150) ist eine neue Antwort.
+        self.assertEqual(out["peers"], [0, 0, 1, 0, 1, 1, 0, 1, 0, 0])
+        # Nur ein kleineres LastRx derselben gewählten Quelle zählt.
+        self.assertEqual(out["own"], [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0])
+
+    def test_puls_nur_wenn_bewegung_erlaubt(self):
+        out = self.js(self.MOTION + """
+globalThis.CSS = { escape: String };
+const lights = [];
+const link = (id) => ({ dataset: { link: id }, getAttribute: () => "M0,0", after: (n) => lights.push(n.attrs["data-pulse"]),
+  parentNode: { querySelector: () => null } });
+const root = { querySelectorAll: () => [link("self"), link("a"), link("b")] };
+const run = (ids, lit) => { lights.length = 0; mo.pulse(root, ids, lit); return [...lights]; };
+const res = { some: run(["a", "self"]), none: run([]) };
+const lit = new Map();
+run(["b"], lit);
+res.redrawn = [run([], lit), lit.size === 1];
+lit.set("b", performance.now() - 1300);
+res.over = run([], lit);
+document.hidden = true; res.hidden = run(["a"]); document.hidden = false;
+window.matchMedia = () => ({ matches: true }); res.reduced = run(["a"]);
+console.log(JSON.stringify(res));
+""")
+        self.assertEqual(out, {"some": ["self", "a"], "none": [], "redrawn": [["b"], True], "over": [], "hidden": [], "reduced": []})
+
+    def test_pendel(self):
+        out = self.js(self.MOTION + """
+const moving = [];
+Element.prototype.addEventListener = function (type) { if (type === "animationend") moving.push([this.attrs["data-pendulum"], this.from]); };
+Object.defineProperty(Element.prototype, "style", { get() { const me = this; return { setProperty(_k, v) { me.from = v; } }; }, set() {} });
+const S = (...offsets) => map.serverModel(data(offsets.map((o, i) => peer(`p${i}`, `P${i}`, o)), [row("self"), ...offsets.map((_, i) => row(`p${i}`))]));
+const m = mo.createMotion();
+const draw = (servers, fresh) => { moving.length = 0; const node = map.drawPendulums(servers, m, fresh); return { text: text(node), moving: [...moving],
+  turn: withAttr(node, "transform", "rotate").map((n) => n.attrs.transform) }; };
+const res = { first: draw(S(0.004, null), []), same: draw(S(0.004, null), []), next: draw(S(-0.004, null), ["p0", "p1"]) };
+document.hidden = true; res.hidden = draw(S(0.004, null), ["p0"]); document.hidden = false;
+window.matchMedia = () => ({ matches: true }); res.reduced = draw(S(-0.004, null), ["p0"]);
+res.far = draw(S(3600), []);
+console.log(JSON.stringify(res));
+""")
+        self.assertEqual(out["first"]["turn"], ["rotate(-34.78)", "rotate(0)"])   # geht vor: Ausschlag nach rechts
+        self.assertIn("nicht gemessen, steht still", out["first"]["text"])
+        self.assertIn("über der Toleranz", out["first"]["text"])
+        self.assertIn("4,6 ms", out["first"]["text"])   # Maßstab steht am Rand
+        self.assertEqual(out["next"]["moving"], [["p0", "-69.57deg"]])   # ohne Messung schwingt nichts
+        for name in ("first", "same", "hidden", "reduced"):
+            self.assertEqual(out[name]["moving"], [], name)
+        self.assertEqual(out["far"]["turn"], ["rotate(-40)"])
+        self.assertIn("außerhalb der Skala", out["far"]["text"])
+
+    def test_vollbild(self):
+        out = self.js(f"""
+const wall = await import({front.mod("clockservers.js")});
+const D = data([peer("a", "<b>A</b>", 0.004), peer("b", "B", null)], [row("self"), row("a"), row("b", null)]);
+console.log(JSON.stringify({{ now: wall.wallModel(D), lost: wall.wallModel(D, true), none: wall.wallModel({{ peers: [], group: null }}),
+  text: text(wall.wallList(wall.wallModel(D))) }}));
+""")
+        self.assertEqual([r["state"] for r in out["now"]["rows"]], ["bereit", "bereit", "unbekannt"])
+        self.assertEqual([r["over"] for r in out["now"]["rows"]], [False, True, False])
+        self.assertEqual(out["now"]["summary"], "2 von 3 bereit, 1 unbekannt")
+        self.assertIn("<b>A</b>", out["text"])
+        self.assertEqual({r["state"] for r in out["lost"]["rows"]}, {"unbekannt"})
+        self.assertEqual({r["offset"] for r in out["lost"]["rows"][1:]}, {"nicht gemessen"})
+        self.assertEqual(out["none"]["rows"], [])
+
+    def test_offene_uhr_ohne_server(self):
+        """Nur wer angemeldet ist, bekommt Code und Daten der Ansicht; Profile merken sich nur den Schalter."""
+        for path in ("/api/peers", "/api/v1/peers", "/static/js/clockservers.js", "/static/js/servermap.js"):
+            self.assertNotIn(path, server.CLOCK_PUBLIC_PATHS)
+        clock = (front.STATIC / "js" / "clock.js").read_text(encoding="utf-8")
+        body = clock[clock.index("async function renderServers("):]
+        body = body[:body.index("\n}\n")]
+        self.assertLess(body.index("state.status.public !== false"), body.index('import("./clockservers.js")'))
+        self.assertNotIn("/api/peers", clock)
+        tracking = {"synchronised": True, "stratum": 1}
+        with mock.patch.object(server, "_clock_tracking", return_value=tracking), \
+                mock.patch.object(peers, "list_raw", side_effect=AssertionError("nicht fragen")):
+            for public in (True, False):
+                self.assertFalse({"peers", "group", "servers"} & set(server.time_payload(1.0, public)))
 
     def test_gemeinsame_zeit(self):
         out = self.js(f"""

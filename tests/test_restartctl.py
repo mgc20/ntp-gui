@@ -40,6 +40,8 @@ class Harness(unittest.TestCase):
         self.ok = [True]
         self.busy = [False]                    # Holdover-Test läuft?
         self.arrived = {}                      # who -> True/False/None: steht die Änderung in chrony.conf?
+        self.other = [None]                    # anderer eigener Server bereit? None = kein Eintrag
+        self.drift = [0.0]                     # monotone Uhr gegenüber der Wanduhr
         self.want = {}                         # who -> Wert, den die Einstellungen gerade vorgeben (None = unbekannt)
         self.file = os.path.join(self.tmp, "data", "neustarts.json")
         self.coord = self.make()
@@ -52,7 +54,8 @@ class Harness(unittest.TestCase):
                                        emit=lambda *a: self.events.append(a), gate=gate,
                                        started=lambda: self.started[0], busy=lambda: self.busy[0],
                                        verify=lambda who: self.arrived.get(who),
-                                       wanted=lambda who: self.want.get(who))
+                                       wanted=lambda who: self.want.get(who),
+                                       other_ready=lambda: self.other[0], mono=lambda: self.now[0] - T0 + self.drift[0])
         coord.configure(chronyd=lambda: self.fire("chronyd"), full=lambda: self.fire("all"))
         return coord
 
@@ -74,6 +77,103 @@ class Harness(unittest.TestCase):
 
     def titles(self, level=None):
         return [e[2] for e in self.events if level is None or e[1] == level]
+
+
+class OtherServerTest(Harness):
+    """„Meine Server“: ohne bereiten anderen Server höchstens 30 Minuten warten, dann trotzdem neu starten."""
+
+    def wait_started(self):
+        self.coord.request("gps_bound")
+        self.advance(restartctl.COLLECT_SECONDS + 20)
+
+    def test_without_entry_or_with_ready_server_nothing_waits(self):
+        for state in (None, True):
+            with self.subTest(state=state):
+                self.fired.clear()
+                self.other[0] = state
+                self.wait_started()
+                self.assertEqual(len(self.fired), 1)
+        self.assertFalse([t for t in self.titles() if "wartet" in t])
+
+    def test_waits_at_most_30_minutes(self):
+        self.other[0] = False
+        self.wait_started()
+        self.assertEqual(self.fired, [])
+        self.assertEqual((self.coord.status()["state"], self.coord.waiting("gps_bound")["state"]), ("peers", "peers"))
+        self.advance(restartctl.PEER_WAIT_SECONDS - 60)
+        self.assertEqual(self.fired, [])
+        self.advance(80)
+        self.assertEqual(len(self.fired), 1)
+        self.assertEqual(self.coord.status()["state"], "idle")
+        waits = [e for e in self.events if e[3].get("decision") == "peers"]
+        self.assertEqual(len(waits), 1)
+        self.assertEqual(waits[0][:2], ("reload", "info"))
+        self.assertIn("höchstens 30 Minuten", waits[0][2])
+
+    def test_ends_as_soon_as_another_server_is_ready(self):
+        self.other[0] = False
+        self.wait_started()
+        self.advance(300)
+        self.assertEqual(self.fired, [])
+        self.other[0] = True
+        self.advance(20)
+        self.assertEqual(len(self.fired), 1)
+
+    def test_next_restart_waits_anew(self):
+        self.other[0] = False
+        for _ in range(2):
+            self.fired.clear()
+            self.wait_started()
+            self.advance(restartctl.PEER_WAIT_SECONDS - 60)
+            self.assertEqual(self.fired, [])
+            self.advance(120)
+            self.assertEqual(len(self.fired), 1)
+
+    def test_wall_clock_jump_does_not_count(self):
+        self.other[0] = False
+        self.wait_started()
+        self.now[0] += 7200                    # Wanduhr springt vor, die monotone nicht
+        self.drift[0] -= 7200
+        self.advance(600)
+        self.assertEqual(self.fired, [])
+        self.now[0] -= 3000                    # und zurück
+        self.drift[0] += 3000
+        self.advance(restartctl.PEER_WAIT_SECONDS)
+        self.assertEqual(len(self.fired), 1)
+
+    def test_error_or_restart_of_ntp_gui_never_blocks(self):
+        coord = self.coord
+        coord._other_ready = mock.Mock(side_effect=RuntimeError)
+        self.wait_started()
+        self.assertEqual(len(self.fired), 1)
+        self.fired.clear()
+        self.coord = self.make()
+        self.other[0] = False
+        self.wait_started()
+        self.coord = self.make()               # die Wartezeit beginnt neu, bleibt aber begrenzt
+        self.advance(restartctl.PEER_WAIT_SECONDS + 30)
+        self.assertEqual(len(self.fired), 1)
+
+    def test_growing_bound_waits_too(self):
+        self.other[0] = False
+        self.coord.request("gps_bound", grow=True)
+        self.advance(restartctl.COLLECT_SECONDS + 60)
+        self.assertEqual(self.fired, [])
+        self.advance(restartctl.PEER_WAIT_SECONDS)
+        self.assertEqual(len(self.fired), 1)
+
+    def test_holdover_and_daily_limit_keep_their_order(self):
+        self.other[0] = False
+        self.busy[0] = True
+        self.wait_started()
+        self.assertEqual(self.coord.status()["state"], "holdover")
+        self.busy[0] = False
+        self.advance(restartctl.COLLECT_SECONDS + 30)
+        self.assertEqual(self.coord.status()["state"], "peers")
+
+    def test_texts(self):
+        text = autocal._waiting_for_restart({"gps_offset": 0.1}, {"state": "peers", "next_try": None}, T0)["reason"]
+        self.assertIn("spätestens nach 30 Minuten", text)
 
 
 class CollectTest(Harness):

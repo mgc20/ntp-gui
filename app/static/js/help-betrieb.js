@@ -50,6 +50,12 @@ export const HELP_BETRIEB = {
       + "einstellst. Ein Pfeil heißt: Der Wert liegt außerhalb der Skala. „Nicht gemessen“ heißt: Per NTP kam keine "
       + "gültige Zeit.",
   },
+  instances_pendulum: {
+    title: "Pendel",
+    text: "Zeigt dieselben Abstände wie die Skala, als Ausschlag. Es schwingt nur, wenn eine neue Messung da ist, danach "
+      + "steht es wieder. Ebenso leuchtet eine Linie der Skizze nur nach einer neuen Messung einmal auf. Wünscht dein System "
+      + "weniger Bewegung, bleibt alles still. Die Werte stehen immer auch als Text da.",
+  },
   instances_offset: {
     title: "Abweichung zu diesem Server",
     text: "Uhr des anderen Servers minus Uhr dieses Servers, jede Minute per NTP gemessen. Positiv heißt: Die "
@@ -64,9 +70,21 @@ export const HELP_BETRIEB = {
   },
   instances_key: {
     title: "API-Schlüssel des anderen Servers",
-    text: "Der Schlüssel darf nur den Status des anderen Servers lesen, ändern kann er nichts. Du siehst danach "
-      + "nur noch „gesetzt“. In Sicherungen fehlt er. Änderst du Server oder Port der Adresse, gib ihn neu "
-      + "ein. Widerrufen kannst du ihn jederzeit auf dem anderen Server.",
+    text: "Mit „nur Status für meine Server“ liest der Schlüssel nur den Status des anderen Servers. Zum Vergleichen "
+      + "der Einstellungen braucht er „nur lesen“ und sieht dann mehr, etwa Geräte im Netz. Du siehst danach nur noch "
+      + "„gesetzt“. In Sicherungen fehlt er. Änderst du Server oder Port, gib ihn neu ein.",
+  },
+  instances_compare: {
+    title: "Einstellungen vergleichen",
+    text: "Liest auf Klick Schwellen, Anzeige und Quellenauswahl des anderen Servers und zeigt Unterschiede. "
+      + "**Übernehmen** ändert nur diesen Server, einzeln und mit **Rückgängig**. Adressen, Geräte, Position, Zugang und "
+      + "eigene Namen vergleicht ntp-gui nie. Der hinterlegte Schlüssel braucht das Recht „nur lesen“.",
+  },
+  instances_nts: {
+    title: "NTS prüfen",
+    text: "Prüft NTS und Zertifikat des anderen Servers höchstens stündlich: Ablauf, Name und Kette. Schalte es "
+      + "ein, wenn deine Geräte dort NTS nutzen. Probleme kommen als Ereignis. Geprüft wird nur Port 4460 im eigenen "
+      + "Netz oder VPN. Selbst ausgestellte Zertifikate gelten als Problem, ntp-gui kennt sie nicht.",
   },
   instances_net: {
     title: "Adresse und Netz",
@@ -135,8 +153,8 @@ export const HELP_BETRIEB = {
 export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
-  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "pings", "pings_time", "pings_address", "pings_state", "instances", "instances_group", "instances_scale", "instances_tile",
-    "instances_offset", "instances_key", "instances_net", "instances_ntp", "report", "report_figures", "report_calendar", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
+  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "pings", "pings_time", "pings_address", "pings_state", "instances", "instances_group", "instances_scale", "instances_pendulum", "instances_tile",
+    "instances_offset", "instances_key", "instances_net", "instances_ntp", "instances_nts", "instances_compare", "report", "report_figures", "report_calendar", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
     "mqtt_status", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

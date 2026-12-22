@@ -213,7 +213,7 @@ Zeile je Route. Rückgabecode 0 ohne Befund, 1 mit Befund, 2 bei einem Fehler im
 
 ## Eigene Instanzen (verbund.sh)
 
-`tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle]` (Standard 19800 19801 19802) startet zwei
+`tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle] [NTP-Port] [Port C]` (Standard 19800 bis 19804) startet zwei
 Testserver mit erfundenem chronyc und `OUTBOUND_TARGETS=loopback`, legt auf beiden einen Schlüssel mit Recht `summary`
 an und trägt sie gegenseitig unter **System → Instanzen** ein. `verbund.js` stellt dazu eine bösartige Gegenstelle
 bereit (1 MB Antwort, HTML im Titel, falsches Schema) und prüft bei 390 und 1440 px: Kacheln mit Urteil binnen 60 s,
@@ -222,7 +222,12 @@ Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Lin
 anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
 `/api/settings`. Dazu „Alle Server“ mit echten Antworten, die Zeile in der Übersicht und die Vorwahl im Konfigurator. Mit drei
 gestellten Servern bei 390 und 1440 px, hell und dunkel: Skizze, Skala, Sätze zum Ausfall und „Gemeinsame Zeit“ mit Vorschau,
-Übernehmen und „Rückgängig“ nur per Tastatur. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+Übernehmen und „Rückgängig“ nur per Tastatur. `verbund.bewegung.js` zählt jede Animation der Seite: genau eine je neuer
+Messung und Server, keine beim ersten Laden, mit gleichen Daten, bei „weniger Bewegung“ und im verborgenen Tab; dort laufen
+auch Abfrage und Zeitgeber nicht. Dazu das Vollbild `/clock?servers=1` in hell, dunkel, schmal und Englisch und die offene Uhr
+eines dritten Servers mit Passwort. `TOUR_MOTION_ONLY=1` führt nur diesen Teil aus. `verbund.vergleich.js` vergleicht die
+Einstellungen beider Server, übernimmt einen Wert, nimmt ihn zurück und prüft die Rückfrage ohne bereiten anderen Server und den
+Schalter „NTS prüfen“ (allein mit `TOUR_COMPARE_ONLY=1`). `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
 ## Varianten von 1.16: hell und dunkel (dunkel.js)
 

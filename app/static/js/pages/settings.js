@@ -1,5 +1,6 @@
 import { el, rich, STATUS_EVENT, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum, failureTime } from "../util.js";
 import { mergeSources, sameValue, settingValue } from "../settingsmerge.js";
+import { aloneNote, confirmRestart } from "../restartwarn.js";
 import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen, notice } from "../ui.js";
 import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
@@ -563,6 +564,7 @@ function backupCard(ctx, readonly, rows = []) {
   const take = async () => {
     const restart = state.preview?.settings?.restart;
     const holdover = ctx.status?.holdover_active && restart ? " Gerade läuft ein Freilauf-Test. Der Neustart bricht ihn ab." : "";
+    const alone = restart ? aloneNote(ctx) : "";
     const removed = state.preview?.channels?.removed || [];
     const replaced = state.preview?.channels?.replaced || [];
     if (!window.confirm("Die Sicherung ersetzt Einstellungen, Verlauf, Ereignisse, Geräte, Namen, Gruppen, Regeln, "
@@ -572,7 +574,7 @@ function backupCard(ctx, readonly, rows = []) {
       + (removed.length ? `; ${plural(removed.length, "Kanal", "Kanäle")}, die es nur hier gibt, ${removed.length === 1 ? "wird" : "werden"} samt Token gelöscht` : "")
       + (replaced.length ? `; ${plural(replaced.length, "Kanal", "Kanäle")} mit anderer Art oder anderem Server in der Sicherung ${replaced.length === 1 ? "wird" : "werden"} ersetzt, ${replaced.length === 1 ? "sein" : "ihr"} jetziger Token geht verloren` : "")
       + ". Das Dashboard ist dabei einige "
-      + `Sekunden beschäftigt.${restart ? " Die Zeitdienste starten danach neu." : ""}${holdover} Übernehmen?`)) return;
+      + `Sekunden beschäftigt.${restart ? " Die Zeitdienste starten danach neu." : ""}${holdover}${alone} Übernehmen?`)) return;
     state.busy = "Übernehme die Sicherung … Das Dashboard ist dabei einige Sekunden beschäftigt.";
     ctx.rerender();
     try {
@@ -828,7 +830,8 @@ export function render(ctx) {
 
   // 1.5.3: Läuft ein Holdover-Test, bricht jeder Neustart von chronyd ihn ab – vorher nachfragen.
   const holdoverActive = () => Boolean(ctx.status?.holdover_active);
-  const confirmHoldover = () => !holdoverActive() || window.confirm(
+  // Ebenso, wenn kein anderer eigener Server bereit ist.
+  const askRestart = () => confirmRestart(ctx,
     "Gerade läuft ein Freilauf-Test. Speichern startet chronyd neu und bricht ihn ab. " +
     "Das Ergebnis bis jetzt bleibt erhalten. Trotzdem speichern?");
 
@@ -932,7 +935,7 @@ export function render(ctx) {
     if (st.saving) { st.saveAgain = true; return; }   // gleich danach, sonst ginge der Klick unbemerkt verloren
     const { changes, defaults, restart } = payload();
     if (!Object.keys(changes).length && !defaults.length) return;
-    if (restart && !confirmHoldover()) return;
+    if (restart && !askRestart()) return;
     st.saveError = null;
     st.saving = true;
     const sent = [...Object.keys(changes), ...defaults].map((key) => [key, clone(st.draft[key]), Boolean(st.defaults[key])]);
@@ -1339,7 +1342,7 @@ export function render(ctx) {
   // Felder aus FIELD_TAB, die in diesem Reiter stehen (z. B. „Nächtliche Sicherung“ in „Sichern“).
   const movedHere = fields.filter((f) => fieldTab(f) === tab && tabOf(f.section) !== tab);
   if (tab === "sichern") {
-    if (!st.onlyChanged) panel.push(...backupCards(ctx, readonly, confirmHoldover, movedHere.map(fieldRow)));
+    if (!st.onlyChanged) panel.push(...backupCards(ctx, readonly, askRestart, movedHere.map(fieldRow)));
     else if (movedHere.some(isChanged)) {
       panel.push(card(t(tabEntry.titleKey), {}, el("div", { class: "fields" }, movedHere.filter(isChanged).map(fieldRow))));
     }
@@ -1455,12 +1458,12 @@ function accessCards(ctx, schema, readonly) {
 }
 
 // Sichern: Sicherung (T5, unverändert) und „Nur Einstellungen übertragen“.
-function backupCards(ctx, readonly, confirmHoldover, rows = []) {
+function backupCards(ctx, readonly, askRestart, rows = []) {
   const fileInput = el("input", { type: "file", accept: "application/json,.json", hidden: true });
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files[0];
     if (!file) return;
-    if (!confirmHoldover()) { fileInput.value = ""; return; }
+    if (!askRestart()) { fileInput.value = ""; return; }
     try {
       const data = JSON.parse(await file.text());
       const result = await apiPost("/api/settings/import", data.values ? { values: data.values, schema: data.schema ?? 1 } : { values: data });

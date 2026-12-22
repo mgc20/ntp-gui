@@ -15,13 +15,20 @@
 //    bösartigen Gegenstellen zählen als unbekannt; Zeile in der Übersicht; Vorwahl im Konfigurator,
 //  * „Gemeinsame Zeit“: Ablehnung des Servers erscheint in der Karte; mit drei gestellten Servern Vorschau,
 //    Übernehmen und „Rückgängig“ nur mit der Tastatur – hell, dunkel, 390 und 1440 px,
+//  * Skizze und Pendel bewegen sich nur nach einer neuen Messung; Vollbild /clock?servers=1 (verbund.bewegung.js),
+//  * Einstellungen vergleichen, Rückfrage vor einem Neustart, Schalter „NTS prüfen“ (verbund.vergleich.js),
 //  * kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite – bei 390 und 1440 px.
-// Aufruf: node tests/ui/verbund.js <Basis A> <Basis B> <Port der bösartigen Gegenstelle>
+// Aufruf: node tests/ui/verbund.js <Basis A> <Basis B> <Port der bösartigen Gegenstelle> <Basis C>
+// TOUR_MOTION_ONLY=1: nur Bewegung und Vollbild. TOUR_COMPARE_ONLY=1: nur Vergleich und NTS-Schalter.
 const http = require("http");
 const { chromium } = require("playwright");
 const { MODES, openContext, darkFindings } = require("./dunkel.js");
+const { motionTour, wallTour } = require("./verbund.bewegung.js");
+const { compareTour } = require("./verbund.vergleich.js");
 
 const [A, B, FAKE_PORT] = [process.argv[2], process.argv[3], Number(process.argv[4] || 19802)];
+const C = process.argv[5];   // mit Passwort und CLOCK_PUBLIC
+const AUTH = { username: process.env.TOUR_C_USER || "", password: process.env.TOUR_C_PASSWORD || "" };
 const SHOTS = process.env.TOUR_SHOTS || "";
 const INVALID = "Gegenstelle antwortet nicht wie ntp-gui";
 const INVALID_BADGE = "ungültige Antwort";
@@ -42,13 +49,24 @@ function fakePeer() {
   }).listen(FAKE_PORT, "127.0.0.1");
 }
 
-async function api(base, path, body) {
-  const options = body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1" }, body: JSON.stringify(body) };
+async function api(base, path, body, headers = {}) {
+  const options = body === undefined ? { headers } : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-NTP-GUI": "1", ...headers }, body: JSON.stringify(body) };
   const response = await fetch(`${base}${path}`, options);
   let data = null;
   try { data = await response.json(); } catch { data = null; }
   return { status: response.status, data };
+}
+
+// Bewegung und Vollbild. C bekommt dafür einen Eintrag, dessen Name auf der offenen Uhr nie auftauchen darf.
+async function motionAndWall(browser, keyB, found, lines) {
+  const basic = { Authorization: `Basic ${Buffer.from(`${AUTH.username}:${AUTH.password}`).toString("base64")}` };
+  const res = await api(C, "/api/peers", { name: "Geheimer Keller", url: B, key: keyB }, basic);
+  if (res.status !== 200) found.push(`Eintrag auf C: ${res.status} ${JSON.stringify(res.data)}`);
+  const data = staged((await api(B, "/api/peers")).data);
+  const status = (await api(B, "/api/status")).data;
+  await motionTour(browser, B, data, status, found, lines);
+  await wallTour(browser, { base: B, guarded: C, auth: AUTH, staged: data, status, shots: SHOTS }, found, lines);
 }
 
 async function pageChecks(page, found, label) {
@@ -120,7 +138,8 @@ async function sharedTimeTour(browser, found, lines) {
       const width = (sel) => document.querySelector(sel)?.getBoundingClientRect().width || 0;
       return { count: box.querySelector(".server-count").textContent, links: [...box.querySelectorAll("[data-link]")].map((n) => n.dataset.link),
         marks: box.querySelectorAll(".track-mark").length, outage: [...box.querySelectorAll(".server-outage li")].map((n) => n.textContent),
-        text: box.textContent, map: width(".server-map"), font: Number.parseFloat(getComputedStyle(box.querySelector(".map-name")).fontSize)
+        text: box.textContent, map: width(".server-map"), pendulums: [...box.querySelectorAll(".pendulums figcaption")].map((n) => n.textContent),
+        pendulumFont: Number.parseFloat(getComputedStyle(box.querySelector(".pendulum-label")).fontSize) * width(".pendulum") / 200, font: Number.parseFloat(getComputedStyle(box.querySelector(".map-name")).fontSize)
           * width(".server-map") / 360, moving: document.getAnimations().length };
     });
     if (!/2 von 3 bereit.*1 unbekannt/.test(seen.count)) found.push(`${tag}: Zahl ${seen.count}`);
@@ -128,6 +147,8 @@ async function sharedTimeTour(browser, found, lines) {
     if (seen.outage[0] !== "Fällt dieser Server aus: Keller übernimmt." || seen.outage.length !== 3) found.push(`${tag}: ${JSON.stringify(seen.outage)}`);
     if (!seen.text.includes("nicht gemessen") || !seen.text.includes("über der Toleranz")) found.push(`${tag}: Skala ohne Text`);
     if (seen.font < 11) found.push(`${tag}: Schrift der Skizze nur ${seen.font.toFixed(1)} px`);
+    if (!/^Keller.*4,2.*über der Toleranz/.test(seen.pendulums[0]) || !/nicht gemessen, steht still$/.test(seen.pendulums[1])) found.push(`${tag}: Pendel ${JSON.stringify(seen.pendulums)}`);
+    if (seen.pendulumFont < 11) found.push(`${tag}: Schrift der Pendel nur ${seen.pendulumFont.toFixed(1)} px`);
     if (seen.moving) found.push(`${tag}: ${seen.moving} Animation(en)`);
     await pageChecks(page, found, tag);
     await darkFindings(page, mode, tag, found);
@@ -247,6 +268,19 @@ async function main() {
       const res = await api(base, "/api/peers", { name, url, key });
       if (res.status !== 200) found.push(`${name} eintragen: ${res.status} ${JSON.stringify(res.data)}`);
     }
+    if (process.env.TOUR_MOTION_ONLY === "1") {
+      await motionAndWall(browser, keyB, found, lines);
+      console.log(JSON.stringify({ problems: found, lines }, null, 1));
+      process.exitCode = found.length ? 1 : 0;
+      return;
+    }
+    const compare = () => compareTour(browser, { a: A, b: B, api, pageChecks, shots: SHOTS }, found, lines);
+    if (process.env.TOUR_COMPARE_ONLY === "1") {
+      await compare();
+      console.log(JSON.stringify({ problems: found, lines }, null, 1));
+      process.exitCode = found.length ? 1 : 0;
+      return;
+    }
     const fake = `http://127.0.0.1:${FAKE_PORT}`;
     for (const [name, path] of [["Riesig", "gross"], ["HTML-Titel", "html"], ["Falsches Schema", "schema"]]) {
       const res = await api(A, "/api/peers", { name, url: `${fake}/${path}`, key: DUMMY_KEY });
@@ -348,6 +382,8 @@ async function main() {
 
     await realServers(browser, found, lines);
     await sharedTimeTour(browser, found, lines);
+    await motionAndWall(browser, keyB, found, lines);
+    await compare();
 
     // Weder die API noch die Seite nennen einen Schlüssel.
     const listed = JSON.stringify((await api(A, "/api/peers")).data);

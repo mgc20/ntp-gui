@@ -6,10 +6,13 @@
 //   scaleModel(servers) gemeinsamer Maßstab und Position jeder Uhr (−1 … 1)
 //   drawMap(servers)    SVG; jede Linie trägt data-link="<Server>", jeder Server data-server="<Server>"
 //   drawScale(servers)  Skala als Zeilen, je Server eine Marke im selben Maßstab
+//   drawPendulums(servers)  je anderem Server ein Pendel im Maßstab der Skala
+// Was sich wann bewegt, entscheidet servermotion.js; ohne neue Messung steht alles.
 // Alles steht daneben auch als Text. Namen der Server landen nur per textContent im DOM.
-import { el, svgEl, fmtSeconds, fmtNumber, isNum } from "./util.js";
+import { el, svgEl, fmtSeconds, fmtNumber, fmtTime, isNum } from "./util.js";
 import { card, infoButton, badge } from "./ui.js";
 import { t } from "./i18n.js";
+import { isCalm, swing } from "./servermotion.js";
 
 export const SELF = "self";
 const MARK = { ready: "✓", waiting: "!", unknown: "?" };
@@ -37,7 +40,7 @@ export function serverModel(data) {
     const measured = ntp && !ntp.error && isNum(ntp.offset_s);
     return { id: m.id, name: peer ? peer.name : t("pages.servermap.self"),
       state: m.ready === true ? "ready" : m.ready === false ? "waiting" : "unknown",
-      source: sourceKind(m), place: isNum(m.place) ? m.place : null,
+      source: sourceKind(m), place: isNum(m.place) ? m.place : null, seen: isNum(peer?.status?.last_ok) ? peer.status.last_ok : null,
       offset_s: peer ? (measured ? ntp.offset_s : null) : 0,
       tolerance_s: peer ? (isNum(peer.tolerance_ms) && peer.tolerance_ms > 0 ? peer.tolerance_ms : 1) / 1000 : null };
   });
@@ -132,7 +135,8 @@ export function drawMap(servers) {
 function serverList(servers) {
   return el("ul", { class: "server-states" }, servers.map((server) => el("li", { "data-tone": TONE[server.state] },
     el("span", { class: "server-mark", "aria-hidden": "true", text: MARK[server.state] }),
-    el("span", {}, el("strong", { text: server.name }), " ", el("span", { class: "server-detail", text: [stateText(server), sourceText(server), server.place ? t("pages.servermap.place", { n: server.place }) : null]
+    el("span", {}, el("strong", { text: server.name }), " ", el("span", { class: "server-detail", text: [stateText(server), sourceText(server), server.place ? t("pages.servermap.place", { n: server.place }) : null,
+      server.seen ? t("pages.servermap.seen", { time: fmtTime(server.seen) }) : null]
       .filter(Boolean).join(" · ") })))));
 }
 
@@ -173,6 +177,64 @@ export function drawScale(servers) {
       [-range, 0, range].map((value) => el("span", { text: value === 0 ? "0" : fmtSeconds(value, 1, true) }))));
 }
 
+// --- Pendel --------------------------------------------------------------------------------------------------------
+const SWING = { max: 40, arm: 78, scale: 90 };   // größter Ausschlag in Grad, Länge des Arms, Radius der Skala
+
+/** Ausschlag in Grad im Maßstab der Skala, nach rechts positiv; null ohne Messung. */
+export function pendulumAngle(row) {
+  return row.pos === null ? null : row.pos * SWING.max;
+}
+
+function arcPoint(angle, radius) {
+  const rad = (angle * Math.PI) / 180;
+  return `${fmtPlain(Math.sin(rad) * radius)},${fmtPlain(Math.cos(rad) * radius)}`;
+}
+
+const arc = (half) => `M${arcPoint(-half, SWING.scale)} A${SWING.scale},${SWING.scale} 0 0 0 ${arcPoint(half, SWING.scale)}`;
+
+function pendulumValue(row) {
+  if (row.pos === null) return t("pages.servermap.pendulum.still");
+  return `${fmtSeconds(row.offset_s, 3, true)}, ${t(`pages.servermap.scale.${row.over ? "over" : "within"}`)}${row.clipped
+    ? `, ${t("pages.servermap.scale.clipped")}` : ""}`;
+}
+
+function drawPendulum(row, range) {
+  const angle = pendulumAngle(row);
+  // Der Drehpunkt liegt im Nullpunkt, so dreht CSS ohne eigene Angabe um ihn.
+  const svg = svgEl("svg", { viewBox: "-100 -8 200 128", class: "pendulum", "aria-hidden": "true", focusable: "false" });
+  const label = (x, y, text) => svg.append(svgText(x, y, text, "pendulum-label"));
+  svg.append(svgEl("path", { d: arc(SWING.max * Math.min(1, row.tolerance_s / range)), class: "pendulum-band" }),
+    svgEl("path", { d: arc(SWING.max), class: "pendulum-scale" }),
+    svgEl("line", { x1: 0, y1: 0, x2: 0, y2: SWING.scale + 6, class: "pendulum-zero" }));
+  label(-66, 92, fmtSeconds(-range, 1, true));
+  label(0, 114, "0");
+  label(66, 92, fmtSeconds(range, 1, true));
+  // SVG dreht im Uhrzeigersinn: Ein nach unten hängender Arm geht dabei nach links.
+  const hold = svgEl("g", { transform: `rotate(${fmtPlain(-(angle ?? 0))})` });
+  const arm = svgEl("g", { class: "pendulum-arm", "data-pendulum": row.id, "data-tone": angle === null ? "muted" : row.over ? "warn" : "good" });
+  arm.append(svgEl("line", { x1: 0, y1: 0, x2: 0, y2: SWING.arm - 9 }), svgEl("circle", { cy: SWING.arm, r: 9 }));
+  hold.append(arm);
+  svg.append(hold, svgEl("circle", { r: 3.5, class: "pendulum-pivot" }));
+  return { svg, arm };
+}
+
+/**
+ * Abstand der Uhren als Pendel, alle im Maßstab der Skala. motion (servermotion.js) und fresh (Einträge mit neuer
+ * Messung): Nur diese Pendel schwingen vom vorigen Ausschlag auf den neuen ein, alle anderen stehen.
+ */
+export function drawPendulums(servers, motion = null, fresh = []) {
+  const { range_s: range, rows } = scaleModel(servers);
+  const calm = !motion || isCalm();
+  return el("div", { class: "pendulums" }, rows.filter((row) => row.id !== SELF).map((row) => {
+    const { svg, arm } = drawPendulum(row, range);
+    const angle = pendulumAngle(row);
+    if (!calm && angle !== null && fresh.includes(row.id)) swing(arm, fmtPlain(angle - (motion.angles.get(row.id) ?? 0)));
+    motion?.angles.set(row.id, angle);
+    return el("figure", { "data-over": row.over ? "1" : "0" }, svg,
+      el("figcaption", {}, el("strong", { text: row.name }), el("span", { text: pendulumValue(row) })));
+  }));
+}
+
 /** „2 von 3 bereit“ und, wenn nötig, „1 unbekannt“. */
 export function groupText(group) {
   return [t("pages.servermap.ready", { ready: fmtNumber(group.ready), total: fmtNumber(group.total) }),
@@ -183,17 +245,20 @@ export function groupTone(group) {
   return group.ready === group.total ? "good" : group.ready || group.unknown ? "warn" : "crit";
 }
 
-/** Kopfkarte „Alle Server“; null ohne Eintrag. */
-export function allServersCard(data) {
+/** Kopfkarte „Alle Server“; null ohne Eintrag. motion und fresh: siehe drawPendulums. */
+export function allServersCard(data, motion = null, fresh = []) {
   const group = data?.group;
   const servers = serverModel(data);
   if (!group || servers.length < 2) return null;
   const rows = scaleModel(servers).rows;
   const [ready, unknown] = groupText(group);
   return card(t("pages.servermap.title"), { id: "all-servers", help: "instances_group",
+    actions: el("a", { class: "button", href: "/clock?servers=1", target: "_blank", rel: "noopener", title: t("pages.servermap.wall_title"),
+      text: t("pages.servermap.wall") }),
     badge: el("span", { class: "server-count" }, badge(ready, groupTone(group)), unknown ? badge(unknown, "muted") : null) },
   el("div", { class: "server-overview" },
-    el("div", { class: "server-sketch" }, drawMap(servers), serverList(servers)),
+    el("div", { class: "server-sketch" }, drawMap(servers),
+      el("p", { class: "field-help", text: t("pages.servermap.pulse_note") }), serverList(servers)),
     el("div", { class: "server-facts" },
       el("h3", { class: "mini-head", text: t("pages.servermap.outage.title") }),
       el("ul", { class: "server-outage" }, (group.outage || []).filter((item) => servers.some((s) => s.id === item.id))
@@ -201,7 +266,11 @@ export function allServersCard(data) {
       el("p", { class: "field-help", text: t("pages.servermap.uplink") }),
       el("h3", { class: "mini-head" }, t("pages.servermap.scale.title"), infoButton("instances_scale", t("pages.servermap.scale.title"))),
       drawScale(servers),
-      servers.length === 2 && rows[1].over ? el("p", { class: "server-doubt", role: "note", text: t("pages.servermap.scale.two") }) : null)));
+      servers.length === 2 && rows[1].over ? el("p", { class: "server-doubt", role: "note", text: t("pages.servermap.scale.two") }) : null)),
+  el("h3", { class: "mini-head pendulum-head" }, t("pages.servermap.pendulum.title"),
+    infoButton("instances_pendulum", t("pages.servermap.pendulum.title"))),
+  el("p", { class: "field-help", text: t("pages.servermap.pendulum.note", { range: fmtSeconds(scaleModel(servers).range_s, 3) }) }),
+  drawPendulums(servers, motion, fresh));
 }
 
 /** Zeile für die Übersicht; null ohne Eintrag. */

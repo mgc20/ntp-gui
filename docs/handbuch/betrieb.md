@@ -14,6 +14,10 @@ Die Übersicht zeigt den Zustand in der Karte **Dienste**.
 Minuten lang und startet höchstens 4-mal in 24 Stunden neu. Wird der max. Fehler größer, sind bis zu 4 weitere erlaubt. Während
 eines Freilauf-Tests wartet es. Was du selbst auslöst, wirkt sofort und zählt nicht mit.
 
+**Mit [anderen Servern](api.md#status-für-meine-server):** Ist gerade keiner davon bereit, wartet ein automatischer Neustart höchstens
+30 Minuten und läuft dann trotzdem. Speicherst du selbst etwas, das die Zeitdienste neu startet, fragt das Dashboard vorher nach.
+Verhindern kann ein anderer Server einen Neustart nie. Ohne Eintrag unter **Meine Server** bleibt alles wie oben.
+
 ## /readyz
 
 `/healthz` sagt nur, ob chronyd antwortet. `/readyz` sagt, ob die Zeit auch stimmt. Das brauchen keepalived, Load-Balancer und

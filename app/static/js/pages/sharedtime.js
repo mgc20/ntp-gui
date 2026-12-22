@@ -6,6 +6,7 @@ import { el, apiGet, apiPost } from "../util.js";
 import { card, badge, toast, notice, emptyState } from "../ui.js";
 import { t } from "../i18n.js";
 import { sameValue, settingValue } from "../settingsmerge.js";
+import { confirmRestart } from "../restartwarn.js";
 import { previewFile } from "./settings.js";
 
 const MAX_PLACE = 5;
@@ -79,7 +80,7 @@ async function preview(ctx) {
 async function apply(ctx, wanted, seen, undo) {
   const st = cardState(ctx);
   if (st.busy) return;
-  if (ctx.status?.holdover_active && !window.confirm(t("setup.holdover_confirm"))) return;
+  if (!confirmRestart(ctx)) return;
   st.busy = true;
   try {
     const fresh = await apiGet("/api/settings");
@@ -140,7 +141,7 @@ function orderList(ctx, shown, stored, peers, disabled) {
   }));
 }
 
-function previewBox(result) {
+export function previewBox(result) {
   const files = Array.isArray(result?.files) ? result.files : [];
   const touched = files.some((file) => file.status === "changed" || file.status === "new");
   return el("div", { class: "setup-preview", "aria-live": "polite" },

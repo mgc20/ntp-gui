@@ -174,6 +174,12 @@ export const HELP_UHR = {
       + "Server. Design, Größe und Inhalt stellst du unter **Uhr & Hardware → Anzeigen** oder auf der Uhr "
       + "mit **Anpassen** ein. Den Link kannst du kopieren. Alle Parameter: docs/integrationen/studiouhr.md.",
   },
+  clock_servers: {
+    title: "Vollbild-Uhr: Meine Server",
+    text: "`?servers=1` zeigt unter der Uhr jeden deiner Server mit Zustand und Abweichung, etwa für den Wandmonitor. Dafür "
+      + "muss der Browser angemeldet sein. Die Uhr ohne Anmeldung zeigt nie Namen, Anzahl oder Zustand. Kommt 30 s "
+      + "keine Antwort, steht dort „unbekannt“.",
+  },
   clock_trust: {
     title: "Vollbild-Uhr: Zustand der Anzeige",
     text: "**abgeglichen**: Die Zeit stimmt. **frei laufend**: Der Server antwortet nicht, die Uhr läuft weiter. "
@@ -275,7 +281,7 @@ export const HELP_GROUP_UHR = {
   title: "Uhrqualität",
   keys: ["uq_page", "temp_freq", "temp_sensor", "temp_now", "temp_span", "temp_duration", "temp_correlation",
     "temp_scatter", "temp_history", "temp_candidates", "leap_overview", "leap_tai_utc", "leap_last", "leap_next",
-    "leap_expiry", "leap_hash", "leap_future", "clock_page", "clock_trust", "clock_look",
+    "leap_expiry", "leap_hash", "leap_future", "clock_page", "clock_servers", "clock_trust", "clock_look",
     "clock_keys", "clock_countdown", "clock_timer", "clock_night", "clock_world", "clock_timecode", "clock_test",
     "clock_extras", "clock_fun", "clock_sync", "clock_public", "clock_signal", "holdover", "holdover_hours",
     "holdover_limit", "holdover_network", "holdover_refs", "holdover_progress", "holdover_deviation", "holdover_drift",

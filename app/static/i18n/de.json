@@ -138,7 +138,8 @@
       "who": {
         "autocal": "GPS-Kalibrierung (Offset)",
         "gps_bound": "GPS: max. Fehler"
-      }
+      },
+      "peers": "wartet auf anderen Server"
     }
   },
   "settings": {
@@ -304,7 +305,8 @@
         "collecting": "in Kürze",
         "limit": "Tagesgrenze automatischer Neustarts erreicht, frei ab {time}",
         "holdover": "nach dem Freilauf-Test",
-        "retry": "neuer Versuch {time}"
+        "retry": "neuer Versuch {time}",
+        "peers": "sobald ein anderer Server bereit ist, spätestens nach 30 min"
       }
     },
     "clients": {
@@ -762,7 +764,8 @@
         "reference": "Art der Quelle",
         "title": "Titel",
         "error": "Letzter Fehler",
-        "offset_me": "Abweichung zu diesem Server"
+        "offset_me": "Abweichung zu diesem Server",
+        "nts": "NTS"
       },
       "never": "noch nie",
       "editor": {
@@ -784,7 +787,12 @@
         "ntp_address_hint": "z. B. 192.168.1.20",
         "ntp_address_note": "Feste IP im eigenen Netz oder VPN. Nur nötig, wenn das Dashboard hinter einem Reverse Proxy liegt.",
         "tolerance": "Toleranz (ms)",
-        "tolerance_note": "Weicht die andere Uhr zweimal in Folge stärker ab, entsteht ein Ereignis. Leer = 1 ms."
+        "tolerance_note": "Weicht die andere Uhr zweimal in Folge stärker ab, entsteht ein Ereignis. Leer = 1 ms.",
+        "nts_check": "NTS prüfen",
+        "nts_check_note": "Prüft höchstens stündlich NTS und Zertifikat. Nur im eigenen Netz oder VPN.",
+        "nts_name": "Name im Zertifikat (falls anders)",
+        "nts_name_hint": "z. B. zeit.example.org",
+        "nts_name_note": "Leer = Name aus der Adresse des Dashboards. Nötig, wenn dort nur eine IP-Adresse steht."
       },
       "foot": "Stand {time} · Abfrage alle {interval} s, Zeitlimit {timeout} s · OUTBOUND_TARGETS={targets}",
       "offset_ok": "innerhalb der Toleranz",
@@ -793,7 +801,24 @@
       "spark_label": "Abweichung zu diesem Server über 24 h, Toleranz {tol}",
       "spark_foot": "Höchstens 24 h, seit dem Start · Band = Toleranz {tol}",
       "spark_empty": "Verlauf ab der zweiten Messung · Toleranz {tol}",
-      "load_failed_title": "Meine Server nicht geladen"
+      "load_failed_title": "Meine Server nicht geladen",
+      "nts": {
+        "pending": "noch nicht geprüft",
+        "ok": "in Ordnung",
+        "ok_until": "in Ordnung, Zertifikat gültig bis {date}",
+        "target": "nicht prüfbar: Die Adresse liegt nicht im eigenen Netz",
+        "expiring": "Zertifikat läuft am {date} ab",
+        "net": "antwortet nicht",
+        "tls": "lehnt die Verbindung ab",
+        "nts": "antwortet nicht wie erwartet",
+        "selfsigned": "Zertifikat ist selbst ausgestellt",
+        "chain": "Kette des Zertifikats ist nicht prüfbar",
+        "expired": "Zertifikat ist abgelaufen",
+        "early": "Zertifikat gilt noch nicht",
+        "name": "Zertifikat gilt nicht für den erwarteten Namen",
+        "cert": "Zertifikat ist ungültig",
+        "checked": "geprüft {time}"
+      }
     },
     "report": {
       "title": "Bericht",
@@ -1163,6 +1188,15 @@
         "within": "innerhalb der Toleranz",
         "clipped": "außerhalb der Skala",
         "two": "Uhren weichen ab. Welche falsch geht, zeigt erst ein dritter Server."
+      },
+      "seen": "zuletzt {time}",
+      "wall": "Vollbild",
+      "wall_title": "Uhr und alle Server für den Wandmonitor",
+      "pulse_note": "Eine Linie leuchtet kurz auf, wenn eine neue Messung eintrifft.",
+      "pendulum": {
+        "title": "Pendel",
+        "note": "Stark vergrößert: Der Rand der Skala steht für ± {range}. Die Mitte ist dieser Server.",
+        "still": "nicht gemessen, steht still"
       }
     },
     "sharedtime": {
@@ -1183,6 +1217,29 @@
       "changed": "Inzwischen anderswo geändert. Prüf den neuen Stand.",
       "applied": "Reihenfolge übernommen.",
       "undo": "Rückgängig"
+    },
+    "compare": {
+      "button": "Einstellungen vergleichen",
+      "title": "Einstellungen vergleichen",
+      "sub": "Hier und bei „{name}“. Übernommen wird nur hier und einzeln.",
+      "close": "Schließen",
+      "loading": "Wird gelesen …",
+      "setting": "Einstellung",
+      "here": "Hier",
+      "action": "Übernehmen",
+      "same": "{n} von {total} verglichenen Werten sind gleich.",
+      "all_same": "Alle {total} verglichenen Werte sind gleich.",
+      "state": {
+        "same": "gleich",
+        "missing": "dort unbekannt",
+        "invalid": "dort ungültig"
+      },
+      "on": "an",
+      "off": "aus",
+      "undo": "Rückgängig",
+      "changed": "Inzwischen anderswo geändert. Prüf den neuen Stand.",
+      "need_read": "Der hinterlegte Schlüssel darf nur den Status lesen. Leg auf dem anderen Server einen mit dem Recht „nur lesen“ an und trag ihn beim Eintrag ein.",
+      "key_rejected": "Der andere Server lehnt den hinterlegten Schlüssel ab."
     }
   },
   "setup": {
@@ -1675,6 +1732,7 @@
         "eink": "E-Ink",
         "lock": "Bedienung sperren",
         "signal": "On-Air-Signal zeigen",
+        "servers": "Meine Server zeigen (nur angemeldet)",
         "test": "Prüfbild (nur im Link)",
         "goal": "Eingebauter Countdown",
         "pomo": "Pomodoro: Arbeit",
@@ -1790,7 +1848,15 @@
     "egg_leet": "13:37 – leet.",
     "egg_dst_forward": "Heute wird die Uhr um {min} Minuten vorgestellt.",
     "egg_dst_back": "Heute wird die Uhr um {min} Minuten zurückgestellt.",
-    "egg_konami": "Binäruhr freigeschaltet, bis zum Neuladen."
+    "egg_konami": "Binäruhr freigeschaltet, bis zum Neuladen.",
+    "servers": {
+      "title": "Meine Server",
+      "login": "Nur für Angemeldete. Öffne in diesem Browser zuerst das Dashboard.",
+      "none": "Noch kein Server eingetragen.",
+      "loading": "lädt …",
+      "lost": "Keine Antwort, Zustand unbekannt.",
+      "self": "Bezug"
+    }
   },
   "update_note": {
     "title_up": "Was ist neu in {to}",
@@ -1947,5 +2013,9 @@
       }
     },
     "load_failed": "{what} nicht geladen"
+  },
+  "restart": {
+    "alone": "Der Neustart unterbricht den Zeitdienst kurz, und kein anderer Server meldet sich als bereit.",
+    "ask": "Trotzdem neu starten?"
   }
 }

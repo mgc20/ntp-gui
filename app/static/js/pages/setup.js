@@ -13,6 +13,7 @@ import { t } from "../i18n.js";
 import { route, SETUP_STEPS, setupHref } from "../routes.js";
 import { helpHref } from "../helpnav.js";
 import { mergeSources, sameValue, settingValue } from "../settingsmerge.js";
+import { confirmRestart } from "../restartwarn.js";
 import { PRESETS, withPreset, previewFile } from "./settings.js";
 import { serverAddress, usableAddress, usableHostname, clientSnippets, snippet, IP_PLACEHOLDER } from "./clients.js";
 import { blankDraft, channelCard, editorCard } from "./notify.js";
@@ -76,7 +77,7 @@ async function preview(ctx, which, changes) {
 async function apply(ctx, which, changes) {
   const st = setupState(ctx);
   if (st.applying) return;
-  if (ctx.status?.holdover_active && !window.confirm(t("setup.holdover_confirm"))) return;
+  if (!confirmRestart(ctx)) return;
   st.applying = true;
   try {
     // Die Quellen gehen als ganze Liste zum Server: die Vorlage in den gerade geholten Stand einsetzen.

@@ -100,7 +100,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/recording` | Aufzeichnung: `POST {"seconds": 300}` startet, `{"action": "stop"}` stoppt |
 | `/api/notify/status` | Zustellung je Kanal, ohne Namen und Adressen |
 | `/api/notify` | Kanäle (`admin`). `POST` auf `/channels`, `/channels/delete`, `/test`, `/heartbeat/test`; MQTT testet `POST /api/mqtt/test`. |
-| `/api/v1/peers` | Meine Server, `group` ist das Gesamtbild. `POST` trägt ein, `POST /api/v1/peers/delete` entfernt. |
+| `/api/v1/peers` | Meine Server, `group` ist das Gesamtbild. `POST` trägt ein, `POST /api/v1/peers/delete` entfernt, `POST /api/v1/peers/compare` [vergleicht Einstellungen](#einstellungen-vergleichen). |
 | `/api/v1/pings` | [Lebenszeichen empfangen](../integrationen/lebenszeichen-empfangen.md#api). `POST` legt an und ändert. Dazu `/token` und `/delete`. |
 | `/api/update` | Update-Hinweis. `POST /api/version/notice` schließt den Hinweis „Was ist neu“ |
 | `/api/setup` | Willkommens-Assistent |
@@ -169,7 +169,11 @@ Die Karte **Alle Server** fasst zusammen (`group` in `GET /api/v1/peers`):
 - Umschalten müssen deine Geräte selbst. Trag dort alle Server ein. Eine gemeinsame Internetleitung erkennt ntp-gui nicht.
 - **Abstand der Uhren** zeigt alle Abweichungen in einem Maßstab, dieser Server steht bei 0. Bei nur zwei Servern bleibt offen, welche
   Uhr falsch geht.
-- Das Gesamtbild steht nur hier, nie in Metriken, MQTT, Bericht, Diagnose oder Sicherung.
+- **Pendel** zeigt dieselben Abstände stark vergrößert, der Maßstab steht dabei. Ohne Messung steht es still.
+- **Bewegung** gibt es nur nach einer neuen Messung: Die Linie leuchtet einmal auf, das Pendel schwingt einmal ein. Im verborgenen
+  Tab und bei „weniger Bewegung“ steht alles.
+- **Vollbild** öffnet die Uhr mit allen Servern für den Wandmonitor, siehe [Vollbild-Uhr](uhr.md#meine-server-auf-dem-wandmonitor).
+- Das Gesamtbild steht nur hier und auf der Vollbild-Uhr für Angemeldete, nie in Metriken, MQTT, Bericht, Diagnose oder Sicherung.
 
 Im Einzelnen gilt:
 
@@ -206,6 +210,36 @@ curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 | `title` | Titel des Dashboards, nur mit **Titel im Status mitsenden** (`FEDERATION_TITLE`, Standard aus) und nur ohne Ortsangabe |
 
 Adressen, Position und Einstellungen stehen nie darin.
+
+### Einstellungen vergleichen
+
+**Einstellungen vergleichen** in der Kachel liest einmal `GET /api/v1/settings` des anderen Servers und zeigt, was dort anders ist. Das
+passiert nur auf Klick und nur mit Verwaltungsrecht. Der hinterlegte Schlüssel braucht dafür das Recht **nur lesen** (`read`). Er
+sieht dann mehr als den Status, etwa Geräte im Netz. Nimm ihn nur, wenn du den Vergleich brauchst.
+
+- Verglichen werden nur Werte ohne Bezug zu Gerät und Netz: Server je Pool, Mindestzahl der Quellen, Rolle und Automatik des GPS,
+  Störungserkennung, Alarmschwellen, Aktualisierung, Messintervall und die Grenze für `/readyz`.
+- Nie verglichen werden Quellen und andere Adressen, Geräte, Netzwerkkarten, Zugang, Position, eigene Namen, Benachrichtigungen und
+  **Gemeinsame Zeit**.
+- **Übernehmen** ändert nur diesen Server, einen Wert nach dem anderen. Vorschau, Prüfung und **Rückgängig** sind dabei.
+- ntp-gui speichert und protokolliert die Werte des anderen Servers nicht.
+
+`POST /api/v1/peers/compare` mit `{"id": "…"}` liefert `rows` mit `key`, `own`, `other` und `state`: `same`, `differs`, `missing` (dort
+unbekannt) oder `invalid`. Bei `ok: false` steht der Grund in `error`: `scope` (dem Schlüssel fehlt `read`), `key` (abgelehnt),
+`data` (keine brauchbare Antwort) oder `net` (nicht erreichbar). Häufiger als alle 5 s kommt `429`.
+
+### NTS gegenseitig prüfen
+
+Bieten deine Server [NTS](nts.md#nts-server-für-das-lan) an, schalte beim Eintrag **NTS prüfen** ein. Standard ist aus. ntp-gui
+holt dann höchstens stündlich einen NTS-Schlüssel wie ein Client und prüft Ablauf, Name und Kette des Zertifikats.
+
+- Geprüft wird die **NTP-Adresse** oder die Adresse, unter der das Dashboard zuletzt antwortete, immer auf Port 4460 und nur im eigenen
+  Netz oder VPN.
+- Der Name im Zertifikat muss zum Namen des Dashboards passen. Heißt er anders oder steht dort nur eine IP-Adresse, trag ihn ein.
+- Die Prüfung läuft nur, wenn das andere Dashboard antwortet und die eigene Uhr stimmt.
+- Vertraut wird den üblichen Zertifizierungsstellen. Ein selbst ausgestelltes Zertifikat meldet ntp-gui als Problem.
+- Je Vorfall kommt ein Ereignis wie „Mein Server p1: NTS-Zertifikat ist abgelaufen“. Den Ablauf meldet es 30 Tage vorher, bei
+  kurzlebigen Zertifikaten später.
 
 ## Statusabfrage fürs Monitoring
 

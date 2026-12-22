@@ -924,6 +924,9 @@ def _waiting_for_restart(cfg: dict, wait: dict, now: float) -> dict:
     elif state == "holdover":
         reason = (f"Der neue Offset {offset} s ist gespeichert. chronyd startet neu, sobald der "
                   "Freilauf-Test endet." + tail)
+    elif state == "peers":
+        reason = (f"Der neue Offset {offset} s ist gespeichert. chronyd startet neu, sobald ein anderer deiner "
+                  "Server bereit ist, spätestens nach 30 Minuten." + tail)
     elif state == "retry":
         reason = ("Der Neustart von chronyd hat nicht geklappt – neuer Versuch" +
                   (f" um {_clock(at)}" if at else " in Kürze") + f". Der neue Offset {offset} s ist gespeichert."

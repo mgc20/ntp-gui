@@ -40,7 +40,7 @@ DISPLAY_DEFAULTS = {"layout": "auto", "safe": None, "bg": None, "scale": 100, "s
                     "until": None, "timer": None, "after": "up", "warn": [300, 60, 10], "beep": 0, "label": None,
                     "cd": "below", "lock": False,
                     # On-Air/REC-Signal (B4): zentrales Signal zeigen, Abfrage im Sekundentakt
-                    "signal": False,
+                    "signal": False, "servers": False,
                     # Spielereien (C1): Bedienung an, eingebaute Countdowns, Pomodoro, Nachtmodus
                     "fun": True, "eggs": True, "goal": None, "pomo": None, "pause": None, "dim": None, "dimlevel": 40, "dimred": False,
                     # Fortschrittsbalken (C2, mit show=progress)
@@ -462,7 +462,7 @@ class ParameterSchemaTest(unittest.TestCase):
                                  "seconds": "enum", "h12": "flag", "face": "enum", "colon": "enum", "lz": "flag",
                                  "date": "enum", "fps": "enum", "look": "enum", "accent": "color", "until": "time",
                                  "timer": "duration", "after": "enum", "warn": "intlist", "beep": "int", "label": "label",
-                                 "cd": "enum", "lock": "flag", "signal": "flag", "fun": "flag", "eggs": "flag", "goal": "enum",
+                                 "cd": "enum", "lock": "flag", "signal": "flag", "servers": "flag", "fun": "flag", "eggs": "flag", "goal": "enum",
                                  "pomo": "duration", "pause": "duration", "dim": "hours", "dimlevel": "int",
                                  "dimred": "flag", "test": "enum", "bin": "enum", "bars": "list"})
         lead = next(e for e in out["schema"] if e["name"] == "lead")

@@ -37,6 +37,9 @@ Gibt es keine, bleibt der NTS-Server aus. NTP läuft weiter.
 **Ablauf:** Die Übersicht warnt 21 Tage vorher. Ereignisse und Benachrichtigungen kommen bei 30, 14, 7 und 1 Tag und beim
 Ablauf, bei kurzlebigen Zertifikaten entsprechend später.
 
+**Anderer Server:** Hast du mehrere ntp-gui, können sie sich gegenseitig prüfen, siehe
+[NTS gegenseitig prüfen](api.md#nts-gegenseitig-prüfen).
+
 **„Zwischenzertifikat fehlt“:** Trag `fullchain.pem` statt `cert.pem` ein.
 
 ### Einstellungen

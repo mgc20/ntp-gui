@@ -119,6 +119,15 @@ Ein roter Rahmen mit „ON AIR“ oder „REC“. Du schaltest ihn unter **Anzei
 `POST /api/v1/clock/signal` mit einem Schlüssel, der nur das Recht `clock` hat. Nur Bildschirme mit `signal=1` zeigen es, mit
 bis zu 1 s Verzögerung. Es ist kein Tally. Nach einem Neustart des Servers ist das Signal aus.
 
+## Meine Server auf dem Wandmonitor
+
+`/clock?servers=1` zeigt unter der Uhr jeden Server aus [Meine Server](api.md#status-für-meine-server) mit Zustand und
+Abweichung. Den Knopf **Vollbild** findest du dort auf der Karte **Alle Server**. Mit `?servers=1&kiosk=1` fehlen Leiste und Mauszeiger.
+
+- Der Browser muss angemeldet sein. Ist die Uhr ohne Anmeldung an, öffne nach jedem Start des Browsers zuerst das Dashboard. Die Uhr [ohne Anmeldung](#ohne-anmeldung) zeigt nie Namen, Anzahl oder Zustand deiner Server.
+- Die Anzeige fragt alle 10 s. Kommt 30 s keine Antwort, steht überall „unbekannt“.
+- In Kachel und Streifen fehlt sie, dort ist kein Platz.
+
 ## Extras
 
 - **Mondphase, Nerd-Zeile, Fortschrittsbalken** schaltest du mit `?show=moon,nerd,progress` ein. Die Nerd-Zeile nennt Unixzeit,
@@ -138,7 +147,8 @@ Mit `CLOCK_PUBLIC=true` (**Anzeigen → Uhr ohne Anmeldung**) brauchen `/clock` 
 antworten über jeden Namen.
 
 Sichtbar sind dann Uhrzeit, Zustand, Genauigkeit, Art der Quelle, PTP, Freilauf, Zeitzone des Servers, On-Air-Signal, eine
-angekündigte Schaltsekunde sowie Titel und Anzeigewerte der Profile. **Nicht** sichtbar sind Namen, Adressen und Einstellungen.
+angekündigte Schaltsekunde sowie Titel und Anzeigewerte der Profile. **Nicht** sichtbar sind Namen, Adressen,
+Einstellungen und deine anderen Server.
 
 **Nicht einschalten, wenn das Dashboard aus dem Internet erreichbar ist.**
 

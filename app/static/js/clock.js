@@ -234,6 +234,9 @@ const state = {
   konami: 0,           // Fortschritt im Konami-Code
   konamiUntil: 0,      // performance.now(), bis zu dem das Konami-Osterei steht
   confettiTimer: null,
+  signedOut: false,    // letzte Abfrage der Zeit abgewiesen (Anmeldung abgelaufen)
+  servers: null,       // laufende Ansicht „Meine Server“ (clockservers.js), null: nicht angemeldet oder aus
+  serversBusy: false,
 };
 /** Bedienung: Start/Anhalten am Countdown (actions) und die Spielereien (fun) – nach dem Profil neu bestimmt. */
 let CONTROLS = { actions: true, fun: true };
@@ -289,6 +292,7 @@ async function sample() {
       headers: { Accept: "application/json" },
     });
     const perf3 = performance.now();
+    state.signedOut = response.status === 401 || response.status === 403;
     if (!response.ok) throw new Error(response.status === 401 ? t("clock.err_login") : `HTTP ${response.status}`);
     const payload = await response.json();
     const measured = fromResponse(wall0, payload, wall0 + (perf3 - perf0));
@@ -339,6 +343,7 @@ async function burst() {
   renderBandLive();
   renderDevice();
   renderSignal();
+  renderServers();
 }
 
 async function poll() {
@@ -351,6 +356,35 @@ async function poll() {
   }
   renderBandLive();
   renderSignal();
+  renderServers();
+}
+
+// --- Meine Server (?servers=1) ----------------------------------------------------------------------
+function showServers(text, tone, list) {
+  setText($("servers-count"), text);
+  setAttr($("servers-count"), "data-tone", tone);
+  $("servers-list").replaceChildren(...(list ? [list] : []));
+}
+
+/**
+ * Nur wer angemeldet ist (public: false in /api/v1/time), bekommt die Ansicht; dann erst werden Code und Daten geholt. Die
+ * offene Uhr fragt nichts ab und sagt nur, dass eine Anmeldung nötig ist – egal, ob es Server gibt.
+ */
+async function renderServers() {
+  if (!params.servers || !state.status) return;
+  if (state.status.public !== false || state.signedOut) {
+    state.servers?.stop();
+    state.servers = null;
+    showServers(t("clock.servers.login"), "muted", null);
+    return;
+  }
+  if (state.servers || state.serversBusy) return;
+  state.serversBusy = true;
+  try {
+    const view = await import("./clockservers.js");
+    if (state.status.public === false && !state.signedOut) state.servers = view.start(showServers);
+  } catch (error) { /* nicht geladen: der nächste Abgleich versucht es wieder */ }
+  state.serversBusy = false;
 }
 
 // --- On-Air/REC-Signal ----------------------------------------------------------------------------
@@ -3388,9 +3422,10 @@ function renderShift(nowMs) {
   setAttr(root, "data-shift", String(level));
   const index = level ? kit.shiftIndex(nowMs) : -1;
   if (index === state.shift) return;
-  const main = $("clock-main");
-  if (state.shift >= 0) main.classList.remove(`shift-${state.shift}`);
-  if (index >= 0) main.classList.add(`shift-${index}`);
+  for (const node of [$("clock-main"), $("servers")]) {
+    if (state.shift >= 0) node.classList.remove(`shift-${state.shift}`);
+    if (index >= 0) node.classList.add(`shift-${index}`);
+  }
   state.shift = index;
 }
 
@@ -3504,6 +3539,7 @@ function relabel() {
   renderTest();
   if (!$("timer-panel").hidden) renderTimerPanel();
   if (!$("game-panel").hidden) renderGame();
+  if (state.servers) state.servers.draw(true); else renderServers();
   state.signalKey = `${state.signalKey.split("|")[0]}|`;   // Texte neu, ohne den Zustand noch einmal anzusagen
   renderSignal();
 }
@@ -3564,6 +3600,8 @@ async function start() {
   $("tone-info").append(infoButton("clock.tone_info_title", "clock.tone_info"));
   $("device-info").append(infoButton("clock.device_info_title", "clock.device_info"));
   if (CONTROLS.actions) $("moon-info").append(infoButton("clock.moon_info_title", "clock.moon_info"));
+  $("servers").hidden = !params.servers;
+  document.body.classList.toggle("has-servers", params.servers);
   applyDisplayParams();
   applyModes();
   setDesign(params.design || store(DESIGN_KEY), false);

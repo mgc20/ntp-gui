@@ -90,6 +90,7 @@ import notify
 import opsmetrics
 import owndevices
 import clientconf
+import peercompare
 import peers
 import pingwatch
 import restartctl
@@ -358,15 +359,23 @@ apiv1.endpoint("GET", "/peers", "/api/peers", "read",
                "(status.ntp: Abweichung zu mir, Verlauf 24 h in history). group: wie viele Server bereit sind "
                "(total, ready, unknown), je Server Zustand und Art der Quelle (servers, dieser Server heißt self) und "
                "was nach seinem Ausfall bleibt (outage: result yes, island, no oder unknown, by = Kennungen), ohne "
-               "Eintrag null. Der Schlüssel steht nie in der Antwort, nur key_set.",
+               "Eintrag null. nts: letzte NTS-Prüfung (t, problem, not_after), problem null = in Ordnung. "
+               "Der Schlüssel steht nie in der Antwort, nur key_set.",
                ["peers", "group", "limits", "interval_s", "timeout_s", "running", "outbound_targets", "tolerance_default_ms",
-                "tolerance_limits_ms", "confirm", "history_hours"])
+                "tolerance_limits_ms", "confirm", "history_hours", "nts_interval_s"])
 apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
                "Eigenen Server eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
                "http:// nur im eigenen Netz), key (API-Schlüssel des anderen Servers mit Recht „summary“, beim Ändern "
                "weglassen = behalten, nur bei gleichem Ziel), tolerance_ms (Toleranz der Abweichung in ms, "
                "0,01 bis 10000, leer = 1), ntp_address (feste IP-Adresse des Zeitservers im eigenen Netz, falls sie nicht "
-               "die des Dashboards ist, leer = wie das Dashboard). Höchstens 16 Einträge.", ["peer"])
+               "die des Dashboards ist, leer = wie das Dashboard), nts_check (NTS und Zertifikat höchstens stündlich prüfen, "
+               "Standard false), nts_name (Name im Zertifikat, leer = Name aus url). Höchstens 16 Einträge.", ["peer"])
+apiv1.endpoint("POST", "/peers/compare", "/api/peers/compare", "admin",
+               "Einstellungen mit einem eigenen Server vergleichen. Body: {\"id\": …}. Liest dort GET /api/v1/settings; "
+               "der hinterlegte Schlüssel braucht das Recht „read“. rows nennt nur eine feste Liste von Schwellen, "
+               "Anzeige- und Auswahlwerten mit key, own, other und state (same, differs, missing, invalid). Bei ok false "
+               "steht der Grund in error (scope, key, data, net) und message. Ändert nichts, höchstens alle 5 s, sonst 429.",
+               ["ok", "id", "error", "message", "rows"])
 apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
                "Eigenen Server entfernen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/pings", "/api/pings", "read",
@@ -933,6 +942,7 @@ def outputcheck_view(text, host_header: str | None = None) -> dict:
     for peer in peers.list_addresses():
         try:
             names.add(urlparse(str(peer.get("url") or "")).hostname or "")
+            names.add(peer.get("nts_name") or "")
         except ValueError:
             continue
     if host_header and len(host_header) <= 300:
@@ -1285,6 +1295,8 @@ def build_status() -> dict:
         status["holdover_active"] = False
     status["notify"] = _notify_summary()
     status["restarts"] = restartctl.status()   # 1.12: automatische Neustarts (Zahl, Grenze, wartend)
+    # Rückfrage vor einem Neustart von Hand: Es gibt andere eigene Server, aber keiner meldet sich als bereit.
+    status["restart_alone"] = peers.other_ready() is False
     status["heartbeat"] = _heartbeat_status()
     status["mqtt"] = _mqtt_status()
     status["insights"] = combine_insights(insights.build(status, cfg),
@@ -4259,6 +4271,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"peer": peers.save_peer(data)})
             except peers.PeerError as exc:
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path == "/api/peers/compare":
+            try:
+                result = peercompare.run(data.get("id"))
+            except peercompare.TooSoon as exc:
+                self._error(HTTPStatus.TOO_MANY_REQUESTS, str(exc), retry_after=exc.retry_after)
+                return
+            if result is None:
+                self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
+                return
+            self._send_json(result)
         elif path in ("/api/pings", "/api/pings/token"):
             try:
                 self._send_json({"ping": pingwatch.save_check(data) if path == "/api/pings"

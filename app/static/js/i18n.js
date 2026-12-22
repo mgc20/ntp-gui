@@ -159,6 +159,7 @@ export const CORE_DE = {
       "retry": "neuer Versuch {time}",
       "title": "Wartet: {names}",
       "holdover": "wartet auf Freilauf-Test",
+      "peers": "wartet auf anderen Server",
       "who": {
         "autocal": "GPS-Kalibrierung (Offset)",
         "gps_bound": "GPS: max. Fehler"
@@ -174,7 +175,8 @@ export const CORE_DE = {
         "collecting": "in Kürze",
         "limit": "Tagesgrenze automatischer Neustarts erreicht, frei ab {time}",
         "holdover": "nach dem Freilauf-Test",
-        "retry": "neuer Versuch {time}"
+        "retry": "neuer Versuch {time}",
+        "peers": "sobald ein anderer Server bereit ist, spätestens nach 30 min"
       }
     },
     "clients": {
@@ -327,6 +329,10 @@ export const CORE_DE = {
     "signal_local": "nur dieses Gerät",
     "signal_stale": "Stand unklar, Server antwortet nicht",
     "signal_stale_short": "unklar",
+    "servers": {
+      "title": "Meine Server",
+      "login": "Nur für Angemeldete. Öffne in diesem Browser zuerst das Dashboard."
+    },
     "test_title": "Prüfbild: Sekundenblitz",
     "test_group": "Prüfbild",
     "test_warn": "Achtung: Die Fläche blitzt jede Sekunde hell und dunkel. Nicht auf Sendung und nicht vor Publikum zeigen. Esc beendet.",
