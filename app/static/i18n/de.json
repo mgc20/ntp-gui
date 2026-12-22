@@ -599,6 +599,60 @@
       "settings_link": "Zu den Einstellungen →",
       "notify_link": "Zustand und „Jetzt senden“ unter Benachrichtigungen →"
     },
+    "pings": {
+      "title": "Lebenszeichen empfangen",
+      "sub": "Warnt, wenn sich ein eigener Server oder eine Aufgabe nicht mehr meldet.",
+      "empty": "Noch kein Eintrag. Leg einen an und lass z. B. dein Backup nach jedem Lauf die angezeigte Adresse aufrufen.",
+      "loading": "Wird geladen …",
+      "add": "+ Lebenszeichen",
+      "secret_note": "Die Adresse ist geheim. Wer sie kennt, kann ein Lebenszeichen senden. Ein Reverse Proxy kann sie protokollieren.",
+      "never": "noch keins",
+      "state": {
+        "waiting": "wartet",
+        "ok": "gut",
+        "late": "fehlt",
+        "failed": "meldet Fehler",
+        "unclear": "unklar"
+      },
+      "row": {
+        "interval": "Erwartet alle",
+        "grace": "Nachfrist",
+        "last": "Zuletzt gemeldet",
+        "due": "Alarm in"
+      },
+      "unit": {
+        "min": "Minuten",
+        "h": "Stunden",
+        "d": "Tage"
+      },
+      "unit_label": "{field}: Einheit",
+      "alias_title": "Kürzel in Ereignissen und Benachrichtigungen",
+      "edit": "Bearbeiten",
+      "delete": "Löschen",
+      "delete_confirm": "„{name}“ löschen? Die Adresse gilt dann nicht mehr.",
+      "deleted": "Gelöscht",
+      "renew": "Neue Adresse erzeugen",
+      "renew_confirm": "Neue Adresse für „{name}“ erzeugen? Die alte gilt sofort nicht mehr.",
+      "saved": "Gespeichert",
+      "token": {
+        "title": "Adresse für „{name}“",
+        "once": "Jetzt kopieren: Sie wird nur dieses eine Mal angezeigt.",
+        "how": "Ruf sie nach jedem Lauf auf. Mit /fail am Ende meldest du einen Fehler.",
+        "done": "Ich habe sie gespeichert"
+      },
+      "editor": {
+        "new": "Neues Lebenszeichen",
+        "edit": "„{name}“ bearbeiten",
+        "name": "Name",
+        "name_hint": "z. B. Backup NAS",
+        "name_note": "Nur für dich. In Ereignissen und Benachrichtigungen steht ein Kürzel wie h1.",
+        "interval_note": "Abstand zwischen zwei Aufrufen, 1 Minute bis 35 Tage.",
+        "grace_note": "So lange wartet ntp-gui zusätzlich, 1 Minute bis 1 Tag.",
+        "create": "Anlegen",
+        "save": "Speichern",
+        "cancel": "Abbrechen"
+      }
+    },
     "mqtt": {
       "title": "MQTT",
       "sub": "Sendet den Status an deinen eigenen MQTT-Broker, z. B. für Home Assistant. ntp-gui nimmt keine Befehle an.",
@@ -832,6 +886,33 @@
       "sep": {
         "comma": "Komma, Dezimalpunkt",
         "semicolon": "Semikolon, Dezimalkomma (deutsches Excel)"
+      },
+      "calendar": {
+        "title": "Jahreskalender",
+        "sub": "Gilt für diesen Server. Der Kalender füllt sich mit der Zeit.",
+        "grid_label": "Jahreskalender, ein Feld je Tag",
+        "legend_label": "Stufen",
+        "level": {
+          "good": "gut",
+          "limited": "eingeschränkt",
+          "bad": "schlecht",
+          "none": "keine Daten"
+        },
+        "legend": {
+          "good": "gut: mindestens 99 % synchron",
+          "limited": "eingeschränkt: mindestens 90 %",
+          "bad": "schlecht: unter 90 %",
+          "none": "keine Daten: weniger als die Hälfte erfasst"
+        },
+        "day": "{day}: {level}. {synced} synchron, {holdover} Freilauf, größte Abweichung {max}, Verlauf für {coverage} des Tages.",
+        "day_partial": "{day}: {level}. Verlauf nur für {coverage} des Tages.",
+        "day_none": "{day}: {level}.",
+        "hint": "Wähle einen Tag, um seinen Bericht zu öffnen. Pfeiltasten wechseln den Tag.",
+        "only_values": "{day}: Den Bericht gibt es nicht mehr, nur noch die Tageswerte.",
+        "no_values": "{day}: An diesem Tag wurde nichts aufgezeichnet.",
+        "empty": "Noch keine Tageswerte. Sie entstehen jeweils nach Mitternacht.",
+        "table_show": "Als Tabelle zeigen",
+        "col_level": "Stufe"
       }
     },
     "charts": {
@@ -1795,6 +1876,10 @@
       "peer_invalid": {
         "title": "Eintrag ungültig",
         "cause": "Eine Angabe zum Server stimmt nicht."
+      },
+      "ping_invalid": {
+        "title": "Lebenszeichen ungültig",
+        "cause": "Name, „Erwartet alle“ oder „Nachfrist“ stimmen nicht."
       },
       "output_empty": {
         "title": "Ausgabe leer",

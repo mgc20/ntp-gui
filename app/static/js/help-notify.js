@@ -128,6 +128,32 @@ export const HELP_NOTIFY = {
       + "eine Störung, die Wartezeit läuft noch. Kommt das Lebenszeichen dreimal nicht an, steht ein "
       + "Ereignis im Protokoll. **Jetzt senden** meldet sofort den echten Zustand, höchstens alle 10 s.",
   },
+  pings: {
+    title: "Lebenszeichen empfangen",
+    text: "Ein eigener Server oder eine Aufgabe, etwa ein Backup, ruft regelmäßig eine geheime Adresse auf. Bleibt der "
+      + "Aufruf aus, warnt ntp-gui. So merkst du auch Ausfälle von Geräten, die ntp-gui nicht erreicht. Standard "
+      + "**aus**, höchstens 16 Einträge. ntp-gui speichert nicht, von welcher IP-Adresse der Aufruf kam.",
+  },
+  pings_time: {
+    title: "Erwartet alle und Nachfrist",
+    text: "**Erwartet alle** ist der Abstand zwischen zwei Aufrufen, 1 Minute bis 35 Tage. Die **Nachfrist** kommt dazu, "
+      + "1 Minute bis 1 Tag. Erst danach warnt ntp-gui. Beispiel: Ein Backup läuft täglich und dauert mal länger. "
+      + "Dann passen 1 Tag und 30 Minuten.",
+  },
+  pings_address: {
+    title: "Adresse des Lebenszeichens",
+    text: "Der Aufruf braucht keine Anmeldung, die Adresse selbst ist das Geheimnis. Sie erscheint nur einmal. "
+      + "Mit `/fail` am Ende meldet dein Skript sofort einen Fehler. Ist die Adresse verloren oder bekannt "
+      + "geworden, wähle **Neue Adresse erzeugen**. Die alte gilt dann nicht mehr. Ein Reverse Proxy kann sie "
+      + "protokollieren.",
+  },
+  pings_state: {
+    title: "Zustände der Lebenszeichen",
+    text: "**wartet**: noch kein Aufruf seit dem Anlegen oder dem Neustart des Rechners. **gut**: kam rechtzeitig. "
+      + "**fehlt**: Frist und Nachfrist sind vorbei. **meldet Fehler**: Der Absender rief `/fail` auf. **unklar**: Die "
+      + "Frist lief ab, während ntp-gui aus war. Je Vorfall kommt eine Meldung. In Meldungen steht nur das Kürzel, "
+      + "etwa `h1`.",
+  },
 };
 
 export const HELP_GROUP_NOTIFY = {
@@ -137,5 +163,5 @@ export const HELP_GROUP_NOTIFY = {
     "notify_rate", "notify_resolved", "notify_enabled", "notify_status", "notify_error", "notify_counts", "notify_retry",
     "notify_link", "notify_webhook", "notify_apprise", "notify_email"],
   // Das Lebenszeichen (Texte oben) steht auf der Hilfe-Unterseite „Betrieb und Überwachung“ (help-betrieb.js).
-  see: ["heartbeat", "ops_overview"],
+  see: ["heartbeat", "pings", "ops_overview"],
 };

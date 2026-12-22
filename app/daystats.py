@@ -190,19 +190,24 @@ def wait_idle(timeout: float) -> bool:
 
 def payload(hist, now: float | None = None) -> dict[str, Any]:
     """/api/history/days: {"days": [{day, synced_pct, holdover_pct, coverage_pct, max_offset_s}], "first_day",
-    "today"}, älteste zuerst, nur abgeschlossene Tage. Tage ohne Messpunkte fehlen. Ohne SQLite oder bei einem
-    Datenbankfehler leer. Rechnet nie."""
+    "today", "report_from"}, älteste zuerst, nur abgeschlossene Tage. Tage ohne Messpunkte fehlen. report_from: ältester
+    Tag, für den der Verlauf noch einen Bericht hergibt, sonst None. Ohne SQLite oder bei einem Datenbankfehler leer.
+    Rechnet nie."""
     today = _today(time.time() if now is None else float(now)).isoformat()
     rows: list[tuple] = []
+    report_from = None
     if hist.backend == "sqlite":
         try:
             _ensure(hist.db_path)
             rows = store.query(f"SELECT {', '.join(COLUMNS)} FROM history_days WHERE day < ? ORDER BY day DESC LIMIT ?",
                                (today, MAX_DAYS), hist.db_path)[::-1]
+            oldest = store.query("SELECT min(b) FROM samples_5m", (), hist.db_path)[0][0]
+            if oldest is not None:
+                report_from = _today(oldest * BUCKET).isoformat()
         except Exception as exc:
             print(f"[web] Tageswerte nicht lesbar: {exc}", flush=True)
     return {"days": [dict(zip(COLUMNS, row)) for row in rows],
-            "first_day": rows[0][0] if rows else None, "today": today}
+            "first_day": rows[0][0] if rows else None, "today": today, "report_from": report_from}
 
 
 # ---------------------------------------------------------------------------

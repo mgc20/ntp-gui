@@ -25,7 +25,8 @@ Zugangsmerkmal), Adressen mit Pfad (dort stecken oft Webhook-IDs – gespeichert
 Schema://Host:Port), DNS-over-HTTPS-Adressen (Konto-Kennung im Pfad), NTS-Schlüssel und
 -Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
 Schlüsseln (Tabelle federation_peers, 1.14 – nach dem Einspielen neu eintragen; Einträge auf dem Gerät
-bleiben beim Wiederherstellen stehen). Die Vorschau beim Wiederherstellen nennt, was neu einzugeben ist –
+bleiben beim Wiederherstellen stehen), empfangene Lebenszeichen (Tabelle ping_checks, für sie gilt dasselbe: Ihre
+Adressen sind geheim). Die Vorschau beim Wiederherstellen nennt, was neu einzugeben ist –
 bei den eigenen Instanzen nur ein fester Hinweis, wenn hier noch keine eingetragen ist (ohne Namen und
 Adressen, die Sicherung kennt sie nicht).
 
@@ -53,6 +54,8 @@ Wiederherstellen in zwei Schritten (stage_upload → preview → apply):
     zurückgespielt – die Kanäle dabei aus ihren vor dem Austausch festgehaltenen Zeilen (mit Tokens).
   * Messpunkte nur bis zum Zeitpunkt der Sicherung (manifest.created, höchstens MAX_CREATED_AHEAD in der
     Zukunft) und bis jetzt + FUTURE_TOL; Texte und Quellnamen in Messpunkten ohne Koordinaten.
+  * Jahreskalender (history_days): Hat die Sicherung keine Tageswerte (Schema 1), bleibt der vorhandene stehen.
+    Sonst ersetzt sie nur die Tage vor dem Ortsdatum von manifest.created.
   * Kanäle gehen durch notify.validate. Vorhandene (gleiche ID, Art, Schema://Host:Port) behalten
     ihre Tokens von hier, alle anderen kommen ausgeschaltet.
 
@@ -91,6 +94,7 @@ from pathlib import PurePosixPath
 from typing import Any, Callable, Iterable
 
 import clockprofiles
+import daystats
 import egress
 import events
 import history
@@ -100,7 +104,7 @@ import textsafe
 
 FORMAT = "ntp-gui-sicherung"
 FORMAT_VERSION = 1
-DUMP_SCHEMA = 1              # Version der Allowlist (Tabellen und Spalten in daten.sqlite)
+DUMP_SCHEMA = 2              # Version der Allowlist (Tabellen und Spalten in daten.sqlite)
 
 MANIFEST = "manifest.json"
 SETTINGS_PART = "einstellungen.json"
@@ -468,6 +472,11 @@ ALLOWLIST: dict[str, dict[str, Any]] = {
         ("t", "INTEGER", "t"), ("json", "TEXT", SAMPLE_SQL)]},
     "samples_5m": {"part": "history", "columns": [
         ("b", "INTEGER", "b"), ("t", "INTEGER", "t"), ("json", "TEXT", SAMPLE_SQL)]},
+    # Tageswerte für den Jahreskalender: nur Datum und Zahlen (Reihenfolge wie daystats.COLUMNS).
+    # Der Anteil Freilauf heißt im Abzug freerun_pct: „holdover“ kommt dort nie vor (Tabellen holdover_*, F4).
+    "history_days": {"part": "history", "order": "day", "columns": [
+        ("day", "TEXT", "day"), ("synced_pct", "REAL", "synced_pct"), ("freerun_pct", "REAL", "holdover_pct"),
+        ("coverage_pct", "REAL", "coverage_pct"), ("max_offset_s", "REAL", "max_offset_s")]},
     "events": {"part": "events", "order": "id", "columns": [
         ("t", "REAL", "t"), ("kind", "TEXT", "kind"), ("level", "TEXT", "level"),
         ("title", "TEXT", "ntpg_text(title)"), ("data", "TEXT", "ntpg_scrub(data)"),
@@ -508,8 +517,11 @@ ALLOWLIST: dict[str, dict[str, Any]] = {
 }
 
 # Migrationen eines älteren Abzugs auf DUMP_SCHEMA: {Zielversion: fn(conn)} – wie store.migrate nur
-# anhängen, nie ändern. Version 1 ist die erste.
-DUMP_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {}
+# anhängen, nie ändern. Version 1 ist die erste, Version 2 brachte die Tageswerte (history_days).
+DUMP_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
+    2: lambda conn: conn.execute('CREATE TABLE "history_days" ("day" TEXT, "synced_pct" REAL, "freerun_pct" REAL, '
+                                 '"coverage_pct" REAL, "max_offset_s" REAL)'),
+}
 
 
 def allowlist_schema() -> dict[str, list[tuple[str, str]]]:
@@ -574,6 +586,7 @@ def _ensure_live_tables() -> None:
     import history
     import notify
     store.migrate("history", history._SCHEMA)
+    daystats._ensure()
     events._ensure()
     clients3._migrate(store)
     notify._ensure()
@@ -2134,6 +2147,33 @@ def _history_limits(created: float, now: float | None = None) -> dict[str, float
 _HISTORY_OK = "typeof(t) = 'integer' AND t <= :created AND t <= :latest"
 
 
+def _calendar_rows(conn: sqlite3.Connection, schema: str, created: float) -> tuple[str, list[tuple]]:
+    """(Grenze, geprüfte Tageswerte aus dem Abzug). Nur Tage vor dem Ortsdatum der Sicherung (höchstens heute): Der
+    Tag der Sicherung selbst war noch nicht zu Ende, und Tage aus der Zukunft verdrängten sonst echte."""
+    cutoff = time.strftime("%Y-%m-%d", time.localtime(max(0.0, min(float(created), time.time()))))
+    clean: dict[str, tuple] = {}
+    names = ", ".join(name for name, _kind, _expr in ALLOWLIST["history_days"]["columns"])
+    for row in conn.execute(f'SELECT {names} FROM {schema}."history_days" WHERE typeof(day) = '
+                            "'text' AND length(day) = 10 AND day < ? ORDER BY day DESC", (cutoff,)):
+        if daystats.clean_row(row) is not None:
+            clean.setdefault(row[0], row)
+            if len(clean) >= daystats.MAX_DAYS:
+                break
+    return cutoff, list(clean.values())
+
+
+def _restore_calendar(conn: sqlite3.Connection, created: float, exact: bool = False) -> int:
+    """Jahreskalender aus bak übernehmen. Ohne Tageswerte in der Sicherung bleibt der vorhandene stehen, ebenso alle
+    Tage ab der Grenze. exact: genau den gesicherten Stand herstellen, auch einen leeren (Zurückspielen)."""
+    cutoff, rows = _calendar_rows(conn, "bak", created)
+    if rows or exact:
+        conn.execute("DELETE FROM main.history_days WHERE day < ?", (cutoff,))
+        conn.executemany(f'INSERT OR IGNORE INTO main.history_days({", ".join(daystats.COLUMNS)}) '
+                         "VALUES(?, ?, ?, ?, ?)", rows)
+        daystats._prune(conn)
+    return len(rows)
+
+
 def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) -> dict:
     conn = _open_dump(os.path.join(workdir, DB_PART))
     limits = _history_limits(info["created"])
@@ -2147,6 +2187,7 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
         channels = conn.execute(f"SELECT {_CHANNEL_SOURCE} FROM notify_channels ORDER BY rowid").fetchall()
         rows = {table: _count(conn, f'SELECT count(*) FROM "{table}"') or 0 for table in ALLOWLIST}
         named = _count(conn, "SELECT count(*) FROM clientmon_meta WHERE name <> ''") or 0
+        calendar_days = len(_calendar_rows(conn, "main", info["created"])[1])
     finally:
         conn.close()
     numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (first, last))
@@ -2165,6 +2206,7 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                    info["dump"] < DUMP_SCHEMA or info["settings"] < settings.SCHEMA_VERSION},
         "history": {"days": days, "first": first if numeric else None, "last": last if numeric else None,
                     "samples": usable["samples"], "rollup": usable["samples_5m"], "skipped": skipped,
+                    "calendar_days": calendar_days,
                     "warning": (f"{skipped} Messpunkte sind neuer als die Sicherung oder liegen in der "
                                 "Zukunft. Sie werden nicht übernommen." if skipped else "")},
         "devices": devices, "names": named, "groups": rows["client_groups"], "rules": rows["client_rules"],
@@ -2181,6 +2223,7 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                      "restart": settings_plan["restart"], "notes": settings_plan["notes"],
                      "security": settings_plan["security"], "changes": settings_plan["changes"]},
         "peers": {"note": _peers_note()},
+        "pings": {"note": _pings_note()},
     }
 
 
@@ -2195,6 +2238,19 @@ def _peers_note() -> str:
         return "" if peers.count() else PEERS_REENTER
     except Exception:  # noqa: BLE001 – ein Hinweis darf die Vorschau nicht verhindern
         return PEERS_REENTER
+
+
+PINGS_REENTER = ("Empfangene Lebenszeichen (System → Benachrichtigungen) stehen nie in der Sicherung. "
+                 "Leg sie bei Bedarf neu an")
+
+
+def _pings_note() -> str:
+    """Fester Hinweis für die Vorschau, solange hier kein Lebenszeichen angelegt ist – sonst leer."""
+    try:
+        import pingwatch
+        return "" if pingwatch.count() else PINGS_REENTER
+    except Exception:  # noqa: BLE001 – ein Hinweis darf die Vorschau nicht verhindern
+        return PINGS_REENTER
 
 
 class RestoreBusy(RestoreError):
@@ -2380,9 +2436,9 @@ _PY_SOURCE = {
 # kennt sie nicht, und so entsteht keine Lücke (auch nicht für die seit dem Hochladen gespeicherten).
 _KEEP_NEWER = ("samples", "samples_5m")
 # Reihenfolge: Clients vor ihren Messpunkten (Aufräumen löscht verwaiste Messpunkte).
-RESTORE_ORDER = ("samples", "samples_5m", "events", "clientmon_clients", "clientmon_samples", "clientmon_meta",
+RESTORE_ORDER = ("samples", "samples_5m", "history_days", "events", "clientmon_clients", "clientmon_samples", "clientmon_meta",
                  "client_groups", "client_rules", "client_hourly", "client_inventory", "notify_channels")
-assert set(RESTORE_ORDER) == set(ALLOWLIST) == set(_SQL_COPY) | set(_PY_COPY) | {"notify_channels"}
+assert set(RESTORE_ORDER) == set(ALLOWLIST) == set(_SQL_COPY) | set(_PY_COPY) | {"history_days", "notify_channels"}
 
 
 def _channel_rows(conn: sqlite3.Connection) -> list[dict]:
@@ -2412,12 +2468,14 @@ def _detach_leftover(conn: sqlite3.Connection) -> None:
 
 def restore_database(dump: str, created: float, after_commit: Callable[[int], None] | None = None,
                      before_commit: Callable[[], Callable[[], None]] | None = None,
-                     keep: dict | None = None, channels: list[dict] | None = None) -> dict[str, int]:
+                     keep: dict | None = None, channels: list[dict] | None = None,
+                     exact: bool = False) -> dict[str, int]:
     """Ersetzt die Tabellen der Allowlist in der laufenden Datenbank durch die aus dump. Atomar.
 
     keep: bekommt unter „channels“ die vollständigen Kanalzeilen von vor dem Austausch (in derselben
     Transaktion gelesen) – damit lässt sich der Stand nach einem Fehler samt Tokens zurückspielen.
     channels: statt der Kanäle aus dump genau diese Zeilen einsetzen (Zurückspielen).
+    exact: den Jahreskalender auch dann ersetzen, wenn dump keine Tageswerte hat (Zurückspielen).
     before_commit() läuft in der Transaktion direkt vor dem COMMIT (Dateien einsetzen) und gibt eine
     Rücknahme zurück; scheitert danach noch etwas vor dem COMMIT, wird sie aufgerufen.
     after_commit(max_event_id) läuft direkt nach dem COMMIT noch unter store.lock – bevor irgendein anderer
@@ -2443,6 +2501,9 @@ def restore_database(dump: str, created: float, after_commit: Callable[[int], No
                 if keep is not None:
                     keep["channels"] = _channel_rows(conn)
                 for table in RESTORE_ORDER:
+                    if table == "history_days":
+                        counts[table] = _restore_calendar(conn, created, exact)
+                        continue
                     if table in _KEEP_NEWER:
                         conn.execute(f'DELETE FROM main."{table}" WHERE t <= :created', params)
                     else:
@@ -2529,6 +2590,10 @@ def _on_commit(max_event: int) -> None:
     """Direkt nach dem COMMIT, noch unter store.lock: Alte Ereignisse lösen keine Meldungen aus, und die
     laufende Client-Messung übernimmt die Geräte aus der Datenbank (sonst überschriebe ihr nächstes
     Speichern die wiederhergestellten Zeilen mit dem Stand im Speicher)."""
+    try:
+        daystats.reset()  # hier und nicht später: Eine laufende Rechnung trüge sonst alte Werte ein
+    except Exception as exc:  # noqa: BLE001
+        _log("Tageswerte nicht zurückgesetzt", exc)
     try:
         import notify
         notify.NOTIFIER.skip_to(max_event)
@@ -2649,7 +2714,7 @@ class _FileSwap:
 
 
 def _install(parts: str, created: float, settings_plan: dict, autocal_state: dict, keep: dict | None = None,
-             channels: list[dict] | None = None) -> tuple[dict, dict]:
+             channels: list[dict] | None = None, exact: bool = False) -> tuple[dict, dict]:
     """Alles oder nichts: Einstellungen und Kalibrierung zuerst als geprüfte temporäre Dateien schreiben,
     dann in EINER Datenbank-Transaktion die Tabellen tauschen und direkt vor dem COMMIT die Dateien per
     os.replace einsetzen (bei einem Fehler davor oder beim COMMIT kommen die alten Dateien zurück).
@@ -2664,7 +2729,7 @@ def _install(parts: str, created: float, settings_plan: dict, autocal_state: dic
         # _FileSwap setzt autocal.json unter store.lock ein – ohne die äußere Sperre hier drohte ein Deadlock.
         with autocal._LOCK:
             counts = restore_database(os.path.join(parts, DB_PART), created, _on_commit, before_commit=swap,
-                                      keep=keep, channels=channels)
+                                      keep=keep, channels=channels, exact=exact)
     finally:
         settings.discard_staged(staged)
         with contextlib.suppress(OSError):
@@ -2698,7 +2763,7 @@ def _rollback(before: str, channels: list[dict] | None) -> bool:
         check_dump(os.path.join(workdir, DB_PART), info["dump"])
         plan = _settings_plan(_read_json(os.path.join(workdir, SETTINGS_PART), "einstellungen.json"))
         cal = _autocal_plan(_read_json(os.path.join(workdir, AUTOCAL_PART), "kalibrierung.json"))
-        _install(workdir, info["created"], plan, cal["state"], channels=channels)
+        _install(workdir, info["created"], plan, cal["state"], channels=channels, exact=True)
     finally:
         with _PENDING_LOCK:
             _ACTIVE.discard(os.path.basename(workdir))
@@ -2773,6 +2838,8 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
         reenter += [f"Kanal „{item['name']}“: {item['what']}" for item in preview["channels"]["reenter"]]
         if _peers_note():
             reenter.append(PEERS_REENTER)
+        if _pings_note():
+            reenter.append(PINGS_REENTER)
         return {"ok": True, "created": created, "rows": counts, "before": before,
                 "changed": result.get("changed") or [], "restart": bool(result.get("restart")),
                 "reenter": reenter, "notes": plan["notes"]}

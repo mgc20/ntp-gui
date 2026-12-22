@@ -12,7 +12,7 @@ das Dashboard selbst: über das ⓘ und unter **Hilfe**.
 | [GPS](gps.md) | Anschließen, kalibrieren, PPS, Empfang, Störungen |
 | [NTS](nts.md) | Geschützte Zeit nutzen und anbieten, Reverse Proxy |
 | [PTP](ptp.md) | Voraussetzungen, Rollen, Profile, Ereignisse |
-| [Uhrqualität und Bericht](uhrqualitaet.md) | Temperatur, Schaltsekunden, Freilauf-Test, Quellen-Bewertung, CSV |
+| [Uhrqualität und Bericht](uhrqualitaet.md) | Temperatur, Schaltsekunden, Freilauf-Test, Quellen-Bewertung, Jahreskalender, CSV |
 | [Vollbild-Uhr](uhr.md) | Designs, Countdown, Weltzeit, Timecode, On-Air-Signal |
 | [Benachrichtigungen](benachrichtigungen.md) | Kanäle, Lebenszeichen, MQTT |
 | [Zugang](zugang.md) | Passwort, HTTPS, erlaubte Namen |

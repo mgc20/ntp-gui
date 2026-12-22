@@ -88,6 +88,13 @@ export const HELP_BETRIEB = {
       + "**Ausfall**: Zeit ohne Messung einer Quelle. Von Clients steht nur die Anzahl da. Eigene Adressen und "
       + "Hostnamen fehlen im Bericht.",
   },
+  report_calendar: {
+    title: "Jahreskalender",
+    text: "Zeigt je Tag, wie lange die Uhr synchron war: **gut** ab 99 %, **eingeschränkt** ab 90 %, darunter "
+      + "**schlecht**. **Keine Daten** heißt: Weniger als die Hälfte des Tages wurde erfasst. Ein Klick öffnet "
+      + "den Bericht des Tages, solange der Verlauf so weit reicht (Standard 30 Tage). Die Tageswerte bleiben "
+      + "400 Tage.",
+  },
   report_csv: {
     title: "Verlauf als CSV",
     text: "Lädt den Verlauf als Tabelle herunter: Zeit in UTC, Abweichung, Frequenz, max. Fehler, Art der "
@@ -128,8 +135,8 @@ export const HELP_BETRIEB = {
 export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
-  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_group", "instances_scale", "instances_tile",
-    "instances_offset", "instances_key", "instances_net", "instances_ntp", "report", "report_figures", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
+  keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "pings", "pings_time", "pings_address", "pings_state", "instances", "instances_group", "instances_scale", "instances_tile",
+    "instances_offset", "instances_key", "instances_net", "instances_ntp", "report", "report_figures", "report_calendar", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
     "mqtt_status", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

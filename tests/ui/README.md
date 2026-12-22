@@ -262,6 +262,14 @@ die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die T
 dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
 `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
 
+## Lebenszeichen empfangen (lebenszeichen.sh)
+
+`tests/ui/lebenszeichen.sh [Port]` (Standard 20345) startet einen Testserver. `lebenszeichen.js` legt auf **System →
+Benachrichtigungen** einen Eintrag an, prüft die Ablehnung ungültiger Werte, ruft die einmal gezeigte Adresse auf
+(„gut“, mit `/fail` „meldet Fehler“), bearbeitet, erneuert und löscht den Eintrag und prüft, dass alte Adressen nicht
+mehr gelten. Dazu Fokus, Überbreite, Dunkelmodus und Konsole bei 390 und 1440 px. `TOUR_SHOTS=<Ordner>` legt die
+Bildschirmfotos ab.
+
 ## Sicherung abholen lassen (abholen.sh)
 
 `tests/ui/abholen.sh [Port]` (Standard 20350) startet einen Testserver mit erfundenem chronyc. `abholen.js` öffnet
@@ -297,7 +305,8 @@ Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen
 an (Holdover jeden fünften Tag, GPS ohne Fix jeden siebten, eine Netzquelle nachts aus). `bericht.js` prüft
 `/api/v1/report`, den CSV-Export mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je Zeile), `403` für einen
 Schlüssel mit Recht `summary`, die Seite System → Bericht bei 1440 und 390 px, hell und dunkel (Vorgabe „30 Tage“,
-Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite)
+Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite),
+den Jahreskalender (`/api/v1/history/days`, ein Feld je Tag, Pfeiltaste und Enter öffnen den Bericht des Tages, Tabelle)
 und den Druck aus dem dunklen Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
 A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht.pdf` (A4) ab.
 

@@ -36,6 +36,7 @@ from _support import JoiningHTTPServer, stop_http_server  # noqa: E402
 import apikeys  # noqa: E402
 import apiv1  # noqa: E402
 import backup  # noqa: E402
+import daystats  # noqa: E402
 import egress  # noqa: E402
 import events  # noqa: E402
 import history  # noqa: E402
@@ -567,11 +568,28 @@ class HttpTest(unittest.TestCase):
 
     def test_summary_and_clock_keys_forbidden(self):
         for key in (self.summary_key, self.clock_key):
-            for path in ("/api/v1/history?format=csv", "/api/v1/report", "/api/report", "/api/history?format=csv"):
+            for path in ("/api/v1/history?format=csv", "/api/v1/report", "/api/report", "/api/history?format=csv",
+                         "/api/history/days", "/api/v1/history/days"):
                 with self.subTest(path=path):
                     status, raw, _ = self.request(path, key)
                     self.assertEqual(status, 403, raw)
                     self.assertEqual(json.loads(raw)["code"], "FORBIDDEN_SCOPE")
+
+    def test_history_days(self):
+        self.assertGreater(daystats.update(server.HISTORY), 5)
+        for path in ("/api/history/days", "/api/v1/history/days"):
+            with self.subTest(path=path):
+                status, raw, _ = self.request(path, self.read_key)
+                self.assertEqual(status, 200, raw[:300])
+                data = json.loads(raw)
+                entry = next(e for e in apiv1.ENDPOINTS if e["path"] == "/history/days")
+                self.assertEqual(set(entry["response_keys"]), set(data))
+                self.assertEqual(data["report_from"], data["first_day"])
+                self.assertEqual(set(data["days"][0]), set(daystats.COLUMNS))
+                self.assertLess(data["days"][-1]["day"], data["today"])
+                for needle in ("192.", "sources", "GPS"):
+                    self.assertNotIn(needle, raw.decode())
+        self.assertEqual(self.request("/api/history/days")[0], 401)
 
     def test_csv_form_error_message(self):
         for privacy, word in ((False, "unerwarteten Wert"), (True, "Datenschutzfilter")):
@@ -694,6 +712,41 @@ console.log(JSON.stringify({{ seen, calls }}));
         self.assertNotIn("Failed to fetch", third["text"])
         self.assertTrue(all(s["busy"] is None for s in out["seen"]))
 
+    def test_calendar_card(self):
+        """Die Karte steht auch dann da, wenn der Bericht scheitert. Ein Klick öffnet den Bericht nur, solange der
+        Verlauf so weit reicht."""
+        catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
+        day = {"synced_pct": 100, "holdover_pct": 0, "coverage_pct": 100, "max_offset_s": 1e-4}
+        days = {"days": [{"day": "2026-11-08", **day}, {"day": "2026-11-09", **day}, {"day": "2026-11-10", **day}],
+                "first_day": "2026-11-08", "today": "2026-11-11", "report_from": "2026-11-09"}
+        out = self.run_js(f"""
+const P = Element.prototype;
+const append = P.append;
+P.append = function (...nodes) {{ append.apply(this, nodes); for (const n of nodes) if (n && typeof n === "object") n.parent = this; }};
+P.addEventListener = function (type, fn) {{ ((this.handlers ??= {{}})[type] ??= []).push(fn); }};
+P.closest = function (sel) {{ let n = this; while (n && !(n.attrs && sel.slice(1, -1) in n.attrs)) n = n.parent; return n || null; }};
+const i18n = await import(JS + "/i18n.js");
+i18n._setCatalogs({{ de: {catalog} }}, "de");
+const page = await import(JS + "/pages/report.js");
+const days = {json.dumps(days)};
+const urls = [];
+const answer = (key, url) => {{ urls.push(url); return url === "/api/history/days" ? days : undefined; }};
+const nodes = page.render(ctx({{ data: answer, dataError: () => ({{ status: 500, code: "INTERNAL", message: "kaputt" }}) }}));
+const click = (day) => {{
+  window.location.hash = "#/system/bericht";
+  const cell = withAttr(nodes, "data-day", day)[0];
+  for (let n = cell; n; n = n.parent) for (const fn of n.handlers?.click || []) fn({{ target: cell }});
+  return [window.location.hash, text(withAttr(nodes, "class", "kalender-status"))];
+}};
+const waiting = page.render(ctx({{ data: (key, url) => url === "/api/history/days" ? undefined : null }}));
+console.log(JSON.stringify({{ old: click("2026-11-08"), fresh: click("2026-11-10"), urls, waiting: text(waiting) }}));
+""")
+        self.assertEqual(out["old"][0], "#/system/bericht")
+        self.assertIn("nur noch die Tageswerte", out["old"][1])
+        self.assertEqual(out["fresh"], ["#/system/bericht?von=2026-11-10&bis=2026-11-10", ""])
+        self.assertIn("/api/history/days", out["urls"])
+        self.assertIn("Lade Jahreskalender", out["waiting"])
+
     def test_render(self):
         catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
         out = self.run_js(f"""
@@ -719,3 +772,5 @@ console.log(JSON.stringify({{ text: text(nodes), loading: text(loading), failed:
         self.assertNotIn("192.168.20.17", text)
         self.assertIn("Bericht wird berechnet", out["loading"])
         self.assertIn("bis liegt vor von", out["failed"])
+        self.assertIn("Jahreskalender", text)
+        self.assertIn("Jahreskalender", out["failed"])

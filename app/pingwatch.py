@@ -52,9 +52,14 @@ EVENT_QUOTA = ("heartbeat", "Lebenszeichen h", 2000)
 PATH = "/ping/"
 _PATH_RE = re.compile(r"/ping/([0-9a-f]{32})(/fail)?")
 _ABSOLUTE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*")
-# Alles nach /ping/ – auch prozentkodiert oder in JSON maskiert (\/ping\/).
-_SEP = r"(?:\\{0,4}/|%2f)"
-_REDACT_RE = re.compile(rf"(?i)({_SEP}(?:p|%70)(?:i|%69)(?:n|%6e)(?:g|%67){_SEP})[^\s\"'<>]+")
+# Alles nach /ping/ – auch vertippt (/Ping/, /ping?), ein- oder mehrfach prozentkodiert (%2f, %252F) oder in JSON
+# maskiert (\/ping\/). Ohne Trenner (/ping<token>) nur, wenn etwas wie ein Token folgt: /pings bleibt lesbar.
+_PCT = r"%(?:25)*"
+_SEP = rf"(?:\\{{0,4}}/|{_PCT}2f)"
+_REDACT_RE = re.compile(
+    rf"(?i)({_SEP}(?:p|{_PCT}[57]0)(?:i|{_PCT}[46]9)(?:n|{_PCT}[46]e)(?:g|{_PCT}[46]7))"
+    rf"(?:({_SEP}|[?#]|{_PCT}(?:3f|23))[^\s\"'<>]+|[^\s\"'<>]{{0,40}}?[0-9a-f]{{16}}[^\s\"'<>]*)")
+_TOKEN_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
 
 _ID_RE = re.compile(r"[a-f0-9]{10}")
 _NAME_RE = re.compile(r"[^\x00-\x1f\x7f]{1,64}")
@@ -124,7 +129,15 @@ def is_ping_path(raw: Any) -> bool:
 
 def redact(text: Any) -> str:
     """Alles nach /ping/ durch „…“ ersetzen – für Log, Ereignisse, Diagnose und Meldungen."""
-    return _REDACT_RE.sub(r"\1…", str(text if text is not None else ""))
+    text = _REDACT_RE.sub(lambda m: f"{m.group(1)}{m.group(2) or ''}…", str(text if text is not None else ""))
+    # Auch „/ping/ <token>“ oder „/ping/<<token>>“: Leerzeichen, Anführungszeichen und Klammern beenden die Regel oben.
+    return _TOKEN_RE.sub("…", text) if "ping" in text.lower() else text
+
+
+def redact_log(text: Any) -> str:
+    """Zugriffsprotokoll: jede Folge in Form eines Tokens ersetzen. Bei einer zerbrochenen Anfragezeile nennt
+    http.server nur das Token selbst, ohne /ping davor."""
+    return _TOKEN_RE.sub("…", redact(text))
 
 
 def _hash(token: str) -> str:

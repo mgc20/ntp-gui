@@ -54,6 +54,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/status` | gesamter Zustand mit Hinweisen |
 | `/api/history?range=3600&points=600` | Verlauf, auch als [CSV](uhrqualitaet.md#csv-export) |
 | `/api/report?von=…&bis=…` | [Bericht](uhrqualitaet.md#bericht) |
+| `/api/history/days` | Werte je Tag für den [Jahreskalender](uhrqualitaet.md#jahreskalender) |
 | `/api/timeline`, `/api/timeline/markers`, `/api/timeline/at?t=` | „Heute“-Zeitleiste, Ereignisse für Diagramme, Zustand zu einem Zeitpunkt |
 | `/api/events?since=&kinds=&level=` | Ereignisprotokoll |
 | `/api/logs?lines=500&q=&level=warn` | Container-Log, mit `minute=<Unix-Zeit>` nur um diese Minute |
@@ -100,6 +101,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/notify/status` | Zustellung je Kanal, ohne Namen und Adressen |
 | `/api/notify` | Kanäle (`admin`). `POST` auf `/channels`, `/channels/delete`, `/test`, `/heartbeat/test`; MQTT testet `POST /api/mqtt/test`. |
 | `/api/v1/peers` | Meine Server, `group` ist das Gesamtbild. `POST` trägt ein, `POST /api/v1/peers/delete` entfernt. |
+| `/api/v1/pings` | [Lebenszeichen empfangen](../integrationen/lebenszeichen-empfangen.md#api). `POST` legt an und ändert. Dazu `/token` und `/delete`. |
 | `/api/update` | Update-Hinweis. `POST /api/version/notice` schließt den Hinweis „Was ist neu“ |
 | `/api/setup` | Willkommens-Assistent |
 | `POST /api/web/proxies/trust` | beobachteten Reverse Proxy eintragen |
@@ -114,6 +116,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/v1/check` | [Statusabfrage fürs Monitoring](#statusabfrage-fürs-monitoring) |
 | `POST /api/v1/clock/signal` | [On-Air-Signal](uhr.md#on-air-signal): `state` ist `on_air`, `rec` oder `off`; `ttl` 1–86400 s |
 | `/api/v1/time`, `/api/v1/clock/profile?p=name` | Zeit und Profile für `/clock`, mit `CLOCK_PUBLIC=true` ohne Anmeldung |
+| `/ping/<token>`, `/ping/<token>/fail` | [Lebenszeichen](../integrationen/lebenszeichen-empfangen.md#aufrufe) annehmen. Ohne Anmeldung, sonst `404`. |
 | `/healthz` | `200`, solange chronyd antwortet. Ohne Anmeldung. |
 | `/readyz` | `200` nur, wenn die Zeit stimmt, siehe [/readyz](betrieb.md#readyz). Ohne Anmeldung. |
 | `/metrics` | [Prometheus](#prometheus) |
@@ -131,6 +134,7 @@ Jede Fehlerantwort in JSON hat neben dem Text `error` einen festen `code`. Werte
 |---|---|
 | `VALIDATION` | Eingabe ungültig (400/422) |
 | `PEER_INVALID` | Eintrag unter „Meine Server“ ungültig (422) |
+| `PING_INVALID` | Lebenszeichen ungültig oder schon 16 Einträge (422) |
 | `NETGUARD_BLOCKED` | Ziel gesperrt, siehe `OUTBOUND_TARGETS` (422) |
 | `AUTH` | Anmeldung fehlt, Schlüssel ungültig oder widerrufen, bisheriges Passwort falsch (401/403) |
 | `FORBIDDEN_SCOPE` | dem Schlüssel fehlt das Recht in `scope_required` (403) |

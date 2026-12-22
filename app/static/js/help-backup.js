@@ -41,7 +41,8 @@ export const HELP_BACKUP = {
   backup_history: {
     title: "Verlauf in der Sicherung",
     text: "Zeitraum und Zahl der gesicherten Messpunkte. Beim Übernehmen ersetzen sie den Verlauf bis zum "
-      + "Zeitpunkt der Sicherung. Neuere Messpunkte auf diesem Server bleiben erhalten.",
+      + "Zeitpunkt der Sicherung. Neuere Messpunkte auf diesem Server bleiben erhalten. "
+      + "Enthält die Sicherung keine Tage für den Jahreskalender, bleibt der vorhandene stehen.",
   },
   backup_devices: {
     title: "Geräte in der Sicherung",

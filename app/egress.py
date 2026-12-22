@@ -52,6 +52,8 @@ import urllib.parse
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import pingwatch
+
 # Zwecke: wofür etwas die Instanz verlässt. "notify" (Benachrichtigungen, 1.4) hat zusätzlich eine
 # eigene Feldliste (NOTIFY_FIELDS) – nur diese Felder einer Meldung gehen überhaupt hinaus.
 # "update_check" (Update-Hinweis, 1.4) schickt gar keine Daten: eine feste GET-Anfrage mit festen
@@ -1051,6 +1053,10 @@ class Sanitizer:
 
     def _plain_uncached(self, s: str) -> str:
         s = s.translate(_DOTS)
+        redacted = pingwatch.redact(s)   # geheime Adressen von Lebenszeichen
+        if redacted != s:
+            self.count("zugangsdaten")
+            s = redacted
         s = self._sub(_NMEA_RE, "position", lambda m: m.group(0).split(",", 1)[0] + "," + REMOVED, s)
         if self._tokens_re is not None:  # Titel, Seriennummern, Interface-Namen aus der Konfiguration
             s = self._sub(self._tokens_re, None, self._token, s)
@@ -1830,8 +1836,9 @@ def _refclock_context(d: dict) -> bool:
 
 
 def internal_subject(value: str) -> bool:
-    """data.subject als internes Thema eines Ereignisses (gnssguard, holdover, clients3) – kein Zertifikat."""
-    return bool(value == "heartbeat" or re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
+    """data.subject als internes Thema eines Ereignisses (gnssguard, holdover, clients3, h1 …) – kein Zertifikat."""
+    return bool(value == "heartbeat" or re.fullmatch(r"h(?:[1-9]|1[0-6])", value)
+                or re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
                 or re.fullmatch(r"[^\s#]{1,64}#[a-z]{2,12}", value))
 
 
@@ -2272,6 +2279,10 @@ _BS_XY = re.compile(r"(?i)(?<![^\W_])x\s*[:=]\s*([-+]?\d{1,3}[.,]\d{3,})\s*[,;]?
 _BS_CSV_REFID = re.compile(r"^([0-9A-Fa-f]{8}),[^,\n]*,\d{1,2},\d{9,}\.\d+,")
 _BS_IP_DASHED = re.compile(r"(?<![\w.-])(?:[A-Za-z]{1,12}-)?(\d{1,3}(?:-\d{1,3}){3})(?![\w-])")
 _BS_TOKEN = re.compile(r"(?<![\w])ntpg_[A-Za-z0-9_-]{8,}|(?i:\bbearer\s+(?!<)[A-Za-z0-9._~+/=-]{8,})")
+# Geheime Adresse eines Lebenszeichens: nach /ping/ darf nur „…“ stehen.
+_BS_PING = re.compile(r"(?i)(?:/|%(?:25)*2f)(?:p|%(?:25)*[57]0)(?:i|%(?:25)*[46]9)(?:n|%(?:25)*[46]e)"
+                      r"(?:g|%(?:25)*[46]7)"
+                      r"(?:(?:\\{0,4}/|[?#]|%(?:25)*(?:2f|3f|23))(?!…)[^\s\"'<>]|(?!…)[^\s\"'<>]{0,40}?[0-9a-f]{16}|[^\n]{0,8}?[0-9a-f]{32})")
 _BS_DOTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
 # Platzhalter, die dieser Filter selbst schreibt – nur sie sind als "eigene" Werte erlaubt.
 BACKSTOP_ALLOWED_HEX: set[str] = set(HEX12_HARMLESS)
@@ -2520,6 +2531,7 @@ def backstop(bytes_by_file: dict, known: dict | None = None, memo: "BackstopMemo
       * jede für sich stehende Folge aus 12 Hex-Zeichen und jede MAC mit Trennern;
       * Zahlenpaare im Bereich ±90/±180 mit ≥ 3 Nachkommastellen dicht beieinander,
         NMEA-Koordinaten und ECEF-Tripel;
+      * alles hinter /ping/ (geheime Adressen von Lebenszeichen);
       * Werte hinter lat/lon/Breite/Länge/az/el …, Zonennamen (Europe/…), ungerundete
         chrony-Laufzeiten;
       * von chronyc gekürzte IPv6-Adressen ("2a00:1450:…>");
@@ -2578,7 +2590,8 @@ def _bs_line(line: str, patterns: list[tuple[re.Pattern, str]]) -> list[tuple[st
         hits.append(("kennung", m.group(0)))
     for pattern, kind in ((_BS_DMS, "koordinaten"), (_BS_NMEA_SENTENCE, "koordinaten"),
                           (_BS_SAT_ROW, "satellitenwinkel"), (_BS_SAT_LIST, "satellitenliste"),
-                          (_BS_SERIAL, "seriennummer"), (_BS_TOKEN, "zugangsdaten")):
+                          (_BS_SERIAL, "seriennummer"), (_BS_TOKEN, "zugangsdaten"),
+                          (_BS_PING, "zugangsdaten")):
         for m in pattern.finditer(line):
             hits.append((kind, m.group(0)))
     for hit in _bs_delay(line):

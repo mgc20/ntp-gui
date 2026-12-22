@@ -45,6 +45,26 @@ Verlauf, Standard sind 30 Tage. „Synchron“ heißt: Eine Quelle ist ausgewäh
 **Drucken / PDF** öffnet den Druckdialog. Eigene Adressen und Rechnernamen stehen nicht im Bericht. Per API:
 `GET /api/v1/report?von=…&bis=…`.
 
+## Jahreskalender
+
+Unter dem Bericht zeigt ein Feld je Tag, wie gut die Zeit dieses Servers war. Der Kalender füllt sich mit der Zeit und behält
+400 Tage, auch wenn der Verlauf nur 30 Tage reicht.
+
+| Stufe | Bedeutung |
+|---|---|
+| gut | mindestens 99 % des Tages synchron |
+| eingeschränkt | mindestens 90 % |
+| schlecht | unter 90 % |
+| keine Daten | weniger als die Hälfte des Tages erfasst |
+
+- Ein Klick öffnet den Bericht des Tages. Ist der Verlauf dafür zu alt, bleiben die Tageswerte.
+- Mit der Tastatur: Pfeiltasten wechseln den Tag, Enter öffnet ihn. **Als Tabelle zeigen** listet alle Werte.
+- Auf schmalen Bildschirmen siehst du die letzten drei Monate.
+- Ein Tag zählt nach Mitternacht in der Ortszeit des Servers. Solange die Uhr unplausibel ist, rechnet ntp-gui nichts.
+- Gespeichert werden nur Datum und Zahlen, keine Quellen und keine Geräte.
+
+Per API: `GET /api/v1/history/days` (Leserecht).
+
 ## CSV-Export
 
 **CSV herunterladen** steht im Bericht. Per API:

@@ -22,6 +22,13 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   „Als Zeitquelle nutzen“ übernimmt die Adresse eines Servers.
 - **API:** `GET /api/v1/peers` liefert `group` mit dem Gesamtbild und je Eintrag `time_address`.
 - **Meine Server:** neues Feld „NTP-Adresse“ (`ntp_address`) für Server hinter einem Reverse Proxy.
+- **Lebenszeichen empfangen:** ntp-gui warnt, wenn sich ein eigener Server oder eine Aufgabe nicht mehr meldet, etwa ein
+  Backup. Unter System → Benachrichtigungen bekommt jeder Eintrag eine geheime Adresse `/ping/<token>`; mit `/fail` am
+  Ende meldet sie sofort einen Fehler. Ab Werk aus, höchstens 16 Einträge. Neue Endpunkte `/api/v1/pings`,
+  `/pings/token` und `/pings/delete`, neuer Fehlercode `PING_INVALID`. Die Sicherung enthält die Einträge nicht.
+- **Jahreskalender** unter System → Bericht: ein Feld je Tag zeigt, wie gut die Zeit dieses Servers war. Er behält
+  400 Tage, auch wenn der Verlauf nur 30 Tage reicht. Vorhandene Tage trägt ntp-gui nach. Ein Klick öffnet den Bericht
+  des Tages, solange es ihn gibt. Neuer Endpunkt `/api/v1/history/days`.
 - **Hinweis „Reihenfolge der Server prüfen“**, wenn Plätze doppelt sind oder nicht mehr zusammenpassen.
 
 ### Geändert
@@ -30,6 +37,8 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   „NTP-Adresse“, wenn du eine eingetragen hast. Entfernte Server bleiben nicht mehr in der Ausgabe.
 - **Zwei Server als gegenseitiger Ersatz (Orphan)** ist nur noch für genau zwei Server gedacht. Für mehr gibt es
   „Gemeinsame Zeit“. Beides zugleich lässt sich nicht speichern.
+- **Sicherung:** enthält jetzt den Jahreskalender. **1.16 und älter können eine Sicherung aus 1.17 deshalb nicht
+  einspielen.** Ältere Sicherungen gehen weiter; der vorhandene Jahreskalender bleibt dabei stehen.
 
 ### Behoben
 
@@ -41,6 +50,10 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 - **Meine Server:** Namen und Hostnamen deiner anderen Server werden im Diagnosepaket und in Benachrichtigungen
   ersetzt. Bisher konnte ein Hostname wie `ferienhaus` im Diagnosepaket stehen bleiben.
+- **Datenschutzfilter:** Adressen von Lebenszeichen (`/ping/…`) werden überall geschwärzt: im Log, in Ereignissen, im
+  Diagnosepaket und in Meldungen.
+- **Webserver:** Anfragen mit einer kaputten Kopfzeile, etwa `Content-Length : 5`, bekommen `400`. Bisher galt ihr
+  Inhalt als nächste Anfrage.
 
 ## [1.16.1] – 2026-12-22
 

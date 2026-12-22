@@ -94,6 +94,13 @@ Gesendet wird nur der Aufruf, ohne Daten. Ein Wächter im Internet sieht aber de
 den Schlüssel des Wächters und gilt deshalb als Geheimnis. **Jetzt senden** testet es. Anleitung:
 [Lebenszeichen](../integrationen/zeitwaechter.md).
 
+### Lebenszeichen empfangen
+
+Umgekehrt warnt ntp-gui, wenn sich ein eigener Server oder eine Aufgabe nicht mehr meldet, etwa ein Backup. Leg unter
+**System → Benachrichtigungen → Lebenszeichen empfangen** einen Eintrag an und lass die angezeigte Adresse regelmäßig aufrufen.
+Die Adresse ist geheim und wird nur einmal angezeigt. Standard ist aus. Anleitung:
+[Lebenszeichen empfangen](../integrationen/lebenszeichen-empfangen.md).
+
 ## MQTT
 
 Unter **Einstellungen → Dashboard & Zugang → MQTT an eigenen Broker** schickst du den Zustand an Mosquitto, Home Assistant oder

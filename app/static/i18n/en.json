@@ -599,6 +599,60 @@
       "settings_link": "To the settings →",
       "notify_link": "Status and “Send now” under Notifications →"
     },
+    "pings": {
+      "title": "Receive heartbeats",
+      "sub": "Warns when one of your servers or tasks stops reporting.",
+      "empty": "No entry yet. Create one and have, for example, your backup call the address shown after each run.",
+      "loading": "Loading …",
+      "add": "+ Heartbeat",
+      "secret_note": "The address is secret. Anyone who knows it can send a heartbeat. A reverse proxy may log it.",
+      "never": "none yet",
+      "state": {
+        "waiting": "waiting",
+        "ok": "good",
+        "late": "missing",
+        "failed": "reports an error",
+        "unclear": "unclear"
+      },
+      "row": {
+        "interval": "Expected every",
+        "grace": "Grace period",
+        "last": "Last received",
+        "due": "Alarm in"
+      },
+      "unit": {
+        "min": "minutes",
+        "h": "hours",
+        "d": "days"
+      },
+      "unit_label": "{field}: unit",
+      "alias_title": "Short name in events and notifications",
+      "edit": "Edit",
+      "delete": "Delete",
+      "delete_confirm": "Delete “{name}”? The address then no longer works.",
+      "deleted": "Deleted",
+      "renew": "Create new address",
+      "renew_confirm": "Create a new address for “{name}”? The old one stops working immediately.",
+      "saved": "Saved",
+      "token": {
+        "title": "Address for “{name}”",
+        "once": "Copy it now: it is shown only this once.",
+        "how": "Call it after each run. Add /fail at the end to report an error.",
+        "done": "I have saved it"
+      },
+      "editor": {
+        "new": "New heartbeat",
+        "edit": "Edit “{name}”",
+        "name": "Name",
+        "name_hint": "e.g. Backup NAS",
+        "name_note": "Only for you. Events and notifications show a short name such as h1.",
+        "interval_note": "Time between two calls, 1 minute to 35 days.",
+        "grace_note": "ntp-gui waits this much longer, 1 minute to 1 day.",
+        "create": "Create",
+        "save": "Save",
+        "cancel": "Cancel"
+      }
+    },
     "mqtt": {
       "title": "MQTT",
       "sub": "Sends the status to your own MQTT broker, e.g. for Home Assistant. ntp-gui accepts no commands.",
@@ -832,6 +886,33 @@
       "sep": {
         "comma": "Comma, decimal point",
         "semicolon": "Semicolon, decimal comma (German Excel)"
+      },
+      "calendar": {
+        "title": "Year calendar",
+        "sub": "Applies to this server. The calendar fills up over time.",
+        "grid_label": "Year calendar, one cell per day",
+        "legend_label": "Levels",
+        "level": {
+          "good": "good",
+          "limited": "limited",
+          "bad": "bad",
+          "none": "no data"
+        },
+        "legend": {
+          "good": "good: at least 99 % synchronised",
+          "limited": "limited: at least 90 %",
+          "bad": "bad: below 90 %",
+          "none": "no data: less than half recorded"
+        },
+        "day": "{day}: {level}. {synced} synchronised, {holdover} holdover, largest offset {max}, history for {coverage} of the day.",
+        "day_partial": "{day}: {level}. History for only {coverage} of the day.",
+        "day_none": "{day}: {level}.",
+        "hint": "Select a day to open its report. Arrow keys change the day.",
+        "only_values": "{day}: The report is no longer available, only the values of the day.",
+        "no_values": "{day}: Nothing was recorded on this day.",
+        "empty": "No daily values yet. They are created after midnight.",
+        "table_show": "Show as table",
+        "col_level": "Level"
       }
     },
     "charts": {
@@ -1795,6 +1876,10 @@
       "peer_invalid": {
         "title": "Invalid entry",
         "cause": "A detail of the server is not valid."
+      },
+      "ping_invalid": {
+        "title": "Invalid heartbeat",
+        "cause": "The name, “Expected every” or “Grace period” is not valid."
       },
       "output_empty": {
         "title": "Output empty",

@@ -344,6 +344,23 @@ class TickTest(Base):
         self.assertTrue(daystats.wait_idle(10))
         self.assertEqual(list(self.rows()), [yesterday.isoformat()])
 
+    def test_collector_calls_tick_after_loading_the_history(self):
+        import server
+        order = []
+
+        class Stop(BaseException):
+            """Beendet die Endlosschleife der Messung."""
+
+        def tick(hist):
+            order.append(hist)
+            raise Stop
+        fake = mock.Mock(**{"load.side_effect": lambda: order.append("load")})
+        with mock.patch.object(server, "HISTORY", fake), mock.patch.object(server, "collect_sample", return_value={"t": 1}), \
+                mock.patch.object(server.timeline, "warm_report"), mock.patch.object(server.sourcereport, "warm"), \
+                mock.patch.object(daystats, "tick", side_effect=tick):
+            self.assertRaises(Stop, server.collector)
+        self.assertEqual(order, ["load", fake])
+
     def test_restore_while_computing(self):
         self.fill(at(2026, 11, 10), at(2026, 11, 11), step=300)
         original = daystats.compute
@@ -360,19 +377,29 @@ class TickTest(Base):
 class PayloadTest(Base):
     def test_empty(self):
         self.assertEqual(daystats.payload(self.hist, at(2026, 11, 11, 9)),
-                         {"days": [], "first_day": None, "today": "2026-11-11"})
+                         {"days": [], "first_day": None, "today": "2026-11-11", "report_from": None})
 
     def test_rows_oldest_first_without_names(self):
         self.fill(at(2026, 11, 9), at(2026, 11, 11), step=300)
         now = at(2026, 11, 11, 9)
         daystats.update(self.hist, now)
         out = daystats.payload(self.hist, now)
-        self.assertEqual(set(out), {"days", "first_day", "today"})
+        self.assertEqual(set(out), {"days", "first_day", "today", "report_from"})
         self.assertEqual([d["day"] for d in out["days"]], ["2026-11-09", "2026-11-10"])
         self.assertEqual((out["first_day"], out["today"]), ("2026-11-09", "2026-11-11"))
+        self.assertEqual(out["report_from"], "2026-11-09")
         for entry in out["days"]:
             self.assertEqual(tuple(entry), daystats.COLUMNS)
         self.assertNotIn("192.168.1.5", json.dumps(out, allow_nan=False))
+
+    def test_report_from_follows_the_history(self):
+        """Tageswerte überleben den Verlauf: report_from nennt den ältesten Tag, den es dort noch gibt."""
+        self.put(["2026-01-01", "2026-11-08"])
+        now = at(2026, 11, 11, 9)
+        self.assertIsNone(daystats.payload(self.hist, now)["report_from"])
+        self.fill(at(2026, 11, 9), at(2026, 11, 11), step=300)
+        out = daystats.payload(self.hist, now)
+        self.assertEqual((out["first_day"], out["report_from"]), ("2026-01-01", "2026-11-09"))
 
     def test_without_sqlite(self):
         hist = history.History(None, None)
@@ -380,7 +407,7 @@ class PayloadTest(Base):
         hist.add({"t": int(at(2026, 11, 10)), **GOOD})
         self.assertEqual(daystats.update(hist, at(2026, 11, 11, 9)), 0)
         self.assertEqual(daystats.payload(hist, at(2026, 11, 11, 9)),
-                         {"days": [], "first_day": None, "today": "2026-11-11"})
+                         {"days": [], "first_day": None, "today": "2026-11-11", "report_from": None})
 
     def test_database_error_gives_an_empty_answer(self):
         with mock.patch.object(store, "query", side_effect=store.sqlite3.OperationalError("locked")), \

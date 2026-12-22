@@ -6,6 +6,8 @@ ntp-gui ruft regelmäßig eine Adresse deines eigenen Wächters auf. Bleibt der 
 Geeignet sind **Uptime Kuma** (Monitor-Typ „Push“), **Healthchecks** und alles, was dieselbe Form versteht.
 Standard ist **aus**. Ohne Adresse verbindet sich ntp-gui nirgendwohin und fragt auch kein DNS.
 
+Auch ein zweites ntp-gui kann der Wächter sein, siehe [Lebenszeichen empfangen](lebenszeichen-empfangen.md).
+
 ## Einrichten
 
 **System → Einstellungen → Dashboard & Zugang**:

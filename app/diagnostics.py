@@ -501,9 +501,16 @@ def _collect_settings(cfg: dict, options: dict) -> dict:
         devices = owndevices.diagnostics_info()
     except Exception:
         devices = {"anzahl": 0}
+    try:
+        import pingwatch
+        pings = pingwatch.diagnose()
+    except Exception:
+        pings = {"count": 0}
     # Eigene Instanzen im Verbund: nur Anzahl, Zustand und „gesetzt“ – nie Namen, Adressen oder Schlüssel.
     # Eigene Geräte (1.16): nur Schalter, Anzahl, Pseudonym, Art und Zustand – nie Namen oder Adressen.
-    return {"values": values, "herkunft": sources, "eigene_instanzen": own, "eigene_geraete": devices}
+    # Empfangene Lebenszeichen: nur Anzahl und Zustände.
+    return {"values": values, "herkunft": sources, "eigene_instanzen": own, "eigene_geraete": devices,
+            "lebenszeichen": pings}
 
 
 def _stats(values: list[float]) -> dict | None:
@@ -868,8 +875,8 @@ def _own_servers() -> list[dict]:
 
 
 def _client_names() -> list[str]:
-    """Selbst vergebene Namen der Clients (Clients-Detailseite), Gruppen, Geräte und eigenen Server – egress
-    ersetzt sie durch <name>."""
+    """Selbst vergebene Namen der Clients (Clients-Detailseite), Gruppen, Geräte, Lebenszeichen und eigenen Server –
+    egress ersetzt sie durch <name>."""
     try:
         import clientinfo
         names = clientinfo.export_names()
@@ -883,6 +890,11 @@ def _client_names() -> list[str]:
     try:
         import owndevices  # 1.16: Namen und Hostnamen eigener Geräte ebenso ersetzen
         names = sorted(set(names) | set(owndevices.export_names()))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import pingwatch
+        names = sorted(set(names) | set(pingwatch.names()))
     except Exception:  # noqa: BLE001
         pass
     names = sorted(set(names) | {str(peer["name"]) for peer in _own_servers() if peer.get("name")})

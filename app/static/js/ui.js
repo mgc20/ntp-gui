@@ -553,7 +553,7 @@ export const NOTICE_HELP = {
   CHRONY_UNSUPPORTED: "err_chrony_unsupported", CHRONY_FAILED: "err_chrony_unreachable",
   CSRF: "err_csrf", AUTH: "err_auth", AUTH_SETUP_REQUIRED: "err_auth", FORBIDDEN_SCOPE: "err_forbidden_scope",
   FORBIDDEN: "err_forbidden_scope", HOST_NOT_ALLOWED: "err_host_not_allowed", READONLY: "err_readonly",
-  NETGUARD_BLOCKED: "err_netguard_blocked", PEER_INVALID: "err_peer_invalid", VALIDATION: "err_validation",
+  NETGUARD_BLOCKED: "err_netguard_blocked", PEER_INVALID: "err_peer_invalid", PING_INVALID: "err_ping_invalid", VALIDATION: "err_validation",
   OUTPUT_EMPTY: "err_output", OUTPUT_BINARY: "err_output", OUTPUT_UNKNOWN: "err_output",
   NOT_FOUND: "err_not_found", CONFLICT: "err_conflict", RATE_LIMITED: "err_rate_limited",
   TOO_LARGE: "err_validation", METHOD_NOT_ALLOWED: "err_not_found", INTERNAL: "err_internal",
@@ -561,7 +561,7 @@ export const NOTICE_HELP = {
   TIMEOUT: "err_network", NETWORK: "err_network", UNEXPECTED_RESPONSE: "err_network",
 };
 const CLIENT_CODES = new Set(["NETWORK", "TIMEOUT", "UNEXPECTED_RESPONSE"]);
-const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND",
+const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "PING_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND",
   "OUTPUT_EMPTY", "OUTPUT_BINARY", "OUTPUT_UNKNOWN"]);
 
 /** Hilfe-Schlüssel zu einem Code (unbekannt: die Übersicht aller Codes). */

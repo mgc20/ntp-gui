@@ -5,9 +5,11 @@
 // zwei SVG-Diagramme (|Offset| je Stunde, Anteil synchron je Tag), Zustandsband je Tag, Tageswerte, Quellen (nur
 // Kategorie bzw. öffentliche Zeitdienste), Holdover-Abschnitte und Ereignisse. „Drucken“ ruft window.print() –
 // das Druck-CSS (app.css) erzwingt hell und A4, Bedienelemente (.no-print) fallen weg.
+// Darunter der Jahreskalender (calendar.js, Tageswerte aus GET /api/history/days), auch ohne Bericht.
 // CSV: Link auf /api/v1/history?format=csv mit Stufe und Trennzeichen (Komma/Punkt oder Semikolon/Komma).
 import { el, svgEl, fmtSeconds, fmtNumber, fmtDuration, fmtDate, fmtZoned, serverZone, isNum, apiFailure } from "../util.js";
-import { card, statCard, emptyState, notice, infoButton } from "../ui.js";
+import { card, statCard, emptyState, loadingOr, notice, infoButton } from "../ui.js";
+import { calendarView } from "../calendar.js";
 import { bandRuns, legend } from "../timeline.js";
 import { t } from "../i18n.js";
 
@@ -399,6 +401,19 @@ function header(data, zone) {
     data.estimated ? el("p", { class: "bericht-meta", text: t("pages.report.estimated") }) : null);
 }
 
+// --- Jahreskalender ---------------------------------------------------------------------------------------------
+const DAYS_URL = "/api/history/days";
+
+function calendarCard(ctx, range) {
+  const data = ctx.data("history-days", DAYS_URL, 600);
+  const body = data
+    ? calendarView(data, { state: ctx.uiState, current: range.von && range.von === range.bis ? range.von : null,
+      hasReport: (day) => Boolean(data.report_from) && day >= data.report_from, onDay: (day) => go({ von: day, bis: day }) })
+    : loadingOr(ctx, "history-days", DAYS_URL, t("pages.report.calendar.title"));
+  return card(t("pages.report.calendar.title"), { help: "report_calendar", class: "bericht-section kalender-card",
+    sub: t("pages.report.calendar.sub") }, body);
+}
+
 export function render(ctx) {
   const range = parseQuery((window.location.hash.split("?")[1]) || "");
   const url = reportUrl(range);
@@ -414,6 +429,7 @@ export function render(ctx) {
     out.push(controls(ctx, range, null));
     out.push(notice(failed ? { endpoint: "/api/report", method: "GET", ...failed } : { code: "UNEXPECTED_RESPONSE", endpoint: "/api/report" },
       { title: t("pages.report.load_failed") }));
+    out.push(calendarCard(ctx, range));
     return out;
   }
   const zone = zoneOf(ctx);
@@ -435,5 +451,6 @@ export function render(ctx) {
     body.push(eventsCard(data, zone));
   }
   out.push(el("article", { class: "bericht", "aria-label": t("pages.report.kind") }, body));
+  out.push(calendarCard(ctx, range));
   return out;
 }

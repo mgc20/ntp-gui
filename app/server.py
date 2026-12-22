@@ -32,6 +32,7 @@ Schutz der schreibenden Routen:
 from __future__ import annotations
 
 import base64
+import email.errors
 import errno
 import hashlib
 import hmac
@@ -69,6 +70,7 @@ import clockprofiles
 import clocksignal
 import clientmon
 import clients3
+import daystats
 import devices
 import diagnostics
 import dnsfwd
@@ -89,6 +91,7 @@ import opsmetrics
 import owndevices
 import clientconf
 import peers
+import pingwatch
 import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
 import providers
@@ -366,6 +369,21 @@ apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
                "die des Dashboards ist, leer = wie das Dashboard). Höchstens 16 Einträge.", ["peer"])
 apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
                "Eigenen Server entfernen. Body: {\"id\": …}.", ["ok"])
+apiv1.endpoint("GET", "/pings", "/api/pings", "read",
+               "Lebenszeichen empfangen (opt-in): Server und Aufgaben, die sich hier regelmäßig melden. Je Eintrag "
+               "name, Pseudonym (alias h1 … h16), interval_s, grace_s, state (waiting, ok, late, failed, unclear), "
+               "last_seen (Unix-Zeit oder null) und due_in_s (Sekunden bis zum Alarm, null = schon gemeldet). Die "
+               "geheime Adresse steht nie in der Antwort.",
+               ["pings", "running", "limits", "defaults"])
+apiv1.endpoint("POST", "/pings", "/api/pings", "admin",
+               "Lebenszeichen anlegen (ohne id) oder ändern (mit id). Body: name, interval_s (60 bis 3024000, Standard "
+               "86400), grace_s (60 bis 86400, Standard 1800). Nur die Antwort auf das Anlegen enthält token und path "
+               "(/ping/<token>). Höchstens 16 Einträge.", ["ping"])
+apiv1.endpoint("POST", "/pings/token", "/api/pings/token", "admin",
+               "Neue geheime Adresse für ein Lebenszeichen erzeugen, die alte gilt sofort nicht mehr. "
+               "Body: {\"id\": …}. Nur diese Antwort enthält token und path.", ["ping"])
+apiv1.endpoint("POST", "/pings/delete", "/api/pings/delete", "admin",
+               "Lebenszeichen löschen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/owndevices", "/api/owndevices", "read",
                "Eigene Geräte (opt-in, Standard aus): eingetragene Geräte im eigenen Netz mit Name, Adresse, Art "
                "(ntp oder chrony), Pseudonym (alias d1 … d64), letztem Ergebnis (Abweichung, Stratum, "
@@ -633,6 +651,7 @@ def collector() -> None:
             HISTORY.save()
             timeline.warm_report(HISTORY)  # Tagesbericht für gestern im Hintergrund, einmal am Tag; wirft nie
             sourcereport.warm(HISTORY)     # Quellen-Zeugnis (7 Tage) im Hintergrund, stündlich; wirft nie
+            daystats.tick(HISTORY)         # Tageswerte für den Jahreskalender im Hintergrund; wirft nie
             STATE_WATCH.sample(sample)
             ptp_track()
             client_alarms()
@@ -1795,6 +1814,7 @@ SIGNAL_AUDIT_KEYS_MAX = 8    # so viele Schlüsselkennungen übersprungener Wech
 _SIGNAL_AUDIT: dict = {"t": None, "tokens": SIGNAL_AUDIT_BURST, "pending": None, "skipped": 0, "keys": []}
 _SIGNAL_AUDIT_LOCK = threading.Lock()
 events.set_quota("settings", SIGNAL_AUDIT_TITLE, SIGNAL_AUDIT_ROWS)
+events.set_quota(*pingwatch.EVENT_QUOTA)
 for _title in statewatch.CLIENT_EVENT_TITLES:  # von außen auslösbar: verdrängt nie andere Ereignisse
     events.set_quota("clients", _title, statewatch.CLIENT_EVENT_ROWS)
 _SIGNAL_TIMERS: dict = {"audit": None, "expiry": None}
@@ -2347,8 +2367,8 @@ _REJECTED_LOCK = threading.Lock()
 # Logzeile mit Code, Status, Methode und Pfad – damit führt der Link „Log dieser Minute“ aus einer Meldung im
 # Dashboard zu etwas. Abweisungen vor der Erkennung (falscher Schlüssel, fremder Host-Name, Einrichtung nötig)
 # stehen nicht darin: Ein falsch eingerichteter Abrufer soll das Log nicht dauerhaft füllen. Ohne Adresse des
-# Absenders und ohne Abfrageteil; Pfadteile außer einfachen Wörtern (z. B. eine Client-Adresse in
-# /api/clients/<ip>) werden zu „…“. 4xx heißt „Antwort“ (Bedienung, Eingabe – im Log neutral), nur 5xx „Fehler“
+# Absenders und ohne Abfrageteil; alles nach /ping/ und Pfadteile außer einfachen Wörtern (z. B. eine Client-Adresse
+# in /api/clients/<ip>) werden zu „…“. 4xx heißt „Antwort“ (Bedienung, Eingabe – im Log neutral), nur 5xx „Fehler“
 # (rot). Höchstens API_ERROR_LOG_RATE Zeilen je Minute und Budget: Abrufe mit API-Schlüssel („key“) und das
 # Dashboard („dashboard“) zählen getrennt, damit Skripte die Zeilen des Dashboards nicht verdrängen.
 API_ERROR_LOG_RATE = 20
@@ -2359,7 +2379,7 @@ _PATH_WORD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 
 def log_path_text(raw: str) -> str:
     """Pfad für Log und kopierte Details: ohne Abfrage, nur einfache Wörter, höchstens 8 Teile."""
-    path = urlparse(str(raw or "")).path if raw else ""
+    path = urlparse(pingwatch.redact(raw)).path if raw else ""
     parts = [p for p in path.split("/") if p][:8]
     return "/" + "/".join(p if _PATH_WORD_RE.match(p) else "…" for p in parts)
 
@@ -2645,6 +2665,11 @@ def _source_key(address) -> str:
 HEALTHZ_CACHE_SECONDS = 2.0
 
 
+# Kopfzeilen ohne Doppelpunkt, ohne Namen oder mit Leerzeichen vor dem Doppelpunkt („Content-Length : 5“).
+_BROKEN_HEADERS = (email.errors.MissingHeaderBodySeparatorDefect, email.errors.InvalidHeaderDefect,
+                   email.errors.FirstHeaderLineIsContinuationDefect)
+
+
 class _HeaderReader:
     """Liest Kopfzeilen, zusammen höchstens `budget` Bytes; darüber LineTooLong (http.server antwortet mit 431)."""
 
@@ -2742,6 +2767,12 @@ class Handler(BaseHTTPRequestHandler):
             self._body_unread = True
             self._error(HTTPStatus.BAD_REQUEST, "Ungültige Adresse.")
             return False
+        if any(isinstance(defect, _BROKEN_HEADERS) for defect in self.headers.defects):
+            # Ab so einer Zeile liest Python keine Köpfe mehr: Eine Länge dahinter fehlte, und der Body liefe als
+            # nächste Anfrage. Ablehnen und schließen (RFC 9112, 5.1).
+            self._body_unread = True
+            self._error(HTTPStatus.BAD_REQUEST, "Ungültige Kopfzeile.")
+            return False
         lengths = [v.strip() for v in self.headers.get_all("Content-Length") or []]
         if lengths and (not all(v.isascii() and v.isdigit() and len(v) <= MAX_LENGTH_DIGITS for v in lengths)
                         or len({int(v) for v in lengths}) > 1):
@@ -2762,7 +2793,8 @@ class Handler(BaseHTTPRequestHandler):
     # --- Helfer --------------------------------------------------------------
     def log_message(self, fmt: str, *args) -> None:
         if env_flag("WEB_ACCESS_LOG"):
-            super().log_message(fmt, *args)
+            # Erst zusammensetzen, dann schwärzen: Die Adresse eines Lebenszeichens ist geheim.
+            super().log_message("%s", pingwatch.redact_log(fmt % args))
 
     def _transport(self) -> dict:
         """Echte Gegenstelle und Protokoll – Proxy-Köpfe nur von TRUSTED_PROXIES (webtransport)."""
@@ -3289,7 +3321,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _internal_error(self, where: str, exc: BaseException) -> None:
         """Unerwarteter Fehler: Einzelheiten nur ins Log, an den Client eine allgemeine Meldung (keine Pfade)."""
-        print(f"[web] Fehler bei {self.command} {where}: {type(exc).__name__}: {exc}", flush=True)
+        print(pingwatch.redact(f"[web] Fehler bei {self.command} {where}: {type(exc).__name__}: {exc}"), flush=True)
         self.close_connection = True
         try:
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Interner Fehler – Einzelheiten stehen im Log.")
@@ -3313,6 +3345,21 @@ class Handler(BaseHTTPRequestHandler):
     def _query(self) -> dict:
         return {k: v[-1] for k, v in parse_qs(urlparse(self.path).query).items()}
 
+    def _ping(self) -> bool:
+        """Lebenszeichen unter /ping beantworten; False: Anfrage gehört nicht hierher. Vor Anmeldung und Host-Prüfung,
+        denn das Token in der Adresse ist der Zugang. Der Body bleibt ungelesen, danach schließt die Verbindung."""
+        if not pingwatch.is_ping_path(self.path):
+            return False
+        self._log_ident = None
+        if self._body_unread:
+            self.close_connection = True
+        status, body = pingwatch.handle(self.path, locked=bool(auth_info().get("locked")))
+        try:
+            self._send(HTTPStatus(status), body, "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
+        except BrokenPipeError:
+            pass
+        return True
+
     # --- GET -----------------------------------------------------------------
     def do_HEAD(self) -> None:
         path, _ = self._api_path(self.path)
@@ -3324,6 +3371,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         received = time.time()   # t1 für /api/v1/time – so früh wie möglich
+        if self._ping():
+            return
         self._log_ident = None   # Handler lebt bei Keep-Alive über mehrere Anfragen
         path, index = self._api_path(self.path)
         if path in CLOCK_PUBLIC_PATHS and self._clock_public() and not auth_info().get("locked"):
@@ -3443,6 +3492,8 @@ class Handler(BaseHTTPRequestHandler):
                                               kind_of=lambda name: source_kind(name, cfg), scrub=report_titles))
             except report.ReportError as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        elif path == "/api/history/days":
+            self._send_json(daystats.payload(HISTORY))  # Tageswerte für den Jahreskalender (daystats.py)
         elif path == "/api/history":
             seconds = env_like(query.get("range"), 3600.0)
             points = int(env_like(query.get("points"), 600))
@@ -3684,6 +3735,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(notify.api_status())
         elif path == "/api/peers":
             self._send_json(peers.api_payload(own_group_member))
+        elif path == "/api/pings":
+            self._send_json(pingwatch.api_payload())
         elif path == "/api/owndevices":
             self._send_json(owndevices.api_payload(self._query().get("range", 86400)))
         elif path == "/api/apikeys":
@@ -3879,6 +3932,8 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def do_POST(self) -> None:
+        if self._ping():
+            return
         self._log_ident = None
         path, index = self._api_path(self.path)
         ident = self._identity()
@@ -4204,6 +4259,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"peer": peers.save_peer(data)})
             except peers.PeerError as exc:
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path in ("/api/pings", "/api/pings/token"):
+            try:
+                self._send_json({"ping": pingwatch.save_check(data) if path == "/api/pings"
+                                 else pingwatch.new_token(data.get("id"))})
+            except pingwatch.CheckError as exc:
+                self._error(HTTPStatus.NOT_FOUND if exc.code == "NOT_FOUND" else HTTPStatus.UNPROCESSABLE_ENTITY,
+                            str(exc), code=exc.code)
+        elif path == "/api/pings/delete":
+            if not pingwatch.delete_check(data.get("id")):
+                self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
+                return
+            self._send_json({"ok": True})
         elif path in ("/api/owndevices", "/api/owndevices/config"):
             try:
                 if path == "/api/owndevices":
@@ -4589,6 +4656,7 @@ def main() -> None:
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
     peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
+    pingwatch.start()  # Lebenszeichen empfangen: Einträge laden, bevor Anfragen kommen. Thread nur mit Eintrag
     owndevices.start()  # 1.16 Eigene Geräte: Thread nur eingeschaltet und mit Eintrag, sonst kein Paket
     mqtt.start(summary_payload, VERSION)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
@@ -4610,6 +4678,7 @@ def main() -> None:
         if _CLIENT_ALARMS["loaded"]:
             _client_alarms_persist(restamp=True)
         heartbeat.flush()
+        pingwatch.flush()   # letzte Signale sichern – sonst gälte nach dem Neustart eine zu alte Frist
         mqtt.stop(2.0)  # „offline“ an den Broker, sauber trennen
         raise SystemExit(0)
 

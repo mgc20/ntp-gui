@@ -43,6 +43,7 @@ VERSION = "1"
 ERROR_CODES: dict[str, str] = {
     "VALIDATION": "Eingabe ungültig (400/422); bei Einstellungen nennt „fields“ die betroffenen Felder.",
     "PEER_INVALID": "Eintrag unter „Meine Server“ ungültig (422): Name, Adresse, Schlüssel oder Toleranz.",
+    "PING_INVALID": "Lebenszeichen ungültig (422): Name, „Erwartet alle“ oder „Nachfrist“, oder schon 16 Einträge.",
     "NETGUARD_BLOCKED": "Ziel gesperrt (422): geschützte Adresse oder ein Netz, das "
                         "OUTBOUND_TARGETS nicht erlaubt.",
     "OUTPUT_EMPTY": "Ausgabe prüfen: Der eingefügte Text ist leer (400).",
@@ -127,6 +128,11 @@ endpoint("GET", "/history", "/api/history", "read",
           "step": "nur CSV: Sekunden je Zeile: 300, 900, 3600 (Standard), 21600 oder 86400. Höchstens 10 000 Zeilen",
           "von": "nur CSV: erster Tag JJJJ-MM-TT (statt range)", "bis": "nur CSV: letzter Tag JJJJ-MM-TT",
           "sep": "nur CSV: comma (Standard: Komma, Dezimalpunkt) oder semicolon (Semikolon, Dezimalkomma)"})
+endpoint("GET", "/history/days", "/api/history/days", "read",
+         "Werte je Tag für den Jahreskalender, höchstens 400 abgeschlossene Tage, älteste zuerst: Anteil synchron und "
+         "Freilauf, Abdeckung in Prozent und größte Abweichung in Sekunden. Tage ohne Messwerte fehlen. "
+         "report_from ist der älteste Tag, für den es noch einen Bericht gibt.",
+         ["days", "first_day", "today", "report_from"])
 endpoint("GET", "/report", "/api/report", "read",
          "Bericht über einen Zeitraum: Zeit synchron und innerhalb von 1 und 10 ms, größte Abweichung, P99, Freilauf, "
          "Neustarts, GPS-Verfügbarkeit, Zahl der Clients, Ausfälle je Quelle, Werte je Tag und Stunde und "

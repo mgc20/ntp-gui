@@ -1089,6 +1089,9 @@ details.enforce-names { margin-top: 10px; }
 .shared-servers li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; min-height: 28px; overflow-wrap: anywhere; }
 .shared-undo { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 @media (max-width: 900px) { .server-overview { grid-template-columns: minmax(0, 1fr); } }
+/* Lebenszeichen empfangen: Zahl und Einheit nebeneinander, auch schmal */
+#ping-editor .input-wrap input { flex: 0 1 140px; min-width: 0; }
+#ping-editor .input-wrap select { flex: 0 1 160px; min-width: 0; }
 /* 1.16 Eigene Geräte (Clients-Seite): Kacheln wie die eigenen Instanzen */
 .device-config { margin-bottom: 12px; }
 .inline-input { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
@@ -1617,6 +1620,39 @@ input.link-output { max-width: none; }
 .bericht-events tr[data-level="warn"] td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
 .bericht-events tr[data-level="crit"] td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
 .bericht-list { margin: 0; padding-left: 20px; font-size: 13.5px; }
+
+/* Jahreskalender (System → Bericht) */
+.kalender { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.kalender-grid { display: block; width: 100%; height: auto; max-width: 1060px; }
+.kalender-grid[data-range="quarter"] { max-width: 520px; }
+.kalender-axis { fill: var(--ink-muted); font-size: 10px; }
+.kalender-field { fill: var(--good); }
+.kalender-symbol { fill: none; stroke: var(--on-status); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+[data-level="limited"] > .kalender-field { fill: var(--warn); }
+[data-level="bad"] > .kalender-field { fill: var(--crit); }
+[data-level="none"] > .kalender-field { fill: var(--surface-3); stroke: var(--ink-muted); stroke-width: .6; }
+[data-level="none"] > .kalender-symbol { stroke: var(--ink-muted); }
+.kalender-before { fill: none; stroke: var(--border-soft); }
+.kalender-cell { cursor: pointer; outline: none; }
+.kalender-cell:hover > .kalender-field { stroke: var(--ink); stroke-width: 1; }
+.kalender-cell[aria-current] > .kalender-field { stroke: var(--accent); stroke-width: 2; }
+.kalender-cell:focus-visible > .kalender-field { stroke: var(--ink); stroke-width: 2.4; }
+.kalender-detail, .kalender-status { margin: 0; font-size: 13.5px; }
+.kalender-detail { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .kalender-detail { min-height: 4.2em; } }   /* kein Springen beim Wechsel des Tages */
+.kalender-status:empty { margin-top: -10px; }   /* nicht display: none – sonst wird der erste Hinweis nicht vorgelesen */
+.kalender-status { color: var(--ink-2); }
+.kalender-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--ink-2); }
+.kalender-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.kalender-swatch { width: 14px; height: 14px; flex: none; }
+.kalender-details > summary { cursor: pointer; min-height: 24px; }
+.kalender-table { max-height: 420px; overflow: auto; }
+@media (forced-colors: active) {
+  .kalender-field { fill: Canvas !important; stroke: CanvasText; stroke-width: .6; }
+  .kalender-symbol { stroke: CanvasText !important; }
+  .kalender-cell:focus-visible > .kalender-field { stroke: Highlight; stroke-width: 2.4; }
+}
+@media print { .kalender, .kalender * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 
 /* Druck: immer hell (auch im dunklen Thema), A4, Diagramme mit der Seitenbreite, Farben und Muster mitdrucken. */
 @page { size: A4; margin: 12mm; }

@@ -1,10 +1,10 @@
 # Sichern und wiederherstellen
 
 **System → Einstellungen → Sichern → Sicherung herunterladen** speichert alles in einer Datei: Einstellungen, Verlauf,
-Ereignisse, Geräte mit Namen und Notizen, Gruppen, Regeln, GPS-Kalibrierung und Benachrichtigungskanäle.
+Jahreskalender, Ereignisse, Geräte mit Namen und Notizen, Gruppen, Regeln, GPS-Kalibrierung und Benachrichtigungskanäle.
 
 **Nie enthalten** sind GPS-Position, Passwörter, API-Schlüssel, Tokens und Ziele der Kanäle, eigene DNS-Server, NTS-Schlüssel und
--Zertifikate, „Meine Server“ und „Eigene Geräte“. Das trägst du auf einem neuen Gerät neu ein.
+-Zertifikate, „Meine Server“, „Eigene Geräte“ und empfangene Lebenszeichen. Das trägst du auf einem neuen Gerät neu ein.
 
 > **Nicht teilen:** Die Sicherung enthält Adressen, Namen und Notizen der Geräte in deinem Netz und wann sie nach der Zeit
 > gefragt haben. Für Fehlerberichte nimm das gefilterte [Diagnosepaket](diagnose.md#diagnosepaket). ntp-gui lädt die Sicherung
@@ -30,7 +30,11 @@ deine Benachrichtigungskanäle.
 2. **Übernehmen** schreibt die Daten. Den jetzigen Stand sichert ntp-gui vorher; die letzten 5 davon bleiben.
 3. Gib fehlende Passwörter und Tokens ein. Neue Kanäle sind ausgeschaltet, bis du sie geprüft hast.
 
-Ältere Sicherungen wandelt ntp-gui um. Sicherungen aus einer neueren Version lehnt es ab.
+Ältere Sicherungen wandelt ntp-gui um. Sicherungen aus einer neueren Version lehnt es ab: Eine
+Sicherung aus 1.17 lässt sich in 1.16 nicht einspielen.
+
+Der [Jahreskalender](uhrqualitaet.md#jahreskalender) ist enthalten. Beim Einspielen ersetzt ntp-gui die Tage vor der Sicherung.
+Hat eine ältere Sicherung keine Tageswerte, bleibt der vorhandene Kalender stehen.
 
 ## Vor einem Update
 

@@ -70,6 +70,12 @@ export const HELP_FEHLER = {
       + "Schlüssel `ntpg_…` stammt vom anderen Server und hat das Recht „summary“. Nach einer neuen Adresse "
       + "gib ihn erneut ein.",
   },
+  err_ping_invalid: {
+    title: "Lebenszeichen ungültig (PING_INVALID)",
+    text: "Ein Feld unter „Lebenszeichen empfangen“ passt nicht; die Meldung nennt es. **Was tun?** Der Name braucht "
+      + "1–64 Zeichen. „Erwartet alle“ geht von 1 Minute bis 35 Tage, „Nachfrist“ von 1 Minute bis 1 Tag. Bei 16 "
+      + "Einträgen lösche zuerst einen.",
+  },
   err_output: {
     title: "Ausgabe nicht prüfbar (OUTPUT_…)",
     text: "Der eingefügte Text ist leer (`OUTPUT_EMPTY`), kein Text (`OUTPUT_BINARY`) oder von einem unbekannten "
@@ -116,7 +122,7 @@ export const HELP_GROUP_FEHLER = {
   title: "Fehlermeldungen",
   keys: [
     "err_codes", "err_chrony_unreachable", "err_chrony_timeout", "err_chrony_unsupported", "err_csrf", "err_auth",
-    "err_forbidden_scope", "err_host_not_allowed", "err_readonly", "err_netguard_blocked", "err_peer_invalid",
+    "err_forbidden_scope", "err_host_not_allowed", "err_readonly", "err_netguard_blocked", "err_peer_invalid", "err_ping_invalid",
     "err_output", "err_validation", "err_not_found", "err_conflict", "err_rate_limited", "err_internal", "err_network",
   ],
 };

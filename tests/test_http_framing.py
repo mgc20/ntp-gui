@@ -113,6 +113,27 @@ class BodyFramingTest(unittest.TestCase):
         self.assert_single_closed(data, closed)
         self.assertEqual(self.reloads, [])
 
+    def test_broken_header_line_rejected(self):
+        # Nach so einer Zeile liest Python keine Köpfe mehr – die Länge dahinter (oder darin) fehlte, und der Body
+        # liefe als nächste Anfrage. Erwartet: 400, nichts ausgeführt, Verbindung zu.
+        size = str(len(HIDDEN)).encode()
+        for broken in (b"Content-Length : " + size, b"Transfer-Encoding : chunked", b"kaputt\r\nContent-Length: " + size,
+                       b": leer\r\nContent-Length: " + size):
+            for path in (b"/healthz", b"/ping/" + b"0" * 32):
+                with self.subTest(broken=broken, path=path):
+                    data, closed = self.exchange(b"GET " + path + b" HTTP/1.1\r\nHost: 127.0.0.1\r\n" + broken
+                                                 + b"\r\n\r\n" + HIDDEN)
+                    self.assertTrue(data.startswith(b"HTTP/1.1 400"), data)
+                    self.assert_single_closed(data, closed)
+                    self.assertNotIn(b"instance_id", data)
+
+    def test_multipart_header_is_not_broken(self):
+        # Ein Formular ohne gelesenen Inhalt ist kein Fehler in den Köpfen.
+        data, closed = self.exchange(b"POST /ping/x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: multipart/form-data; "
+                                     b"boundary=x\r\nX-Lang: a\r\n b\r\nContent-Length: 3\r\n\r\nabc")
+        self.assertTrue(data.startswith(b"HTTP/1.1 404"), data)
+        self.assert_single_closed(data, closed)
+
     def test_conflicting_content_length_rejected(self):
         # Erst „0“, dann die echte Länge: headers.get() sähe nur die 0 – der Körper liefe als
         # nächste Anfrage. Erwartet: 400, nichts ausgeführt, Verbindung zu.

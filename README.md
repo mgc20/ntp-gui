@@ -216,7 +216,8 @@ Leg unter **System → Benachrichtigungen** einen Kanal an, zum Beispiel ntfy, u
 für welche Themen er meldet.
 
 Fällt der ganze Rechner aus, kann ntp-gui nichts mehr senden. Dafür gibt es das **Lebenszeichen**: Uptime Kuma oder Healthchecks
-schlägt Alarm, wenn es ausbleibt. Mehr: [Benachrichtigungen](docs/handbuch/benachrichtigungen.md).
+schlägt Alarm, wenn es ausbleibt. Umgekehrt kann ntp-gui warnen, wenn sich ein anderer Server oder dein Backup nicht mehr meldet, siehe
+[Lebenszeichen empfangen](docs/integrationen/lebenszeichen-empfangen.md). Mehr: [Benachrichtigungen](docs/handbuch/benachrichtigungen.md).
 
 ### Mehrere Server für mehr Ausfallsicherheit
 
@@ -321,6 +322,8 @@ heißen im Dashboard anders:
 
 - **Skripte, die Meldungstexte auswerten:** Auch Titel von Ereignissen und Benachrichtigungen lauten anders. Werte statt des Textes
   `kind`, `level` und `code` aus.
+- **Sicherungen:** 1.16 und älter können eine Sicherung aus 1.17 nicht einspielen, weil sie den
+  [Jahreskalender](docs/handbuch/uhrqualitaet.md#jahreskalender) enthält. Ältere Sicherungen gehen in 1.17 weiter.
 - **Dokumentation:** Einzelheiten stehen jetzt im [Handbuch](docs/handbuch/README.md), nicht mehr in dieser Datei.
 - **Zurück auf 1.16:** wie unter [Zurück auf eine ältere Version](docs/handbuch/sichern.md#zurück-auf-eine-ältere-version), mit dem
   Ordner `vor-update-1.16…`.
@@ -423,7 +426,7 @@ Log, Ereignisse und Diagnosepaket findest du unter **System → Diagnose**. Eine
 |---|---|
 | Monitoring | [Grafana und Prometheus](docs/integrationen/grafana-prometheus.md) · [Nagios, Icinga, Checkmk, Zabbix](docs/integrationen/monitoring.md) · [Uptime Kuma](docs/integrationen/uptime-kuma.md) · [Uhren im Haus](docs/integrationen/uhren-im-haus.md) |
 | Smart Home und Startseiten | [Home Assistant](docs/integrationen/home-assistant.md) · [MQTT](docs/integrationen/mqtt.md) · [Homepage und Glance](docs/integrationen/homepage-glance.md) |
-| Nachrichten | [E-Mail](docs/integrationen/e-mail.md) · [Lebenszeichen](docs/integrationen/zeitwaechter.md) |
+| Nachrichten | [E-Mail](docs/integrationen/e-mail.md) · [Lebenszeichen](docs/integrationen/zeitwaechter.md) · [Lebenszeichen empfangen](docs/integrationen/lebenszeichen-empfangen.md) |
 | Betrieb | [HTTPS](docs/integrationen/https.md) · [VPS](docs/integrationen/vps.md) · [keepalived und Load-Balancer](docs/integrationen/bereitschaft.md) · [Sicherung abholen](docs/integrationen/sicherung-abholen.md) |
 | Geräte | [Clients einrichten](docs/integrationen/clients-einrichten.md) · [Ausgabe prüfen](docs/integrationen/ausgabe-pruefen.md) · [Eigene Geräte](docs/integrationen/eigene-geraete.md) |
 | Studio | [Studiouhr in OBS, vMix, CasparCG](docs/integrationen/studiouhr.md) |

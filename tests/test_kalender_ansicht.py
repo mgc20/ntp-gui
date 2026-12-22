@@ -2,8 +2,7 @@
 
 Geprüft wird mit dem DOM-Ersatz aus test_frontend_states: Stufen und ihre Grenzen, Zeitraum breit und schmal, Lücken,
 Symbole, Tastatur, Klick mit und ohne vorhandenen Bericht, Tabelle, beide Sprachen. Die Antwort des Servers kommt aus
-daystats.payload. Die Texte stehen im Katalog unter pages.report.calendar; TEXTS ist der Wortlaut, solange sie dort
-fehlen.
+daystats.payload, die Texte aus dem Katalog (pages.report.calendar).
 """
 
 import datetime
@@ -32,43 +31,6 @@ from test_frontend_states import DOM, mod  # noqa: E402
 
 NB = "\u00a0"
 
-TEXTS = {
-    "de": {
-        "grid_label": "Jahreskalender, ein Feld je Tag",
-        "legend_label": "Stufen",
-        "level": {"good": "gut", "limited": "eingeschränkt", "bad": "schlecht", "none": "keine Daten"},
-        "legend": {"good": "gut: mindestens 99 % synchron", "limited": "eingeschränkt: mindestens 90 %",
-                   "bad": "schlecht: unter 90 %", "none": "keine Daten: weniger als die Hälfte erfasst"},
-        "day": "{day}: {level}. {synced} synchron, {holdover} Freilauf, größte Abweichung {max}, "
-               "Verlauf für {coverage} des Tages.",
-        "day_partial": "{day}: {level}. Verlauf nur für {coverage} des Tages.",
-        "day_none": "{day}: {level}.",
-        "hint": "Wähle einen Tag, um seinen Bericht zu öffnen. Pfeiltasten wechseln den Tag.",
-        "only_values": "{day}: Den Bericht gibt es nicht mehr, nur noch die Tageswerte.",
-        "no_values": "{day}: An diesem Tag wurde nichts aufgezeichnet.",
-        "empty": "Noch keine Tageswerte. Sie entstehen jeweils nach Mitternacht.",
-        "table_show": "Als Tabelle zeigen",
-        "col_level": "Stufe",
-    },
-    "en": {
-        "grid_label": "Year calendar, one cell per day",
-        "legend_label": "Levels",
-        "level": {"good": "good", "limited": "limited", "bad": "bad", "none": "no data"},
-        "legend": {"good": "good: at least 99 % synchronised", "limited": "limited: at least 90 %",
-                   "bad": "bad: below 90 %", "none": "no data: less than half recorded"},
-        "day": "{day}: {level}. {synced} synchronised, {holdover} holdover, largest offset {max}, "
-               "history for {coverage} of the day.",
-        "day_partial": "{day}: {level}. History for only {coverage} of the day.",
-        "day_none": "{day}: {level}.",
-        "hint": "Select a day to open its report. Arrow keys change the day.",
-        "only_values": "{day}: The report is no longer available, only the values of the day.",
-        "no_values": "{day}: Nothing was recorded on this day.",
-        "empty": "No daily values yet. They are created after midnight.",
-        "table_show": "Show as table",
-        "col_level": "Level",
-    },
-}
-
 # DOM-Ersatz mit Ereignissen, Fokus und closest – nur so weit, wie der Kalender sie braucht.
 EVENTS = r"""
 const P = Element.prototype;
@@ -91,13 +53,7 @@ export const stops = (root) => cells(root).filter((n) => n.attrs.tabindex === "0
 
 
 def catalogs() -> dict:
-    out = {}
-    for lang in ("de", "en"):
-        data = json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
-        data["pages"]["report"].setdefault("calendar", {})
-        data["pages"]["report"]["calendar"] = {**TEXTS[lang], **data["pages"]["report"]["calendar"]}
-        out[lang] = data
-    return out
+    return {lang: json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8")) for lang in ("de", "en")}
 
 
 def flat(node, prefix=""):
@@ -365,7 +321,8 @@ class TextTest(unittest.TestCase):
             with self.subTest(lang=lang):
                 keys = dict(flat(data["pages"]["report"]["calendar"]))
                 self.assertEqual(sorted(used - set(keys)), [])
-                self.assertEqual(sorted(set(dict(flat(TEXTS[lang]))) - used), [], "Text ohne Verwendung")
+                # Überschrift und Unterzeile der Karte setzt pages/report.js.
+                self.assertEqual(sorted(set(keys) - used), ["sub", "title"], "Text ohne Verwendung")
 
     def test_same_placeholders(self):
         texts = {lang: dict(flat(data["pages"]["report"]["calendar"])) for lang, data in catalogs().items()}

@@ -19,6 +19,8 @@ secrets:
 ```
 
 - Mit `WEB_REQUIRE_AUTH=true` bleibt das Dashboard ohne Passwort gesperrt (`503`). Nur `/healthz` und `/readyz` antworten.
+- [Empfangene Lebenszeichen](../integrationen/lebenszeichen-empfangen.md) unter `/ping/<token>` brauchen keine Anmeldung. Solange
+  das Dashboard gesperrt ist, gelten sie nicht.
 - Ein Passwort unter 12 Zeichen, ein Beispielwert wie `bitte-aendern` oder eines gleich dem Benutzernamen gilt als schwach.
   Mit `WEB_REQUIRE_AUTH=true` zählt es als nicht gesetzt.
 - Nur `WEB_USER` ohne Passwort sperrt das Dashboard. Nur `WEB_PASSWORD` heißt: Benutzer `admin`.

@@ -5,6 +5,7 @@
 import { el, rich, apiPost, fmtTime, fmtDate, serverTime } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen } from "../ui.js";
 import { t } from "../i18n.js";
+import { pingCards } from "./pings.js";
 
 export const live = false; // Eingaben im Editor bleiben stehen; der Zustand wird gezielt nachgeladen
 
@@ -458,14 +459,18 @@ export function mqttCard(ctx, m, disabled) {
     el("a", { href: "#/system/einstellungen?s=web", text: t("pages.mqtt.settings_link") })));
 }
 
-// Zustand alle 15 s nachladen – aber nicht, solange jemand im Editor tippt oder eine Erklärung offen ist.
+// Zustand alle 15 s nachladen – aber nicht, solange jemand im Editor tippt, Text markiert hat oder eine Erklärung offen ist.
 function watch(ctx, box) {
   clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
     if (!box.isConnected) { clearInterval(refreshTimer); refreshTimer = null; return; }
-    if (document.hidden || isPopoverOpen() || ctx.uiState.notifyDraft || ctx.uiState.notifyBusy || ctx.uiState.heartbeatBusy || ctx.uiState.mqttBusy) return;
+    if (document.hidden || isPopoverOpen() || ctx.uiState.notifyDraft || ctx.uiState.notifyBusy || ctx.uiState.heartbeatBusy || ctx.uiState.mqttBusy
+      || ctx.uiState.pingDraft || ctx.uiState.pingBusy) return;
+    if (String(window.getSelection?.() || "")) return;   // z. B. die geheime Adresse markiert: Neuzeichnen löschte die Auswahl
     ctx.expire("notify");   // scheitert die Abfrage, bleibt der letzte Stand stehen
     ctx.data("notify", "/api/notify", 0);
+    ctx.expire("pings");
+    ctx.data("pings", "/api/pings", 0);
   }, REFRESH_SECONDS * 1000);
 }
 
@@ -507,6 +512,7 @@ export function render(ctx) {
   ctx.afterRender(() => watch(ctx, list));
   if (ui.notifyDraft) out.push(editorCard(ctx, cfg, disabled));
   out.push(heartbeatCard(ctx, cfg.heartbeat, disabled));
+  out.push(...pingCards(ctx, disabled));
   out.push(mqttCard(ctx, cfg.mqtt, disabled));
   out.push(card("Link zum Dashboard", { help: "notify_link" },
     kv([["Adresse", cfg.dashboard_url ? el("span", { class: "mono", text: cfg.dashboard_url }) : "nicht gesetzt, Nachrichten ohne Link", "notify_link"]]),

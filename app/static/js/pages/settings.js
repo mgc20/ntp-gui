@@ -466,6 +466,7 @@ function backupPreview(ctx, preview) {
     ...(setts.reenter || []).map((item) => `Einstellung „${item.label}“`),
     ...(channels.reenter || []).map((item) => `Kanal „${item.name}“ (${item.type}): ${item.what}`),
     ...((preview.peers || {}).note ? [preview.peers.note] : []),
+    ...((preview.pings || {}).note ? [preview.pings.note] : []),
   ];
   const days = isNum(history.days) ? history.days : 0;
   const items = channels.items || [];
@@ -486,6 +487,7 @@ function backupPreview(ctx, preview) {
       ["Sicherung vom", `${backupDate(ctx, preview.created)}${preview.version ? ` · ntp-gui ${preview.version}` : ""}`
         + (preview.schema?.migrated ? " · ältere Version, wird umgewandelt" : ""), "backup_created"],
       ["Verlauf", `${fmtNumber(days, days < 10 ? 1 : 0)} Tage · ${plural(history.samples || 0, "Messpunkt", "Messpunkte")}`
+        + (history.calendar_days ? ` · ${plural(history.calendar_days, "Tag", "Tage")} im Jahreskalender` : "")
         + (history.skipped ? ` · ${plural(history.skipped, "Messpunkt liegt", "Messpunkte liegen")} nach der Sicherung oder in der Zukunft und ${history.skipped === 1 ? "entfällt" : "entfallen"}` : ""), "backup_history"],
       ["Geräte", `${plural(preview.devices || 0, "Gerät", "Geräte")}, ${fmtNumber(preview.names || 0)} mit eigenem Namen`, "backup_devices"],
       ["Gruppen und Regeln", `${plural(preview.groups || 0, "Gruppe", "Gruppen")}, ${plural(preview.rules || 0, "Regel", "Regeln")}`, "backup_groups"],

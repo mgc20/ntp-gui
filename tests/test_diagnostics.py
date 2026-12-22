@@ -156,6 +156,12 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertNotIn("recording", names)
         self.assertEqual(result["content"]["chrony"]["clients_count"], 3)
 
+    def test_no_section_reads_the_calendar(self):
+        """Der Jahreskalender (history_days) gehört nicht ins Diagnosepaket."""
+        source = Path(diagnostics.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("history_days", source)
+        self.assertNotIn("daystats", source)
+
     def test_bundle_matches_preview(self):
         options = {"include_recording": True}
         data = diagnostics.bundle(self.cfg, options)
