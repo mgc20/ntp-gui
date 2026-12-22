@@ -218,11 +218,15 @@ für welche Themen er meldet.
 Fällt der ganze Rechner aus, kann ntp-gui nichts mehr senden. Dafür gibt es das **Lebenszeichen**: Uptime Kuma oder Healthchecks
 schlägt Alarm, wenn es ausbleibt. Mehr: [Benachrichtigungen](docs/handbuch/benachrichtigungen.md).
 
-### Zwei Server für mehr Ausfallsicherheit
+### Mehrere Server für mehr Ausfallsicherheit
 
-Verteil beide Adressen per DHCP. Trag jeden Server beim anderen als Quelle ein und schalte **Zwei Server als gegenseitiger Ersatz
-(Orphan)** ein (`LOCAL_ORPHAN`). Dann einigen sie sich auch ohne Internet auf eine Zeit. Unter **System → Meine Server** siehst du
-beide auf einer Seite, siehe [Status für meine Server](docs/handbuch/api.md#status-für-meine-server).
+Verteil die Adressen aller Server per DHCP. Unter **System → Meine Server** siehst du sie auf einer Seite, siehe
+[Status für meine Server](docs/handbuch/api.md#status-für-meine-server).
+
+Sollen sie auch ohne Internet und GPS dieselbe Zeit behalten, gib jedem einen festen Platz: **Platz bei gemeinsamer Zeit** in den
+Einstellungen. Der Server mit dem kleinsten Platz führt dann. So geht es: [Gemeinsame Zeit](docs/handbuch/einstellungen.md#gemeinsame-zeit).
+Starten alle ohne Internet und GPS neu, liefert keiner Zeit. Für genau zwei Server gibt es weiter den Schalter **Zwei Server als
+gegenseitiger Ersatz (Orphan)** (`LOCAL_ORPHAN`).
 
 ### Wanduhr und Studiouhr
 

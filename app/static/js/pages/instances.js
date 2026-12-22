@@ -40,12 +40,13 @@ export function tileState(status) {
 }
 
 function blankDraft() {
-  return { id: null, name: "", url: "", key: "", keySet: false, tolerance: "" };
+  return { id: null, name: "", url: "", key: "", keySet: false, tolerance: "", ntpAddress: "" };
 }
 
 function draftFrom(peer) {
   return { id: peer.id, name: peer.name, url: peer.url, key: "", keySet: Boolean(peer.key_set),
-    tolerance: peer.tolerance_ms === undefined || peer.tolerance_ms === null ? "" : String(peer.tolerance_ms) };
+    tolerance: peer.tolerance_ms === undefined || peer.tolerance_ms === null ? "" : String(peer.tolerance_ms),
+    ntpAddress: peer.ntp_address || "" };
 }
 
 /** Gegenmessung: über Toleranz? null = keine Messung. */
@@ -163,8 +164,11 @@ export function editorCard(ctx, disabled) {
   const tolerance = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", maxlength: 12, value: d.tolerance, disabled,
     "aria-label": t("pages.instances.editor.tolerance"), placeholder: "1" });
   tolerance.addEventListener("input", () => { d.tolerance = tolerance.value.trim(); });
+  const ntpAddress = el("input", { type: "text", autocomplete: "off", maxlength: 64, value: d.ntpAddress, disabled,
+    "aria-label": t("pages.instances.editor.ntp_address"), placeholder: t("pages.instances.editor.ntp_address_hint") });
+  ntpAddress.addEventListener("input", () => { d.ntpAddress = ntpAddress.value.trim(); });
   const save = async () => {
-    const body = { name: d.name, url: d.url, tolerance_ms: d.tolerance };
+    const body = { name: d.name, url: d.url, tolerance_ms: d.tolerance, ntp_address: d.ntpAddress };
     if (d.id) body.id = d.id;
     if (d.key) body.key = d.key;
     if (ui.peerBusy) return;
@@ -192,6 +196,7 @@ export function editorCard(ctx, disabled) {
       fieldBlock(t("pages.instances.editor.name"), "instances", name, t("pages.instances.editor.name_note")),
       fieldBlock(t("pages.instances.editor.url"), "instances_net", url, t("pages.instances.editor.url_note")),
       fieldBlock(t("pages.instances.editor.key"), "instances_key", key, t("pages.instances.editor.key_note")),
+      fieldBlock(t("pages.instances.editor.ntp_address"), "instances_ntp", ntpAddress, t("pages.instances.editor.ntp_address_note")),
       fieldBlock(t("pages.instances.editor.tolerance"), "instances_offset", tolerance, t("pages.instances.editor.tolerance_note"))),
     ui.peerErrors ? notice(ui.peerErrors, { compact: true }) : null,
     el("div", { class: "button-row" },

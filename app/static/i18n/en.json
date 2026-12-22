@@ -726,6 +726,9 @@
         "save": "Save",
         "create": "Add",
         "cancel": "Cancel",
+        "ntp_address": "NTP address (if different)",
+        "ntp_address_hint": "e.g. 192.168.1.20",
+        "ntp_address_note": "Fixed IP in your own network or VPN. Only needed if the dashboard is behind a reverse proxy.",
         "tolerance": "Tolerance (ms)",
         "tolerance_note": "If the other clock is off by more twice in a row, an event is recorded. Empty = 1 ms."
       },

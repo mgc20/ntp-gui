@@ -655,6 +655,26 @@ def _as_network_list(value: Any) -> list[str]:
     return networks
 
 
+def _as_shared_servers(value: Any) -> list[str]:
+    """Gemeinsame Zeit: feste IP-Adressen eigener Server, nur im eigenen Netz oder VPN."""
+    import netguard  # nur hier gebraucht
+    import sharedtime
+    out: list[str] = []
+    for item in _list_items(value):
+        ip = netguard.parse(item)
+        text = sharedtime.address(item)
+        if ip is None or text is None:
+            raise ValidationError(f"„{item}“ ist keine IP-Adresse. Namen gehen hier nicht. Richtig ist z. B. 192.168.1.20")
+        if ip.is_loopback or not netguard.local_address(ip) or (ip.version == 6 and ip.ipv4_mapped is None
+                                                                and netguard.unwrap(ip) != ip):
+            raise ValidationError(f"„{item}“ liegt nicht im eigenen Netz. Erlaubt sind private und VPN-Adressen")
+        if text not in out:
+            out.append(text)
+    if len(out) > sharedtime.MAX_SERVERS:
+        raise ValidationError(f"Höchstens {sharedtime.MAX_SERVERS} Server")
+    return out
+
+
 MAX_TRUSTED_PROXIES = 16
 
 
@@ -976,9 +996,17 @@ SCHEMA: list[dict] = [
                 "trotzdem."),
     _field("local_orphan", "lan", "Zwei Server als gegenseitiger Ersatz (Orphan)", "bool", False, _as_bool,
            env="LOCAL_ORPHAN", advanced=True,
-           help="Fällt das Internet aus, einigen sich deine Server auf eine gemeinsame Zeit. Dafür "
-                "müssen sie sich gegenseitig als Quelle eintragen. Nötig sind außerdem „Auch ohne Quelle "
-                "Zeit ausliefern“ und überall dasselbe „Stratum im Inselbetrieb“."),
+           help="Nur für genau zwei Server. Für mehr nimm „Gemeinsame Zeit“. Beide tragen sich gegenseitig "
+                "als Quelle ein. Nötig sind auch „Auch ohne Quelle Zeit ausliefern“ und dasselbe „Stratum im "
+                "Inselbetrieb“."),
+    _field("shared_time_place", "lan", "Platz bei gemeinsamer Zeit", "int", 0, _as_number(int, 0, 5),
+           advanced=True,
+           help="Fallen alle Quellen aus, folgen deine Server dem mit dem kleinsten Platz. Platz 1 gehört dem "
+                "Server mit der besten Quelle. Gib jedem Server eine andere Zahl von 1 bis 5. 0 heißt aus."),
+    _field("shared_time_servers", "lan", "Server mit kleinerem Platz", "hostlist", [], _as_shared_servers,
+           advanced=True, placeholder="eine IP-Adresse pro Zeile",
+           help="Höchstens vier feste IP-Adressen im eigenen Netz oder VPN. Trag die Server zuerst unter „Meine "
+                "Server“ ein. Bei Platz 0 oder 1 bleibt die Liste leer."),
     _field("ntp_ratelimit", "lan", "Anfragen begrenzen", "select", "schonend", _as_ratelimit,
            env="NTP_RATELIMIT", advanced=True,
            options=[("schonend", "schonend – bremst nur Überflutung"),

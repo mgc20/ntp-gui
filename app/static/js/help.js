@@ -186,9 +186,16 @@ export const HELP = {
   },
   local_orphan: {
     title: "Zwei Server als gegenseitiger Ersatz (Orphan)",
-    text: "Für zwei oder mehr ntp-gui-Server, die sich gegenseitig als Quelle eingetragen haben. Fallen alle "
-      + "echten Quellen aus, einigen sie sich auf **eine** gemeinsame Zeit. Sonst würde jeder seine eigene "
-      + "verteilen. Nötig sind der Inselbetrieb und auf beiden Servern dasselbe Stratum dafür.",
+    text: "Nur für genau zwei Server. Für mehr nimm **Gemeinsame Zeit**. Beide tragen sich gegenseitig als Quelle "
+      + "ein. Fallen alle echten Quellen aus, einigen sie sich auf **eine** Zeit. Nötig sind der Inselbetrieb und "
+      + "auf beiden dasselbe Stratum dafür.",
+  },
+  shared_time: {
+    title: "Gemeinsame Zeit",
+    text: "Fallen alle Quellen aus, folgen deine Server dem mit dem kleinsten Platz. Geräte bekommen dann eine "
+      + "gemeinsame, aber **ungeprüfte** Zeit. Nötig ist „Auch ohne Quelle Zeit ausliefern“. **Vorsicht:** Starten "
+      + "alle Server ohne Internet und GPS neu, liefert keiner Zeit. Speichern startet chronyd neu; Platz 1 schweigt "
+      + "danach während eines Ausfalls.",
   },
   minsources: {
     title: "Mindestzahl der Quellen",
@@ -888,7 +895,7 @@ export const SELECT_STATE_SHORT = {
 export const HELP_GROUPS = [
   { id: "uebersicht", title: "Übersicht und Diagramme", keys: ["overview_verdict", "overview_hints", "overview_best_source",
     "overview_restarts", "auto_restarts", "overview_events", "timeline", "daily_report", "chart_stats", "chart_markers", "number_format"] },
-  { id: "grundlagen", title: "Grundlagen", keys: ["ntp", "chronyd", "services", "stratum", "island", "minsources", "dhcp42", "setup", "clock_control", "local_orphan",
+  { id: "grundlagen", title: "Grundlagen", keys: ["ntp", "chronyd", "services", "stratum", "island", "minsources", "dhcp42", "setup", "clock_control", "local_orphan", "shared_time",
     "setup_accuracy"] },
   { id: "systemuhr", title: "Werte der Systemuhr", keys: ["reference", "system_offset", "uncertainty", "rms_offset", "frequency",
     "skew", "root_delay", "root_dispersion", "leap", "leap_source", "update_interval", "ref_time"] },

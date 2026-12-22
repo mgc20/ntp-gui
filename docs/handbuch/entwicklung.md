@@ -9,9 +9,10 @@ python3 -m unittest discover -s tests -v
 docker build -t ntp-gui:test .
 tests/container-test.sh ntp-gui:test         # Integrationstest gegen das gebaute Image
 tests/ui/ci.sh                               # Browser-Rundgang (braucht Node mit Playwright)
+tests/lab/sharedtime/run.sh ntp-gui:test     # „Gemeinsame Zeit“ mit bis zu drei Containern, etwa 20 Minuten
 ```
 
-Die CI führt alle drei aus. Dort scheitern Tests, denen Playwright oder `ptp4l` fehlt, statt übersprungen zu werden. Mehr zum
+Die CI führt die ersten drei aus. Dort scheitern Tests, denen Playwright oder `ptp4l` fehlt, statt übersprungen zu werden. Mehr zum
 Rundgang steht in [tests/ui/README.md](../../tests/ui/README.md). Was nur auf echter Hardware messbar ist, gehört ins
 [Messblatt für den Raspberry Pi](../messblatt-pi.md).
 

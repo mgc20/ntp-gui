@@ -183,7 +183,7 @@ SECURITY_SETTINGS = ("bind_address", "allow_networks", "deny_networks", "trusted
                      "clock_public", "federation_title", "notify_lan_addresses", "notify_dashboard_url", "update_check",
                      "mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file", "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
                      "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "serve_unsynced",
-                     "local_stratum", "local_orphan", "ntp_ratelimit", "makestep", "ntp_minsources",
+                     "local_stratum", "local_orphan", "shared_time_place", "shared_time_servers", "ntp_ratelimit", "makestep", "ntp_minsources",
                      "ntp_source_options", "gps_refclock_options", "gps_pps_options")
 # Versionsangabe im Manifest (nicht signiert): nur in dieser Form anzeigen, sonst „unbekannt“.
 _VERSION_RE = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){1,3}([-+][0-9A-Za-z.]{1,20})?")

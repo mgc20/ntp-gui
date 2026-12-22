@@ -26,8 +26,9 @@ Das Prinzip ist bewusst einfach und bleibt in deiner Hand:
   nie eine öffentliche. chrony.conf bleibt unberührt. Ergebnis: „Abweichung zu mir“ mit Verlauf über 24 h (nur
   im Arbeitsspeicher) und Toleranzband je Gegenstelle (Standard 1 ms).
   Das Paket geht über egress.federation_ntp_target (Zweck „federation“, keine Nutzdaten) an genau die
-  aufgelöste Adresse. Versätze bis MAX_OFFSET gelten als Messwert (auch eine Uhr Tage daneben); eine Antwort
-  ohne gültige Zeit (Stratum 0, nicht synchron) zählt wie ein Wert über der Toleranz.
+  aufgelöste Adresse. Ist beim Eintrag eine eigene NTP-Adresse gesetzt (Reverse Proxy), geht es dorthin.
+  Versätze bis MAX_OFFSET gelten als Messwert (auch eine Uhr Tage daneben); eine Antwort ohne gültige Zeit
+  (Stratum 0, nicht synchron) zählt wie ein Wert über der Toleranz.
 * Ereignisse der Art „peer“: nach CONFIRM Fehlschlägen in Folge „nicht erreichbar“, „lehnt den Schlüssel ab“
   oder „antwortet nicht wie erwartet“ (jeder Fehler, wie ntpgui_federation_peer_up=0), „Abweichung über
   Toleranz“ bzw. „Gegenmessung ohne gültige Zeit“ nach CONFIRM Messungen in Folge (eine Runde ohne Messung
@@ -114,6 +115,10 @@ _SCHEMA = [
     """
     ALTER TABLE federation_peers ADD COLUMN tolerance_ms REAL;
     ALTER TABLE federation_peers ADD COLUMN slot INTEGER;
+    """,
+    # NTP-Adresse, falls sie nicht die des Dashboards ist (Reverse Proxy, eigene Adresse für den Zeitserver).
+    """
+    ALTER TABLE federation_peers ADD COLUMN ntp_address TEXT NOT NULL DEFAULT '';
     """,
 ]
 _READY: dict[str, Any] = {"db": None}
@@ -247,6 +252,22 @@ def validate_tolerance(value: Any) -> float:
     return round(number, 3)
 
 
+def validate_ntp_address(value: Any, env: dict | None = None) -> str:
+    """NTP-Adresse der Gegenstelle: leer oder eine feste IP-Adresse im eigenen Netz oder VPN."""
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return ""
+    ip, clean = netguard.parse(text), sharedtime.address(text)
+    if ip is None or clean is None:
+        raise PeerError("NTP-Adresse: eine feste IP-Adresse, z. B. 192.168.1.20 (leer = wie das Dashboard)")
+    why = netguard.reason(ip, "notify", env)
+    if why is not None:
+        raise PeerError(f"NTP-Adresse: Dieses Ziel ist gesperrt ({why}).", code="NETGUARD_BLOCKED")
+    if not netguard.local_address(ip) or _wrapped(ip):
+        raise PeerError("NTP-Adresse: nur im eigenen Netz oder VPN")
+    return clean
+
+
 def tolerance_of(peer: dict) -> float:
     value = peer.get("tolerance_ms")
     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) \
@@ -259,7 +280,7 @@ def tolerance_of(peer: dict) -> float:
 # Speicher
 # ---------------------------------------------------------------------------
 
-_COLUMNS = ("id", "name", "url", "key", "created", "updated", "tolerance_ms", "slot")
+_COLUMNS = ("id", "name", "url", "key", "created", "updated", "tolerance_ms", "slot", "ntp_address")
 
 
 def list_raw() -> list[dict]:
@@ -285,6 +306,16 @@ def _get(peer_id: str) -> dict | None:
     return next((p for p in list_raw() if p["id"] == peer_id), None)
 
 
+def _ntp_address_for(data: dict, existing: dict | None) -> str:
+    """Neue oder bisherige NTP-Adresse; jede Adresse gehört zu genau einem Eintrag."""
+    if "ntp_address" not in data:
+        return str((existing or {}).get("ntp_address") or "")
+    addr = validate_ntp_address(data.get("ntp_address"))
+    if addr and any(p.get("ntp_address") == addr and p["id"] != (existing or {}).get("id") for p in list_raw()):
+        raise PeerError("NTP-Adresse: Sie steht schon bei einem anderen Eintrag")
+    return addr
+
+
 def save_peer(data: Any) -> dict:
     """Anlegen (ohne id) oder ändern (mit id). Gibt den öffentlichen Eintrag zurück (ohne Schlüssel)."""
     if not isinstance(data, dict):
@@ -297,21 +328,26 @@ def save_peer(data: Any) -> dict:
             if existing is None:
                 raise PeerError("Diesen Eintrag gibt es nicht (mehr)")
             clean = validate(data, existing)
+            ntp_address = _ntp_address_for(data, existing)
             with store.transaction() as conn:
-                conn.execute("UPDATE federation_peers SET name=?, url=?, key=?, tolerance_ms=?, updated=? WHERE id=?",
-                             (clean["name"], clean["url"], clean["key"], clean["tolerance_ms"], now, peer_id))
-            retarget = notify._origin(clean["url"]) != notify._origin(existing["url"])
+                conn.execute("UPDATE federation_peers SET name=?, url=?, key=?, tolerance_ms=?, ntp_address=?, "
+                             "updated=? WHERE id=?", (clean["name"], clean["url"], clean["key"], clean["tolerance_ms"],
+                                                      ntp_address, now, peer_id))
+            retarget = (notify._origin(clean["url"]) != notify._origin(existing["url"])
+                        or ntp_address != str(existing.get("ntp_address") or ""))
             title = "Meine Server: Eintrag geändert"
         else:
             if len(list_raw()) >= MAX_PEERS:
                 raise PeerError(f"Höchstens {MAX_PEERS} Server")
             clean = validate(data)
+            ntp_address = _ntp_address_for(data, None)
             peer_id = secrets.token_hex(5)
             slot = _free_slot({p["slot"] for p in list_raw() if isinstance(p.get("slot"), int)})
             with store.transaction() as conn:
-                conn.execute("INSERT INTO federation_peers(id, name, url, key, created, updated, tolerance_ms, slot) "
-                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (peer_id, clean["name"], clean["url"], clean["key"],
-                                                                 now, now, clean["tolerance_ms"], slot))
+                conn.execute("INSERT INTO federation_peers(id, name, url, key, created, updated, tolerance_ms, slot, "
+                             "ntp_address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             (peer_id, clean["name"], clean["url"], clean["key"], now, now, clean["tolerance_ms"], slot,
+                              ntp_address))
             retarget = True
             title = "Meine Server: Eintrag angelegt"
     _emit("settings", "info", f"{title}: {peer_id}", {"peer": peer_id})  # nur die Kennung, nie Adresse/Schlüssel
@@ -340,7 +376,7 @@ def delete_peer(peer_id: Any) -> bool:
 def public(peer: dict, status: dict | None = None) -> dict:
     """Eintrag für UI/API: Schlüssel nur als „gesetzt“."""
     return {"id": peer["id"], "name": peer["name"], "url": peer["url"], "key_set": bool(peer.get("key")),
-            "alias": alias(peer), "tolerance_ms": tolerance_of(peer),
+            "alias": alias(peer), "tolerance_ms": tolerance_of(peer), "ntp_address": peer.get("ntp_address") or "",
             "status": status if status is not None else poller().status_of(peer["id"]),
             "history": poller().history_of(peer["id"])}
 
@@ -704,7 +740,7 @@ class Poller:
         self.alarms: dict[str, dict] = {}    # Entprellung „nicht erreichbar“ / „Abweichung über Toleranz“
         self.due: dict[str, float] = {}
         self.results: dict[str, dict] = {}
-        self.replies: dict[str, dict] = {}   # letzte gültige Antwort: monotone Zeit, Adresse, ready, own_source
+        self.replies: dict[str, dict] = {}   # letzte gültige Antwort: monotone Zeit, NTP-Adresse, ready, own_source, place
         self.quick_after = float("-inf")  # frühester Zeitpunkt der nächsten Sofortabfrage
         self.generation: dict[str, int] = {}  # steigt mit jedem reset(): Ergebnis zu einem alten Ziel verwerfen
 
@@ -810,6 +846,14 @@ class Poller:
                 out[addr] = {"age_s": now - reply["mono"], "ready": reply["ready"], "own_source": reply["own_source"]}
         return out
 
+    def reply_of(self, peer_id: str) -> dict:
+        """Letzte gültige Antwort eines Eintrags: {"age_s", "address", "place", "offset_s"}; ohne Antwort leer."""
+        with self.lock:
+            reply = dict(self.replies.get(peer_id) or {})
+            if reply:
+                reply["age_s"] = self.clock() - reply.pop("mono")
+        return reply
+
     def _schedule(self, peers: list[dict]) -> list[dict]:
         """Fällige Einträge. Neue bekommen einen Startpunkt, gestaffelt über das Intervall."""
         now = self.clock()
@@ -867,11 +911,13 @@ class Poller:
         # so geht die NTP-Abfrage nie an ein Ziel, das nur eingetragen, aber nicht die eigene Instanz ist. Gemessen
         # wird an der Adresse, mit der diese Abfrage verbunden war – ohne sie keine Gegenmessung.
         ntp = None
+        # Eine eigens eingetragene NTP-Adresse geht vor – auch sie erst nach einer gültigen Antwort des Dashboards.
+        target = peer.get("ntp_address") or connected.get("address")
         if error is None and self.measurer is not None:
             try:
-                if not connected.get("address"):
+                if not target:
                     raise MeasureError("Adresse der Abfrage unbekannt, darum keine Messung")
-                ntp = {"t": now, "error": None, **self.measurer(peer["url"], address=connected["address"])}
+                ntp = {"t": now, "error": None, **self.measurer(peer["url"], address=target)}
             except MeasureError as exc:
                 ntp = {"t": now, "error": textsafe.clean(exc, 200), "offset_s": None, "rtt_s": None, "stratum": None}
                 if isinstance(exc, UnsyncedError):
@@ -886,8 +932,9 @@ class Poller:
             res = self.results.setdefault(peer["id"], self._blank())
             res["last_attempt"] = now
             if error is None:
-                self.replies[peer["id"]] = {"mono": self.clock(), "address": connected.get("address"),
-                                            "ready": result.get("ready"), "own_source": result.get("own_source")}
+                self.replies[peer["id"]] = {"mono": self.clock(), "address": target, "ready": result.get("ready"),
+                                            "own_source": result.get("own_source"), "place": result.get("place"),
+                                            "offset_s": (ntp or {}).get("offset_s")}
                 res.update(state="ok", last_ok=now, error=None, error_kind=None, failures=0, summary=result, ntp=ntp)
             else:
                 kind = error_kind(error)
@@ -1114,6 +1161,20 @@ def api_payload() -> dict:
 def partner_info() -> dict[str, dict]:
     """Auskunft der eigenen anderen Server je Adresse (sharedtime.reference_state) – nur aus dem Arbeitsspeicher."""
     return poller().partner_info()
+
+
+def partner_entries() -> list[dict]:
+    """Alle Einträge für „Gemeinsame Zeit“ (sharedtime.check, sharedtime.conflicts): Pseudonym, NTP-Adresse, Alter der
+    letzten Antwort, Platz, Abweichung. address: eingetragene NTP-Adresse, sonst die zuletzt verbundene, sonst die
+    IP-Adresse aus der URL; None, solange ein Name noch nie aufgelöst wurde."""
+    out = []
+    for peer in list_raw():
+        reply = poller().reply_of(peer["id"])
+        literal = netguard.literal(urllib.parse.urlsplit(peer["url"]).hostname or "")
+        addr = sharedtime.address(peer.get("ntp_address") or reply.get("address") or literal)
+        out.append({"alias": alias(peer), "address": addr, "age_s": reply.get("age_s"), "place": reply.get("place"),
+                    "offset_s": reply.get("offset_s")})
+    return out
 
 
 def metrics_info() -> list[dict]:

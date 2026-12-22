@@ -310,7 +310,7 @@ check "Clients 3: Uhrgüte antwortet" 200 "$(http http://127.0.0.1:18080/api/v1/
 if grep -q '"measurable_reason"' <<<"$DETAIL"; then
   check "Clients 3: Gerätepass antwortet" 200 "$(http 'http://127.0.0.1:18080/api/v1/clients/pass?ip=127.0.0.1')"
   SHARE=$(curl -s --max-time 20 'http://127.0.0.1:18080/api/clients/pass?ip=127.0.0.1&share=1')
-  contains "Clients 3: gefilterte Kopie des Steckbriefs" "$SHARE" 'pass (ntp-gui)'
+  contains "Clients 3: gefilterte Kopie des Steckbriefs" "$SHARE" 'Steckbrief (ntp-gui)'
   if grep -q 'Container Selbsttest' <<<"$SHARE"; then bad "Clients 3: eigener Name in der gefilterten Kopie"
   else ok "Clients 3: eigener Name nicht in der gefilterten Kopie"; fi
 else

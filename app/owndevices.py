@@ -505,6 +505,8 @@ def own_addresses(now: float | None = None) -> frozenset:
             ip = netguard.literal(host)
             if ip is not None:
                 out.add(str(ip))
+            if peer.get("ntp_address"):
+                out.add(str(peer["ntp_address"]))
     except Exception:  # noqa: BLE001
         pass
     clean = set()

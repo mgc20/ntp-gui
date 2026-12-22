@@ -150,12 +150,15 @@ Betreibst du mehrere ntp-gui, zeigt **System → Meine Server** alle auf einer S
 3. Sollen sich beide sehen, mach dasselbe umgekehrt.
 
 Alle 60 s fragt ntp-gui dann jeden Server ab und misst im eigenen Netz per NTP die **Abweichung zu diesem Server** (Toleranz ±
-1 ms, einstellbar). Ein eingetragener Server wird dadurch **keine** Zeitquelle. Nach zwei Fehlschlägen in Folge kommt ein Ereignis
+1 ms, einstellbar). Ein eingetragener Server wird dadurch **keine** Zeitquelle. Das macht erst
+[Gemeinsame Zeit](einstellungen.md#gemeinsame-zeit). Nach zwei Fehlschlägen in Folge kommt ein Ereignis
 wie „Mein Server p1 nicht erreichbar“. Namen und Adressen stehen dort nie.
 
 - Ohne Eintrag läuft nichts. Es gibt keinen zentralen Dienst und keine Suche nach Servern.
 - Über `http://` geht der Schlüssel nur an Adressen im eigenen Netz. Für andere Orte nimm ein VPN wie WireGuard oder `https://`.
 - Mit `OUTBOUND_TARGETS=public` sind private und VPN-Adressen gesperrt.
+- Liegt das andere Dashboard hinter einem Reverse Proxy, trag die **NTP-Adresse** des Servers ein. Sonst misst ntp-gui die Uhr des
+  Proxys. Erlaubt ist eine feste IP-Adresse im eigenen Netz oder VPN.
 - Die Schlüssel stehen nie in der Sicherung. Trag sie auf einem neuen Gerät neu ein.
 
 Die Antwort selbst:

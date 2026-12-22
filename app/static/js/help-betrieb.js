@@ -41,7 +41,13 @@ export const HELP_BETRIEB = {
     title: "Abweichung zu diesem Server",
     text: "Uhr des anderen Servers minus Uhr dieses Servers, jede Minute per NTP gemessen. Positiv heißt: Die "
       + "andere Uhr geht vor. Liegen zwei Messungen in Folge außerhalb der Toleranz (Standard ± 1 ms), kommt "
-      + "ein Ereignis. Gemessen wird nur im eigenen Netz oder VPN. Als Zeitquelle dient der Server nicht.",
+      + "ein Ereignis. Gemessen wird nur im eigenen Netz oder VPN. Zur Zeitquelle wird der Server dadurch nicht.",
+  },
+  instances_ntp: {
+    title: "NTP-Adresse",
+    text: "Unter dieser festen IP-Adresse antwortet der Zeitserver des anderen Servers. Leer gilt die Adresse, unter "
+      + "der das Dashboard zuletzt antwortete. Trag sie ein, wenn ein Reverse Proxy davor liegt. Sonst misst ntp-gui "
+      + "die Uhr des Proxys. „Gemeinsame Zeit“ ordnet die Server über diese Adresse zu.",
   },
   instances_key: {
     title: "API-Schlüssel des anderen Servers",
@@ -110,7 +116,7 @@ export const HELP_GROUP_BETRIEB = {
   id: "betrieb",
   title: "Betrieb und Überwachung",
   keys: ["ops_overview", "heartbeat", "heartbeat_mode", "heartbeat_status", "instances", "instances_tile", "instances_offset",
-    "instances_key", "instances_net", "report", "report_figures", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
+    "instances_key", "instances_net", "instances_ntp", "report", "report_figures", "report_csv", "mqtt", "mqtt_topics", "mqtt_security",
     "mqtt_status", "readyz", "metrics_ops"],
   see: ["troubleshoot", "metrics_privacy", "notify", "diag_page"],
 };

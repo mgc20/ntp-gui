@@ -31,6 +31,17 @@ UNPROVEN = FREE_RUNNING | {"partner_unknown"}
 PARTNER_FRESH_SECONDS = 180.0    # so alt darf die letzte gültige Antwort des Partners höchstens sein
 PARTNER_ISLAND_STRATUM = 10      # ab hier liefert ein Partner nur noch Freilaufzeit
 MAX_PLACE = 5
+MAX_SERVERS = 4                  # so viele Server mit kleinerem Platz höchstens
+MAX_OFFSET_SECONDS = 1.0         # so weit darf die Uhr eines Partners beim Eintragen höchstens abweichen
+KEYS = ("shared_time_place", "shared_time_servers")
+
+
+class SharedTimeError(ValueError):
+    """Reihenfolge abgelehnt – kurzer Text für das Dashboard. key: Einstellung, an der es liegt."""
+
+    def __init__(self, message: str, key: str = "shared_time_servers"):
+        super().__init__(message)
+        self.key = key
 
 
 def address(value: Any) -> str | None:
@@ -46,7 +57,7 @@ def address(value: Any) -> str | None:
 def partner_addresses(cfg: dict | None) -> frozenset[str]:
     """Adressen der Partner aus den Einstellungen; fehlt der Schlüssel oder ist er unbrauchbar: leer."""
     values = (cfg or {}).get("shared_time_servers")
-    if not isinstance(values, (list, tuple)):
+    if not isinstance(values, (list, tuple)) or ("shared_time_place" in cfg and (place(cfg) or 0) < 2):
         return frozenset()
     return frozenset(a for a in map(address, values) if a)
 
@@ -57,6 +68,139 @@ def place(cfg: dict | None) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_PLACE:
         return None
     return value
+
+
+def servers(cfg: dict | None) -> list[str]:
+    """Partner in der eingetragenen Reihenfolge – leer ohne Platz und bei Platz 1."""
+    if (place(cfg) or 0) < 2:
+        return []
+    return list(dict.fromkeys(a for a in map(address, (cfg or {}).get("shared_time_servers") or []) if a))
+
+
+def local_stratum(cfg: dict | None) -> int | None:
+    """Stratum der Freilaufzeit zum eigenen Platz: 10 bei Platz 1 bis 14 bei Platz 5; None ohne Platz."""
+    own = place(cfg)
+    return None if own is None else PARTNER_ISLAND_STRATUM + own - 1
+
+
+def _source_hosts(cfg: dict) -> set[str]:
+    return {a for a in (address(s.get("host")) for s in cfg.get("ntp_sources") or [] if isinstance(s, dict)) if a}
+
+
+def _network_sources(cfg: dict) -> int:
+    """Eigene Netzquellen, die chrony nutzen darf; ein Pool zählt mit seinen Servern."""
+    total = 0
+    for source in cfg.get("ntp_sources") or []:
+        if isinstance(source, dict) and not source.get("noselect"):
+            total += int(cfg.get("ntp_pool_maxsources") or 1) if source.get("type") == "pool" else 1
+    return total
+
+
+def _check_partner(addr: str, own_place: int, entries: list[dict]) -> None:
+    """Ein eingetragener Partner muss bekannt sein, eben geantwortet haben und eine brauchbare Uhr zeigen."""
+    found = [e for e in entries if e.get("address") == addr]
+    if not found:
+        raise SharedTimeError(f"{addr} gehört zu keinem Eintrag unter „Meine Server“. Trag den Server dort zuerst ein, "
+                              "bei Bedarf mit seiner NTP-Adresse, und warte die erste Abfrage ab.")
+    if len(found) > 1:
+        raise SharedTimeError(f"{addr} passt zu mehreren Einträgen unter „Meine Server“. Trag dort je Server die "
+                              "NTP-Adresse ein.")
+    entry = found[0]
+    age = entry.get("age_s")
+    if not isinstance(age, (int, float)) or not 0 <= age <= PARTNER_FRESH_SECONDS:
+        raise SharedTimeError(f"{addr} hat in den letzten {PARTNER_FRESH_SECONDS / 60:.0f} Minuten nicht geantwortet. "
+                              "Prüfe den Eintrag unter „Meine Server“ und versuch es dann noch einmal.")
+    other = entry.get("place")
+    if other is None:
+        raise SharedTimeError(f"{addr} nennt keinen Platz. Stell dort zuerst den Platz ein und warte eine Minute.")
+    if other >= own_place:
+        raise SharedTimeError(f"{addr} hat Platz {other}. Hier gehören nur Server mit kleinerem Platz als "
+                              f"{own_place} hin.")
+    offset = entry.get("offset_s")
+    if isinstance(offset, bool) or not isinstance(offset, (int, float)):
+        raise SharedTimeError(f"Von {addr} fehlt eine gültige NTP-Messung. Prüfe UDP-Port 123 und die NTP-Adresse unter "
+                              "„Meine Server“.")
+    if abs(offset) > MAX_OFFSET_SECONDS:
+        raise SharedTimeError(f"Die Uhr von {addr} weicht um mehr als {MAX_OFFSET_SECONDS:.0f} s ab. Klär zuerst, welche "
+                              "Uhr falsch geht.")
+
+
+def changed(before: dict, after: dict) -> bool:
+    """Ändert sich Platz oder Liste?"""
+    return any(before.get(key) != after.get(key) for key in KEYS)
+
+
+def check(before: dict, after: dict, entries: list[dict], own_addresses: Any = ()) -> list[str]:
+    """Prüfung vor dem Speichern. Wirft SharedTimeError, gibt Warnungen zurück.
+
+    Partner werden nur geprüft, wenn sich Platz oder Liste ändert: Ein ausgefallener Partner blockiert so kein
+    anderes Speichern. Neue Widersprüche zu Orphan und Zeitquellen fallen immer auf.
+    entries: peers.partner_entries()."""
+    own_place = place(after)
+    raw = after.get("shared_time_servers") or []
+    new = changed(before, after)
+    if own_place is not None and after.get("local_orphan") and (new or not before.get("local_orphan")):
+        raise SharedTimeError("„Gemeinsame Zeit“ und „Zwei Server als gegenseitiger Ersatz (Orphan)“ gehen nicht "
+                              "zusammen. Schalte eines davon aus.", "shared_time_place" if new else "local_orphan")
+    double = [a for a in servers(after) if a in _source_hosts(after)]
+    if double and (new or not set(double) <= (set(servers(before)) & _source_hosts(before))):
+        raise SharedTimeError(f"{double[0]} steht auch unter „Zeitquellen“. Trag den Server nur an einer Stelle ein.",
+                              "shared_time_servers" if new else "ntp_sources")
+    if not new:
+        return []
+    if (own_place or 0) < 2:
+        if raw:
+            raise SharedTimeError("Mit Platz 0 oder 1 bleibt die Liste „Server mit kleinerem Platz“ leer.")
+    elif not raw:
+        raise SharedTimeError(f"Mit Platz {own_place} fehlt mindestens ein Server mit kleinerem Platz.")
+    own = {a for a in map(address, own_addresses or ()) if a}
+    for addr in servers(after):
+        if addr in own:
+            raise SharedTimeError(f"{addr} ist dieser Server selbst.")
+        _check_partner(addr, own_place, entries)
+    if own_place is None:
+        return []
+    warnings = []
+    if (after.get("ntp_minsources") or 1) > 1:
+        warnings.append("Gemeinsame Zeit: „Mindestens übereinstimmende Quellen“ ist größer als 1. Ein anderer Server "
+                        "allein genügt dann nicht, wenn alle Quellen ausfallen.")
+    if _network_sources(after) < 3:
+        warnings.append("Gemeinsame Zeit: Dieser Server hat weniger als drei eigene Netzquellen. Mit drei erkennt "
+                        "chrony eine falsch gehende.")
+    return warnings
+
+
+def conflicts(cfg: dict, entries: list[dict]) -> list[tuple[str, str]]:
+    """Widersprüche, die erst nach dem Speichern auftreten: [(Art, Pseudonym)], ohne Namen und Adressen.
+
+    double: anderer Server mit demselben Platz · order: Partner mit größerem Platz · unknown: Partner nennt keinen
+    Platz · gone: Adresse gehört zu keinem Eintrag mehr · source: Partner ist auch Zeitquelle · empty: Liste fehlt.
+    Zählt die letzte gültige Antwort; ohne Antwort seit dem Start gibt es dazu keine Aussage."""
+    own_place = place(cfg)
+    if own_place is None:
+        return []
+    listed = servers(cfg)
+    out = [("double", e["alias"]) for e in entries if e.get("place") == own_place]
+    if own_place > 1 and not listed:
+        out.append(("empty", ""))
+    # Ein Eintrag mit Hostnamen, der noch nie geantwortet hat, könnte zu jeder Adresse gehören.
+    all_known = all(e.get("address") for e in entries)
+    for addr in listed:
+        found = [e for e in entries if e.get("address") == addr]
+        if not found:
+            if all_known:
+                out.append(("gone", ""))
+            continue
+        for entry in found:
+            other = entry.get("place")
+            if other is None:
+                if entry.get("age_s") is not None:
+                    out.append(("unknown", entry["alias"]))
+            elif other > own_place:
+                out.append(("order", entry["alias"]))
+    if any(addr in _source_hosts(cfg) for addr in listed):
+        out.append(("source", ""))
+    return list(dict.fromkeys(out))
 
 
 def mark(sources: list[dict], cfg: dict | None) -> list[dict]:
@@ -125,7 +269,7 @@ def reference_state(tracking: Any, sources: Any, cfg: dict | None, partner_info:
         return "none"
     cfg = cfg or {}
     stratum = _stratum(tracking)
-    if cfg.get("local_orphan") and cfg.get("serve_unsynced") and stratum is not None:
+    if cfg.get("local_orphan") and cfg.get("serve_unsynced") and place(cfg) is None and stratum is not None:
         limit = cfg.get("local_stratum")
         if isinstance(limit, int) and stratum > limit:
             return "island"   # folgt per Orphan einem Server, der selbst nur seine eigene Uhr hat

@@ -726,6 +726,9 @@
         "save": "Speichern",
         "create": "Eintragen",
         "cancel": "Abbrechen",
+        "ntp_address": "NTP-Adresse (falls anders)",
+        "ntp_address_hint": "z. B. 192.168.1.20",
+        "ntp_address_note": "Feste IP im eigenen Netz oder VPN. Nur nötig, wenn das Dashboard hinter einem Reverse Proxy liegt.",
         "tolerance": "Toleranz (ms)",
         "tolerance_note": "Weicht die andere Uhr zweimal in Folge stärker ab, entsteht ein Ereignis. Leer = 1 ms."
       },

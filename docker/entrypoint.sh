@@ -495,7 +495,9 @@ check_nts_cert() {  # check_nts_cert <jetzt, monoton> -> 0 = neu laden
 
 # --- Einzelne Dienste starten ---------------------------------------------------
 start_chronyd() {
-  local chronyd_args=(-d -r -f "$CHRONY_CONF")
+  local chronyd_args=(-d -f "$CHRONY_CONF")
+  # -r lädt die Messwerte von vor dem Neustart – nicht bei „Gemeinsamer Zeit“ (confgen, NTPGUI_CHRONY_HISTORY).
+  [[ "${NTPGUI_CHRONY_HISTORY:-1}" == 0 ]] || chronyd_args+=(-r)
   if is_true "${DISABLE_CLOCK_CONTROL:-auto}"; then
     chronyd_args+=(-x)
     log chrony "Uhrensteuerung deaktiviert (DISABLE_CLOCK_CONTROL)"

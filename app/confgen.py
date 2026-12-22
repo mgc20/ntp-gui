@@ -30,6 +30,7 @@ import devices  # noqa: E402
 import dnsfwd  # noqa: E402
 import numfmt  # noqa: E402
 import settings  # noqa: E402
+import sharedtime  # noqa: E402
 
 CHRONY_CONF = os.environ.get("CHRONY_CONF", "/etc/chrony/chrony.conf")
 PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
@@ -375,6 +376,11 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
         uses_nts = uses_nts or "nts" in options
         lines.append(" ".join([*parts[:2], *options]))
 
+    # Eigene Server mit kleinerem Platz – ohne prefer, trust und require: Eigene Quellen können sie überstimmen.
+    partners = [a for a in sharedtime.servers(cfg) if a not in {sharedtime.address(s["host"]) for s in cfg["ntp_sources"]}]
+    if partners:
+        lines += ["# Gemeinsame Zeit: eigene Server mit kleinerem Platz.", *(f"server {a} iburst" for a in partners)]
+
     if cfg["gps_enable"] and not gps_device_ok(cfg):
         warn("gps", f"WARNUNG: GPS-Refclock wird übersprungen, {cfg['gps_device']} fehlt.")
     elif cfg["gps_enable"]:
@@ -495,7 +501,16 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
 
     if cfg["serve_unsynced"]:
         lines += ["", "# Auch ohne erreichbare Quelle Zeit ausliefern (Inselbetrieb)."]
-        if cfg["local_orphan"]:
+        shared_stratum = sharedtime.local_stratum(cfg)
+        if shared_stratum is not None:
+            # Feste Reihenfolge statt orphan. activate: Freilaufzeit erst, wenn die Uhr seit dem Start von chronyd
+            # einmal gestellt war – ein neu gestarteter Server ohne Quelle übernimmt so nie die Führung.
+            lines += ["# Gemeinsame Zeit: Stratum nach Platz, erst nach der ersten Korrektur der Uhr.",
+                      f"local stratum {shared_stratum} activate 0.5"]
+            if cfg["local_orphan"]:
+                warn("chrony", "HINWEIS: „Zwei Server als gegenseitiger Ersatz (Orphan)“ wirkt nicht zusammen mit "
+                               "„Gemeinsame Zeit“ und bleibt aus.")
+        elif cfg["local_orphan"]:
             # Orphan-Modus (chrony.conf(5), Direktive local): Von mehreren Servern mit
             # gleichem local stratum, die sich gegenseitig abfragen, liefert nur der mit
             # der kleinsten Referenz-ID die eigene Zeit, die anderen folgen ihm.
@@ -1332,6 +1347,9 @@ def apply(env: dict | None = None, fallback: bool = False) -> dict:
         "NTPGUI_PHC2SYS_START": "1" if phc["start"] else "0",
         "NTPGUI_PHC2SYS_OPTIONS": phc["options"],
         "NTPGUI_CHRONY_NOCONTROL": "1" if phc["nocontrol"] else "0",
+        # Gemeinsame Zeit: Mit den Messwerten von vor dem Neustart (chronyd -r) hielte sich chronyd ohne jede Quelle
+        # sofort für gestellt, die Freilaufzeit wäre freigeschaltet („activate“) – dort also ohne sie starten.
+        "NTPGUI_CHRONY_HISTORY": "0" if sharedtime.place(cfg) else "1",
         "NTPGUI_NTS_WATCH": " ".join(nts_watch_paths(cfg)),
         # Client-Messung beim Start an? Nur dann bekommt das Dashboard CAP_NET_RAW (Mitlesen).
         "NTPGUI_CLIENTMON": "1" if cfg.get("clientmon_enable") else "0",

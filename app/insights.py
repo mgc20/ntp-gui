@@ -437,6 +437,28 @@ def _autocal_corrects() -> bool:
     return phase in AUTOCAL_FIXING
 
 
+_SHARED_TIME_TEXTS = {
+    "double": "Mein Server {alias} hat denselben Platz wie dieser. Gib jedem Server eine andere Zahl.",
+    "order": "Mein Server {alias} hat einen größeren Platz als dieser, steht aber in der Liste. Nimm ihn heraus oder "
+             "ändere die Plätze.",
+    "unknown": "Mein Server {alias} nennt keinen Platz. Stell ihn dort ein. Nötig ist mindestens Version 1.17.",
+    "gone": "Eine Adresse der Liste gehört zu keinem Eintrag unter „Meine Server“ mehr. Trag den Server wieder ein "
+            "oder nimm die Adresse heraus.",
+    "source": "Ein Server der Liste steht auch unter „Zeitquellen“. Entferne ihn dort.",
+    "empty": "Es fehlt mindestens ein Server mit kleinerem Platz.",
+}
+
+
+def shared_time_insights(cfg: dict[str, Any], entries: list[dict]) -> list[dict[str, Any]]:
+    """Gemeinsame Zeit: Die Plätze der eigenen Server passen nicht (mehr) zusammen. Geändert wird nichts."""
+    found = sharedtime.conflicts(cfg, entries)
+    if not found:
+        return []
+    texts = [_SHARED_TIME_TEXTS[kind].format(alias=alias) for kind, alias in found]
+    return [{"level": "warn", "title": "Reihenfolge der Server prüfen", "action": "settings", "key": "shared_time_order",
+             "text": "Für die gemeinsame Zeit braucht jeder Server einen eigenen Platz. " + " ".join(texts)}]
+
+
 def _ago(seconds: float) -> str:
     seconds = max(0, int(seconds))
     if seconds < 90:

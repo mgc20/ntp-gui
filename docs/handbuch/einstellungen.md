@@ -62,7 +62,7 @@ Das Dashboard entsperrt sich sofort, der Zeitserver nach dem Neustart. Die besch
 | `DENY_NETWORKS` | – | Ausgenommene Netze |
 | `SERVE_UNSYNCED` | `true`, öffentlich `false` | Auch ohne Quelle Zeit ausliefern (Inselbetrieb). **Achtung:** Clients halten die frei laufende Uhr dann für gültig. |
 | `LOCAL_STRATUM` | `10` | Stratum im Inselbetrieb |
-| `LOCAL_ORPHAN` | `false` | Zwei Server als gegenseitiger Ersatz: Ohne Internet einigen sie sich auf **eine** Zeit. Beide müssen sich als Quelle haben, `SERVE_UNSYNCED` muss an sein. |
+| `LOCAL_ORPHAN` | `false` | Nur für genau zwei Server, sonst nimm [Gemeinsame Zeit](#gemeinsame-zeit): Ohne Internet einigen sie sich auf **eine** Zeit. Beide müssen sich als Quelle haben, `SERVE_UNSYNCED` muss an sein. |
 | `NTP_RATELIMIT` | `schonend`, öffentlich `streng` | Anfragen begrenzen: `aus`, `schonend` oder `streng` |
 | `NTP_PORT` | `123` | NTP-Port |
 | `BIND_ADDRESS` | – | Nur auf dieser Adresse lauschen |
@@ -80,6 +80,34 @@ Das Dashboard entsperrt sich sofort, der Zeitserver nach dem Neustart. Die besch
 
 NTS-Variablen (`NTS_…`) stehen unter [NTS](nts.md#einstellungen), DNS-Variablen (`DNS_…`) unter
 [Zeitserver erzwingen](erzwingen.md#dns-für-ntp-gui).
+
+### Gemeinsame Zeit
+
+Für zwei bis fünf eigene Server. Fallen Internet und GPS überall aus, folgen sie einer festen Reihenfolge und behalten
+dieselbe Zeit. Geräte bekommen dann eine gemeinsame, aber **ungeprüfte** Zeit. Ab Werk ist das aus.
+
+1. Trag die Server unter **System → Meine Server** gegenseitig ein, siehe [Status für meine Server](api.md#status-für-meine-server).
+   Alle brauchen mindestens Version 1.17.
+2. Öffne auf dem Server mit der besten Quelle **System → Einstellungen → LAN-Server** (Erweitert). Stell **Platz bei gemeinsamer
+   Zeit** auf `1` und lass die Liste leer.
+3. Warte eine Minute. Stell auf dem nächsten Server Platz `2` ein. Trag unter **Server mit kleinerem Platz** die IP-Adresse von
+   Server 1 ein.
+4. Der dritte bekommt Platz `3` und die Adressen von Server 1 und 2. So geht es bis Platz 5 weiter.
+
+ntp-gui prüft beim Speichern, ob die eingetragenen Server antworten und zusammenpassen. Passt später etwas nicht mehr, erscheint der
+Hinweis „Reihenfolge der Server prüfen“. Geändert wird dann nichts von selbst.
+
+- **Starten alle Server ohne Internet und GPS neu, liefert keiner Zeit.** Freilaufzeit gibt es erst, wenn die Uhr seit dem Start von
+  chronyd einmal gestellt war. So kann ein neu gestarteter Server mit falscher Uhr nicht die Führung übernehmen.
+- Speichern startet chronyd neu. Platz 1 schweigt danach während eines Ausfalls. Ändere die Plätze also nicht mitten in einem Ausfall.
+- Gib jedem Server mindestens drei eigene Netzquellen. chrony folgt im LAN gern dem anderen Server, weil dessen Antworten schneller
+  kommen. Das gilt auch, wenn nur dieser gerade frei läuft. Die eigenen Quellen überstimmen ihn erst, wenn seine Uhr deutlich abweicht.
+- **Auch ohne Quelle Zeit ausliefern** muss an sein. Das Stratum im Freilauf ist 10 für Platz 1 bis 14 für Platz 5, `LOCAL_STRATUM` gilt
+  dann nicht.
+- Nicht zusammen mit `LOCAL_ORPHAN`. Eine Umgebungsvariable gibt es für die Plätze nicht.
+- Liegt ein Dashboard hinter einem Reverse Proxy, trag beim Eintrag unter „Meine Server“ die **NTP-Adresse** ein.
+- Geprüft ist das Verhalten mit Containern auf einem Rechner. Wie weit wirklich auseinanderlaufende Uhren sich angleichen, ist damit
+  nicht gemessen.
 
 ### Öffentlich erreichbarer Zeitserver
 

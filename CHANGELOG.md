@@ -10,6 +10,16 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 - **Status für meine Server:** `GET /api/v1/summary` nennt zusätzlich `ready` (bereit), `own_source` (eigene Quelle)
   und `place` (Platz bei gemeinsamer Zeit). Ältere Versionen ignorieren die Felder.
+- **Gemeinsame Zeit:** Fallen Internet und GPS überall aus, behalten zwei bis fünf eigene Server dieselbe Zeit. Jeder
+  bekommt einen festen Platz, der mit dem kleinsten führt. Neue Einstellungen: „Platz bei gemeinsamer Zeit“ und „Server
+  mit kleinerem Platz“, ab Werk aus. Starten alle Server ohne Internet und GPS neu, liefert keiner Zeit.
+- **Meine Server:** neues Feld „NTP-Adresse“ (`ntp_address`) für Server hinter einem Reverse Proxy.
+- **Hinweis „Reihenfolge der Server prüfen“**, wenn Plätze doppelt sind oder nicht mehr zusammenpassen.
+
+### Geändert
+
+- **Zwei Server als gegenseitiger Ersatz (Orphan)** ist nur noch für genau zwei Server gedacht. Für mehr gibt es
+  „Gemeinsame Zeit“. Beides zugleich lässt sich nicht speichern.
 
 ### Behoben
 

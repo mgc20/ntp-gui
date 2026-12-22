@@ -360,7 +360,8 @@ apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
                "Eigenen Server eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
                "http:// nur im eigenen Netz), key (API-Schlüssel des anderen Servers mit Recht „summary“, beim Ändern "
                "weglassen = behalten, nur bei gleichem Ziel), tolerance_ms (Toleranz der Abweichung in ms, "
-               "0,01 bis 10000, leer = 1). Höchstens 16 Einträge.", ["peer"])
+               "0,01 bis 10000, leer = 1), ntp_address (feste IP-Adresse des Zeitservers im eigenen Netz, falls sie nicht "
+               "die des Dashboards ist, leer = wie das Dashboard). Höchstens 16 Einträge.", ["peer"])
 apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
                "Eigenen Server entfernen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/owndevices", "/api/owndevices", "read",
@@ -1283,10 +1284,21 @@ def build_status() -> dict:
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
                                           holdover.insights(holdover.TEST.status()),
                                           webtransport.WATCH.insights(cfg.get("trusted_proxies")),
+                                          _shared_time_insights(cfg),
                                           _report_insights(status["sources"]))
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
+
+
+def _shared_time_insights(cfg: dict) -> list[dict]:
+    """Hinweis „Reihenfolge der Server prüfen“ – nur mit Platz, sonst wird „Meine Server“ nicht gelesen."""
+    if sharedtime.place(cfg) is None:
+        return []
+    try:
+        return insights.shared_time_insights(cfg, peers.partner_entries())
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _report_insights(sources: list[dict] | None = None) -> list[dict]:
@@ -4012,6 +4024,21 @@ class Handler(BaseHTTPRequestHandler):
             raise settings.ValidationError(f"chronyd würde diese Konfiguration ablehnen ({problem}). Nichts "
                                            "gespeichert, die bisherige Einstellung bleibt.")
 
+    @staticmethod
+    def _check_shared_time(changes: dict, defaults=None) -> list[str]:
+        """Vor Speichern und Vorschau: Passen Platz und Server der „Gemeinsamen Zeit“ zusammen? Gibt Warnungen zurück."""
+        before, after = settings.values(), settings.preview_values(changes, defaults)
+        try:
+            entries, own = [], []
+            if sharedtime.servers(after) and sharedtime.changed(before, after):
+                # Nur dann nachsehen: Datenbank und Namensauflösung dürfen kein anderes Speichern aufhalten.
+                entries, own = peers.partner_entries(), [*host_addresses(), owndevices.server_ip()]
+            return sharedtime.check(before, after, entries, own)
+        except sharedtime.SharedTimeError as exc:
+            error = settings.ValidationError(str(exc))
+            error.fields = {exc.key: str(exc)}  # type: ignore[attr-defined]
+            raise error from None
+
     def _route_post(self, path: str, data: dict, ident: dict | None = None) -> None:
         ident = ident or {"kind": "open"}
         if path in {"/api/settings", "/api/settings/preview"}:
@@ -4026,10 +4053,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/settings/preview":
                 # Prüft wie Speichern, rendert mit confgen – schreibt nichts, startet nichts neu.
                 # Kein Pfad aus der Anfrage: verglichen wird mit den Dateien, die confgen selbst schreibt.
-                self._send_json(confgen.preview(changes, defaults))
+                warnings = self._check_shared_time(changes, defaults)
+                preview = confgen.preview(changes, defaults)
+                preview["notes"] = [*warnings, *preview["notes"]]
+                self._send_json(preview)
                 return
+            warnings = self._check_shared_time(changes, defaults)
             self._chrony_accepts(changes, defaults)
             result = settings.save(changes, defaults)
+            if warnings:
+                result["warnings"] = [*result.get("warnings", []), *warnings]
             self._settings_event("Einstellungen geändert", result, ident)
             self._send_json(self._after_change(result))
         elif path == "/api/settings/reset":
