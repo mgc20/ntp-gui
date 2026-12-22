@@ -1878,6 +1878,12 @@ class CalibrationHoldTest(LockCase):
         self.assertIn("Messzeitraum", guard.calibration_hold(start - 3600))
         # … ein Messzeitraum, der erst danach beginnt, ist frei.
         self.assertIsNone(guard.calibration_hold(self.wall[0]))
+        # Uhr ging bei der Meldung 30 Tage vor und wurde zurückgestellt: kein Dauerstopp; einige Stunden zählen noch.
+        self.wall[0] -= 30 * 86400
+        self.assertIsNone(guard.calibration_hold(self.wall[0] - 3600))
+        self.wall[0] += 30 * 86400 - 6 * 3600
+        self.assertIn("Messzeitraum", guard.calibration_hold(self.wall[0] - 3600))
+        self.wall[0] += 6 * 3600
         # Auch nach einem Neustart von ntp-gui (gespeichert).
         fresh = self.guard()
         self.assertIn("Messzeitraum", fresh.calibration_hold(start - 3600))

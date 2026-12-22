@@ -307,7 +307,7 @@ def prune(now: float | None = None) -> int:
 
 
 def _where(since: float | None, until: float | None, kinds: list[str] | str | None, level: str | None,
-           exclude_kinds: list[str] | None = None) -> tuple[list[str], list]:
+           exclude_kinds: list[str] | None = None, exclude_local: bool = False) -> tuple[list[str], list]:
     where: list[str] = []
     params: list = []
     if since is not None:
@@ -328,14 +328,21 @@ def _where(since: float | None, until: float | None, kinds: list[str] | str | No
         allowed = LEVELS[LEVELS.index(level):]
         where.append("level IN (%s)" % ",".join("?" * len(allowed)))
         params += list(allowed)
+    if exclude_local:
+        # data.notify = false bleibt lokal – außer die Meldung unterblieb nur wegen der Stundengrenze
+        # (data.over_limit). Ohne oder mit unlesbaren Daten gilt ein Ereignis als nicht lokal.
+        where.append("CASE WHEN json_valid(data) THEN coalesce(json_type(data, '$.notify'), '') <> 'false' "
+                     "OR coalesce(json_type(data, '$.over_limit'), '') = 'true' ELSE 1 END")
     return where, params
 
 
 def query(since: float | None = None, until: float | None = None,
           kinds: list[str] | str | None = None, level: str | None = None,
-          limit: int = 500, ascending: bool = False, exclude_kinds: list[str] | None = None) -> list[dict]:
-    """Ereignisse, neueste zuerst (ascending=True: älteste zuerst). level = Mindeststufe (warn → warn + crit)."""
-    where, params = _where(since, until, kinds, level, exclude_kinds)
+          limit: int = 500, ascending: bool = False, exclude_kinds: list[str] | None = None,
+          exclude_local: bool = False) -> list[dict]:
+    """Ereignisse, neueste zuerst (ascending=True: älteste zuerst). level = Mindeststufe (warn → warn + crit).
+    exclude_local lässt Ereignisse weg, die nicht als Benachrichtigung hinausgehen sollen (siehe _where)."""
+    where, params = _where(since, until, kinds, level, exclude_kinds, exclude_local)
     try:
         limit = max(1, min(int(limit), 5000))
     except (TypeError, ValueError):
@@ -363,9 +370,9 @@ def query(since: float | None = None, until: float | None = None,
 
 def level_counts(since: float | None = None, until: float | None = None,
                  kinds: list[str] | str | None = None, level: str | None = None,
-                 exclude_kinds: list[str] | None = None) -> dict[str, int]:
+                 exclude_kinds: list[str] | None = None, exclude_local: bool = False) -> dict[str, int]:
     """Anzahl der passenden Ereignisse je Stufe über das ganze Zeitfenster (ohne Obergrenze)."""
-    where, params = _where(since, until, kinds, level, exclude_kinds)
+    where, params = _where(since, until, kinds, level, exclude_kinds, exclude_local)
     sql = "SELECT level, COUNT(*) FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)

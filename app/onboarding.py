@@ -45,6 +45,7 @@ import threading
 import time
 from typing import Any
 
+import gpsquality
 import settings
 
 STATE_NAME = "einrichtung.json"
@@ -365,7 +366,7 @@ def summary(cfg: dict, report: dict | None, storage: dict | None, tracking: dict
         "checklist": items,
         "sources": {"configured": sources, "synchronised": bool((tracking or {}).get("synchronised"))},
         "gps": {"enabled": bool(cfg.get("gps_enable")), "device": str(cfg.get("gps_device") or ""),
-                "receiver": receiver, "pps": bool(cfg.get("gps_pps_device") or cfg.get("gps_pps_shm")),
+                "receiver": receiver, "pps": gpsquality.has_pps(cfg),
                 "role": role.get("role"), "role_label": role.get("label")},
         "clients": {"count": int(client_count)},
         "notify": {"channels": int(channels)},

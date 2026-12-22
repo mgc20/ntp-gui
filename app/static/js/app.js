@@ -1,5 +1,5 @@
 // Einstieg: Navigation, Aktualisierung, Datencache, Neustart-Anzeige.
-import { el, STATUS_EVENT, apiGet, storageGet, storageSet, fmtTime, fmtServerDateTime, serverZone, staleText, isNum, serverClock, serverNow, reloadSettled, logout, noteServerClock } from "./util.js";
+import { el, STATUS_EVENT, apiGet, storageGet, storageSet, fmtTime, fmtServerDateTime, serverZone, staleText, isNum, serverClock, serverNow, reloadSettled, logout, noteServerClock, noteServerZone } from "./util.js";
 import { toast, isPopoverOpen, infoButton, badge } from "./ui.js";
 import { resetChartState, setChartMarkers } from "./charts.js";
 import * as overview from "./pages/overview.js";
@@ -108,7 +108,7 @@ function data(key, url, ttlSeconds) {
   const now = Date.now();
   // Ein Fehler gilt ttlSeconds lang (bei 0: 5 s) – sonst fragte die Seite nach einem 404 bei jedem
   // Neuzeichnen neu.
-  const fresh = entry && entry.url === url && (entry.data !== undefined
+  const fresh = entry && entry.url === url && !entry.stale && (entry.data !== undefined
     ? ttlSeconds === 0 || now - entry.time < ttlSeconds * 1000
     : Boolean(entry.error) && now - entry.time < (ttlSeconds || 5) * 1000);
   if (!fresh && !(entry && entry.pending && entry.url === url)) {
@@ -126,10 +126,22 @@ function data(key, url, ttlSeconds) {
         serverMessage: error.serverMessage } });
       // Nur neu zeichnen, wenn der Fehler neu ist – sonst hinge die Seite in einer Schleife.
       if (!known || known.status !== record.error.status) render({ background: true });
+      if (!record.error.status || record.error.status >= 500) retryLater(record, key, url, ttlSeconds, state.shown?.id);
     });
   }
   const current = state.cache.get(key);
   return current && current.url === url ? current.data : undefined;
+}
+
+// Nach einem Netz- oder Serverfehler von selbst erneut fragen, solange dieselbe Seite offen ist: Seiten mit
+// live = false zeichnet sonst nichts neu, und der Fehler bliebe stehen. Neu gezeichnet wird erst, wenn sich etwas ändert.
+function retryLater(record, key, url, ttlSeconds, pageId) {
+  setTimeout(() => {
+    if (state.cache.get(key) !== record || record.pending || !record.error || state.shown?.id !== pageId) return;
+    if (document.hidden) { retryLater(record, key, url, ttlSeconds, pageId); return; }
+    record.stale = true;
+    data(key, url, ttlSeconds);
+  }, (ttlSeconds || 5) * 1000);
 }
 
 // Letzter Fehler einer Abfrage ({status, message}) – z. B. 404, damit eine Seite „keine Daten“
@@ -140,6 +152,19 @@ function dataError(key, url) {
 }
 
 function invalidate(key) { state.cache.delete(key); }
+
+// Beim nächsten data() neu holen; bis die Antwort da ist (oder wenn sie ausbleibt), bleibt der bisherige Stand stehen.
+// Läuft gerade eine Abfrage, kann ihre Antwort schon überholt sein: Sie wird gezeigt, danach wird noch einmal gefragt.
+function expire(key) {
+  const entry = state.cache.get(key);
+  if (entry) entry.stale = true;
+}
+
+// Eine selbst geholte Antwort übernehmen und zeigen. Eine noch laufende ältere Abfrage zählt danach nicht mehr.
+function put(key, url, result) {
+  state.cache.set(key, { url, pending: false, time: Date.now(), data: result, error: null });
+  render({ background: true });
+}
 
 // --- Rendern -----------------------------------------------------------------
 let pendingAfter = [];
@@ -185,7 +210,7 @@ function render({ background = false } = {}) {
     setRange: (seconds) => { state.range = seconds; storageSet("ntp-gui-range", seconds); refresh(); },
     rerender: () => render(),
     afterRender: (fn) => pendingAfter.push(fn),
-    data, dataError, invalidate,
+    data, dataError, invalidate, expire, put,
     watchReload,
     refresh: () => refresh(),
   };
@@ -326,6 +351,7 @@ async function refresh() {
     state.failed = 0;
     state.lastOk = (isNum(status?.system?.time) ? status.system.time : Date.now() / 1000) * 1000;
     state.clock = serverClock(status?.system?.time) || state.clock;
+    noteServerZone(status?.system);
     noteServerClock(state.clock);   // Fehlerzeitpunkte der Meldungen in Serverzeit („Log dieser Minute“)
     document.body.classList.remove("is-stale");
     showStale(false);
@@ -640,7 +666,11 @@ window.addEventListener("hashchange", () => {
   const step = hashChange(history, navIndex, { leaveAllowed, redirect: redirectLegacy });
   navIndex = step.shown;
   if (!step.show) return;
-  if (state.shown && state.shown.id !== currentPage().id) closeDialogs();
+  if (state.shown && state.shown.id !== currentPage().id) {
+    closeDialogs();
+    state.shown.module?.left?.(state.uiState);
+    expire("settings");   // in einem anderen Fenster geändert? Die nächste Seite fragt neu
+  }
   closeMore(false);
   state.uiState.scrolled = false;
   state.uiState.visit = (state.uiState.visit || 0) + 1;   // Seiten erkennen daran ein neues Betreten

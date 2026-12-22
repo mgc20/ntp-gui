@@ -17,6 +17,7 @@ Instanz nicht).
 
 from __future__ import annotations
 
+import functools
 import gzip
 import io
 import ipaddress
@@ -28,6 +29,7 @@ import socket
 import tarfile
 import threading
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, wait as futures_wait
 from typing import Any, Callable
 
@@ -479,9 +481,16 @@ def _collect_settings(cfg: dict, options: dict) -> dict:
     if "heartbeat_url" in values:
         # Die Adresse des Zeitwächters enthält dessen Schlüssel – im Paket steht nur, ob sie gesetzt ist.
         values["heartbeat_url"] = "gesetzt" if values["heartbeat_url"] else ""
-    if "mqtt_user" in values:
-        # Benutzer am eigenen Broker: wie das Passwort nur, ob er gesetzt ist (kann ein Personenname sein).
-        values["mqtt_user"] = "gesetzt" if values["mqtt_user"] else ""
+    # Broker, Benutzer am Broker und Adresse des Dashboards: nur, ob sie gesetzt sind – einteilige Rechner-
+    # und Benutzernamen erkennt sonst keine Regel des Filters.
+    for key in ("mqtt_user", "mqtt_url", "notify_dashboard_url"):
+        if key in values:
+            values[key] = "gesetzt" if values[key] else ""
+    if "mqtt_prefix" in values and values["mqtt_prefix"] != settings.FIELDS["mqtt_prefix"]["default"]:
+        values["mqtt_prefix"] = "geändert"
+    if "clock_profiles" in values:
+        # Namen, Titel und Beschriftungen der Uhr-Profile nennen oft einen Ort – nur die Anzahl.
+        values["clock_profiles"] = {"anzahl": len(values["clock_profiles"] or {})}
     try:
         import peers
         own = peers.diagnostics_info()
@@ -563,7 +572,14 @@ def summarize_history(samples: list[dict], since: float | None = None) -> dict:
         rows = [s.get(group) for s in samples if isinstance(s.get(group), dict)]
         if rows:
             keys = sorted({k for row in rows for k in row})
+            if group == "gps":
+                # „seen“ zählt auch Satelliten ohne Signal (Almanach) und folgt damit der Geometrie über dem
+                # Empfänger; HDOP nur auf eine Stelle – wie im Schnappschuss (egress.ROUNDED_DOP_KEYS).
+                keys = [k for k in keys if k != "seen"]
             out[group] = {k: _stats([row.get(k) for row in rows]) for k in keys}
+            if group == "gps" and out[group].get("hdop"):
+                out[group]["hdop"] = {k: round(v, 1) if isinstance(v, float) else v
+                                      for k, v in out[group]["hdop"].items()}
     return out
 
 
@@ -742,8 +758,55 @@ def _reset_own_names() -> None:
         _OWN.update(fqdn=None, t=None, thread=None, started=None, done=threading.Event())
 
 
+@functools.lru_cache(maxsize=1)
+def _common_words() -> frozenset:
+    """Wörter, die im Paket ohnehin stehen (Erklärungen, Schlüssel, Platzhalter) oder übliche Gerätenamen sind.
+    Ein Profil „Studio“ oder ein Broker „mqtt“ verrät nichts; ersetzt würde nur der Bericht unlesbar."""
+    import clockprofiles
+    import settings
+    texts = ["seriennr koordinaten zertifikatsname aussteller uuid daten weitere",
+             "mqtt broker mosquitto homeassistant nas server router",
+             "true false null",   # stehen in jeder JSON-Datei
+             manifest([{"file": name, "title": title} for name, title in SECTION_TITLES.items()],
+                      {"removed": dict.fromkeys(egress.CATEGORIES, 0)}, 0),
+             *settings.FIELDS, *CHRONY_ARGS, *clockprofiles.PRESETS, *clockprofiles.PARAMS]
+    texts += [preset["title"] for preset in clockprofiles.PRESETS.values()]
+    texts += [value for _kind, info in clockprofiles.PARAMS.values() for value in info.get("values", ())]
+    return frozenset(_words(" ".join(texts)))
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.lower())
+
+
+def _is_common(text: str) -> bool:
+    return all(word in _common_words() for word in _words(text))
+
+
+def _profile_texts(cfg: dict) -> list[str]:
+    """Namen, Titel und Beschriftungen der eigenen Uhr-Profile – ohne kurze und allgemeine Wörter."""
+    profiles = cfg.get("clock_profiles")
+    texts: list[str] = []
+    for name, profile in (profiles.items() if isinstance(profiles, dict) else ()):
+        profile = profile if isinstance(profile, dict) else {}
+        params = profile.get("params") if isinstance(profile.get("params"), dict) else {}
+        texts += [str(name), str(profile.get("title") or ""), str(params.get("label") or ""),
+                  *str(params.get("tzl") or "").split(",")]
+    texts = [text.strip() for text in texts]
+    return [text for text in dict.fromkeys(texts)
+            if len(text) >= 4 and re.search(r"[^\W\d_]", text) and not _is_common(text)]
+
+
+def _url_host(url: Any) -> str:
+    try:
+        return urllib.parse.urlsplit(str(url or "")).hostname or ""
+    except ValueError:
+        return ""
+
+
 def _known_names(cfg: dict) -> list[str]:
-    """Eigene Host- und Domainnamen: Rechner, NTS, Quellen, Erzwingen-Liste, Zertifikat, bind_address."""
+    """Eigene Host- und Domainnamen: Rechner, NTS, Quellen, Erzwingen-Liste, Zertifikat, bind_address,
+    MQTT-Broker und Adresse des Dashboards."""
     names = set(own_hostnames(wait=min(1.0, DEADLINE / 2)))
     for key in ("nts_server_name", "bind_address"):
         if cfg.get(key):
@@ -756,6 +819,8 @@ def _known_names(cfg: dict) -> list[str]:
         hosts = re.split(r"[\s,]+", hosts)
     names.update(str(h) for h in hosts if h)
     names.update(_cert_names(cfg))
+    names.update(host for host in (_url_host(cfg.get(key)) for key in ("mqtt_url", "notify_dashboard_url"))
+                 if host and not _is_common(host))
     for env in ("HOSTNAME", "NTPGUI_PUBLIC_NAME"):
         if os.environ.get(env):
             names.add(os.environ[env])
@@ -771,10 +836,10 @@ def _known_names(cfg: dict) -> list[str]:
 
 
 def _known_values(cfg: dict) -> dict:
-    """Weitere exakt zu suchende Werte: Titel, Seriennummern, eigene Interface-Namen."""
+    """Weitere exakt zu suchende Werte: Titel (auch der Uhr-Profile), Seriennummern, eigene Interface-Namen."""
     title = str(cfg.get("web_title") or "").strip()
     return {
-        "titel": [title] if title and title not in egress.DEFAULT_TITLES else [],
+        "titel": ([title] if title and title not in egress.DEFAULT_TITLES else []) + _profile_texts(cfg),
         "seriennummer": _hardware_serials(),
         "schnittstelle": _interface_names(cfg),
         "name": _client_names(),

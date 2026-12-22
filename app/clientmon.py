@@ -29,7 +29,6 @@ Client-Adressen nur, wenn die Pakete nicht per NAT umgeschrieben werden
 from __future__ import annotations
 
 import ipaddress
-import math
 import os
 import socket
 import struct
@@ -408,7 +407,8 @@ class ClientTable:
         Je Schreibrunde höchstens MAX_PENDING Punkte, davon MAX_NEW_PER_FLUSH von Adressen mit
         erst einer Anfrage – was darüber liegt, fällt weg (die Tabelle im Speicher misst weiter)."""
         last = self._stored.get(ip)
-        if last is not None and now - last < SAMPLE_SPACING:
+        # Negativer Abstand: Die Uhr wurde zurückgestellt – dann gleich wieder messen.
+        if last is not None and 0 <= now - last < SAMPLE_SPACING:
             return
         if len(self.pending) >= MAX_PENDING:
             self.dropped += 1
@@ -438,12 +438,13 @@ class ClientTable:
         an (requests=1), den der Neuaufbau überspränge – und das nächste Speichern überschriebe damit die
         wiederhergestellte Zeile."""
         with self.lock:
+            prepared = self._prepare(rows)  # vor dem Leeren: Scheitert es, bleibt die Tabelle stehen
             self.clients.clear()
             self.pending = []
             self._stored.clear()
             self._new_pending = 0
             self.generation += 1
-            self._restore_locked(rows)
+            self._restore_locked(prepared)
 
     def get(self, ip: str) -> dict | None:
         with self.lock:
@@ -460,14 +461,17 @@ class ClientTable:
             return dict(items), self.generation
 
     def restore(self, rows: dict[str, dict]) -> None:
+        prepared = self._prepare(rows)
         with self.lock:
-            self._restore_locked(rows)
+            self._restore_locked(prepared)
 
-    def _restore_locked(self, rows: dict[str, dict]) -> None:
-        """Wie restore(), der Aufrufer hält self.lock."""
+    @staticmethod
+    def _prepare(rows: dict[str, dict]) -> list[tuple[str, dict]]:
+        """Gespeicherte Zeilen als vollständige Tabelleneinträge, zuletzt gesehene am Ende."""
+        out = []
         for ip, entry in sorted(rows.items(), key=lambda kv: (kv[1].get("last_seen") or 0)
                                 if isinstance(kv[1], dict) else 0):
-            if ip in self.clients or not isinstance(entry, dict):
+            if not isinstance(entry, dict):
                 continue
             base = _new_entry(None)
             base.update({k: entry.get(k) for k in base if k in entry and entry.get(k) is not None})
@@ -475,7 +479,13 @@ class ClientTable:
             if not isinstance(base.get("intervals"), list):
                 base["intervals"] = []
             base["recent"] = _clean_recent(base.get("recent"))
-            self.clients[ip] = base
+            out.append((ip, base))
+        return out
+
+    def _restore_locked(self, prepared: list[tuple[str, dict]]) -> None:
+        """Einträge aus _prepare() einsetzen, vorhandene bleiben. Der Aufrufer hält self.lock."""
+        for ip, entry in prepared:
+            self.clients.setdefault(ip, entry)
         while len(self.clients) > self.limit:
             self.clients.popitem(last=False)
 
@@ -748,30 +758,57 @@ def _clean_recent(value: Any) -> list:
     """Gespeicherte Messungen [[t, Abweichung], …] – nur endliche Zahlenpaare, höchstens RECENT_KEPT."""
     out = []
     for item in value if isinstance(value, list) else []:
-        if (isinstance(item, (list, tuple)) and len(item) == 2
-                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in item)):
+        if (isinstance(item, (list, tuple)) and len(item) == 2 and _number(item[0], 0, _MAX_TIME) is not None
+                and _number(item[1]) is not None):
             out.append([float(item[0]), float(item[1])])
     return out[-RECENT_KEPT:]
 
 
+def _number(value: Any, low: float = -1e13, high: float = 1e13) -> int | float | None:
+    """Zahl im Bereich low … high, sonst None (auch für unendlich, true/false und Text)."""
+    return value if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                     and low <= value <= high) else None
+
+
+def _integer(value: Any, low: float, high: float) -> int | None:
+    return _number(value, low, high) if isinstance(value, int) else None
+
+
+_MAX_TIME = 1e11   # Zeitstempel bis zum Jahr 5138 – darüber scheitert die Umrechnung in ein Datum
+# Felder aus dem NTP- und VLAN-Kopf mit ihrem Wertebereich
+_HEADER_RANGE = {"version": (0, 7), "poll": (-128, 127), "stratum": (0, 255), "precision": (-128, 127),
+                 "vlan": (0, 4095)}
+
+
 def _from_stored(entry: dict) -> dict:
-    """Gespeicherte Zeile (private_entry als JSON) → Tabelleneintrag."""
-    out = {"requests": entry.get("requests"), "count": entry.get("count"),
-           "last_offset": entry.get("offset"), "ewma": entry.get("ewma"),
-           "min": entry.get("min"), "max": entry.get("max"),
-           "first_seen": entry.get("first_seen"), "last_seen": entry.get("last_seen"),
-           "version": entry.get("version"), "poll": entry.get("poll"),
-           "state": entry.get("state"), "intervals": entry.get("intervals") or [],
-           "obfuscated": entry.get("obfuscated") or 0, "no_timestamp": entry.get("no_timestamp") or 0,
+    """Gespeicherte Zeile (private_entry als JSON) → Tabelleneintrag. Felder mit falschem Typ oder unmöglichem
+    Wert gelten als nicht vorhanden – eine kaputte Zeile stört so weder die Tabelle noch die Geräteseiten."""
+    counts = {key: _integer(entry.get(key), 0, 1e13) or 0 for key in ("requests", "count", "obfuscated",
+                                                                      "no_timestamp")}
+    header = {key: _integer(entry.get(key), *limits) for key, limits in _HEADER_RANGE.items()}
+    state = entry.get("state")
+    intervals = entry.get("intervals")
+    out = {**counts, "last_offset": _number(entry.get("offset")), "ewma": _number(entry.get("ewma")),
+           "min": _number(entry.get("min")), "max": _number(entry.get("max")),
+           "first_seen": _number(entry.get("first_seen"), 0, _MAX_TIME),
+           "last_seen": _number(entry.get("last_seen"), 0, _MAX_TIME),
+           "version": header["version"], "poll": header["poll"],
+           "state": state if isinstance(state, str) and state in STATE_TEXT else None,
+           "intervals": [v for v in intervals if _number(v) is not None][-INTERVALS_KEPT:]
+           if isinstance(intervals, list) else [],
            "recent": _clean_recent(entry.get("recent"))}
-    for key in ("vlan", "mac", "stratum", "precision", "bare"):
-        if entry.get(key) is not None:
-            out[key] = entry[key]
+    for key in ("vlan", "stratum", "precision"):
+        if header[key] is not None:
+            out[key] = header[key]
+    if isinstance(entry.get("mac"), str):
+        out["mac"] = entry["mac"]
+    if isinstance(entry.get("bare"), bool):
+        out["bare"] = entry["bare"]
     # Zeilen aus 1.3 kannten die Zähler nicht: Zustand über die Zahl der Anfragen halten.
-    if entry.get("state") == OBFUSCATED and not out["obfuscated"]:
-        out["obfuscated"] = max(1, entry.get("requests") or 1)
-    elif entry.get("state") == NO_TIMESTAMP and not out["no_timestamp"]:
-        out["no_timestamp"] = max(1, entry.get("requests") or 1)
+    if out["state"] == OBFUSCATED and not out["obfuscated"]:
+        out["obfuscated"] = max(1, out["requests"])
+    elif out["state"] == NO_TIMESTAMP and not out["no_timestamp"]:
+        out["no_timestamp"] = max(1, out["requests"])
     return out
 
 

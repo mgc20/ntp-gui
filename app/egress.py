@@ -160,6 +160,11 @@ list rules asc sig out err pyc pyi ts tsx map patch diff migrated jsonc cnf keys
 AMBIGUOUS_EXTENSIONS = {"py", "sh", "md", "so", "pl", "rs", "ps", "pm", "cc", "in", "am", "ac", "zip",
                         "key", "mov", "go", "rb", "lua", "new", "pub", "target"}
 FILE_EXTENSIONS -= AMBIGUOUS_EXTENSIONS
+# Zertifikate und Schlüssel heißen oft wie die eigene Domain (zeit.example.com.pem) – hier zählt der Teil
+# vor der Endung.
+CERT_EXTENSIONS = {"pem", "crt", "cer", "csr", "der", "p12", "pfx", "key"}
+_FILE_TAIL = r"(?:\.(?:" + "|".join(sorted(FILE_EXTENSIONS | CERT_EXTENSIONS)) + r"))*"
+_CERT_TAIL = r"(?:\.(?:" + "|".join(sorted(CERT_EXTENSIONS)) + r"))*"
 
 
 def _project_stems() -> set[str]:
@@ -225,7 +230,7 @@ MOTION_KEYS = {"speed", "track", "climb", "heading", "course", "magtrack", "magv
 ANGLE_KEYS = {"az", "el", "azimuth", "elevation", "elev", "azim"}
 SERIAL_KEYS = {"serial", "serialnumber", "serialno", "productserial", "boardserial", "chassisserial",
                "productuuid", "iserial", "idserial", "idserialshort", "machineid", "bootid", "uuid",
-               "uniqueid", "chipid", "cpuserial", "hwserial", "iserialnumber", "seriennummer"}
+               "uniqueid", "chipid", "sernum", "cpuserial", "hwserial", "iserialnumber", "seriennummer"}
 MAC_KEYS = {"mac", "macaddr", "macaddress", "hwaddr", "permaddr", "lladdr", "ether"}
 SECRET_KEYS = {"password", "passwd", "hash", "secret", "token", "apikey", "auth", "credentials",
                "privatekey", "cookie", "authorization"}
@@ -287,11 +292,15 @@ def _key_kind(key: Any) -> str | None:
     return None
 
 # gpsd: was je Meldungsklasse bleiben darf.
+GPSD_DEVICE_ALLOWED = {"class", "path", "activated", "flags", "driver", "subtype", "subtype1", "native", "bps",
+                       "parity", "stopbits", "cycle", "mincycle"}
 GPSD_ALLOWED = {
     "TPV": {"class", "device", "mode", "status", "time", "ept", "leapseconds", "tag"},
     "SKY": {"class", "device", "time", "tag", "uSat", "hdop", "satellites", "prRes", "qual"},
     "GST": {"class", "device", "time", "tag", "rms"},
-    "PPS": None, "TOFF": None, "VERSION": None, "DEVICES": None, "DEVICE": None, "WATCH": None,
+    "DEVICES": {"class", "devices", "remote"},
+    "DEVICE": GPSD_DEVICE_ALLOWED,
+    "PPS": None, "TOFF": None, "VERSION": None, "WATCH": None,
     "ERROR": None, "POLL": None, "OSC": None,
 }
 # Richtungsabhängige DOP-Werte (Ost/West, Nord/Süd, vertikal, Zeit) hängen von der Satellitengeometrie über
@@ -342,7 +351,7 @@ _IPV6_TRUNC_RE = re.compile(r"(?<![\w:.])([0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){
 # Labels ohne Längengrenze – genau wie die Schlussprüfung, sonst bliebe ein überlanger Name stehen
 # und der ganze Export bräche ab. Auch nach einem einzelnen Punkt am Wortanfang (" .mueller.de").
 _LABEL = r"[^\W_](?:[^\W_]|-)*"
-_DOMAIN_RE = re.compile(r"(?<![^\W_])(?<![@-])(?<![^\W_-]\.)((?:" + _LABEL + r"\.)+([^\W\d_]{2,}))\.?"
+_DOMAIN_RE = re.compile(r"(?<![^\W_])(?<![@-])(?<![^\W_-]\.)((?:" + _LABEL + r"\.)+([^\W\d_]{2,}|[pP]12))\.?"
                         r"(?![^\W_])(?!-)(?!\.[^\W_])")
 # Ideografische Punkte (zeit。mueller。de) sind für Resolver normale Punkte.
 _DOTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
@@ -428,6 +437,8 @@ _DN_KEYS = r"CN|C|ST|L|O|OU|street|postalCode|emailAddress|serialNumber|DC|UID|g
 _DN_PART_RE = re.compile(r"(?<![\w])(" + _DN_KEYS + r")(\s*=\s*)((?:(?!\s*[,/+;]\s*(?:" + _DN_KEYS
                          + r")\s*=)[^\n,/;])+)")
 _DN_CONTEXT_RE = re.compile(r"(?i)\b(subject|issuer|aussteller|inhaber)\b")
+# Hinweis „17 Satelliten in Sicht, 4 genutzt.“ (insights): die Zahl in Sicht zählt auch Satelliten ohne Signal.
+_SATS_IN_VIEW_RE = re.compile(r"\b\d{1,3} Satelliten in Sicht,\s*")
 # Satellitentabellen von cgps/gpsmon ("  5  288  62  45  Y") und Winkelpaare ("288° 62°")
 _SAT_ROW_RE = re.compile(r"^(\s*\d{1,3}\s+)(\d{1,3})(\s+)(-?\d{1,2})(\s+\d{1,2}(?:\.\d)?\s+[YN]\s*)$")
 _SAT_DEG_RE = re.compile(r"(?<![\w.])(\d{1,3})(\s*°\s+)(-?\d{1,2})(\s*°)(?!\s*\d)")
@@ -461,7 +472,7 @@ _NMEA_RE = re.compile(r"\$(?:G[PNLABQI]|BD|QZ|PQ)" + _NMEA_TYPES + r"\b[^\s\"']*
                       r"|\$?PUBX,0[0-4],[^\s\"']*")
 _BYID_RE = re.compile(r"(?<![\w-])((?:usb|usbv2|pci|ata|nvme|scsi)-[A-Za-z0-9._+:,-]*?)"
                       r"(-if\d+(?:-port\d+)?)(?![\w])")
-_SERIAL_LABELS = (r"serial(?:[ _-]?(?:number|no\.?|nr\.?))?|product_serial|board_serial|chassis_serial|product_uuid"
+_SERIAL_LABELS = (r"sernum|serial(?:[ _-]?(?:number|no\.?|nr\.?))?|product_serial|board_serial|chassis_serial|product_uuid"
                   r"|iSerial(?:Number)?|ID_SERIAL(?:_SHORT)?|Seriennummer|Serien-?nr\.?|Serien-?nummer"
                   r"|(?-i:SN|S/N)")
 _SERIAL_KV_RE = re.compile(r"(?i)(?<![\w/])(" + _SERIAL_LABELS + r")(\s*[:=]\s*\"?)"
@@ -472,6 +483,16 @@ _SERIAL_WS_RE = re.compile(r"(?i)(?<![\w/])(iSerial\s+\d+|" + _SERIAL_LABELS + r
                            r"(?!<seriennr>)(?!tty)(?=[A-Za-z0-9.-]*\d)([A-Za-z0-9][A-Za-z0-9.-]{5,})(?![\w:/])")
 _REFID_CTX_RE = re.compile(r"((?i:Reference ID|ref[ _-]?id)\s*[:=]?\s*|\()([0-9A-Fa-f]{8})(?=\)|\s|,|$)"
                            r"|^()([0-9A-Fa-f]{8})(?=,[^,\n]*,\d{1,2},\d{9,}\.\d+,)")
+
+
+_ADDRESS_LINE_RE = re.compile(r"(?i)\s*(?:remote|local) address\s*:")
+
+
+def _refid_match_harmless(m: re.Match) -> bool:
+    """Darf der Hex-Wert eines Treffers von _REFID_CTX_RE stehen bleiben? In den Adresszeilen von ntpdata ist
+    er immer die Adresse, nie der Name einer Refclock."""
+    is_address = m.group(1) == "(" and _ADDRESS_LINE_RE.match(m.string) is not None
+    return (_hex_address_harmless if is_address else _refid_harmless)(m.group(2) or m.group(4))
 
 
 def _is_serial_token(token: str) -> bool:
@@ -707,6 +728,28 @@ def _host_allowed(name: str) -> bool:
     return n.endswith(PUBLIC_TIME_SUFFIXES)
 
 
+def _cert_file_host(name: str) -> str | None:
+    """Hostname in einem Zertifikats-Dateinamen: "zeit.example.org.pem" → "zeit.example.org", "privkey.pem" → None."""
+    labels = name.rstrip(".").split(".")
+    cert = False
+    while labels and labels[-1].lower() in FILE_EXTENSIONS | CERT_EXTENSIONS:
+        cert = cert or labels[-1].lower() in CERT_EXTENSIONS
+        labels.pop()
+    stem = ".".join(labels)
+    if not cert or len(labels) < 2 or labels[-1].isdigit() or _host_allowed(stem):
+        return None
+    return stem
+
+
+_PLACEHOLDER_BEFORE_RE = re.compile(r"<[^<>\s]+>\.$")
+
+
+def _is_file_tail(name: str, text: str, start: int) -> bool:
+    """Steht name (ab start in text) als Rest eines Dateinamens hinter einem Platzhalter („<hostname-1>.pem.key“)?"""
+    return (all(label in FILE_EXTENSIONS or label in CERT_EXTENSIONS for label in name.lower().rstrip(".").split("."))
+            and _PLACEHOLDER_BEFORE_RE.search(text, max(0, start - 80), start) is not None)
+
+
 def name_is_allowed(name: str, before: str = "") -> bool:
     """Darf ein Name mit Punkt im Export stehen bleiben?
 
@@ -718,6 +761,8 @@ def name_is_allowed(name: str, before: str = "") -> bool:
     n = raw.lower()
     if _host_allowed(n):
         return True
+    if _cert_file_host(n):
+        return False
     labels = n.split(".")
     last = labels[-1]
     if last in FILE_EXTENSIONS:
@@ -767,9 +812,13 @@ def _refid_harmless(hex8: str) -> bool:
     text = raw.rstrip(b"\0")
     if text and all(65 <= c <= 90 or 48 <= c <= 57 for c in text) and 65 <= text[0] <= 90:
         return True
+    return _hex_address_harmless(hex8)
+
+
+def _hex_address_harmless(hex8: str) -> bool:
     # Nur Loopback/0.0.0.0 sind unbedenklich. Bei IPv6-Quellen ist die RefID ein Hash der
     # Adresse und landet oft im Multicast-/Reservebereich (z. B. E41BC59B) – kein „keep“.
-    addr = ipaddress.IPv4Address(raw)
+    addr = ipaddress.IPv4Address(bytes.fromhex(hex8))
     return addr.is_loopback or addr.is_unspecified
 
 
@@ -863,8 +912,13 @@ class Sanitizer:
                         and not _host_allowed(str(n)) and _ip_kind(str(n).strip().strip("[]")) is None},
                        key=len, reverse=True)
         self._names = names
-        self._names_re = (re.compile(r"(?i)(?<![\w.<-])(" + "|".join(re.escape(n) for n in names)
-                                     + r")(?![\w>-]|\.[A-Za-z0-9])") if names else None)
+        # Hinter dem Namen darf eine Dateiendung stehen (zeit.example.org.pem), bei einteiligen Namen nur die
+        # eines Zertifikats – sonst träfe ein Rechner namens „chrony“ jede chrony.conf.
+        end = r"(?![\w>-]|\.[A-Za-z0-9]))"
+        parts = ["(?:" + "|".join(re.escape(n) for n in group) + ")(?=" + tail + end
+                 for group, tail in (([n for n in names if "." in n], _FILE_TAIL),
+                                     ([n for n in names if "." not in n], _CERT_TAIL)) if group]
+        self._names_re = re.compile(r"(?i)(?<![\w.<-])(" + "|".join(parts) + ")") if parts else None
         tokens: dict[str, str] = {}
         for category, values in known.items():
             for value in values or ():
@@ -1013,6 +1067,7 @@ class Sanitizer:
         s = self._dn(s)
         s = self._sub(_POSIX_TZ_RE, "zeitzone", "<zeitzone>", s)
         s = self._sub(_ZONE_WORDS_RE, "zeitzone", "<zeitzone>", s)
+        s = self._sub(_SATS_IN_VIEW_RE, "satellitenliste", "", s)
         s = self._sub(_COORD_NMEA_RE, "position", "<koordinaten>", s)
         s = self._sub(_COORD_HEMI_RE, "position", "<koordinaten>", s)
         s = self._sub(_COORD_DMS_RE, "position", "<koordinaten>", s)
@@ -1246,8 +1301,8 @@ class Sanitizer:
         return m.group(0)
 
     def _refid(self, m: re.Match) -> str:
-        head, hex8 = (m.group(1), m.group(2)) if m.group(2) else (m.group(3), m.group(4))
-        if _refid_harmless(hex8):
+        head = m.group(1) if m.group(2) else m.group(3)
+        if _refid_match_harmless(m):
             return m.group(0)
         return head + "<refid>"
 
@@ -1312,8 +1367,11 @@ class Sanitizer:
     def _domain(self, m: re.Match) -> str:
         name = m.group(1)
         start = m.start(1)
-        if name_is_allowed(name, m.string[start - 1] if start else ""):
+        if name_is_allowed(name, m.string[start - 1] if start else "") or _is_file_tail(name, m.string, start):
             return m.group(0)
+        stem = _cert_file_host(name)
+        if stem:
+            return self.host_pseudonym(stem) + m.group(0)[len(stem):]
         # Jeder andere Name mit Punkt – egal welche Endung (.us, .club, .rocks …).
         return self.host_pseudonym(name) + m.group(0)[len(name):]
 
@@ -1448,7 +1506,11 @@ class Sanitizer:
                 continue
             nk = _norm(raw_key)
             if allowed is not None and raw_key not in allowed:
-                self._count_dropped_key(nk, default="position")
+                self._count_dropped_key(nk, default="gpsd_rohdaten" if cls in ("DEVICE", "DEVICES") else "position")
+                continue
+            if cls == "DEVICES" and raw_key == "devices" and isinstance(value, list):
+                # Einträge ohne eigenes "class" bekommen dieselbe Feldliste
+                out[raw_key] = [self._gpsd_device(v) if isinstance(v, dict) else self.obj(v) for v in value]
                 continue
             if cls == "SKY" and raw_key == "uSat" and self._in_series():
                 self.count("satellitenliste")   # Zahl benutzter Satelliten – springt mit Auf-/Untergängen
@@ -1458,6 +1520,12 @@ class Sanitizer:
                 continue
             if raw_key in name_keys and isinstance(value, str):
                 out[raw_key] = self.host_value(value)
+                continue
+            if gps_like and nk == "satellitesseen":   # Zahl samt Satelliten ohne Signal – folgt der Geometrie
+                self.count("satellitenliste")
+                continue
+            if gps_like and raw_key == "systems" and isinstance(value, dict):
+                out[raw_key] = self._systems_without_seen(value)
                 continue
             result = self._value(raw_key, nk, value, gps_like, has_host, refclock)
             if result is _DROP:
@@ -1471,11 +1539,30 @@ class Sanitizer:
             out[new_key] = result
         return self._scrub_pairs(out)
 
+    def _gpsd_device(self, device: dict) -> dict:
+        for key in device:
+            if key not in GPSD_DEVICE_ALLOWED:
+                self._count_dropped_key(_norm(key), default="gpsd_rohdaten")
+        return self._dict({k: v for k, v in device.items() if k in GPSD_DEVICE_ALLOWED})
+
+    def _systems_without_seen(self, systems: dict) -> dict:
+        """{"GPS": {"seen": 11, "used": 4}} → ohne „seen“: Es zählt auch Satelliten ohne Signal (Almanach).
+        Wie viele ein Signal haben, steht je System in satellites.je_system („empfangen“)."""
+        out = {}
+        for name, entry in systems.items():
+            if isinstance(entry, dict) and "seen" in entry:
+                self.count("satellitenliste")
+                entry = {k: v for k, v in entry.items() if k != "seen"}
+            out[self.text(name) if isinstance(name, str) else name] = self.obj(entry)
+        return out
+
     def _count_dropped_key(self, nk: str, default: str) -> None:
         if nk in DIRECTIONAL_DOP_KEYS:
             self.count("dop")
         elif nk == "nsat":            # Zahl samt Satelliten ohne Signal – folgt der Geometrie
             self.count("satellitenliste")
+        elif nk in SERIAL_KEYS:
+            self.count("seriennummer")
         elif nk in ANGLE_KEYS:
             self.count("satellitenwinkel")
         elif nk in MOTION_KEYS:
@@ -1753,7 +1840,7 @@ def _refclock_context(d: dict) -> bool:
 
 def internal_subject(value: str) -> bool:
     """data.subject als internes Thema eines Ereignisses (gnssguard, holdover, clients3) – kein Zertifikat."""
-    return bool(re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
+    return bool(value == "heartbeat" or re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
                 or re.fullmatch(r"[^\s#]{1,64}#[a-z]{2,12}", value))
 
 
@@ -1871,7 +1958,7 @@ _LEAK_KEYS_POSITION = {"lat", "lon", "lng", "latitude", "longitude", "alt", "alt
                        "geoidsep", "ecefx", "ecefy", "ecefz"}
 _LEAK_KEYS_ANGLE = {"az", "el", "azimuth", "elevation"}
 _LEAK_KEYS_SERIAL = {"productserial", "boardserial", "chassisserial", "productuuid", "serialnumber",
-                     "serial", "iserial", "machineid"}
+                     "serial", "sernum", "iserial", "machineid"}
 
 
 def _finding(kind: str, path: str, text: str) -> dict:
@@ -1948,7 +2035,7 @@ def _text_findings_uncached(text: str, path: str) -> list[dict]:
     for m in _SERIAL_WS_RE.finditer(text):
         found.append(_finding("seriennummer", path, m.group(0)))
     for m in _REFID_CTX_RE.finditer(text):
-        if not _refid_harmless(m.group(2) or m.group(4)):
+        if not _refid_match_harmless(m):
             found.append(_finding("refid", path, m.group(0)))
     for m in _IPV4_RE.finditer(text):
         if m.group(2) and _network_kind(m.group(1), m.group(2)) == "keep":
@@ -2180,7 +2267,7 @@ _BS_DELAY = re.compile(r"(?i)\b(?:delay|rtt|latency|laufzeit|latenz|antwortzeit|
                        r"|root\s+distance)\s*[:=]\s*[-+]?\d+\.\d{3,}")
 _BS_DELAY_CONTEXT = re.compile(r"(?i)\b(?:delay|rtt|latency|laufzeit|latenz|antwort|ping|round.?trip)")
 _BS_DELAY_MS = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(ns|us|µs|ms)\b|(?<![\w.])\d+\.\d{3,}\s*(?:seconds?|sec|s)\b")
-_BS_SERIAL = re.compile(r"(?<![\w/])(?:(?i:serial(?:[ _-]?(?:number|no\.?|nr\.?))?|iserial(?:number)?|seriennummer"
+_BS_SERIAL = re.compile(r"(?<![\w/])(?:(?i:sernum|serial(?:[ _-]?(?:number|no\.?|nr\.?))?|iserial(?:number)?|seriennummer"
                         r"|serien-?nr\.?|serien-?nummer)|S/N|SN)(?:\s*[:=]\s*\"?|\s+)(?!<)(?!tty)"
                         r"(?=[A-Za-z0-9.-]*\d)[A-Za-z0-9][A-Za-z0-9.-]{5,}(?![\w:/])")
 _BS_DN_PART = re.compile(r"(?<![\w])(?:CN|C|ST|L|O|OU|street|postalCode|emailAddress)\s*=\s*(\S?)")
@@ -2188,6 +2275,8 @@ _BS_DN_VALUE = re.compile(r"(?<![\w])(?:C|ST|L|O|OU|street|postalCode)\s*=\s*(?!
 _BS_CLOCK_ID = re.compile(r"(?<![0-9a-fA-F.:-])(?:[0-9a-fA-F]{6}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{6}"
                           r"|[0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){7})(?![0-9a-fA-F.:])")
 _BS_REFID_LABEL = re.compile(r"(?i)\bref[ _-]?id\s*[:=]?\s*([0-9a-f]{8})(?=\)|\s|,|$)")
+# ntpdata: „Local address : <Adresse> (<Adresse als Hex>)“
+_BS_ADDRESS_HEX = re.compile(r"(?i)(?:remote|local) address\s*:\s*[^\s()]+\s*\(([0-9a-f]{8})\)")
 _BS_XY = re.compile(r"(?i)(?<![^\W_])x\s*[:=]\s*([-+]?\d{1,3}[.,]\d{3,})\s*[,;]?\s*y\s*[:=]\s*([-+]?\d{1,3}[.,]\d{3,})(?![\d])")
 _BS_CSV_REFID = re.compile(r"^([0-9A-Fa-f]{8}),[^,\n]*,\d{1,2},\d{9,}\.\d+,")
 _BS_IP_DASHED = re.compile(r"(?<![\w.-])(?:[A-Za-z]{1,12}-)?(\d{1,3}(?:-\d{1,3}){3})(?![\w-])")
@@ -2343,6 +2432,17 @@ def _bs_json_pairs(line: str) -> list[str]:
     return hits
 
 
+def _bs_cert_named_after_host(parts: list[str]) -> bool:
+    """zeit.example.org.pem: vor den Dateiendungen steht noch ein Name mit Punkt – kein privkey.pem."""
+    cut = len(parts)
+    while cut and (parts[cut - 1] in CERT_EXTENSIONS or parts[cut - 1] in FILE_EXTENSIONS):
+        cut -= 1
+    stem = ".".join(parts[:cut])
+    return (cut >= 2 and bool(CERT_EXTENSIONS & set(parts[cut:])) and not parts[cut - 1].isdigit()
+            and stem not in PUBLIC_TIME_HOSTS | HARMLESS_DOMAINS | PUBLIC_RESOLVERS
+            and not stem.endswith(PUBLIC_TIME_SUFFIXES))
+
+
 def _bs_dotted_allowed(name: str, before: str = "") -> bool:
     n = name.lower().rstrip(".")
     if (n in PUBLIC_TIME_HOSTS or n in HARMLESS_DOMAINS or n in PUBLIC_RESOLVERS
@@ -2350,6 +2450,8 @@ def _bs_dotted_allowed(name: str, before: str = "") -> bool:
         return True
     parts = n.split(".")
     last = parts[-1]
+    if _bs_cert_named_after_host(parts):
+        return False
     if not last.isalpha() or len(last) < 2:
         return True  # Versionsnummern, IPs, "z.B" – keine Hostnamen
     if last in FILE_EXTENSIONS:
@@ -2395,7 +2497,8 @@ def _bs_known_res(known: dict | None) -> list[tuple[re.Pattern, str]]:
     for value in known.get("names", []) or []:
         v = str(value).strip()
         if len(v) >= 3:
-            out.append((re.compile(r"(?i)(?:(?<![\w.<-])|(?<=\\[nrt]))" + re.escape(v) + r"(?![\w>-]|\.[A-Za-z0-9])"),
+            out.append((re.compile(r"(?i)(?:(?<![\w.<-])|(?<=\\[nrt]))" + re.escape(v)
+                                   + (_FILE_TAIL if "." in v else _CERT_TAIL) + r"(?![\w>-]|\.[A-Za-z0-9])"),
                         "bekannter_name"))
     for value in known.get("tokens", []) or []:
         v = " ".join(str(value).split())
@@ -2500,6 +2603,9 @@ def _bs_line(line: str, patterns: list[tuple[re.Pattern, str]]) -> list[tuple[st
     for m in _BS_REFID_LABEL.finditer(line):
         if not _refid_harmless(m.group(1)):
             hits.append(("refid", m.group(0)))
+    for m in _BS_ADDRESS_HEX.finditer(line):
+        if not _hex_address_harmless(m.group(1)):
+            hits.append(("refid", m.group(0)))
     for m in _BS_XY.finditer(line):
         x, y = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
         if ((abs(x) <= 180 and abs(y) <= 90) or (abs(x) <= 90 and abs(y) <= 180)) and max(abs(x), abs(y)) >= 1:
@@ -2526,8 +2632,10 @@ def _bs_line(line: str, patterns: list[tuple[re.Pattern, str]]) -> list[tuple[st
         if before in "@-" and before or before.isalnum():
             continue
         if before == "." and start >= 2 and (line[start - 2].isalnum() or line[start - 2] in "-_"):
-            continue
-        if not _bs_dotted_allowed(m.group(0), before):
+            # „_.haus.example.org.pem“ (Wildcard-Zertifikat) trotzdem prüfen
+            if line[start - 2] != "_" or not _bs_cert_named_after_host(m.group(0).lower().split(".")):
+                continue
+        if not _bs_dotted_allowed(m.group(0), before) and not _is_file_tail(m.group(0), line, start):
             hits.append(("name_mit_punkt", m.group(0)))
     return [(kind, text[:80]) for kind, text in hits]
 

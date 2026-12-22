@@ -299,8 +299,14 @@ class RoundTripTest(BackupTestBase):
                 self.assertTrue(after[table][-1][3].startswith("Wiederhergestellt aus Sicherung vom "))
                 continue
             self.assertEqual(after[table], expected, table)
-        # Nur die Messpunkte mit Position wurden verändert – sonst alles bitgenau gleich.
-        changed = [a for a, b in zip(self.before["samples"], after["samples"]) if a != b]
+        # Außer der Spur der Satelliten (used, seen, hdop, snr) ändert sich nur der Messpunkt mit Position.
+        def without_trace(text: str) -> dict:
+            sample = json.loads(text)
+            sample["gps"] = {k: v for k, v in sample["gps"].items() if k not in ("used", "seen", "hdop", "snr")}
+            return sample
+        self.assertFalse(any(set(json.loads(row[1])["gps"]) - {"mode", "cn4"} for row in after["samples"]))
+        changed = [a for a, b in zip(self.before["samples"], after["samples"])
+                   if without_trace(a[1]) != json.loads(b[1])]
         self.assertEqual(len(changed), 1)
         self.assertNotIn("lat", after["samples"][5][1])
         expected_settings = {k: v for k, v in before_settings.items() if k != "dns_doh"}
@@ -661,9 +667,15 @@ class HistoryFieldsTest(BackupTestBase):
         self.assertIn("z", json.loads(rows[-1][0]))
         for (text,) in rows:
             with self.subTest(text=text):
-                self.assertTrue(backup._sample_ok(json.loads(text)), text)
-                self.assertEqual(backup.sample_json(text), text)
-                self.assertEqual(backup.sample_fast(text), text)
+                # Alles bleibt – bis auf die Spur der Satelliten (Zahl, HDOP, mittlere Signalstärke).
+                expected = json.loads(text)
+                for key in ("used", "seen", "hdop", "snr"):
+                    self.assertIn(key, expected["gps"])
+                    del expected["gps"][key]
+                self.assertEqual(set(expected["gps"]), {"mode", "cn4"})
+                self.assertTrue(backup._sample_ok(expected), text)
+                self.assertEqual(json.loads(backup.sample_json(text)), expected)
+                self.assertEqual(json.loads(backup.sample_fast(text)), expected)
         # Die Position aus dem GPS-Status kommt gar nicht erst in den Verlauf (und damit nie in die Sicherung).
         self.assertNotIn("48.137", json.dumps(rows))
 
@@ -677,12 +689,26 @@ class HistoryFieldsTest(BackupTestBase):
         data = self.make_backup()
         self.use_dir(os.path.join(self.tmp, "neu"))
         backup.apply(backup.stage_upload(io.BytesIO(data), len(data))["token"])
-        self.assertEqual(store.query("SELECT b, t, json FROM samples_5m WHERE b = ?", (base // 300,)), before_5m)
+        after = store.query("SELECT b, t, json FROM samples_5m WHERE b = ?", (base // 300,))
+        self.assertEqual([row[:2] for row in after], [row[:2] for row in before_5m])
+        expected = json.loads(before_5m[0][2])
+        expected["gps"] = {k: v for k, v in expected["gps"].items() if k in ("mode", "cn4")}
+        self.assertEqual(json.loads(after[0][2]), expected)
         restored = history.History(None, path=os.path.join(self.data_dir, "history.json.gz"))
         self.assertEqual(restored.band_counts(base, base + 299), before_band)
         pi = [json.loads(text).get("pi_state") for (text,) in
               store.query("SELECT json FROM samples WHERE t >= ? ORDER BY t", (base,))]
         self.assertEqual(pi, [1] * 10)
+
+    def test_no_satellite_trace_in_backup(self):
+        text = ('{"t":1,"gps":{"used":8,"seen":12,"hdop":0.9,"snr":33.5,"mode":3,"cn4":41.0},'
+                '"sources":{"gps":{"o":1e-05,"s":"+"}}}')
+        want = {"t": 1, "gps": {"mode": 3, "cn4": 41.0}, "sources": {"gps": {"o": 1e-05, "s": "+"}}}
+        nulls = text.replace("0.9", "null").replace("33.5", "null")
+        reordered = '{"t":1,"gps":{"cn4":41.0,"hdop":0.9,"mode":3,"seen":12,"snr":33.5,"used":8}}'
+        self.assertEqual(json.loads(backup.sample_fast(text)), want)
+        self.assertEqual(json.loads(backup.sample_fast(nulls)), want)
+        self.assertEqual(json.loads(backup.sample_fast(reordered)), {"t": 1, "gps": {"cn4": 41.0, "mode": 3}})
 
     def test_forged_state_counts_are_filtered(self):
         good = '{"t":1,"offset":1e-5,"z":{"g":20,"c":10},"pi_state":1}'
@@ -1186,7 +1212,7 @@ class RestoreSafetyTest(BackupTestBase):
 
     # --- Filter für die großen Tabellen --------------------------------------------------------------
     def test_forged_rows_in_large_tables_are_filtered(self):
-        sample = json.dumps({"t": 1, "gps": {"lat": 48.1, "lon": 11.5, "used": 3}, "lat": 48.1,
+        sample = json.dumps({"t": 1, "gps": {"lat": 48.1, "lon": 11.5, "mode": 3}, "lat": 48.1,
                              "sky": [{"az": 1, "el": 2}]})
         parts = edit_dump(
             self.tmp, self.good_parts(),
@@ -1210,7 +1236,7 @@ class RestoreSafetyTest(BackupTestBase):
         backup.apply(self.staged(self.rebuild(parts))["token"])
         for table in ("samples", "samples_5m"):
             stored = store.query(f"SELECT json FROM {table} WHERE t = 1000")[0][0]
-            self.assertEqual(json.loads(stored), {"t": 1, "gps": {"used": 3}})
+            self.assertEqual(json.loads(stored), {"t": 1, "gps": {"mode": 3}})
         kinds = {r[0] for r in store.query("SELECT kind FROM events")}
         self.assertNotIn("<img src=x>", kinds)
         self.assertEqual(store.query("SELECT count(*) FROM events WHERE source = '<b>'"), [(0,)])
@@ -1367,6 +1393,249 @@ class RestoreSafetyTest(BackupTestBase):
         self.assertIn("nichts wurde geändert", str(caught.exception))
         self.assert_unchanged_fresh()
 
+    # --- Zugang während des Wiederherstellens ----------------------------------------------------------
+    def apply_with(self, data: bytes, action) -> None:
+        """apply(), dabei action() direkt nach dem Vorbereiten der Einstellungen (zweite Sitzung)."""
+        real = settings.stage_replace
+
+        def stage(*args, **kwargs):
+            staged = real(*args, **kwargs)
+            action()
+            return staged
+        with mock.patch.object(settings, "stage_replace", side_effect=stage):
+            backup.apply(self.staged(data)["token"])
+
+    def test_password_changed_during_restore_stays(self):
+        data = self.make_backup()
+        settings.save({"web_title": "Anders"})
+        self.apply_with(data, lambda: settings.set_credentials("admin", "neues-passwort-4711"))
+        stored = settings.stored_credentials()
+        self.assertTrue(settings.verify_password("neues-passwort-4711", stored["hash"]))
+        self.assertFalse(settings.verify_password(TOKENS[3], stored["hash"]))
+        self.assertEqual(settings.values()["web_title"], "Testuhr Keller")
+
+    def test_password_removed_and_secret_saved_during_restore_stay(self):
+        other = "https://dns.example.org/dns-query/neu"
+
+        def action():
+            settings.set_credentials("admin", None)
+            settings.save({"dns_doh": [other], "web_title": "Zwischendurch"})
+        self.apply_with(self.make_backup(), action)
+        self.assertIsNone(settings.stored_credentials())
+        self.assertEqual(settings.values()["dns_doh"], [other])
+        self.assertEqual(settings.values()["web_title"], "Testuhr Keller")
+
+    def test_password_changed_during_failed_restore_stays(self):
+        # Beim Einsetzen ist kein Platz mehr: nichts ändert sich, auch das neue Passwort bleibt.
+        staged = self.fresh(self.make_backup())
+        real_stage, real_tmp, full = settings.stage_replace, settings.tempfile.mkstemp, []
+
+        def stage(*args, **kwargs):
+            out = real_stage(*args, **kwargs)
+            settings.set_credentials("admin", "neues-passwort-4711")
+            full.append(1)
+            return out
+
+        def mkstemp(*args, **kwargs):
+            if full and kwargs.get("prefix") == ".settings-":
+                raise OSError(28, "Kein Platz frei")
+            return real_tmp(*args, **kwargs)
+        with mock.patch.object(settings, "stage_replace", side_effect=stage), \
+                mock.patch.object(settings.tempfile, "mkstemp", side_effect=mkstemp):
+            with self.assertRaises(backup.RestoreError) as caught:
+                backup.apply(staged["token"])
+        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assert_unchanged_fresh()
+        self.assertTrue(settings.verify_password("neues-passwort-4711", settings.stored_credentials()["hash"]))
+
+    def test_undo_restores_exact_file_with_password_set_before_swap(self):
+        staged = settings.stage_replace({"web_title": "Aus der Sicherung"}, keep=backup.SECRET_SETTINGS)
+        settings.set_credentials("admin", "neues-passwort-4711")
+        before = Path(settings.SETTINGS_FILE).read_bytes()
+        cal_tmp = backup._autocal_tmp()
+        autocal.save(autocal._empty(), cal_tmp)
+        cal_before = Path(autocal.path()).read_bytes()
+        swap = backup._FileSwap(cal_tmp, staged)
+        undo = swap()
+        self.assertEqual(settings.values()["web_title"], "Aus der Sicherung")
+        undo()
+        swap.cleanup()
+        self.assertEqual(Path(settings.SETTINGS_FILE).read_bytes(), before)
+        self.assertEqual(Path(autocal.path()).read_bytes(), cal_before)
+        self.assertEqual(settings.values()["web_title"], "Testuhr Keller")
+
+    def test_copy_for_undo_and_swap_share_one_lock(self):
+        # Zwischen Kopie und Austausch darf kein anderer Thread settings.json schreiben.
+        staged = settings.stage_replace({"web_title": "Aus der Sicherung"})
+        cal_tmp = backup._autocal_tmp()
+        autocal.save(autocal._empty(), cal_tmp)
+        real, free = backup._keep_old, []
+
+        def keep_old(dest):
+            copy = real(dest)
+            if dest == settings.SETTINGS_FILE:
+                def probe():
+                    got = settings._LOCK.acquire(timeout=0.05)
+                    free.append(got)
+                    if got:
+                        settings._LOCK.release()
+                thread = threading.Thread(target=probe)
+                thread.start()
+                thread.join()
+            return copy
+        swap = backup._FileSwap(cal_tmp, staged)
+        with mock.patch.object(backup, "_keep_old", side_effect=keep_old):
+            swap()
+        swap.cleanup()
+        self.assertEqual(free, [False])
+
+    # --- Koordinaten in selbst eingegebenen Texten -----------------------------------------------------
+    def assert_no_typed_coordinates(self, blob: str):
+        for needle in ("48.137", "11.576"):
+            self.assertNotIn(needle, blob)
+
+    def test_typed_coordinates_never_enter_a_backup(self):
+        place = f"{LAT}, {LON}"
+        settings.save({"web_title": f"Uhr {place}"})
+        clientinfo.set_meta("192.168.1.20", f"Dach {place}", f"GPS-Antenne\n{place}")
+        clients3.save_group({"name": f"Dach {place}", "network": "10.0.40.0/24"})
+        notify.save_channel({"name": f"Haken {place}", "type": "webhook", "url": "https://haken.example.org"})
+        parts = self.unpacked(self.make_backup())
+        self.assert_no_typed_coordinates(b"".join(parts.values()).decode("latin-1"))
+        self.assertEqual(json.loads(parts[backup.SETTINGS_PART])["values"]["web_title"], "Uhr [Position entfernt]")
+        backup.apply(self.staged(self.make_backup())["token"])
+        meta = clientinfo.all_meta(fresh=True)["192.168.1.20"]
+        self.assertEqual((meta["name"], meta["note"]),
+                         ("Dach [Position entfernt]", "GPS-Antenne\n[Position entfernt]"))
+        self.assertIn("Dach [Position entfernt]", [g["name"] for g in clients3.groups(fresh=True)])
+        self.assertIn("Haken [Position entfernt]", [c["name"] for c in notify._load_all()])
+
+    def test_typed_coordinates_in_forged_archive_are_removed(self):
+        place = f"{LAT}, {LON}"
+        parts = edit_dump(self.tmp, self.good_parts(),
+                          ("UPDATE clientmon_meta SET name = ?, note = ?", (f"A {place}", f"B {place}")),
+                          ("UPDATE client_groups SET name = 'C ' || id || ' ' || ?", (place,)),
+                          ("UPDATE notify_channels SET name = ?", (f"D {place}",)))
+        content = json.loads(parts[backup.SETTINGS_PART])
+        content["values"]["web_title"] = f"Uhr {place}"
+        parts[backup.SETTINGS_PART] = json.dumps(content).encode()
+        staged = self.fresh(self.rebuild(parts))
+        self.assert_no_typed_coordinates(json.dumps(staged["preview"]))
+        backup.apply(staged["token"])
+        rows = [store.query(f"SELECT {cols} FROM {table}") for table, cols in
+                (("clientmon_meta", "name, note"), ("client_groups", "name"), ("notify_channels", "name"))]
+        self.assertTrue(all(rows))
+        self.assert_no_typed_coordinates(json.dumps([rows, settings.export_values()["values"]]))
+
+    CLOCK_PROFILES = {
+        "dach": {"title": f"Dach {LAT},{LON}", "params": {
+            "design": "digital", "label": f"{LAT}, {LON}", "tz": "Europe/Berlin,UTC", "tzl": f"{LAT},{LON}"}},
+        "halle": {"title": "Halle 48", "params": {"label": "Tor 1, 2", "tzl": "München,UTC"}},
+    }
+
+    def assert_clean_profiles(self, profiles: dict):
+        self.assertEqual(profiles, {
+            "dach": {"title": "Dach [Position entfernt]",
+                     "params": {"design": "digital", "tz": "Europe/Berlin,UTC"}},
+            "halle": self.CLOCK_PROFILES["halle"]})
+
+    def test_typed_coordinates_in_clock_profiles_never_enter_a_backup(self):
+        settings.save({"clock_profiles": self.CLOCK_PROFILES})
+        parts = self.unpacked(self.make_backup())
+        self.assert_no_typed_coordinates(b"".join(parts.values()).decode("latin-1"))
+        self.assert_clean_profiles(json.loads(parts[backup.SETTINGS_PART])["values"]["clock_profiles"])
+        self.assertIn(str(LAT), json.dumps(settings.values()["clock_profiles"]))  # die Einstellung selbst bleibt
+
+    def test_typed_coordinates_in_clock_profiles_are_removed_on_restore(self):
+        for value in (self.CLOCK_PROFILES, json.dumps(self.CLOCK_PROFILES)):
+            plan = backup._settings_plan({"schema": settings.SCHEMA_VERSION, "values": {"clock_profiles": value}})
+            self.assertEqual(plan["skipped"], [])
+            self.assert_clean_profiles(plan["values"]["clock_profiles"])
+
+    def test_malformed_clock_profiles_are_skipped_not_fatal(self):
+        for value in ([1], "kein JSON", {"a": 1}, {"a": {"title": 5, "params": [1]}}, {"a": {"params": {"label": 1.5}}}):
+            with self.subTest(value=value):
+                plan = backup._settings_plan({"schema": settings.SCHEMA_VERSION,
+                                              "values": {"clock_profiles": value}})
+                self.assertEqual([s["key"] for s in plan["skipped"]], ["clock_profiles"])
+
+    def test_replaced_coordinates_keep_long_texts_restorable(self):
+        # „[Position entfernt]“ ist länger als manches Koordinatenpaar: Name und Notiz bleiben trotzdem erhalten.
+        self.assertEqual((backup.NAME_MAX, backup.NOTE_MAX, backup.GROUP_MAX),
+                         (clientinfo.MAX_NAME, clientinfo.MAX_NOTE, clients3.MAX_GROUP_NAME))
+        pair = "48.137 11.576"
+
+        def full(limit: int) -> str:
+            return "x" * (limit - len(pair) - 1) + " " + pair
+        settings.save({"web_title": full(120)})
+        clientinfo.set_meta("192.168.1.20", full(64), full(500))
+        clients3.save_group({"name": full(40), "network": "10.0.40.0/24"})
+        notify.save_channel({"name": full(64), "type": "webhook", "url": "https://haken.example.org"})
+        backup.apply(self.staged(self.make_backup())["token"])
+        meta = clientinfo.all_meta(fresh=True)["192.168.1.20"]
+        texts = [settings.values()["web_title"], meta["name"], meta["note"]]
+        texts += [g["name"] for g in clients3.groups(fresh=True) if g["name"].startswith("x")]
+        texts += [c["name"] for c in notify._load_all() if c["name"].startswith("x")]
+        self.assertEqual([len(t) for t in texts], [120, 64, 500, 40, 64])
+        self.assert_no_typed_coordinates(" ".join(texts))
+
+    # --- Falsche Typen und unendliche Zahlen -----------------------------------------------------------
+    def test_wrongly_typed_device_rows_do_not_empty_the_table(self):
+        good = {"requests": 10, "count": 10, "offset": 0.001, "ewma": 0.001, "min": 0.0, "max": 0.002,
+                "state": "ok", "first_seen": self.now - 9000, "last_seen": self.now - 5, "version": 4, "poll": 6}
+        wrong = {"text": "x", "list": [1], "object": {"a": 1}, "bool": True, "huge": 10 ** 400, "low": -5}
+        rows = {"10.0.0.250": dict(good, **{k: "x" for k in good})}
+        fields = [*good, "obfuscated", "no_timestamp", "intervals", "recent", "mac", "vlan", "stratum",
+                  "precision", "bare"]
+        for i, field in enumerate(fields):
+            for j, value in enumerate(wrong.values()):
+                rows[f"10.0.{i}.{j}"] = {**good, field: value}
+        parts = edit_dump(self.tmp, self.good_parts(), *(
+            ("INSERT INTO clientmon_clients(ip, data, updated) VALUES(?, ?, ?)", (ip, json.dumps(row), self.now))
+            for ip, row in rows.items()))
+        monitor = clientmon.Monitor(123)
+        self.addCleanup(setattr, clientmon, "_MONITOR", clientmon._MONITOR)
+        clientmon._MONITOR = monitor
+        backup.apply(self.staged(self.rebuild(parts))["token"])
+        expected = {*rows, "192.168.1.20", "192.168.1.21", "fd00::5"}
+        self.assertEqual(set(monitor.table.snapshot()), expected)
+        restarted = clientmon.Monitor(123)
+        restarted._restore()
+        self.assertEqual(set(restarted.table.snapshot()), expected)
+        clientmon._MONITOR = None
+        for ip in rows:
+            with self.subTest(ip=ip, row=str(rows[ip])[:200]):
+                for page in (clientinfo.detail(ip, {}), clients3.device_pass(ip, {})):
+                    json.dumps(page, allow_nan=False)
+                restarted.table.update(ip, {"version": 4, "poll": 6, "xmit": 1}, 0.001, self.now)
+
+    def test_table_stays_when_rebuild_fails(self):
+        table = clientmon.Monitor(123).table
+        table.restore({"192.168.1.20": {"requests": 1, "last_seen": 5.0}})
+        with self.assertRaises(TypeError):
+            table.reset({"192.168.1.21": {"last_seen": 6.0}, "192.168.1.22": {"last_seen": "x"}})
+        self.assertEqual(set(table.snapshot()), {"192.168.1.20"})
+
+    def test_infinite_numbers_are_removed(self):
+        now = int(self.now)
+        normal = '{"t":%d,"offset":1.5e-5,"sources":{"a.b":{"o":1,"s":"*"}}}'
+        huge = {now - 7: "1e999", now - 6: "-1E+999", now - 5: "9" * 400, now - 4: "9" * 290 + "e99"}
+        parts = edit_dump(
+            self.tmp, self.good_parts(),
+            ("INSERT INTO samples(t, json) VALUES(?, ?)", (now - 8, normal % (now - 8))),
+            *(("INSERT INTO samples(t, json) VALUES(?, ?)", (t, (normal % t).replace("1.5e-5", number)))
+              for t, number in huge.items()),
+            ("INSERT INTO events(t, kind, level, title, data, source) VALUES(?, 'gps', 'info', 'Zahl', ?, 'gps')",
+             (now, '{"a":1e999,"b":[1,-1e999],"c":%s,"d":[%s,2],"ok":1.5}' % ("9" * 400, "9" * 400))))
+        backup.apply(self.fresh(self.rebuild(parts))["token"])
+        for t in huge:
+            sample = json.loads(store.query("SELECT json FROM samples WHERE t = ?", (t,))[0][0])
+            self.assertEqual(sample, {"t": t, "sources": {"a.b": {"o": 1, "s": "*"}}})
+        self.assertEqual(json.loads(store.query("SELECT json FROM samples WHERE t = ?", (now - 8,))[0][0])["offset"],
+                         1.5e-5)
+        data = json.loads(store.query("SELECT data FROM events WHERE title = 'Zahl'")[0][0])
+        self.assertEqual(data, {"a": None, "b": [1, None], "c": None, "d": [None, 2], "ok": 1.5})
+
     def _old_backup_without_channels(self, **manifest) -> bytes:
         parts = edit_dump(self.tmp, self.good_parts(), "DELETE FROM notify_channels")
         return self.rebuild(parts, manifest_patch=(lambda m: m.update(manifest)) if manifest else None)
@@ -1517,7 +1786,7 @@ class RestoreSafetyTest(BackupTestBase):
         forged = {"t": now - 5, "temp": f"{LAT}, {LON}", "offset": 1e-5,
                   "sources": {f"{LAT},{LON}": {"o": 1}, "N48 08.229 E011 34.567": {"o": 2, "s": f"{LAT} {LON}"},
                               "ptbtime1.ptb.de": {"o": 3, "s": "*"}},
-                  "gps": {"used": 4, "mode": f"{LAT};{LON}"}}
+                  "gps": {"cn4": 4, "mode": f"{LAT};{LON}"}}
         parts = edit_dump(
             self.tmp, self.good_parts(),
             ("INSERT INTO samples(t, json) VALUES(?, ?)", (now - 5, json.dumps(forged))),
@@ -1536,7 +1805,7 @@ class RestoreSafetyTest(BackupTestBase):
         sample = json.loads(store.query("SELECT json FROM samples WHERE t = ?", (now - 5,))[0][0])
         self.assertEqual(sample["offset"], 1e-5)
         self.assertEqual(sample["sources"]["ptbtime1.ptb.de"], {"o": 3, "s": "*"})
-        self.assertEqual(sample["gps"]["used"], 4)
+        self.assertEqual(sample["gps"]["cn4"], 4)
         data = json.loads(store.query("SELECT data FROM events WHERE kind = 'gps' AND title = 'Ort'")[0][0])
         self.assertEqual(data, {"q": {"r": []}, "ok": [1, 2], "ms": [0.25, 3.5]})
         client = json.loads(store.query("SELECT data FROM clientmon_clients WHERE ip = '10.0.0.7'")[0][0])
@@ -1579,6 +1848,53 @@ class RestoreSafetyTest(BackupTestBase):
         with mock.patch.object(notify.NOTIFIER, "skip_to", side_effect=spy):
             backup.apply(self.staged(self.make_backup())["token"])
         self.assertEqual(seen, [True])
+
+    def test_restore_while_channels_are_synced_does_not_block(self):
+        # Der Verteiler lädt gerade den Zustand eines neuen Kanals, die Wiederherstellung hält schon store.lock:
+        # beide müssen fertig werden.
+        staged = self.staged(self.make_backup())
+        notifier = notify.NOTIFIER = notify.Notifier()
+        self.addCleanup(notify._reset_for_tests)
+        lock, late = threading.RLock(), []
+
+        class Limited:  # wartet nicht ewig: sonst hinge bei einem Fehler der ganze Testlauf
+            def __enter__(self):
+                if not lock.acquire(timeout=5):
+                    late.append(1)
+                    raise TimeoutError("Sperre der Kanäle nicht bekommen")
+
+            def __exit__(self, *_exc):
+                lock.release()
+        notifier.lock = Limited()
+        syncing, restoring = threading.Event(), threading.Event()
+        real_load, real_commit, errors = notifier._load_state, backup._on_commit, []
+
+        def load(*args):
+            syncing.set()
+            restoring.wait(10)
+            return real_load(*args)
+
+        def commit(max_event):
+            restoring.set()
+            return real_commit(max_event)
+
+        def run(fn, *args):
+            try:
+                fn(*args)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+        with mock.patch.object(notifier, "_load_state", load), mock.patch.object(backup, "_on_commit", commit):
+            threads = [threading.Thread(target=run, args=(notifier._sync_channels,), daemon=True),
+                       threading.Thread(target=run, args=(backup.apply, staged["token"]), daemon=True)]
+            threads[0].start()
+            self.assertTrue(syncing.wait(10))
+            threads[1].start()
+            for thread in threads:
+                thread.join(20)
+        self.assertEqual([t.is_alive() for t in threads], [False, False])
+        self.assertEqual((errors, late), ([], []))
+        self.assertTrue(notifier.routers)
+        self.assertGreater(notifier.last_id, 0)
 
     def test_wal_is_truncated_after_restore(self):
         data = self.make_backup()

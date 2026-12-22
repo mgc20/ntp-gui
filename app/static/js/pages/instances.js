@@ -4,7 +4,7 @@
 // vom Server nie zurück, nur „gesetzt“ (key_set). Gegenmessung: „Abweichung zu mir“ per NTP mit Verlauf (24 h,
 // nur im Arbeitsspeicher des Servers) und Toleranzband je Gegenstelle; das Pseudonym (p1 …) steht so auch in
 // Ereignissen, Benachrichtigungen und /metrics.
-import { el, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate } from "../util.js";
+import { el, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate, serverTime } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
@@ -167,19 +167,26 @@ export function editorCard(ctx, disabled) {
     const body = { name: d.name, url: d.url, tolerance_ms: d.tolerance };
     if (d.id) body.id = d.id;
     if (d.key) body.key = d.key;
+    if (ui.peerBusy) return;
+    ui.peerBusy = true;
+    saveButton.disabled = true;
     try {
       await apiPost("/api/peers", body);
       toast(t(d.id ? "pages.instances.saved" : "pages.instances.added"));
+      ui.peerBusy = false;
       ui.peerDraft = null;
       ui.peerErrors = null;
       ctx.invalidate("peers");
       ctx.rerender();
     } catch (error) {
+      ui.peerBusy = false;
       ui.peerErrors = error;   // als Meldung im Editor (Code, Ursache, „Was tun?“, Details)
       ctx.rerender();
       ctx.afterRender(() => document.querySelector("#peer-editor .notice")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     }
   };
+  const saveButton = el("button", { type: "button", class: "button primary", disabled: disabled || ui.peerBusy ? true : null,
+    text: t(d.id ? "pages.instances.editor.save" : "pages.instances.editor.create"), onclick: save });
   return card(d.id ? t("pages.instances.editor.edit", { name: d.name }) : t("pages.instances.editor.new"), { id: "peer-editor", help: "instances" },
     el("div", { class: "fields" },
       fieldBlock(t("pages.instances.editor.name"), "instances", name, t("pages.instances.editor.name_note")),
@@ -188,7 +195,7 @@ export function editorCard(ctx, disabled) {
       fieldBlock(t("pages.instances.editor.tolerance"), "instances_offset", tolerance, t("pages.instances.editor.tolerance_note"))),
     ui.peerErrors ? notice(ui.peerErrors, { compact: true }) : null,
     el("div", { class: "button-row" },
-      el("button", { type: "button", class: "button primary", text: t(d.id ? "pages.instances.editor.save" : "pages.instances.editor.create"), disabled, onclick: save }),
+      saveButton,
       el("button", { type: "button", class: "button", text: t("pages.instances.editor.cancel"),
         onclick: () => { ui.peerDraft = null; ui.peerErrors = null; ctx.rerender(); } })));
 }
@@ -206,7 +213,7 @@ function watch(ctx, box) {
   refreshTimer = setInterval(() => {
     if (!box.isConnected) { clearInterval(refreshTimer); refreshTimer = null; return; }
     if (document.hidden || isPopoverOpen() || ctx.uiState.peerDraft) return;
-    ctx.invalidate("peers");
+    ctx.expire("peers");   // scheitert die Abfrage, bleibt der letzte Stand stehen
     ctx.data("peers", "/api/peers", 0);
   }, REFRESH_SECONDS * 1000);
 }
@@ -240,6 +247,6 @@ export function render(ctx) {
   ctx.afterRender(() => watch(ctx, box));
   if (ui.peerDraft) out.push(editorCard(ctx, disabled));
   out.push(el("p", { class: "field-help notify-foot", text: t("pages.instances.foot", {
-    time: fmtTime(Date.now() / 1000), interval: data.interval_s ?? 60, timeout: data.timeout_s ?? 5, targets: data.outbound_targets || "lan" }) }));
+    time: fmtTime(serverTime()), interval: data.interval_s ?? 60, timeout: data.timeout_s ?? 5, targets: data.outbound_targets || "lan" }) }));
   return out;
 }

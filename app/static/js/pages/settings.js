@@ -1,4 +1,5 @@
-import { el, rich, STATUS_EVENT, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum } from "../util.js";
+import { el, rich, STATUS_EVENT, apiPost, apiGet, apiUpload, logout, storageGet, storageSet, fmtNumber, fmtDate as fmtDateTime, fmtZoned, serverZone, isNum, failureTime } from "../util.js";
+import { mergeSources, sameValue, settingValue } from "../settingsmerge.js";
 import { card, infoButton, badge, kv, emptyState, errorState, loadingOr, toast, copyButton, isPopoverOpen, notice } from "../ui.js";
 import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
@@ -179,6 +180,17 @@ function watchKeys(ctx, box, disabled) {
   }, KEYS_REFRESH_SECONDS * 1000);
 }
 
+// Eingaben für Passwort und neuen Schlüssel: nur im Arbeitsspeicher, damit ein Neuzeichnen durch nachgeladene Daten
+// sie nicht leert. left() vergisst sie beim Verlassen der Seite.
+function accessForm(ui) {
+  ui.access = ui.access || {};
+  return ui.access;
+}
+
+export function left(uiState) {
+  if (uiState) uiState.access = null;
+}
+
 // API-Schlüssel anlegen, auflisten, widerrufen + Instanz-Kennung.
 function apiCard(ctx, readonly, auth) {
   const ui = ctx.uiState;
@@ -201,7 +213,8 @@ function apiCard(ctx, readonly, auth) {
       el("button", { type: "button", class: "button", text: "Ich habe ihn gespeichert",
         onclick: () => { ui.newKey = null; ctx.rerender(); } })));
   }
-  const name = el("input", { type: "text", maxlength: 64, placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels", disabled });
+  const form = accessForm(ui);
+  const name = el("input", { type: "text", maxlength: 64, value: form.keyName || "", placeholder: "z. B. Home Assistant", "aria-label": "Name des Schlüssels", disabled });
   const scope = el("select", { "aria-label": "Recht", disabled },
     ...API_KEY_SCOPES.map((value) => el("option", { value, text: scopeLabel(value) })));
   // Erklärung zum gewählten Recht – die engen Rechte „summary“ (eigene andere Instanzen), „check“ (Monitoring)
@@ -214,21 +227,30 @@ function apiCard(ctx, readonly, auth) {
   };
   scope.setAttribute("aria-describedby", "apikey-scope-note");
   scope.addEventListener("change", () => showScopeNote(scope.value));
-  const preset = scopeFromQuery(hashQuery());
-  if (preset) scope.value = preset;
+  scope.value = form.keyScope || scopeFromQuery(hashQuery()) || API_KEY_SCOPES[0];
   showScopeNote(scope.value);
+  name.addEventListener("input", () => { form.keyName = name.value; });
+  scope.addEventListener("change", () => { form.keyScope = scope.value; });
   const create = async () => {
+    if (ui.keyBusy) return;   // Doppelklick: sonst entstünde ein zweiter Schlüssel, dessen Token niemand sieht
+    ui.keyBusy = true;
+    createButton.disabled = true;
     try {
       const result = await apiPost("/api/apikeys", { name: name.value, scope: scope.value });
       ui.newKey = { token: result.token, name: result.name };
+      form.keyName = "";
+      form.keyScope = "";
       ctx.invalidate("apikeys");
-      ctx.rerender();
     } catch (error) { toast(error.message, "crit"); }
+    ui.keyBusy = false;
+    ctx.rerender();
   };
+  const createButton = el("button", { type: "button", class: "button primary", text: "Schlüssel anlegen",
+    disabled: disabled || ui.keyBusy ? true : null, onclick: create });
   body.push(el("div", { class: "auth-form" },
     el("label", {}, el("span", { text: "Name" }), name),
     el("label", {}, el("span", {}, "Recht ", infoButton("api_key_scope", "Recht")), scope),
-    el("button", { type: "button", class: "button primary", text: "Schlüssel anlegen", disabled, onclick: create })));
+    createButton));
   body.push(scopeNote);
   const keyBox = el("div", { class: "apikey-box" }, keyListNodes(ctx, keys, disabled));
   body.push(keyBox);
@@ -620,7 +642,6 @@ function backupCard(ctx, readonly, rows = []) {
 const BACKUP_KIND = { nightly: "nächtlich", auto: "vor einer Wiederherstellung", update: "vor einem Update" };
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
-function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 
 // --- Einstellungen 2.0 (1.6, T2) ---------------------------------------------------------------------
 // Reiter im Abfrageteil (#/system/einstellungen?s=gps); frühere Sprungziele ?s=<abschnitt> (ntp, nts, dns,
@@ -735,7 +756,7 @@ export function leaveMessage(uiState) {
 }
 
 export function leave(uiState) {
-  if (uiState?.settings) Object.assign(uiState.settings, { draft: {}, defaults: {}, fieldErrors: {}, pending: 0, saveError: null });
+  if (uiState?.settings) Object.assign(uiState.settings, { draft: {}, defaults: {}, base: {}, fieldErrors: {}, pending: 0, saveError: null });
 }
 
 // Diff-Zeile → CSS-Klasse; „−“ statt „-“ für entfernte Zeilen (lesbarer), sonst unverändert.
@@ -780,6 +801,7 @@ export function render(ctx) {
   const st = ui.settings = ui.settings || {};
   st.draft = st.draft || {};
   st.defaults = st.defaults || {};
+  st.base = st.base || {};   // je Entwurf der Serverwert, auf dem er aufbaut
   st.showAdvanced = st.showAdvanced || {};
   st.fieldErrors = st.fieldErrors || {};
   const readonly = schema.readonly;
@@ -788,14 +810,17 @@ export function render(ctx) {
   const byKey = Object.fromEntries(fields.map((f) => [f.key, f]));
   const query = hashQuery();
   const tab = tabFromQuery(query);
-  const current = (key) => (key in st.draft ? st.draft[key] : byKey[key]?.value);
+  // Serverwert, auf dem das gezeichnete Feld beruht. save() trägt hier das Gespeicherte ein: Bis neu gezeichnet wird,
+  // stünde in byKey noch der Wert von vorher.
+  st.known = Object.fromEntries(fields.map((f) => [f.key, f.value]));
+  const current = (key) => (key in st.draft ? st.draft[key] : st.known[key]);
   // Entwürfe für Felder, die der Server nicht (mehr) kennt, zählen nicht.
   // Geheimnisse (Typ „secret“): Der Server schickt nie den Wert – ein leeres Feld heißt „behalten“, entfernen geht
   // über „auf den Standard“.
   const draftDiffers = (key) => key in st.draft && key in byKey && (byKey[key].type === "secret"
-    ? st.draft[key] !== "" || Boolean(st.defaults[key]) : !same(st.draft[key], byKey[key].value));
+    ? st.draft[key] !== "" || Boolean(st.defaults[key]) : !sameValue(st.draft[key], st.known[key]));
   const changedKeys = () => Object.keys(st.draft).filter(draftDiffers);
-  const differsFromDefault = (field) => field.type !== "secret" && !same(current(field.key), field.default);
+  const differsFromDefault = (field) => field.type !== "secret" && !sameValue(current(field.key), field.default);
   const isChanged = (field) => differsFromDefault(field) || draftDiffers(field.key);
 
   // 1.5.3: Läuft ein Holdover-Test, bricht jeder Neustart von chronyd ihn ab – vorher nachfragen.
@@ -839,10 +864,21 @@ export function render(ctx) {
     updateTabCounts(changed);
   };
   const refreshMeta = (key) => { if (metaBoxes[key] && byKey[key]) metaBoxes[key].replaceChildren(...metaNodes(byKey[key])); };
+  const remember = (key) => { if (!(key in st.draft)) st.base[key] = st.known[key]; };
+  const forget = (key) => { for (const part of [st.draft, st.defaults, st.base]) delete part[key]; };
+  // Ein Entwurf ohne Unterschied zum Server ist keiner mehr. Während des Speicherns bleibt er: Dann ist der Serverwert
+  // gerade im Wechsel, und wer auf den alten Wert zurückstellt, meint das auch so.
+  const dropUnchanged = () => {
+    if (st.saving) return;
+    for (const key of Object.keys(st.draft)) if (!draftDiffers(key)) forget(key);
+  };
+  dropUnchanged();
   const setDraft = (key, value) => {
+    remember(key);
     st.draft[key] = value;
     delete st.defaults[key];
     delete st.fieldErrors[key];
+    dropUnchanged();
     updateBar();
     refreshMeta(key);
   };
@@ -864,29 +900,73 @@ export function render(ctx) {
     };
   }
 
+  // Vor dem Speichern mit dem aktuellen Stand des Servers vergleichen. Hat ein anderes Fenster dasselbe Feld geändert,
+  // wird nichts überschrieben; Quellenlisten werden zusammengeführt, solange es nicht um dieselbe Quelle geht.
+  async function reconcile(changes, defaults) {
+    const fresh = await apiGet("/api/settings");
+    const clash = [];
+    let merged = false;
+    for (const key of [...Object.keys(changes), ...defaults]) {
+      const base = key in st.base ? st.base[key] : st.known[key];
+      const now = settingValue(fresh, key);
+      if (now === undefined || sameValue(base, now) || sameValue(st.draft[key], now)) continue;
+      if (key in changes && byKey[key]?.type === "sources") {
+        const { list, clash: same } = mergeSources(base, changes[key], now);
+        if (!same) { changes[key] = list; merged = true; continue; }
+        st.draft[key] = list;   // Entwurf samt der fremden Einträge zeigen, bevor er überschreibt
+      }
+      clash.push(key);
+      st.base[key] = now;   // gesehen: erneutes Speichern überschreibt
+    }
+    if (!clash.length) return merged;
+    ctx.put("settings", "/api/settings", fresh);
+    throw Object.assign(new Error(t("settings.changed_elsewhere", { fields: clash.map((key) => byKey[key].label).join(", ") })), {
+      code: "CONFLICT", status: 409, method: "POST", endpoint: "/api/settings", time: failureTime(),
+      fields: Object.fromEntries(clash.map((key) => [key, t("settings.changed_elsewhere_field")])) });
+  }
+
   async function save() {
+    if (st.saving) { st.saveAgain = true; return; }   // gleich danach, sonst ginge der Klick unbemerkt verloren
     const { changes, defaults, restart } = payload();
     if (!Object.keys(changes).length && !defaults.length) return;
     if (restart && !confirmHoldover()) return;
     st.saveError = null;
+    st.saving = true;
+    const sent = [...Object.keys(changes), ...defaults].map((key) => [key, clone(st.draft[key]), Boolean(st.defaults[key])]);
     try {
+      const merged = await reconcile(changes, defaults);
       const result = await apiPost("/api/settings", { changes, defaults });
-      leave(ui);
+      const stored = await apiGet("/api/settings").catch(() => null);
+      for (const [key, value, reset] of sent) {
+        // So, wie ihn der Server geschrieben hat. Quellen: die eigene Liste – die fremden Einträge sind noch nicht zu sehen.
+        if (byKey[key].type !== "secret") st.known[key] = stored && byKey[key].type !== "sources" ? settingValue(stored, key) : value;
+        // Nur das Gesendete ist gespeichert; was inzwischen weitergetippt wurde, bleibt ein Entwurf.
+        if (sameValue(st.draft[key], value) && Boolean(st.defaults[key]) === reset) forget(key);
+        else if (key in st.draft) st.base[key] = st.known[key];
+      }
+      st.fieldErrors = {};
+      updateBar();
       closePreview();
+      if (merged) toast(t("settings.merged"), "warn");
       toast(result.restart ? (result.reload_triggered ? "Gespeichert – Zeitdienste starten neu" : result.reload_note) : "Gespeichert");
       for (const note of result.warnings || []) toast(note, "warn");
       if (result.reload_triggered) ctx.watchReload();
-      ctx.invalidate("settings");
+      ctx.put("settings", "/api/settings", stored || { ...schema, fields: schema.fields.map((f) => (f.key in st.known ? { ...f, value: st.known[f.key] } : f)) });
+      if (!stored) { ctx.expire("settings"); ctx.rerender(); }   // neu zeichnen fragt noch einmal
       ctx.refresh();
-      ctx.rerender();
     } catch (error) {
+      st.saveAgain = false;
       st.fieldErrors = error.fields || {};
       // 1.14: Meldung mit Code, Ursache, „Was tun?“ und Details über dem Reiter statt einer flüchtigen Einblendung.
       st.saveError = error;
       closePreview();
       ctx.rerender();
       ctx.afterRender(() => document.querySelector(".settings-save-notice")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    } finally {
+      st.saving = false;
+      dropUnchanged();
     }
+    if (st.saveAgain) { st.saveAgain = false; await save(); }
   }
 
   function closePreview() {
@@ -942,10 +1022,10 @@ export function render(ctx) {
 
   // „zurücksetzen“: auf den Standard – wirkt erst mit dem Speichern.
   function resetToDefault(field) {
-    if (same(field.value, field.default)) {
-      delete st.draft[field.key];
-      delete st.defaults[field.key];
+    if (sameValue(st.known[field.key], field.default)) {
+      forget(field.key);
     } else {
+      remember(field.key);
       st.draft[field.key] = clone(field.default);
       st.defaults[field.key] = true;
     }
@@ -954,6 +1034,7 @@ export function render(ctx) {
     ctx.rerender();
   }
   function removeSecret(field) {
+    remember(field.key);
     st.draft[field.key] = "";
     st.defaults[field.key] = true;
     delete st.fieldErrors[field.key];
@@ -961,8 +1042,7 @@ export function render(ctx) {
     ctx.rerender();
   }
   function undoReset(field) {
-    delete st.draft[field.key];
-    delete st.defaults[field.key];
+    forget(field.key);
     st.refocus = { key: field.key };
     ctx.rerender();
   }
@@ -1323,10 +1403,12 @@ function accessCards(ctx, schema, readonly) {
         + "`WEB_PASSWORD` bzw. `WEB_PASSWORD_FILE` gesetzt ist. Soll es gelten, entferne diese Zeilen (und `WEB_USER`) aus der Compose-Datei.")));
     }
   } else {
-    const user = el("input", { type: "text", autocomplete: "username", value: auth.user || "admin", "aria-label": "Benutzername", disabled: readonly ? true : null });
-    const current = auth.enabled ? el("input", { type: "password", autocomplete: "current-password", placeholder: "zur Bestätigung", "aria-label": "Bisheriges Passwort", disabled: readonly ? true : null }) : null;
-    const pass = el("input", { type: "password", autocomplete: "new-password", placeholder: "mindestens 8, besser 12 Zeichen", "aria-label": "Passwort", disabled: readonly ? true : null });
-    const pass2 = el("input", { type: "password", autocomplete: "new-password", placeholder: "wiederholen", "aria-label": "Passwort wiederholen", disabled: readonly ? true : null });
+    const form = accessForm(ctx.uiState);
+    const keep = (key, node) => { node.addEventListener("input", () => { form[key] = node.value; }); return node; };
+    const user = keep("user", el("input", { type: "text", autocomplete: "username", value: form.user ?? (auth.user || "admin"), "aria-label": "Benutzername", disabled: readonly ? true : null }));
+    const current = auth.enabled ? keep("current", el("input", { type: "password", autocomplete: "current-password", value: form.current || "", placeholder: "zur Bestätigung", "aria-label": "Bisheriges Passwort", disabled: readonly ? true : null })) : null;
+    const pass = keep("pass", el("input", { type: "password", autocomplete: "new-password", value: form.pass || "", placeholder: "mindestens 8, besser 12 Zeichen", "aria-label": "Passwort", disabled: readonly ? true : null }));
+    const pass2 = keep("pass2", el("input", { type: "password", autocomplete: "new-password", value: form.pass2 || "", placeholder: "wiederholen", "aria-label": "Passwort wiederholen", disabled: readonly ? true : null }));
     const setPw = async () => {
       if (pass.value !== pass2.value) { toast("Die Passwörter stimmen nicht überein", "crit"); return; }
       try {
@@ -1344,7 +1426,7 @@ function accessCards(ctx, schema, readonly) {
     const clearPw = async () => {
       if (!current.value) { toast("Zum Entfernen bitte das bisherige Passwort eingeben", "crit"); current.focus(); return; }
       if (!window.confirm("Passwortschutz entfernen? Danach kann jeder, der das Dashboard erreicht, alles ändern.")) return;
-      try { await apiPost("/api/auth", { clear: true, current_password: current.value }); toast("Schutz entfernt"); ctx.invalidate("settings"); ctx.rerender(); } catch (error) { toast(error.message, "crit"); }
+      try { await apiPost("/api/auth", { clear: true, current_password: current.value }); toast("Schutz entfernt"); ctx.uiState.access = null; ctx.invalidate("settings"); ctx.rerender(); } catch (error) { toast(error.message, "crit"); }
     };
     authBody.push(el("p", {}, rich(auth.enabled ? (auth.user ? `Geschützt – Benutzer **${auth.user}**.` : "Geschützt.") : "**Ohne Passwort** kann jeder im LAN die Einstellungen ändern.")));
     authBody.push(el("div", { class: "auth-form" },

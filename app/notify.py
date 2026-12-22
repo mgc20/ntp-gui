@@ -34,7 +34,9 @@ Regeln je Kanal
 * Ratenlimit je Kanal (Standard 30 je Stunde, gleitend).
 * Ereignisse mit data.notify = false bleiben lokal (1.5: GNSS-Hinweis/-Warnung unterhalb
   der Einstellung gnss_notify, Holdover-Test). data.notify = true heißt umgekehrt: hinaus, auch
-  unterhalb der Mindeststufe des Kanals (die Art-Auswahl gilt weiter).
+  unterhalb der Mindeststufe des Kanals (die Art-Auswahl gilt weiter). Die Tageszusammenfassung lässt
+  lokale Ereignisse ebenfalls weg; nur die wegen der Stundengrenze stillen Client-Alarme
+  (data.over_limit) stehen darin.
 * data.standalone = true: Die Meldung steht für sich (kein offenes Problem, kein „behoben“),
   z. B. „Neues Gerät fragt nach der Zeit“ (1.5, Clients 3).
 
@@ -1508,6 +1510,7 @@ EMAIL_SECURITY_LABELS = {"tls": "SMTPS (TLS ab Verbindungsbeginn)", "starttls": 
 EMAIL_MAX_TO = 5
 EMAIL_MAX_ADDRESS = 254
 EMAIL_MAX_SUBJECT = 160
+EMAIL_MAX_REPLY_LINES = 100                 # Zeilen je Antwort des Mailservers (Bytes: MAX_RESPONSE)
 EMAIL_HELO = "localhost.localdomain"        # EHLO: nie der eigene Hostname
 EMAIL_MSGID_DOMAIN = "ntp-gui.invalid"      # Message-ID: ebenso
 EMAIL_FOOTER = "– ntp-gui · Benachrichtigung aus dem eigenen Netz (System → Benachrichtigungen)"
@@ -1717,8 +1720,32 @@ def build_email(channel: dict, clean: dict) -> EmailMessage:
     return msg
 
 
+class _ReplyReader:
+    """Liest Antwortzeilen des Mailservers und bricht ab, wenn eine Antwort zu viele Zeilen oder Bytes hat."""
+
+    def __init__(self, raw) -> None:
+        self._raw = raw
+        self.start()
+
+    def start(self) -> None:
+        """Beginn einer neuen Antwort."""
+        self._lines = self._bytes = 0
+
+    def readline(self, size: int = -1) -> bytes:
+        line = self._raw.readline(size)
+        self._lines += 1
+        self._bytes += len(line)
+        if self._lines > EMAIL_MAX_REPLY_LINES or self._bytes > MAX_RESPONSE:
+            raise smtplib.SMTPServerDisconnected("Antwort zu lang")
+        return line
+
+    def close(self) -> None:
+        self._raw.close()
+
+
 class _SMTPClient(smtplib.SMTP):
-    """smtplib.SMTP, dessen Verbindung über _Deadline läuft (Auflösung, netguard, Gesamtfrist)."""
+    """smtplib.SMTP, dessen Verbindung über _Deadline läuft (Auflösung, netguard, Gesamtfrist).
+    Jede Antwort des Servers ist begrenzt (_ReplyReader)."""
 
     def __init__(self, deadline: "_Deadline", context: ssl.SSLContext | None = None, implicit_tls: bool = False):
         self._deadline = deadline
@@ -1733,6 +1760,12 @@ class _SMTPClient(smtplib.SMTP):
         if self._implicit_tls:
             sock = self._context.wrap_socket(sock, server_hostname=host)
         return sock
+
+    def getreply(self):
+        if self.file is None:  # neue Verbindung oder gerade auf TLS umgestellt
+            self.file = _ReplyReader(self.sock.makefile("rb"))
+        self.file.start()
+        return super().getreply()  # schließt bei zu langer Antwort und wirft SMTPServerDisconnected
 
 
 def _email_context(ca_name: str) -> ssl.SSLContext:
@@ -1838,9 +1871,11 @@ def digest_window(now: float) -> tuple[str, float, float] | None:
 
 
 def build_digest(channel: dict, day: str, start: float, end: float) -> dict:
-    """Tageszusammenfassung eines Kanals: Ereignisse des Vortags nach Filter (Stufe, Arten) des Kanals."""
+    """Tageszusammenfassung eines Kanals: Ereignisse des Vortags nach Filter (Stufe, Arten) des Kanals,
+    ohne die, die lokal bleiben (data.notify = false)."""
     window = {"since": start, "until": end - 0.001, "kinds": channel.get("kinds") or None,
-              "level": channel.get("min_level") or "warn", "exclude_kinds": ["notify"]}
+              "level": channel.get("min_level") or "warn", "exclude_kinds": ["notify"],
+              "exclude_local": True}
     # Zahlen über den ganzen Tag (ohne Obergrenze), Zeilen getrennt: die ersten des Tages, aufsteigend.
     found = events.level_counts(**window)
     counts = {lv: int(found.get(lv, 0)) for lv in LEVELS}
@@ -2007,6 +2042,10 @@ class _Sender:
 class Notifier:
     def __init__(self) -> None:
         self.lock = threading.RLock()
+        # Schützt nur last_id/saved_id. skip_to() läuft unter store.lock, _sync_channels() greift mit self.lock
+        # auf die Datenbank zu: skip_to() darf self.lock darum nie nehmen, und unter id_lock gibt es keinen
+        # Datenbankzugriff – sonst warten beide ewig aufeinander.
+        self.id_lock = threading.RLock()   # RLock: flush() läuft auch im Signal-Handler
         self.wake_event = threading.Event()
         self.routers: dict[str, ChannelRouter] = {}
         self.senders: dict[str, _Sender] = {}
@@ -2104,8 +2143,8 @@ class Notifier:
 
     def skip_to(self, event_id: int) -> None:
         """Nach einer Wiederherstellung (backup.py): Ereignisse bis event_id gelten als verteilt – die
-        übernommenen alten Ereignisse lösen keine Meldungen aus."""
-        with self.lock:
+        übernommenen alten Ereignisse lösen keine Meldungen aus. Läuft unter store.lock (siehe id_lock)."""
+        with self.id_lock:
             self.last_id = max(self.last_id, int(event_id))
         self._save_position(force=True)
 
@@ -2158,6 +2197,7 @@ class Notifier:
 
     # --- Ereignisse ------------------------------------------------------------
     def _load_position(self) -> None:
+        before = self.last_id
         try:
             _ensure()
             rows = store.query("SELECT value FROM notify_meta WHERE key='last_id'")
@@ -2165,17 +2205,22 @@ class Notifier:
         except Exception:
             saved = None
         current = events.max_id()
-        self.last_id = current if saved is None or saved > current else saved
-        self.saved_id = self.last_id
+        with self.id_lock:
+            if self.last_id != before:  # skip_to() kam dazwischen: dessen Position gilt
+                return
+            self.last_id = self.saved_id = current if saved is None or saved > current else saved
 
     def _save_position(self, force: bool = False) -> None:
-        if self.last_id == self.saved_id or (not force and time.monotonic() - self.saved_at < 10):
+        with self.id_lock:
+            last_id, saved_id = self.last_id, self.saved_id
+        if last_id == saved_id or (not force and time.monotonic() - self.saved_at < 10):
             return
         try:
             _ensure()
             store.execute("INSERT INTO notify_meta(key, value) VALUES('last_id', ?) ON CONFLICT(key) "
-                          "DO UPDATE SET value=excluded.value", (str(self.last_id),))
-            self.saved_id, self.saved_at = self.last_id, time.monotonic()
+                          "DO UPDATE SET value=excluded.value", (str(last_id),))
+            with self.id_lock:
+                self.saved_id, self.saved_at = last_id, time.monotonic()
         except Exception:
             pass
 
@@ -2191,7 +2236,8 @@ class Notifier:
         with self.lock:
             routers = list(self.routers.items())
         for event in batch:
-            self.last_id = max(self.last_id, int(event["id"]))
+            with self.id_lock:
+                self.last_id = max(self.last_id, int(event["id"]))
             if now - float(event.get("t") or now) > BACKLOG_SECONDS:
                 continue  # zu alt (z. B. nach einem Neustart) – nicht nachträglich alarmieren
             for cid, router in routers:

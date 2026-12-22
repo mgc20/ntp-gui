@@ -5,6 +5,7 @@
   hinter einem Reverse Proxy) als weitere Anfrage ausgeführt (CL.0-Desync).
 - Transfer-Encoding wird nicht unterstützt: 501, nichts ausführen, Verbindung zu.
 - Widersprüchliche oder nicht rein numerische Content-Length-Köpfe: 400, Verbindung zu.
+- Kopfzeilen zusammen über der Höchstgröße: 431. Unlesbare Adresse, überlange Content-Length: 400.
 - Abfragewerte nan/inf fallen auf den Standard zurück statt HTTP 500.
 """
 
@@ -135,6 +136,64 @@ class BodyFramingTest(unittest.TestCase):
                 self.assertTrue(data.startswith(b"HTTP/1.1 400"), data)
                 self.assert_single_closed(data, closed)
 
+    def test_overlong_content_length_rejected(self):
+        for value in (b"9" * 5000, b"9" * (server.MAX_LENGTH_DIGITS + 1)):
+            with self.subTest(digits=len(value)):
+                data, closed = self.exchange(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                             b"Content-Length: " + value + b"\r\n\r\n")
+                self.assertTrue(data.startswith(b"HTTP/1.1 400"), data)
+                self.assert_single_closed(data, closed)
+
+    def test_unparsable_url_rejected(self):
+        for method in (b"GET", b"HEAD", b"POST"):
+            with self.subTest(method=method):
+                data, closed = self.exchange(method + b" http://[ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                self.assertTrue(data.startswith(b"HTTP/1.1 400"), data)
+                self.assert_single_closed(data, closed)
+
+    @staticmethod
+    def padded_headers(total: int) -> bytes:
+        """Kopfzeilen (samt Leerzeile) mit zusammen genau `total` Bytes, jede Zeile für sich klein."""
+        out = b"Host: 127.0.0.1\r\nConnection: close\r\n"
+        while total - len(out) - 2 > 2000:
+            out += b"X-Pad: " + b"a" * 991 + b"\r\n"
+        out += b"X-Pad: " + b"a" * (total - len(out) - 11) + b"\r\n\r\n"
+        assert len(out) == total
+        return out
+
+    def test_header_total_limited(self):
+        start = b"GET /logout HTTP/1.1\r\n"
+        data, closed = self.exchange(start + self.padded_headers(server.MAX_HEADER_BYTES))
+        self.assertFalse(data.startswith(b"HTTP/1.1 431"), data)
+        self.assertTrue(data.startswith(b"HTTP/1.1 "), data)
+        data, closed = self.exchange(start + self.padded_headers(server.MAX_HEADER_BYTES + 1))
+        self.assertTrue(data.startswith(b"HTTP/1.1 431"), data)
+        self.assert_single_closed(data, closed)
+
+    def test_single_long_header_limited(self):
+        data, closed = self.exchange(b"GET /logout HTTP/1.1\r\nX-Pad: " + b"a" * server.MAX_HEADER_BYTES
+                                     + b"\r\n\r\n")
+        self.assertTrue(data.startswith(b"HTTP/1.1 431"), data)
+        self.assert_single_closed(data, closed)
+
+    def test_unreadable_origin_is_refused(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.request("POST", "/api/reload", body=b"{}",
+                     headers={"Content-Type": "application/json", "X-NTP-GUI": "1", "Origin": "http://["})
+        self.assertEqual(conn.getresponse().status, 403)
+
+    def test_header_limit_counts_per_request(self):
+        # Jede Anfrage einer offenen Verbindung hat das volle Budget; der Body zählt nicht dazu.
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(conn.close)
+        for _ in range(3):
+            conn.request("POST", "/api/reload", body=b" " * 20000 + b"{}",
+                         headers={"Content-Type": "application/json", "X-NTP-GUI": "1", "X-Pad": "a" * 20000})
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200, resp.read())
+            resp.read()
+
     def test_repeated_equal_content_length_accepted(self):
         data, closed = self.exchange(b"POST /api/reload HTTP/1.1\r\nHost: 127.0.0.1\r\n"
                                      b"Content-Type: application/json\r\nX-NTP-GUI: 1\r\n"
@@ -169,6 +228,28 @@ class BodyFramingTest(unittest.TestCase):
                 body = resp.read()
                 self.assertEqual(resp.status, 200, body)
                 self.assertIsInstance(json.loads(body), dict)
+
+
+class JsonBodyTest(unittest.TestCase):
+    def body(self, payload) -> str:
+        handler = server.Handler.__new__(server.Handler)
+        handler._send = mock.Mock()
+        handler._send_json(payload)
+        return handler._send.call_args.args[1].decode()
+
+    def test_nonfinite_numbers_become_null(self):
+        def reject(token):
+            raise ValueError(token)
+        text = self.body({"samples": [{"t": 1, "offset": float("inf")}, {"t": 2, "offset": 0.5}],
+                          "x": (float("nan"), float("-inf")), "p": Path("/a")})
+        self.assertEqual(json.loads(text, parse_constant=reject),
+                         {"samples": [{"t": 1, "offset": None}, {"t": 2, "offset": 0.5}],
+                          "x": [None, None], "p": "/a"})
+
+    def test_finite_payload_takes_fast_path(self):
+        with mock.patch.object(server.historymod, "_finite") as slow:
+            self.assertEqual(json.loads(self.body({"a": 1.5, "p": Path("/a")})), {"a": 1.5, "p": "/a"})
+        slow.assert_not_called()
 
 
 class EnvLikeTest(unittest.TestCase):

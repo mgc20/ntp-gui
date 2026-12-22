@@ -199,6 +199,17 @@ class TableTest(unittest.TestCase):
         self.assertIn("10.0.0.119", table.clients)
         self.assertNotIn("10.0.0.0", table.clients)
 
+    def test_samples_continue_after_clock_was_set_back(self):
+        table = clientmon.ClientTable()
+        request = {"xmit": 1, "version": 4, "poll": 6}
+        ahead = 1_700_000_000.0 + 30 * 86400
+        table.update("192.168.1.5", request, 0.001, ahead)
+        self.assertEqual(len(table.take_pending()), 1)
+        for minute in range(60):
+            table.update("192.168.1.5", request, 0.001, 1_700_000_000.0 + minute * 60)
+        self.assertEqual([int(row[1] - 1_700_000_000) for row in table.take_pending()],
+                         list(range(0, 3600, 120)))
+
     def test_norm_ip(self):
         self.assertEqual(clientmon._norm_ip("::ffff:192.168.1.9"), "192.168.1.9")
         self.assertEqual(clientmon._norm_ip("FD00::1"), "fd00::1")

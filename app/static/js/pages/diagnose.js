@@ -1,7 +1,7 @@
 // Seite „Diagnose“: Log, Ereignisse, Diagnosepaket mit Vorschau, Aufzeichnung.
 // Alles bleibt lokal: Das Paket wird nur heruntergeladen, nie hochgeladen.
 import { t as tr } from "../i18n.js";
-import { el, apiPost, isNum, fmtNumber, fmtZoned, serverZone } from "../util.js";
+import { el, apiPost, isNum, fmtNumber, fmtZoned, serverZone, serverTime } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, rangePicker } from "../ui.js";
 import { helpHref } from "../helpnav.js";
 
@@ -124,9 +124,11 @@ function logCard(state, system) {
   const meta = el("span", { class: "toolbar-label", text: "lädt …" });
   let first = true;
   let loading = false;
+  let again = false;
 
+  // Filter während einer laufenden Abfrage geändert: deren Antwort passt nicht mehr – verwerfen und neu fragen.
   const load = async () => {
-    if (loading) return;
+    if (loading) { again = true; return; }
     loading = true;
     const params = new URLSearchParams({ lines: String(LOG_LINES) });
     if (state.q) params.set("q", state.q);
@@ -134,6 +136,7 @@ function logCard(state, system) {
     if (state.logMinute) params.set("minute", String(state.logMinute));
     try {
       const data = (await getJson(`/api/logs?${params}`)) || {};
+      if (again) return;
       const lines = Array.isArray(data.lines) ? data.lines : [];
       const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
       if (!lines.length) {
@@ -151,12 +154,14 @@ function logCard(state, system) {
       if (first || atBottom) list.scrollTop = list.scrollHeight;
       first = false;
     } catch (error) {
+      if (again) return;
       list.replaceChildren(emptyState(error.status === 404
         ? "Die Log-Schnittstelle ist in diesem Build noch nicht verfügbar."
         : `Log nicht abrufbar: ${error.message}`));
       meta.textContent = "";
     } finally {
       loading = false;
+      if (again) { again = false; load(); }
     }
   };
 
@@ -188,7 +193,7 @@ function logCard(state, system) {
     meta);
 
   load();
-  every(LOG_REFRESH_MS, list, () => { if (state.auto) load(); });
+  every(LOG_REFRESH_MS, list, () => { if (state.auto && !loading) load(); });
 
   return card("Log", { help: "diag_log", id: "diag-log",
     sub: "Ausgaben aller Dienste, neueste unten. Farbig: gelb = Warnung, rot = Fehler." },
@@ -234,14 +239,17 @@ export function eventRow(event, sys = null) {
 
 function eventsCard(state, system = () => null) {
   const body = el("div", { class: "diag-events" }, emptyState("lädt …"));
+  let latest = 0;
   const load = async () => {
-    const since = Math.floor(Date.now() / 1000) - state.eventRange;
+    const seq = latest += 1;   // nur die Antwort auf die jüngste Anfrage zählt
+    const since = Math.floor(serverTime()) - state.eventRange;
     const params = new URLSearchParams({ since: String(since), limit: "300" });
     if (state.eventKind) params.set("kinds", state.eventKind);
     if (state.eventLevel) params.set("level", state.eventLevel);
     const filtered = Boolean(state.eventKind || state.eventLevel);
     try {
       const data = await getJson(`/api/events?${params}`);
+      if (seq !== latest) return;
       const list = Array.isArray(data) ? data : (data && Array.isArray(data.events) ? data.events : []);
       const events = list.filter((e) => e && typeof e === "object").sort((a, b) => (b.t || 0) - (a.t || 0));
       keepRawState(body, () => body.replaceChildren(events.length
@@ -249,6 +257,7 @@ function eventsCard(state, system = () => null) {
         : emptyState(filtered ? "Keine Ereignisse, die zum Filter passen."
           : "In diesem Zeitraum ist nichts Besonderes passiert.")));
     } catch (error) {
+      if (seq !== latest) return;
       body.replaceChildren(emptyState(error.status === 404
         ? "Das Ereignisprotokoll ist in diesem Build noch nicht verfügbar."
         : `Ereignisse nicht abrufbar: ${error.message}`));
@@ -347,6 +356,16 @@ function bundleCard(state) {
   const previewButton = el("button", { type: "button", class: "button", text: "Vorschau" });
   const downloadButton = el("button", { type: "button", class: "button primary", text: "Herunterladen" });
 
+  const clientSwitch = switchControl("Client-Liste einschließen (pseudonymisiert)", state.clients,
+    (on) => { state.clients = on; staleView(); }, "diag_include_clients");
+  const recordingSwitch = switchControl("Aufzeichnung einschließen", state.recording,
+    (on) => { state.recording = on; staleView(); }, "diag_include_recording");
+  // Während ein Paket entsteht, sind auch die Schalter gesperrt: Sein Inhalt steht mit dem Start fest.
+  const lock = (on) => {
+    for (const node of [previewButton, downloadButton, clientSwitch.querySelector("input"),
+      recordingSwitch.querySelector("input")]) node.disabled = on;
+  };
+
   // Die angezeigte Vorschau: ihr Merker (reuse) und die Schalter, mit denen sie entstand. Nur dann
   // liefert der Download genau dieses Paket; sonst baut der Server neu.
   let shown = null;
@@ -384,13 +403,11 @@ function bundleCard(state) {
   }
 
   previewButton.addEventListener("click", async () => {
-    previewButton.disabled = true;
-    downloadButton.disabled = true;
+    lock(true);
     try {
       await showPreview();
     } finally {
-      previewButton.disabled = false;
-      downloadButton.disabled = false;
+      lock(false);
     }
   });
 
@@ -402,8 +419,7 @@ function bundleCard(state) {
   };
 
   downloadButton.addEventListener("click", async () => {
-    downloadButton.disabled = true;
-    previewButton.disabled = true;
+    lock(true);
     // Heruntergeladen wird immer das Paket einer Vorschau (dieselben Daten, sofort). Gibt es zu den
     // Schaltern noch keine, wird sie zuerst gebaut und angezeigt – so bleibt auch hier keine Anfrage
     // minutenlang offen.
@@ -411,17 +427,24 @@ function bundleCard(state) {
     const hadPreview = shown !== null && shown.query === asked
       && output.querySelector(".diag-preview:not([data-state=error])") !== null;
     if (!hadPreview && !(await showPreview())) {
-      downloadButton.disabled = false;
-      previewButton.disabled = false;
+      lock(false);
       toast("Diagnosepaket nicht erstellt", "crit");
       return;
     }
+    // Seite inzwischen verlassen und die Schalter dort geändert: nichts speichern, was abgewählt ist.
+    const outdated = () => {
+      if (shown.query === query()) return false;
+      toast(tr("pages.diagnose.bundle_outdated"), "warn");
+      return true;
+    };
+    if (outdated()) { lock(false); return; }
     const reuse = `&${new URLSearchParams({ reuse: shown.reuse })}`;
     try {
       let response = await fetch(`/api/diagnostics/bundle?${shown.query}${reuse}`, { cache: "no-store" });
       // 409: Die Vorschau gilt nicht mehr (zu alt, Einstellungen geändert, anderswo ersetzt). Statt eines
       // langen Baus in dieser Anfrage eine neue Vorschau im Hintergrund – und die dann herunterladen.
       if (response.status === 409 && await showPreview()) {
+        if (outdated()) return;
         response = await fetch(`/api/diagnostics/bundle?${shown.query}&${new URLSearchParams({ reuse: shown.reuse })}`,
           { cache: "no-store" });
       }
@@ -444,8 +467,7 @@ function bundleCard(state) {
     } catch (error) {
       toast(`Herunterladen fehlgeschlagen: ${error.message}`, "crit");
     } finally {
-      downloadButton.disabled = false;
-      previewButton.disabled = false;
+      lock(false);
     }
   });
 
@@ -456,11 +478,7 @@ function bundleCard(state) {
     el("span", { text: `${tr("pages.diagnose.privacy")} ` }), infoButton("diag_privacy", "Datenschutzfilter", { title: "Datenschutzfilter",
       text: "Datenschutzfilter: keine Koordinaten, Satellitenwinkel, Seriennummern, MAC- oder öffentlichen "
       + "IP-Adressen, eigenen Domains oder Zeitzonennamen.", withHelp: true })),
-  el("div", { class: "diag-options" },
-    switchControl("Client-Liste einschließen (pseudonymisiert)", state.clients,
-      (on) => { state.clients = on; staleView(); }, "diag_include_clients"),
-    switchControl("Aufzeichnung einschließen", state.recording,
-      (on) => { state.recording = on; staleView(); }, "diag_include_recording")),
+  el("div", { class: "diag-options" }, clientSwitch, recordingSwitch),
   el("div", { class: "button-row" },
     previewButton, infoButton("diag_preview", "Vorschau"),
     downloadButton, infoButton("diag_download", "Herunterladen")),
@@ -490,17 +508,20 @@ function recordingCard(state, readonly, system = () => null) {
       ["Größe", fmtBytes(data.size), "diag_recording_size"],
     ]));
   };
+  let starting = false;
   const load = async () => {
     try {
       show(await getJson("/api/recording"));
+      start.disabled = readonly || starting;
     } catch (error) {
-      start.disabled = true;
+      if (error.status === 404) start.disabled = true;   // sonst nur eine Störung: Der Knopf bleibt nutzbar
       status.replaceChildren(emptyState(error.status === 404
         ? "Aufzeichnen ist in diesem Build noch nicht verfügbar."
         : `Zustand nicht abrufbar: ${error.message}`));
     }
   };
   start.addEventListener("click", async () => {
+    starting = true;
     start.disabled = true;
     try {
       show(await apiPost("/api/recording", { seconds: state.minutes * 60 }));
@@ -508,6 +529,7 @@ function recordingCard(state, readonly, system = () => null) {
     } catch (error) {
       toast(`Aufzeichnung nicht gestartet: ${error.message}`, "crit");
     } finally {
+      starting = false;
       start.disabled = readonly;
     }
   });

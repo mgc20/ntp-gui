@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.16.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.16.1-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -1798,7 +1798,7 @@ Fehlerbericht.
 | Öffentliche IP-Adressen (auch in chrony-Referenz-IDs und Reverse-DNS-Namen wie `ip-1-2-3-4`) → `<öffentliche-IP>` | verorten den Anschluss bis auf Stadt oder Provider |
 | Private Adressen → stabile Pseudonyme `client-07` | Im Paket bleibt erkennbar, *dass* es dasselbe Gerät ist, aber nicht welches |
 | Eigene Hostnamen, Domains, per Reverse-DNS aufgelöste Gerätenamen von Clients und Quellen, Zertifikatsangaben (Name, Ort, Organisation), E-Mail-Adressen, Zugangsdaten | Eine eigene Domain oder ein Gerätename führt direkt zu dir |
-| Eigener Dashboard-Titel, Zeitzonen-Namen (nur der UTC-Versatz bleibt) | Titel und Zeitzone engen den Ort ein |
+| Eigener Dashboard-Titel, Namen und Titel der Uhr-Profile, Zeitzonen-Namen (nur der UTC-Versatz bleibt) | Titel und Zeitzone engen den Ort ein |
 
 Lesbar bleiben die bekannten öffentlichen Zeitserver (PTB, Cloudflare, Netnod,
 `*.pool.ntp.org` …), Netzbereiche wie `192.168.0.0/16`, Gerätenamen wie `ttyACM0` und
@@ -1847,11 +1847,11 @@ Wiederherstellen neu ein; die Vorschau nennt es.
 > den Einstellungen. **Nicht teilen**, auch nicht in einem Issue oder Forum. Für Fehlerberichte gibt es
 > das gefilterte [Diagnosepaket](#diagnose--fehlersuche). ntp-gui lädt die Sicherung nirgendwohin hoch.
 >
-> Der Verlauf in der Sicherung enthält außerdem je Messpunkt die Zahl der genutzten und empfangenen
-> Satelliten und den HDOP-Wert – ungekürzt, damit die Diagramme nach dem Wiederherstellen vollständig
-> sind. Diese Werte ändern sich mit dem Stand der Satelliten über dem Empfänger; die Sicherung enthält
-> zwar keine Position, ist aber auch deshalb nichts zum Weitergeben. Im Diagnosepaket fehlen die
-> Satellitenzahlen im Verlauf, und HDOP steht dort nur als grobe Stufe.
+> Vom GPS enthält der Verlauf in der Sicherung nur den Fix und die Signalstärke der vier stärksten Satelliten
+> (ab 1.16.1). Satellitenzahlen, HDOP und mittlere Signalstärke fehlen: Sie springen mit jedem Auf- und
+> Untergang, und über Tage grenzt das die Region ein. Nach dem Wiederherstellen haben diese Diagramme für die
+> Zeit davor deshalb eine Lücke. **Sicherungen aus älteren Versionen enthalten diese Werte noch** – lösche sie
+> oder bewahre sie so auf, dass nur du herankommst.
 
 **Nächtliche Sicherung** (Schalter im selben Reiter, Standard aus): gegen 3 Uhr Ortszeit des Servers
 landet eine Sicherung im Datenverzeichnis unter `/var/lib/chrony/ntp-gui/sicherungen/`, die letzten
@@ -2669,7 +2669,7 @@ Er liest ausschließlich `GET /api/v1/summary`; jeder andere Pfad antwortet mit 
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.16.0", "generated": 1790000000}
+#  "holdover": false, "version": "1.16.1", "generated": 1790000000}
 ```
 
 | Feld | Inhalt |
@@ -3225,7 +3225,7 @@ Updates vor. Ein Release-Build läuft ohne Cache, zieht also immer aktuelle Debi
 **Herkunft prüfen** (GitHub-CLI, sobald das Repository öffentlich ist):
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.16.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.16.1 -R mgc20/ntp-gui
 ```
 
 Scheitert ein Schritt, entsteht kein halber Release. Bei einem privaten Repository

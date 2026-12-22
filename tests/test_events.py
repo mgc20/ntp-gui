@@ -63,6 +63,20 @@ class EventsTest(unittest.TestCase):
         self.assertEqual(events.level_counts(kinds="gps"), {"warn": 1})
         self.assertEqual(events.level_counts(since=4e9), {})
 
+    def test_exclude_local(self):
+        events.emit("clients", "warn", "stumm", {"notify": False})
+        events.emit("clients", "warn", "Stundengrenze", {"notify": False, "over_limit": True})
+        events.emit("clients", "warn", "laut", {"notify": True})
+        events.emit("gps", "info", "ohne Daten")
+        events.emit("gps", "info", "andere Daten", {"mode": 3})
+        with store.transaction() as conn:
+            conn.execute("INSERT INTO events(t, kind, level, title, data, source) VALUES(?, ?, ?, ?, ?, ?)",
+                         (time.time() + 1, "gps", "info", "unlesbar", "{kaputt", "web"))
+        titles = [r["title"] for r in events.query(ascending=True, exclude_local=True)]
+        self.assertEqual(titles, ["Stundengrenze", "laut", "ohne Daten", "andere Daten", "unlesbar"])
+        self.assertEqual(events.level_counts(exclude_local=True), {"info": 3, "warn": 2})
+        self.assertEqual(len(events.query()), 6)
+
     def test_time_filter(self):
         with mock.patch("time.time", return_value=1000.0):
             events.emit("startup", "info", "alt")

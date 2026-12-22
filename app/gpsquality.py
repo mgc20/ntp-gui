@@ -69,7 +69,9 @@ import store
 # --- Empfangsbewertung -------------------------------------------------------------------
 ASSESS_HOURS = 24.0
 MIN_ASSESS_SECONDS = 1800.0   # weniger als 30 min Messdaten: noch kein Urteil
-GAP_SECONDS = 300.0           # größere Lücken im Verlauf zählen nicht als Messzeit
+GAP_SECONDS = 300.0           # größere Lücken im Verlauf zählen nicht als Messzeit …
+GAP_FACTOR = 3.0              # … außer bei grobem Messintervall: dann bis zum Dreifachen des üblichen Abstands
+MAX_INTERVAL = 600.0          # größtes einstellbares Messintervall – mehr gilt nie als üblicher Abstand
 # Schwellen der Ampel (red/yellow). Begründung je Kennzahl steht in HELP (gpsq_*).
 FIX_RED, FIX_YELLOW = 0.80, 0.98          # Anteil der Zeit mit 2D/3D-Fix
 CHANGES_RED, CHANGES_YELLOW = 4.0, 0.5    # Fix-Wechsel je Stunde
@@ -78,7 +80,9 @@ USED_RED, USED_YELLOW = 4.0, 6.0          # genutzte Satelliten (Median bei Fix)
 
 # --- Fehlerschranke ----------------------------------------------------------------------
 BOUND_HOURS = 6.0             # Messfenster für die Streuung GPS − Netz
-BOUND_MIN_SAMPLES = 60
+BOUND_MIN_SAMPLES = 60        # so viele Messpunkte braucht die Messung …
+BOUND_MIN_SHARE = 0.8         # … bei grobem Messintervall dieser Anteil der im Fenster möglichen …
+BOUND_FLOOR_SAMPLES = 24      # … aber nie weniger als so viele
 BOUND_MIN_SECONDS = 1800.0
 DEFAULT_DELAY = 0.2           # unbekannte Streuung: vorsichtig (± 100 ms)
 DELAY_MIN = 0.02              # NMEA ohne PPS: nie enger als ± 10 ms ansetzen
@@ -274,10 +278,12 @@ def assess(samples: list[dict], now: float | None = None, hours: float = ASSESS_
         result["sentence"] = ("Keine GPS-Messwerte im Verlauf – gpsd lief nicht oder der Empfänger "
                               "fehlt. Ohne Messwerte gibt es keine Bewertung.")
         return result
+    steps = [b[0] - a[0] for a, b in zip(fixes, fixes[1:]) if b[0] > a[0]]
+    gap = max(GAP_SECONDS, GAP_FACTOR * min(MAX_INTERVAL, _median(steps))) if steps else GAP_SECONDS
     covered = fix_s = fix3d_s = 0.0
     for (t0, f0, m0), (t1, _f1, _m1) in zip(fixes, fixes[1:]):
         dt = t1 - t0
-        if dt <= 0 or dt > GAP_SECONDS:
+        if dt <= 0 or dt > gap:
             continue
         covered += dt
         if f0:
@@ -378,6 +384,17 @@ def spread(diffs: list[float]) -> dict[str, Any] | None:
     }
 
 
+def _min_samples(times: list[float], hours: float) -> int:
+    """Nötige Messpunkte für ein Fenster von hours. Bei grobem Messintervall passen keine 60 hinein; dann
+    zählt der übliche Abstand der Messpunkte (times) – mit der vollen Fensterlänge, damit ein kurzer
+    Verlauf nicht schon früher reicht."""
+    steps = [b - a for a, b in zip(times, times[1:]) if b > a]
+    if not steps:
+        return BOUND_MIN_SAMPLES
+    possible = hours * 3600.0 / min(MAX_INTERVAL, _median(steps))
+    return max(BOUND_FLOOR_SAMPLES, min(BOUND_MIN_SAMPLES, int(BOUND_MIN_SHARE * possible)))
+
+
 def measure(samples: list[dict], gps_name: str, now: float | None = None,
             hours: float = BOUND_HOURS, not_before: float | None = None) -> dict[str, Any]:
     """Streuung der letzten Stunden aus dem Verlauf (Vergleich wie beim Kalibrier-Assistenten).
@@ -394,7 +411,7 @@ def measure(samples: list[dict], gps_name: str, now: float | None = None,
     result: dict[str, Any] = {"t": now, "hours": hours, "samples": len(diffs), "duration_seconds": duration}
     if not_before is not None:
         result["not_before"] = not_before
-    if len(diffs) < BOUND_MIN_SAMPLES or duration < BOUND_MIN_SECONDS:
+    if len(diffs) < _min_samples([_num(s.get("t")) for s in window], hours) or duration < BOUND_MIN_SECONDS:
         result["status"] = "insufficient"
         return result
     stats = spread(diffs) or {}
@@ -419,6 +436,7 @@ def measure_worst_window(samples: list[dict], gps_name: str, now: float | None =
         since = not_before
     rows = [s for s in samples or [] if isinstance(s, dict) and (_num(s.get("t")) or 0) >= since]
     diffs, times = history.gps_differences(rows, gps_name, for_bound=True)
+    row_times = [_num(s.get("t")) for s in rows]
     result: dict[str, Any] = {"t": now, "hours": hours, "window_hours": window_hours, "samples": len(diffs),
                               "duration_seconds": (times[-1] - times[0]) if times else 0.0, "windows": 0}
     if not_before is not None:
@@ -434,7 +452,8 @@ def measure_worst_window(samples: list[dict], gps_name: str, now: float | None =
         # Das jüngste Fenster wie measure(); ältere nur mit (fast) voller Messzeit – sonst wären
         # Ausschnitte eines einzigen Fensters (wenige Stunden Daten) strenger als die Messung selbst.
         needed = BOUND_MIN_SECONDS if end >= now else max(BOUND_MIN_SECONDS, width - 1800.0)
-        if len(part) >= BOUND_MIN_SAMPLES and covered >= needed:
+        enough = _min_samples([t for t in row_times if start <= t <= end], window_hours)
+        if len(part) >= enough and covered >= needed:
             stats = spread(part)
             if stats:
                 result["windows"] += 1
@@ -557,18 +576,36 @@ def _valid_applied(applied: Any) -> dict[str, Any] | None:
     return dict(applied, delay=delay, precision=precision)
 
 
-def has_pps(cfg: dict, exists: Callable[[str], bool] = os.path.exists) -> bool:
-    """Hat chrony wirklich einen PPS-Refclock? Dieselbe Entscheidung wie confgen.render_chrony:
-    PPS-Gerät eingestellt UND vorhanden – oder (ohne Gerät) „PPS über gpsd“. Ein eingestelltes,
-    aber fehlendes Gerät (z. B. pps-gpio-Overlay nicht geladen) überspringt confgen mit Warnung;
-    dann läuft das GPS als reine NMEA-Quelle und braucht die ehrliche Schranke wie ohne PPS."""
+def pps_route(cfg: dict) -> str:
+    """Woher chrony den PPS wirklich bekommt: Gerätepfad, „gpsd“ oder „“ (kein PPS).
+
+    Ob ein Gerät nutzbar ist, entscheidet confgen als root; das Dashboard darf es nicht öffnen. Deshalb
+    zählt, was in der erzeugten chrony.conf steht. Gibt es sie noch nicht oder hat sie keine GPS-Zeile, gilt
+    confgen.usable_pps. Ohne nutzbaren PPS läuft das GPS als reine NMEA-Quelle mit ehrlicher Schranke."""
     device = str(cfg.get("gps_pps_device") or "").strip()
-    if device:
-        try:
-            return bool(exists(device))
-        except (OSError, ValueError):
-            return False
-    return bool(cfg.get("gps_pps_shm"))
+    if not device and not cfg.get("gps_pps_shm"):
+        return ""
+    import confgen  # spät: confgen importiert dieses Modul
+    route = None
+    try:
+        with open(os.environ.get("CHRONY_CONF", "/etc/chrony/chrony.conf"), encoding="utf-8") as handle:
+            route = confgen.pps_in_conf(handle.read(), str(cfg.get("gps_refid") or "GPS"))
+    except (OSError, UnicodeDecodeError):
+        pass
+    try:
+        if route is None:
+            usable = confgen.usable_pps({"gps_device": str(cfg.get("gps_device") or ""), "gps_pps_device": device,
+                                         "gps_pps_shm": bool(cfg.get("gps_pps_shm"))}, warn=lambda *_: None)
+            route = usable["gps_pps_device"] or ("gpsd" if usable["gps_pps_shm"] else "")
+        # Ein seit dem Start verschwundenes Gerät liefert keinen Impuls mehr.
+        return route if route in {"", "gpsd"} or os.path.exists(route) else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def has_pps(cfg: dict) -> bool:
+    """Hat chrony wirklich einen PPS-Refclock (siehe pps_route)?"""
+    return bool(pps_route(cfg))
 
 
 def managed(cfg: dict) -> bool:
@@ -576,7 +613,7 @@ def managed(cfg: dict) -> bool:
     return bool(cfg.get("gps_enable")) and not has_pps(cfg) and cfg.get("gps_bound_mode", "measured") == "measured"
 
 
-def refclock_values(cfg: dict, applied: dict | None | bool = False) -> dict[str, Any]:
+def refclock_values(cfg: dict, applied: dict | None | bool = False, pps: bool | None = None) -> dict[str, Any]:
     """delay/precision für die GPS-Zeile in chrony.conf und woher sie kommen.
 
     source: "pps" (mit PPS zählt der Impuls; die NMEA-Zeile nummeriert nur die Sekunden –
@@ -584,10 +621,11 @@ def refclock_values(cfg: dict, applied: dict | None | bool = False) -> dict[str,
     "default" (noch nicht gemessen: mindestens DEFAULT_DELAY – ein von früher zu klein
     gespeicherter gps_delay wird nicht übernommen).
     applied=False: aus der Datenbank lesen (confgen); None/dict: vorgegeben (Tests, Web).
+    pps: schon entschieden (confgen beim Erzeugen), None: has_pps(cfg).
     """
     delay = float(cfg.get("gps_delay") or DEFAULT_DELAY)
     precision = float(cfg.get("gps_precision") or 0.1)
-    if has_pps(cfg):
+    if has_pps(cfg) if pps is None else pps:
         return {"delay": delay, "precision": precision, "source": "pps"}
     if cfg.get("gps_bound_mode", "measured") != "measured":
         return {"delay": delay, "precision": precision, "source": "manual"}

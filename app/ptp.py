@@ -322,7 +322,8 @@ def grandmaster_properties(tracking: dict, sources: list, *, gps_refid: str = "G
                  currentUtcOffsetValid=1, timeTraceable=1, frequencyTraceable=1)
     name = str(selected.get("name") or "")
     if selected.get("mode") == "#":
-        if name == "PPS":
+        # Heißt die GPS-Zeile selbst „PPS“, belegt der Name keinen Sekundenimpuls.
+        if name == "PPS" and gps_refid != "PPS":
             stable = selected.get("reach") == 0o377  # die letzten 8 Abfragen alle erfolgreich
             props.update(timeSource=TIME_SOURCE["gnss"],
                          clockClass=6 if stable else 248,

@@ -292,6 +292,29 @@ class EstimatedTest(TempData):
         self.assertEqual(rep["sources"], [])
 
 
+class SourceTableTest(unittest.TestCase):
+    UP = {"o": 0.0, "s": "+", "k": "^"}
+    DOWN = {"o": 0, "s": "?", "k": "^"}
+
+    def table(self, *lists):
+        rows = report.source_table([(i, {"sources": s}) for i, s in enumerate(lists)], kind_of)
+        return {r["label"]: (r["available_pct"], r["outages"], r["down_s"]) for r in rows}
+
+    def test_removed_source_is_no_outage(self):
+        a, b = "192.168.1.10", "192.168.1.11"
+        rows = self.table(*[{a: self.UP, b: self.UP}] * 4, *[{b: self.UP}] * 4)
+        self.assertEqual(rows, {"NTP 1": (100.0, 0, 0), "NTP 2": (100.0, 0, 0)})
+        # Noch gelistet, aber ohne Messung: Ausfall bis zum Entfernen.
+        rows = self.table(*[{a: self.UP, b: self.UP}] * 2, *[{a: self.DOWN, b: self.UP}] * 2, *[{b: self.UP}] * 4)
+        self.assertEqual(rows["NTP 1"], (50.0, 1, 2 * report.BUCKET))
+
+    def test_listed_or_all_missing_at_end_stays_outage(self):
+        a, b = "192.168.1.10", "192.168.1.11"
+        self.assertEqual(self.table({a: self.UP}, {a: self.DOWN}), {"NTP": (50.0, 1, report.BUCKET)})
+        rows = self.table({a: self.UP, b: self.UP}, {b: self.UP}, {}, {})
+        self.assertEqual(rows, {"NTP 1": (100.0, 0, 0), "NTP 2": (50.0, 1, 2 * report.BUCKET)})
+
+
 class CsvTest(TempData):
     def setUp(self):
         super().setUp()

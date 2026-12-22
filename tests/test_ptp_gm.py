@@ -365,6 +365,9 @@ class Phc2sysPlanTests(unittest.TestCase):
         text, warnings = render(ptp_mode="master")
         self.assertNotIn("refclock PHC", text)
         self.assertTrue(any("WARNUNG" in w[1] and "/dev/null" in w[1] for w in warnings))
+        usable = mock.patch.object(confgen, "refclock_problem", return_value=None)  # /dev/null als PTP-Uhr
+        usable.start()
+        self.addCleanup(usable.stop)
         text, warnings = render(ptp_mode="slave")
         self.assertIn("refclock PHC /dev/null", text)
         self.assertEqual(warnings, [])
@@ -404,6 +407,12 @@ class Phc2sysPlanTests(unittest.TestCase):
                              ("-a -r", "1"))
 
 
+class GpsNamedPpsTest(unittest.TestCase):
+    def test_name_pps_is_no_pulse(self):
+        props = ptp.grandmaster_properties(TRACK_PPS, PPS_LOCKED, gps_refid="PPS")
+        self.assertEqual((props["clockClass"], props["reason"]), (248, "gps_nmea"))
+
+
 class HomelabOptionTests(Phc2sysPlanTests):
     def chrony(self, env):
         warnings = []
@@ -419,6 +428,7 @@ class HomelabOptionTests(Phc2sysPlanTests):
         self.assertNotIn("local stratum", text)
         self.assertTrue(warnings)
 
+    @mock.patch.object(confgen, "refclock_problem", new=lambda *_: None)  # /dev/zero als PPS-Gerät
     def test_pps_options_from_env_and_gui(self):
         env = {"GPS_ENABLE": "true", "GPS_DEVICE": "/dev/null", "GPS_PPS_DEVICE": "/dev/zero",
                "GPS_PPS_POLL": "4", "GPS_PPS_OPTIONS": "prefer trust"}

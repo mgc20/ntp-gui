@@ -932,6 +932,35 @@ class PositionTest(TempData):
             events.emit("gps", "crit", "GPS-Fix verloren")
             self.assertTrue(target.wait(1, timeout=10))
 
+    def test_skip_to_needs_no_channel_lock(self):
+        n = notify.Notifier()
+        with n.lock:
+            thread = threading.Thread(target=n.skip_to, args=(7,), daemon=True)
+            thread.start()
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual((n.last_id, n.saved_id), (7, 7))
+        n.skip_to(3)                                                          # nie zurück
+        self.assertEqual(n.last_id, 7)
+
+    def test_skip_to_during_start_or_save_is_kept(self):
+        notify._ensure()
+        n = notify.Notifier()
+        with mock.patch.object(events, "max_id", side_effect=lambda: n.skip_to(50) or 5):
+            n._load_position()
+        self.assertEqual(n.last_id, 50)
+        # Rückt die Position während des Speicherns weiter, gilt nur der geschriebene Stand als gespeichert.
+        n.last_id, real = 60, store.execute
+
+        def execute(*args, **kwargs):
+            n.last_id = 70
+            return real(*args, **kwargs)
+        with mock.patch.object(store, "execute", side_effect=execute):
+            n._save_position(force=True)
+        self.assertEqual((n.last_id, n.saved_id), (70, 60))
+        n._save_position(force=True)
+        self.assertEqual(store.query("SELECT value FROM notify_meta WHERE key='last_id'")[0][0], "70")
+
     def test_stop_flushes_position(self):
         notify._ensure()
         n = notify.Notifier()

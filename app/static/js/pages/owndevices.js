@@ -197,18 +197,25 @@ function editor(ctx, data, disabled, range) {
     const body = { name: d.name, address: d.address, kind: d.kind, interval_s: d.interval, tolerance_ms: d.tolerance,
       expect_follow: d.follow };
     if (d.id) body.id = d.id;
+    if (ui.deviceBusy) return;
+    ui.deviceBusy = true;
+    saveButton.disabled = true;
     try {
       await apiPost("/api/owndevices", body);
       toast(t(d.id ? "pages.owndevices.saved" : "pages.owndevices.added"));
+      ui.deviceBusy = false;
       ui.deviceDraft = null;
       ui.deviceErrors = null;
       ctx.invalidate(`owndevices:${range}`);
       ctx.rerender();
     } catch (error) {
+      ui.deviceBusy = false;
       ui.deviceErrors = error;
       ctx.rerender();
     }
   };
+  const saveButton = el("button", { type: "button", class: "button primary", disabled: disabled || ui.deviceBusy ? true : null,
+    text: t(d.id ? "pages.owndevices.editor.save" : "pages.owndevices.editor.create"), onclick: save });
   return card(d.id ? t("pages.owndevices.editor.edit", { name: d.name }) : t("pages.owndevices.editor.new"), { id: "device-editor", help: "own_devices" },
     el("div", { class: "fields" },
       fieldBlock(t("pages.owndevices.editor.name"), "own_devices", name, t("pages.owndevices.editor.name_note")),
@@ -221,7 +228,7 @@ function editor(ctx, data, disabled, range) {
       fieldBlock(t("pages.owndevices.editor.follow"), "own_devices_follow", follow, t("pages.owndevices.editor.follow_note"))),
     ui.deviceErrors ? notice(ui.deviceErrors, { compact: true }) : null,
     el("div", { class: "button-row" },
-      el("button", { type: "button", class: "button primary", text: t(d.id ? "pages.owndevices.editor.save" : "pages.owndevices.editor.create"), disabled, onclick: save }),
+      saveButton,
       el("button", { type: "button", class: "button", text: t("pages.owndevices.editor.cancel"),
         onclick: () => { ui.deviceDraft = null; ui.deviceErrors = null; ctx.rerender(); } })));
 }

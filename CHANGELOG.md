@@ -6,6 +6,51 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.16.1] – 2026-12-22
+
+Schwerpunkt: Fehlerbehebungen, Datenschutz und Stabilität.
+
+### Behoben
+
+- **Datenschutzfilter:** Die Zahl der Satelliten in Sicht zählte auch Satelliten ohne Signal. Sie fehlt jetzt in
+  allen Exporten, ebenso im Text des GPS-Hinweises. HDOP steht im Verlauf nur noch auf eine Stelle genau.
+- **Sicherung ohne Satellitenspur:** Vom GPS enthält der Verlauf nur noch Fix und Signalstärke der vier stärksten
+  Satelliten. Ältere Sicherungen enthalten die übrigen Werte noch.
+- **Zeitwächter-Ereignisse** zählten im Filter als Zertifikatsname.
+- **Geräte-Meldungen** nennen den richtigen Grund: „fragt nicht mehr“ oder „neues Gerät“ statt „Uhr weicht ab“.
+- **Tagesmail:** Stummgeschaltete Geräte und Hinweise, die lokal bleiben sollen, fehlen jetzt.
+- **GPS-Kalibrierung** bleibt nicht mehr stehen, wenn die Uhr zeitweise weit vorging. 168 Stunden Mindest-Messdauer
+  sind jetzt erreichbar. Mehrere Schritte zurück überschreiben keinen von Hand gesetzten Offset mehr.
+- **GPS-Empfang** wird auch bei Messintervallen über 5 Minuten bewertet.
+- **Bericht:** Entfernte Zeitquellen zählen nicht mehr als Ausfall.
+- **Verlauf je Gerät** läuft weiter, wenn die Uhr zurückgestellt wurde.
+- **Wiederherstellen:** Beschädigte Werte in einer Sicherung stören Geräteliste und Verlauf nicht mehr. Das
+  Dashboard kann dabei nicht mehr hängen bleiben.
+- **Kein endloser Neustart mehr:** Lässt sich ein PPS- oder PTP-Gerät nicht öffnen oder kann eine Netzwerkkarte
+  keine Hardware-Zeitstempel, lässt ntp-gui die Zeile weg und warnt im Container-Log.
+- **NTS als Option:** `nts` in den Optionen einer Zeitquelle wirkt jetzt wie der Haken „NTS“.
+- **GPS-Name „PPS“** ist nicht mehr erlaubt. Ein GPS ohne PPS gab sich sonst per PTP als sehr genaue Uhr aus.
+- **GPS-Fehlerschranke** wird auch bei Messintervallen über 6 Minuten bestimmt.
+- **Hardware-Check** meldet lesbare Zertifikate und ausgeschaltetes GPS nicht mehr als Fehler.
+- **Ausgabe prüfen:** Der Zustand `?` heißt nur noch „nie geantwortet“, wenn wirklich keine Antwort kam.
+- **Zwei offene Fenster:** Änderungen an Uhr-Profilen, Zeitquellen und Einstellungen überschreiben sich nicht mehr
+  unbemerkt.
+- **Einstellungen:** Eingaben während des Speicherns bleiben erhalten. Ein Doppelklick legt nichts doppelt an.
+- **Seiten erholen sich** nach einer fehlgeschlagenen Abfrage von selbst.
+- **Diagnose:** Ereignisse passen zum gewählten Zeitraum, auch wenn die Uhr deines Geräts falsch geht.
+- **Uhrzeiten** stehen auf allen Seiten in der Zeitzone des Servers. Achsen der Diagramme folgen noch dem Browser.
+
+### Sicherheit
+
+- **Dashboard:** Kopfzeilen einer Anfrage sind auf 32 KB begrenzt. Ein Gerät im Netz konnte sonst ohne Anmeldung den
+  Speicher füllen.
+- **Log:** Fehlerhafte Anfragen bekommen eine Antwort und können das Log nicht mehr fluten.
+- **Passwort:** Änderst du es während einer Wiederherstellung, bleibt das neue gültig.
+- **Sicherung:** Koordinaten in Gerätenamen, Notizen, Gruppen, Kanälen, Titel und Uhr-Profilen werden entfernt.
+- **Diagnosepaket:** Texte der Uhr-Profile, Namen in Zertifikatsdateien, Gerätenamen in MQTT- und Dashboard-Adresse
+  und Seriennummern von Empfängern werden entfernt.
+- **E-Mail:** Übergroße Antworten eines Mailservers werden abgebrochen.
+
 ## [1.16.0] – 2026-12-06
 
 Schwerpunkt: Im eigenen Netz. ntp-gui prüft auf Wunsch deine eigenen Geräte, erzeugt fertige Einstellungen für
@@ -2788,6 +2833,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.16.1]: https://github.com/mgc20/ntp-gui/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/mgc20/ntp-gui/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/mgc20/ntp-gui/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/mgc20/ntp-gui/compare/v1.13.0...v1.14.0

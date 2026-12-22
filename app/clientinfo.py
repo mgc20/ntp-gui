@@ -190,18 +190,55 @@ def label(ip: str, meta: dict | None = None) -> str:
     return name or ip
 
 
+def _number(value: Any) -> float | None:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def client_event_title(row: dict) -> str | None:
     """Titel eines „clients“-Ereignisses neu aus den Daten gebaut (nur Adresse, kein Name) –
-    für Export und Diagnosepaket. None, wenn das Ereignis keine gültige Adresse trägt."""
+    für Export und Diagnosepaket. None, wenn das Ereignis keine gültige Adresse trägt
+    (Ausnahme: die Sammelmeldung über neue Geräte)."""
     data = row.get("data") if isinstance(row.get("data"), dict) else {}
     addr = clean_ip(data.get("address"))
+    rule = data.get("rule")
     if addr is None:
+        count = _number(data.get("count"))
+        if rule == "new_device" and count is not None:
+            return f"{count:g} weitere neue Geräte fragen nach der Zeit"
         return None
-    offset = data.get("offset")
-    value = fmt_offset(offset) if isinstance(offset, (int, float)) and not isinstance(offset, bool) else None
-    if row.get("level") == "info":
+    info = row.get("level") == "info"
+    if rule == "new_device":
+        return f"Neues Gerät fragt nach der Zeit: {addr}"
+    if rule == "silent":
+        if info:  # resolves: Regel geändert, sonst hat sich das Gerät wieder gemeldet
+            return (f"Stille-Alarm für {addr} beendet" if data.get("resolves") is True
+                    else f"{addr} fragt wieder nach der Zeit")
+        hours = _number(data.get("silent_h"))
+        since = f"seit über {hours:g} h ".replace(".", ",") if hours is not None else ""
+        return f"{addr} fragt {since}nicht mehr nach der Zeit"
+    if rule not in (None, "offset"):
+        return f"Meldung zu {addr}"
+    offset = _number(data.get("offset"))
+    value = fmt_offset(offset) if offset is not None else None
+    if info and value is None and data.get("resolves") is True:  # beendet, ohne dass neu gemessen wurde
+        return (f"Eigene Schwelle für {addr} geändert – Alarm beendet" if rule == "offset"
+                else f"Alarm für {addr} beendet")
+    if info:
         return f"Uhr von {addr} wieder im Rahmen ({value})" if value else f"Uhr von {addr} wieder im Rahmen"
     return f"Uhr von {addr} weicht um {value} ab" if value else f"Uhr von {addr} weicht ab"
+
+
+def _title_without_address(row: dict) -> str:
+    """Titel ohne Adresse – der gespeicherte könnte einen Gerätenamen enthalten."""
+    data = row.get("data") if isinstance(row.get("data"), dict) else {}
+    rule, info = data.get("rule"), row.get("level") == "info"
+    if rule == "new_device":
+        return "Neues Gerät fragt nach der Zeit"
+    if rule == "silent":
+        return "Stille-Alarm eines Clients beendet" if info else "Ein Client fragt nicht mehr nach der Zeit"
+    if rule not in (None, "offset"):
+        return "Meldung zu einem Client"
+    return "Uhr eines Clients wieder im Rahmen" if info else "Uhr eines Clients weicht ab"
 
 
 def without_client_name(row: Any) -> Any:
@@ -211,7 +248,7 @@ def without_client_name(row: Any) -> Any:
         return row
     title = client_event_title(row)
     if title is None:
-        title = "Uhr eines Clients weicht ab" if row.get("level") != "info" else "Uhr eines Clients wieder im Rahmen"
+        title = _title_without_address(row)
     return {**row, "title": title}
 
 
@@ -228,8 +265,7 @@ def with_display_titles(rows: list, meta: dict | None = None) -> list:
                     current = all_meta()
                 addr = clean_ip((row.get("data") or {}).get("address"))
                 name = (current.get(addr) or {}).get("name") or ""
-                row = {**row, "display_title": title.replace(f"Uhr von {addr} ", f"Uhr von {name} ", 1)
-                       if name else title}
+                row = {**row, "display_title": title.replace(addr, name, 1) if addr and name else title}
         out.append(row)
     return out
 

@@ -14,6 +14,10 @@ import server  # noqa: E402
 
 
 class QuietHTTPServerTest(unittest.TestCase):
+    def setUp(self):
+        server._TRACEBACK_LOG.update(minute=0, count=0)
+        self.addCleanup(server._TRACEBACK_LOG.update, minute=0, count=0)
+
     def _error_output(self, exc: BaseException) -> str:
         srv = server.QuietHTTPServer.__new__(server.QuietHTTPServer)
         buf = io.StringIO()
@@ -40,6 +44,19 @@ class QuietHTTPServerTest(unittest.TestCase):
 
     def test_real_errors_still_logged(self):
         self.assertIn("ValueError", self._error_output(ValueError("kaputt")))
+
+    def test_tracebacks_limited_per_minute(self):
+        rate = server.TRACEBACK_LOG_RATE
+        with mock.patch.object(server.time, "time", return_value=6000.0):
+            for _ in range(50):
+                self._error_output(BrokenPipeError(32, "pipe"))   # stille Abbrüche zählen nicht mit
+            out = [self._error_output(ValueError("kaputt")) for _ in range(rate + 5)]
+        self.assertTrue(all("ValueError" in text for text in out[:rate]))
+        self.assertNotIn("nicht mehr im Log", out[0])
+        self.assertIn("nicht mehr im Log", out[rate - 1])
+        self.assertEqual("".join(out[rate:]), "")
+        with mock.patch.object(server.time, "time", return_value=6060.0):
+            self.assertIn("ValueError", self._error_output(ValueError("kaputt")))
 
     def test_other_oserrors_still_logged(self):
         out = self._error_output(OSError(errno.EMFILE, "Too many open files"))

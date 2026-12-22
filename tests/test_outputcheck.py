@@ -164,6 +164,16 @@ class FixtureTest(unittest.TestCase):
         nothing = nothing.replace("^- 198.51.100.7", "^? 198.51.100.7")
         self.assertEqual(oc.analyze(nothing, OWN, NOW)["title"], "keine Quelle gewählt, ntp-gui nicht eingetragen")
 
+    def test_chrony_fragezeichen_mit_antwort(self):
+        head = "MS Name/IP address         Stratum Poll Reach LastRx Last sample\n"
+        for reach, level in (("0", "crit"), ("3", "warn"), ("377", "warn")):
+            with self.subTest(reach=reach):
+                result = oc.analyze(head + f"^? 192.0.2.10   2   6   {reach}   23   +312us[ +312us] +/-   10ms\n",
+                                    OWN, NOW)
+                self.assertEqual(result["level"], level)
+                self.assertEqual("noselect" in result["next"], level == "warn")
+                self.assertEqual("Reach 0" in result["text"], level == "crit")
+
     def test_timedatectl_varianten(self):
         na = fixture("timedatectl_status_off.txt").replace("NTP service: inactive", "NTP service: n/a")
         self.assertEqual(oc.analyze(na, OWN, NOW)["title"], "kein NTP-Dienst installiert")

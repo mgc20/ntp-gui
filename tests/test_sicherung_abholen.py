@@ -299,7 +299,7 @@ class PickupHttpTest(_DataDir, unittest.TestCase):
         status, raw, _ = self.request("GET", "/api/v1/backup?name=nacht-20260101.tar.gz", self.bearer("backup"))
         self.assertEqual(status, 404)
         self.assertEqual(self.pickups(), [])
-        backup.save_local(backup.NIGHTLY_PREFIX, backup.KEEP_NIGHTLY, "1.16.0")
+        backup.save_local(backup.NIGHTLY_PREFIX, backup.KEEP_NIGHTLY, "1.16.1")
         listed = json.loads(self.request("GET", "/api/v1/backup/list", self.bearer("backup"))[1])["backups"]
         stored = next(b["name"] for b in listed if b.get("kind") == "nightly")
         status, raw, _ = self.request("GET", f"/api/v1/backup?name={stored}", self.bearer("backup"))
@@ -322,7 +322,7 @@ class PickupHttpTest(_DataDir, unittest.TestCase):
 
     def test_admin_key_also_throttled_for_stored(self):
         # Die Drossel gilt je Schlüssel, auch mit Recht „admin“ und für gespeicherte Sicherungen.
-        backup.save_local(backup.NIGHTLY_PREFIX, backup.KEEP_NIGHTLY, "1.16.0")
+        backup.save_local(backup.NIGHTLY_PREFIX, backup.KEEP_NIGHTLY, "1.16.1")
         listed = json.loads(self.request("GET", "/api/v1/backup/list", self.bearer("admin"))[1])["backups"]
         name = next(b["name"] for b in listed if b.get("kind") == "nightly")
         self.assertEqual(self.request("GET", "/api/v1/backup", self.bearer("admin"))[0], 200)

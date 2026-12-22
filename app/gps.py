@@ -226,18 +226,16 @@ def status() -> dict[str, Any]:
         state = parse_reports(reports)
         state["enabled"] = True
         state.setdefault("device", _setting("gps_device"))
-        # Only claim PPS when the device is actually there - the entrypoint skips
-        # the refclock for a missing device, so reporting it would be a lie.
+        # Nur den PPS melden, den chrony wirklich nutzt.
+        import gpsquality
         pps_device = (_setting("gps_pps_device") or "").strip()
-        if pps_device and not os.path.exists(pps_device):
-            state["pps"] = ""
+        pps_shm = bool(_setting("gps_pps_shm"))
+        route = gpsquality.pps_route({
+            "gps_pps_device": pps_device, "gps_pps_shm": pps_shm, "gps_device": _setting("gps_device"),
+            "gps_refid": _setting("gps_refid")}) if pps_device or pps_shm else ""
+        state["pps"] = "gpsd (SHM 1)" if route == "gpsd" else route
+        if pps_device and not route and not os.path.exists(pps_device):
             state["pps_missing"] = pps_device
-        elif pps_device:
-            state["pps"] = pps_device
-        elif _setting("gps_pps_shm"):
-            state["pps"] = "gpsd (SHM 1)"
-        else:
-            state["pps"] = ""
         _CACHE = state
         _CACHE_TIME = time.monotonic()
         return dict(state)

@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -35,6 +36,7 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "gps_vk162_indoor.jsonl
 _PPS_DIR = tempfile.mkdtemp(prefix="gpsq-pps-")
 PPS_DEV = os.path.join(_PPS_DIR, "pps0")          # vorhandenes „PPS-Gerät“ (leere Datei)
 PPS_MISSING = os.path.join(_PPS_DIR, "pps-fehlt")  # eingestellt, aber nicht vorhanden
+_PPS_USABLE = mock.patch.object(confgen, "refclock_problem", new=lambda *_: None)  # die leere Datei gilt als nutzbar
 
 
 def setUpModule():
@@ -42,9 +44,11 @@ def setUpModule():
     # das Verzeichnis darum jedes Mal neu anlegen.
     os.makedirs(_PPS_DIR, exist_ok=True)
     Path(PPS_DEV).touch()
+    _PPS_USABLE.start()
 
 
 def tearDownModule():
+    _PPS_USABLE.stop()
     shutil.rmtree(_PPS_DIR, ignore_errors=True)
 
 
@@ -184,6 +188,17 @@ class AssessTest(unittest.TestCase):
         later = [dict(s, t=s["t"] + 10 * H) for s in outdoor_samples(hours=1)]
         result = gpsquality.assess(samples + later, now=later[-1]["t"] + 1)
         self.assertLess(result["covered_seconds"], 2 * H)
+
+    def test_long_interval_is_rated(self):
+        for step in (310.0, 600.0):
+            samples = outdoor_samples(step=step)
+            result = gpsquality.assess(samples, now=samples[-1]["t"] + 1)
+            self.assertEqual(result["level"], "green", step)
+            self.assertGreaterEqual(result["covered_seconds"], 23.5 * H)
+        # Vereinzelte Messpunkte mit stundenlangen Pausen bleiben Lücken.
+        samples = outdoor_samples(step=2 * H)
+        result = gpsquality.assess(samples, now=samples[-1]["t"] + 1)
+        self.assertEqual((result["level"], result["covered_seconds"]), ("unknown", 0.0))
 
     def test_single_glitch_is_no_change(self):
         samples = outdoor_samples(hours=1)
@@ -1145,6 +1160,31 @@ class BoundHysteresisTest(StoreCase):
         self.assertGreaterEqual(long["delay"], 0.03)
         pooled = gpsquality.measure(rows, "GPS", T0 + 48 * H, hours=48)
         self.assertGreater(long["delay"], pooled["delay"])
+
+    def test_coarse_interval_is_measured(self):
+        # Bei seltenen Messpunkten passen keine 60 in das 6-h-Fenster – gemessen wird trotzdem.
+        for step in (300.0, 370.0, 600.0):
+            with self.subTest(step=step):
+                rows = self.samples(lambda h: 60.0, 48, step=step)
+                now = T0 + 48 * H
+                self.assertEqual(gpsquality.measure(rows, "GPS", now)["status"], "measured")
+                long = gpsquality.measure_worst_window(rows, "GPS", now)
+                self.assertEqual(long["status"], "measured")
+                self.assertGreater(long["windows"], 40)
+                gpsquality.save_state({"applied": {"delay": 0.03, "precision": 0.01, "t": T0}})
+                decision = gpsquality.tick(cfg(), now, [r for r in rows if r["t"] >= now - 6 * H])
+                self.assertTrue(decision["apply"], decision)
+                self.assertGreater(decision["delay"], 0.1)
+                # Kurzer Verlauf und einzelne Vergleiche reichen weiterhin nicht.
+                early = [r for r in rows if r["t"] < T0 + 3 * H]
+                self.assertEqual(gpsquality.measure(early, "GPS", T0 + 3 * H)["status"], "insufficient")
+                sparse = [r if i % 3 == 0 else {"t": r["t"]} for i, r in enumerate(rows)]
+                self.assertEqual(gpsquality.measure(sparse, "GPS", now)["status"], "insufficient")
+
+    def test_fine_interval_still_needs_sixty_samples(self):
+        rows = self.samples(lambda h: 17.0, 1, step=60.0)
+        self.assertEqual(gpsquality.measure(rows[:59], "GPS", T0 + H)["status"], "insufficient")
+        self.assertEqual(gpsquality.measure(rows, "GPS", T0 + H)["status"], "measured")
 
     def test_still_grows_when_needed(self):
         def spread(h):

@@ -90,6 +90,7 @@ import zlib
 from pathlib import PurePosixPath
 from typing import Any, Callable, Iterable
 
+import clockprofiles
 import egress
 import events
 import history
@@ -211,7 +212,12 @@ class BackupError(RuntimeError):
 # und „z“ (Zähler je Zustand in samples_5m, Schlüssel wie timeline.CODES).
 _SAMPLE_TOP = frozenset({"t", "offset", "rms", "freq", "skew", "root_delay", "root_dispersion", "stratum",
                          "served", "clients", "temp", "pi_state", "sources", "gps", "ptp", "z", "r"})
-_SAMPLE_GPS = frozenset({"used", "seen", "hdop", "snr", "mode", "cn4"})
+# GPS: nur Fix und C/N0 der vier stärksten Satelliten. Zahl der Satelliten, HDOP und mittlere Signalstärke springen
+# mit jedem Auf- und Untergang – über Tage grenzt diese Spur die Region ein (wie in egress._satellite_summary).
+_SAMPLE_GPS = frozenset({"mode", "cn4"})
+# Genau die Form, die der Verlauf schreibt: ohne den langsamen Weg über json.loads kürzen (260 000 Punkte).
+_GPS_FULL_RE = re.compile(r'"gps":\{"used":[^,{}"]*,"seen":[^,{}"]*,"hdop":[^,{}"]*,"snr":[^,{}"]*,'
+                          r'("mode":[^,{}"]*,"cn4":[^,{}"]*)\}')
 _SAMPLE_PTP = frozenset({"offset_ns", "delay_ns", "freq_ppb", "rms_ns"})
 # 1.13: „n“ = ohne Messung. 1.14: Zähler je Quelle in samples_5m für das Quellen-Zeugnis (history.SOURCE_COUNTS).
 _SAMPLE_SOURCE = frozenset({"o", "s", "k", "j", "n", "c", "m", "a", "p", "f", "u"})
@@ -221,9 +227,17 @@ _SAMPLE_R = frozenset({"n", "x", "g", "f", "c"} | {f"b{i}" for i in range(20)})
 _SAMPLE_GROUPS = {"gps": _SAMPLE_GPS, "ptp": _SAMPLE_PTP, "z": _SAMPLE_Z, "r": _SAMPLE_R}
 
 
+def _finite(value: Any) -> bool:
+    """Endlich? Auch 1e999 (Python liest es als unendlich) und Ganzzahlen, die in keine Gleitkommazahl passen,
+    sind es nicht."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _scalar(value: Any) -> bool:
-    return value is None or isinstance(value, (bool, str)) or (
-        isinstance(value, (int, float)) and math.isfinite(value))
+    return value is None or isinstance(value, (bool, str)) or (isinstance(value, (int, float)) and _finite(value))
 
 
 _TEXT_MAX = 64          # Textwerte in Messpunkten: kurze Kennungen („*“, „+“, „#“)
@@ -311,7 +325,7 @@ def _coord_list(value: Any) -> bool:
     Kleine Werte (Abweichungen, Frequenzen in Sekunden) und Zeitstempel fallen nie darunter."""
     if not isinstance(value, (list, tuple)) or not 2 <= len(value) <= 3:
         return False
-    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in value):
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and _finite(v) for v in value):
         return False
     lat, lon = value[0], value[1]
     return (1.0 <= abs(lat) <= 90.0 and 1.0 <= abs(lon) <= 180.0 and lat != int(lat) and lon != int(lon)
@@ -320,7 +334,8 @@ def _coord_list(value: Any) -> bool:
 
 def scrub(value: Any) -> Any:
     """Schlüssel mit Position, Winkeln, Satellitenlisten und Geheimnissen entfernen; Koordinatenpaare
-    in Texten ersetzen, Koordinatenlisten ([Breite, Länge(, Höhe)]) unter jedem Schlüssel verwerfen."""
+    in Texten ersetzen, Koordinatenlisten ([Breite, Länge(, Höhe)]) unter jedem Schlüssel verwerfen.
+    Unendliche Zahlen werden None (JSON kennt sie nicht)."""
     if _coord_list(value):
         return None
     if isinstance(value, dict):
@@ -329,6 +344,8 @@ def scrub(value: Any) -> Any:
         return [scrub(v) for v in value if not _coord_list(v)]
     if isinstance(value, str):
         return scrub_text(value)
+    if isinstance(value, (int, float)) and not _finite(value):
+        return None
     return value
 
 
@@ -349,6 +366,13 @@ def scrub_text(text: Any) -> Any:
         for pattern in _TEXT_COORD_RES:
             text = pattern.sub("[Position entfernt]", text)
     return text
+
+
+def _scrub_label(text: Any, limit: int) -> Any:
+    """Selbst eingegebener Text (Name, Notiz, Titel) ohne Koordinaten. Der Ersatz kann länger sein als das
+    Original; gekürzt auf limit bleibt der Text beim Wiederherstellen gültig."""
+    clean = scrub_text(text)
+    return text if clean == text else clean[:limit]
 
 
 def scrub_json(text: Any) -> Any:
@@ -403,8 +427,10 @@ def _url_origin(url: Any) -> str:
 # genau "[^"]*"; der Ausdruck nimmt jeden String als Ganzes (Gruppe 1, bleibt stehen) und entfernt nur
 # Zahlen und Literale außerhalb davon. Schlüssel, Quellnamen und Textwerte stehen also unverändert in der
 # Form – gleiche Form heißt gleiche Schlüssel, gleiche Texte und nur skalare Werte an denselben Stellen,
-# darum gleiches Urteil (Zahlen und Literale prüft _sample_ok() nur auf „skalar“).
+# darum gleiches Urteil (Zahlen und Literale prüft _sample_ok() nur auf „skalar“). Ausnahme sind Zahlen, die
+# unendlich groß sein können: Texte mit so langen Zahlen oder Exponenten gehen immer den genauen Weg.
 _VALUE_RE = re.compile(r'("[^"]*")|-?\d[\d.eE+-]*|true|false|null')
+_HUGE_EXP_RE, _HUGE_INT_RE = re.compile(r"[eE][+-]?\d{3}"), re.compile(r"\d{200}")  # einzeln schneller als mit |
 _SHAPES: dict[str, bool] = {}
 _SHAPES_MAX = 2048
 
@@ -412,6 +438,9 @@ _SHAPES_MAX = 2048
 def sample_fast(text: Any) -> str | None:
     """Wie sample_json(); erwartet gültiges JSON (SQL prüft vorher json_valid)."""
     if not isinstance(text, str) or "\\" in text:
+        return sample_json(text)
+    text = _GPS_FULL_RE.sub(r'"gps":{\1}', text)
+    if _HUGE_EXP_RE.search(text) or _HUGE_INT_RE.search(text):
         return sample_json(text)
     shape = _VALUE_RE.sub(r"\1", text)
     verdict = _SHAPES.get(shape)
@@ -425,6 +454,11 @@ def sample_fast(text: Any) -> str | None:
         _SHAPES[shape] = verdict
     return text if verdict else sample_json(text)
 
+
+# Höchstlängen der selbst eingegebenen Texte (wie clientinfo, clients3 und notify sie prüfen).
+NAME_MAX, NOTE_MAX, GROUP_MAX, CHANNEL_MAX = 64, 500, 40, 64
+# Einstellungen mit freiem Text und ihre Höchstlänge. Adressen, Pfade und Optionen bleiben unverändert.
+FREE_TEXT_SETTINGS = {"web_title": 120}
 
 SAMPLE_SQL = "CASE WHEN json_valid(r.json) THEN ntpg_sample(r.json) END"
 
@@ -443,9 +477,10 @@ ALLOWLIST: dict[str, dict[str, Any]] = {
         ("ip", "TEXT", "ip"), ("t", "REAL", "t"), ("offset", "REAL", "offset"), ("poll", "INTEGER", "poll"),
         ("version", "INTEGER", "version"), ("interval", "REAL", "interval")]},
     "clientmon_meta": {"part": "names", "columns": [
-        ("ip", "TEXT", "ip"), ("name", "TEXT", "name"), ("note", "TEXT", "note"), ("updated", "REAL", "updated")]},
+        ("ip", "TEXT", "ip"), ("name", "TEXT", f"ntpg_text(name, {NAME_MAX})"),
+        ("note", "TEXT", f"ntpg_text(note, {NOTE_MAX})"), ("updated", "REAL", "updated")]},
     "client_groups": {"part": "groups", "columns": [
-        ("id", "INTEGER", "id"), ("name", "TEXT", "name"), ("network", "TEXT", "network"),
+        ("id", "INTEGER", "id"), ("name", "TEXT", f"ntpg_text(name, {GROUP_MAX})"), ("network", "TEXT", "network"),
         ("updated", "REAL", "updated")]},
     "client_rules": {"part": "rules", "columns": [
         ("ip", "TEXT", "ip"), ("silent_h", "REAL", "silent_h"), ("offset_ms", "REAL", "offset_ms"),
@@ -457,7 +492,8 @@ ALLOWLIST: dict[str, dict[str, Any]] = {
     "client_inventory": {"part": "clients", "columns": [
         ("key", "TEXT", "key"), ("first_seen", "REAL", "first_seen")]},
     "notify_channels": {"part": "channels", "columns": [
-        ("id", "TEXT", "id"), ("name", "TEXT", "name"), ("type", "TEXT", "type"), ("enabled", "INTEGER", "enabled"),
+        ("id", "TEXT", "id"), ("name", "TEXT", f"ntpg_text(name, {CHANNEL_MAX})"), ("type", "TEXT", "type"),
+        ("enabled", "INTEGER", "enabled"),
         ("url", "TEXT", "ntpg_url(url)"), ("url_cut", "INTEGER", "ntpg_url_cut(url)"),
         # ntfy: Wer das Thema kennt, liest und sendet mit (öffentliche Server) – es zählt als Geheimnis.
         # Apprise: Der Schlüssel öffnet die gespeicherte Konfiguration samt Zugangsdaten (/get/<key>).
@@ -491,6 +527,7 @@ def _register(conn: sqlite3.Connection) -> None:
     conn.create_function("ntpg_sample", 1, sample_fast, deterministic=True)
     conn.create_function("ntpg_scrub", 1, scrub_json, deterministic=True)
     conn.create_function("ntpg_text", 1, scrub_text, deterministic=True)
+    conn.create_function("ntpg_text", 2, _scrub_label, deterministic=True)
     conn.create_function("ntpg_url", 1, _url_origin, deterministic=True)
     conn.create_function("ntpg_url_cut", 1, _url_cut, deterministic=True)
     conn.create_function("ntpg_ip", 1, _clean_ip, deterministic=True)
@@ -630,13 +667,48 @@ def _source_cols(expr: str) -> set[str]:
     return {m for m in _IDENT_RE.findall(text) if m not in _SQL_WORDS}
 
 
+def _scrub_profiles(value: Any) -> Any:
+    """Uhr-Profile ohne Koordinaten in Titel, Beschriftung und Kurznamen. Die Klammern des Ersatztexts sind
+    in label/labellist nicht erlaubt – solche Parameter fallen weg, sonst verwirft die Prüfung alle Profile.
+    Unbrauchbares bleibt stehen (das weist die Prüfung ab)."""
+    if isinstance(value, str):  # die Einstellung nimmt auch JSON-Text an
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return value
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for name, profile in value.items():
+        if isinstance(profile, dict):
+            profile = dict(profile)
+            if "title" in profile:
+                profile["title"] = _scrub_label(profile["title"], clockprofiles.TITLE_MAX)
+            if isinstance(profile.get("params"), dict):
+                profile["params"] = {
+                    key: raw for key, raw in profile["params"].items()
+                    if clockprofiles.PARAMS.get(key, ("",))[0] not in ("label", "labellist")
+                    or scrub_text(raw) == raw}
+        out[name] = profile
+    return out
+
+
+def _scrub_settings(values: dict) -> dict:
+    out = {key: _scrub_label(value, FREE_TEXT_SETTINGS[key]) if key in FREE_TEXT_SETTINGS else value
+           for key, value in values.items()}
+    if "clock_profiles" in out:
+        out["clock_profiles"] = _scrub_profiles(out["clock_profiles"])
+    return out
+
+
 def settings_part() -> dict:
     exported = settings.export_values(secrets=True)
     values = dict(exported.get("values") or {})
     omitted = sorted(k for k in values if k in SECRET_SETTINGS)
     for key in omitted:
         values.pop(key, None)
-    return {"schema": exported.get("schema", settings.SCHEMA_VERSION), "values": values, "omitted": omitted}
+    return {"schema": exported.get("schema", settings.SCHEMA_VERSION), "values": _scrub_settings(values),
+            "omitted": omitted}
 
 
 def autocal_part() -> dict:
@@ -1620,7 +1692,7 @@ def check_manifest(manifest: Any, hashes: dict[str, str], workdir: str) -> dict:
             raise RestoreError(f"Größe von „{name}“ stimmt nicht mit manifest.json überein – abgelehnt.")
     try:
         created = float(manifest.get("created"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         created = float("nan")
     if not math.isfinite(created):
         raise RestoreError("manifest.json nennt keinen gültigen Zeitpunkt – abgelehnt.")
@@ -1734,7 +1806,7 @@ def _settings_plan(data: Any) -> dict:
     except settings.ValidationError as exc:
         raise RestoreError(str(exc)) from None
     clean, skipped = {}, []
-    for key, raw in values.items():
+    for key, raw in _scrub_settings(values).items():
         if key in SECRET_SETTINGS or key not in settings.FIELDS:
             skipped.append({"key": str(key)[:64], "label": _label(str(key)), "why": "unbekannt"})
             continue
@@ -1969,6 +2041,7 @@ def _channels_plan(rows: list[tuple], existing: dict[str, dict]) -> tuple[list[t
             break
         (cid, name, kind, enabled, url, url_cut, topic, topic_cut, secret_set, min_level, kinds, debounce_min,
          rate_per_hour, resolved, created, updated) = row
+        name = _scrub_label(name, CHANNEL_MAX)
         item = {"name": _show(name), "type": notify.TYPE_LABELS.get(kind, _show(kind)),
                 "host": _host_of(url) if isinstance(url, str) else "?", "known": False, "enabled": False,
                 "switched_off": False, "reenter": "", "dropped": None}
@@ -2214,7 +2287,8 @@ def _valid_meta(row: tuple) -> tuple | None:
     if addr is None or not _real(updated):
         return None
     try:
-        name, note = clientinfo.clean_name(name), clientinfo.clean_note(note)
+        name = clientinfo.clean_name(_scrub_label(name, NAME_MAX))
+        note = clientinfo.clean_note(_scrub_label(note, NOTE_MAX))
     except clientinfo.MetaError:
         return None
     return (addr, name, note, updated) if (name or note) else None
@@ -2226,7 +2300,8 @@ def _valid_group(row: tuple) -> tuple | None:
     if not isinstance(group_id, int) or isinstance(group_id, bool) or group_id < 1 or not _real(updated):
         return None
     try:
-        return (group_id, clients3.clean_group_name(name), clients3.clean_network(network), updated)
+        return (group_id, clients3.clean_group_name(_scrub_label(name, GROUP_MAX)),
+                clients3.clean_network(network), updated)
     except clients3.Clients3Error:
         return None
 
@@ -2256,7 +2331,7 @@ def _valid_rule(row: tuple) -> tuple | None:
 
 
 def _real(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and _finite(value)
 
 
 _NUM = "typeof({0}) IN ('real', 'integer') AND abs({0}) < 1e13"
@@ -2527,12 +2602,15 @@ class _FileSwap:
     def __call__(self) -> Callable[[], None]:
         import autocal
         try:
-            for dest, install in ((autocal.path(), self._autocal), (settings.SETTINGS_FILE, self._settings)):
-                old = _keep_old(dest)
-                if old:
-                    self.copies.append(old)
-                install()
-                self.done.append((dest, old))
+            for dest, install, lock in ((autocal.path(), self._autocal, autocal._LOCK),
+                                        (settings.SETTINGS_FILE, self._settings, settings._LOCK)):
+                # Kopie und Austausch in einem Sperrbereich: Eine Änderung dazwischen fehlte sonst nach undo().
+                with lock:
+                    old = _keep_old(dest)
+                    if old:
+                        self.copies.append(old)
+                    install()
+                    self.done.append((dest, old))
         except BaseException:
             try:
                 self.undo()
@@ -2553,13 +2631,13 @@ class _FileSwap:
         import autocal
         while self.done:
             dest, old = self.done.pop()
-            lock = autocal._LOCK if dest == autocal.path() else contextlib.nullcontext()
+            lock = autocal._LOCK if dest == autocal.path() else settings._LOCK
             with lock:
                 if old is None:
                     with contextlib.suppress(FileNotFoundError):
                         os.unlink(dest)
                 elif dest == settings.SETTINGS_FILE:
-                    settings.commit_replace({"tmp": old})
+                    settings.put_back(old)
                 else:
                     os.replace(old, dest)
 

@@ -176,6 +176,7 @@ class ExpertenVariablenTest(unittest.TestCase):
                 self.assertIsNotNone(values["phc_error"])
                 self.assertIn("PHC_REFCLOCK_OPTIONS", " ".join(notes))
 
+    @mock.patch.object(confgen, "refclock_problem", new=lambda *_: None)  # leere Datei als PTP-Uhr
     def test_ungueltige_phc_optionen_fallen_nicht_still_auf_den_standard(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)

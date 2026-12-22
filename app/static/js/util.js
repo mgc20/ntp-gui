@@ -215,11 +215,17 @@ export function serverZone(zone) {
   return null;
 }
 
+// Zeitzone des Servers für alle Zeitangaben ohne eigene „zone“: app.js trägt sie nach jedem Status ein.
+let SERVER_ZONE = null;
+export function noteServerZone(zone) {
+  SERVER_ZONE = serverZone(zone);
+}
+
 // Zeitpunkt (Unix-Sekunden) mit Intl-Optionen in der Zeitzone des Servers formatieren.
 // method: "toLocaleString", "toLocaleDateString" oder "toLocaleTimeString". Ohne lang: gewählte Sprache.
 export function fmtZoned(unix, zone, options = {}, lang = null, method = "toLocaleString") {
   const tag = lang || locale();
-  const z = serverZone(zone);
+  const z = serverZone(zone) || SERVER_ZONE;
   if (!z) return new Date(unix * 1000)[method](tag, options);
   return new Date((unix + z.shift) * 1000)[method](tag, { ...options, timeZone: z.timeZone });
 }
@@ -239,7 +245,7 @@ const DATE_PARTS = {
  * Zeitpunkt als Datum (und Uhrzeit) in der gewählten Sprache. value: Unix-Sekunden, Date oder
  * ISO-Text („2026-11-08T12:34:56Z“, auch nur „2026-11-08“ – dann ohne Uhrzeit, als Kalendertag).
  * opts: { date: "short" | "medium" | "long" | "numeric" | "day" | false, time: "short" | "medium" | false,
- *         zone – Zeitzone des Servers (system-Objekt oder Offset), utc: true – in UTC,
+ *         zone – Zeitzone (system-Objekt oder Offset; Standard: die des Servers), utc: true – in UTC,
  *         empty – Text für fehlende Werte (Standard „–“) }.
  */
 export function fmtDate(value, opts = {}) {
@@ -296,6 +302,11 @@ export function serverNow(clock, browserMs = Date.now()) {
 let FAILURE_CLOCK = null;
 export function noteServerClock(clock) {
   if (clock && isNum(clock.server) && isNum(clock.browser)) FAILURE_CLOCK = clock;
+}
+
+/** Jetzt in Serverzeit (Unix-Sekunden) – auch wenn die Uhr des Betrachter-PCs falsch geht. */
+export function serverTime(browserMs = Date.now()) {
+  return serverNow(FAILURE_CLOCK, browserMs);
 }
 
 export function failureTime(dateHeader = null, browserMs = Date.now()) {

@@ -447,6 +447,37 @@ class MetaTest(TempDataMixin, unittest.TestCase):
         shown = clientinfo.with_display_titles(rows)
         self.assertNotIn("Wohnzimmer", json.dumps([r.get("display_title") for r in shown], ensure_ascii=False))
 
+    def test_client_event_titles_per_rule(self):
+        ip, name = "192.168.1.50", "Drucker"
+        cases = [
+            ("warn", {"rule": "silent", "silent_h": 6}, "{} fragt seit über 6 h nicht mehr nach der Zeit"),
+            ("warn", {"rule": "silent"}, "{} fragt nicht mehr nach der Zeit"),
+            ("info", {"rule": "silent"}, "{} fragt wieder nach der Zeit"),
+            ("info", {"rule": "silent", "resolves": True}, "Stille-Alarm für {} beendet"),
+            ("warn", {"rule": "new_device"}, "Neues Gerät fragt nach der Zeit: {}"),
+            ("warn", {"rule": "offset", "offset": 2.0}, "Uhr von {} weicht um +2 s ab"),
+            ("info", {"rule": "offset", "resolves": True}, "Eigene Schwelle für {} geändert – Alarm beendet"),
+            ("info", {"resolves": True}, "Alarm für {} beendet"),
+            ("info", {}, "Uhr von {} wieder im Rahmen"),
+            ("warn", {"rule": "anders"}, "Meldung zu {}"),
+        ]
+        for level, data, expected in cases:
+            with self.subTest(level=level, data=data):
+                row = {"kind": "clients", "level": level, "title": "Alter Name", "data": {"address": ip, **data}}
+                self.assertEqual(clientinfo.without_client_name(row)["title"], expected.format(ip))
+                shown = clientinfo.with_display_titles([row], {ip: {"name": name}})
+                self.assertEqual(shown[0]["display_title"], expected.format(name))
+                shown = clientinfo.with_display_titles([row], {})
+                self.assertEqual(shown[0]["display_title"], expected.format(ip))
+                bare = clientinfo.without_client_name({**row, "data": data})["title"]
+                self.assertNotIn("Alter Name", bare)
+                if data.get("rule") not in (None, "offset"):
+                    self.assertNotIn("Uhr", bare)
+        held = {"kind": "clients", "level": "warn", "title": "Alter Name", "data": {"rule": "new_device", "count": 3}}
+        self.assertEqual(clientinfo.without_client_name(held)["title"], "3 weitere neue Geräte fragen nach der Zeit")
+        self.assertEqual(clientinfo.with_display_titles([held], {})[0]["display_title"],
+                         "3 weitere neue Geräte fragen nach der Zeit")
+
     def test_client_event_title_without_address(self):
         row = {"kind": "clients", "level": "info", "title": "Uhr von Geheim wieder im Rahmen", "data": {}}
         self.assertEqual(clientinfo.without_client_name(row)["title"], "Uhr eines Clients wieder im Rahmen")
@@ -840,6 +871,29 @@ class AlarmTest(unittest.TestCase):
         for count in (5, 6):
             watch.clients({ips[0]: {"measurable": True, "offset": 5.0, "count": count}}, 1000)
         self.assertNotIn("notify", self.events[0][3])
+
+    def test_only_the_hourly_limit_sets_the_marker(self):
+        """Still wegen der Stundengrenze: data.over_limit. Stummes Gerät: nur data.notify = false."""
+        watch = statewatch.StateWatcher(lambda *a, **k: self.events.append(a), clock=lambda: 1000.0)
+        ips = [f"192.0.2.{i}" for i in range(1, statewatch.CLIENT_NOTIFY_PER_HOUR + 3)]
+        muted = {"198.51.100.1"}
+
+        def feed(offset, *counts):
+            self.events.clear()
+            for count in counts:
+                watch.clients({ip: {"measurable": True, "offset": offset, "count": count}
+                               for ip in [*sorted(muted), *(i for i in ips if i not in muted)]}, 1000,
+                              data_for=lambda ip: {"notify": False} if ip in muted else {})
+            return {e[3]["address"]: (e[3].get("notify"), e[3].get("over_limit")) for e in self.events}
+
+        first = feed(5.0, 1, 2)
+        self.assertEqual(first["198.51.100.1"], (False, None))
+        self.assertEqual(first[ips[0]], (None, None))
+        self.assertEqual(first[ips[-1]], (False, True))
+        muted.add(ips[-1])  # nach dem Alarm stummgeschaltet: das Ende bleibt ganz lokal
+        second = feed(0.0, 3, 4)
+        self.assertEqual(second[ips[-1]], (False, None))
+        self.assertEqual(second[ips[-2]], (False, True))
 
     def test_alarms_and_recoveries_share_the_budget(self):
         """Alarm und „wieder im Rahmen“ zusammen höchstens CLIENT_NOTIFY_PER_HOUR je Stunde laut."""

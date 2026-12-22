@@ -131,7 +131,9 @@ MAX_SPREAD = 0.025             # darüber nur noch Vorschläge
 MAX_AUTO_BIAS = 0.5            # darüber nur noch Vorschläge
 OFFSET_LIMITS = (-2.0, 2.0)    # Wertebereich von gps_offset in settings.py
 OFFSET_EPS = 5e-5              # Offsets gelten als gleich (Rundung auf 0,1 ms)
-MAX_WINDOW = 7 * DAY            # make_calibration_getter: nie mehr Verlauf als 7 Tage lesen
+CLOCK_BACK_WAIT = 86400.0    # s: so weit in der Zukunft darf der Messbeginn liegen (wie history.FUTURE_SLACK)
+MAX_WINDOW = 8 * DAY            # make_calibration_getter: nie mehr Verlauf lesen – etwas mehr als die größte
+                                # einstellbare Mindest-Messdauer (168 h), sonst würde sie nie erreicht
 CAL_CACHE_SECONDS = 300.0      # api_status(fresh=True): Messung höchstens so lange wiederverwenden
 FAST_MIN_BIAS = 0.010          # ohne PPS: ganze Korrektur in einem Schritt ab 10 ms Versatz …
 FAST_FACTOR = 3.0              # … und mindestens dem Dreifachen der Schwelle,
@@ -387,6 +389,8 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
     # --- Schwelle mit Hysterese ---------------------------------------------
     thr = threshold(spread, samples, duration)
     last_t = _num((last_change or {}).get("t"))
+    if last_t is not None and last_t > now:
+        last_t = None                             # Uhr sprang zurück: Zeitpunkt unbrauchbar
     reversal = False
     if last_change and last_change.get("kind", "auto") == "auto" and last_t is not None \
             and now - last_t < REVERSAL_HORIZON:
@@ -562,6 +566,18 @@ def _active_auto(state: dict) -> list[dict]:
     return [c for c in state.get("changes") or [] if c.get("kind") == "auto" and not c.get("rolled_back")]
 
 
+def _connected(active: list[dict]) -> list[dict]:
+    """Die jüngsten Änderungen, die lückenlos aneinander anschließen. Passt der alte Offset einer Änderung
+    nicht zum neuen der vorigen, wurde dazwischen von Hand geändert – weiter zurück geht es dann nicht."""
+    start = len(active) - 1
+    while start > 0:
+        old, previous = _num(active[start].get("old_offset")), _num(active[start - 1].get("new_offset"))
+        if old is None or previous is None or abs(old - previous) > OFFSET_EPS:
+            break
+        start -= 1
+    return active[max(0, start):]
+
+
 DEVICE_KEYS = ("gps_device", "gps_refid", "gps_pps_device", "gps_pps_shm")
 
 
@@ -601,6 +617,10 @@ def _observe(state: dict, offset: float, now: float, changed_at: float | None = 
         state["no_fast"] = None
     elif fp is not None and observed.get("fp") is None:
         observed["fp"] = fp                       # Zustand aus 1.5.1: Gerät ab jetzt merken
+    if float(observed["since"]) > now + CLOCK_BACK_WAIT:
+        # Uhr sprang weit zurück: nicht bis zum künftigen Beginn warten. Bei kleineren Sprüngen schon – im
+        # Verlauf können bis dahin noch Messpunkte mit dem alten Offset liegen, die sonst mitzählten.
+        observed["since"] = now
     reset_at = _num(reset_at)
     if reset_at is not None and float(observed["since"]) < reset_at <= now:
         observed = {"offset": offset, "since": reset_at, "fp": fp if fp is not None else observed.get("fp"),
@@ -1185,8 +1205,9 @@ def rollback(steps: int = 1, cfg: dict | None = None, now: float | None = None,
     """Nimmt die letzten `steps` automatischen Änderungen zurück.
 
     Wirft AutocalError mit deutscher Meldung, wenn das nicht geht: keine
-    Änderung vorhanden, zu viele Schritte, oder der Offset wurde seitdem von
-    Hand geändert (dann würde die Rücknahme deine Änderung überschreiben).
+    Änderung vorhanden, zu viele Schritte, oder der Offset wurde seitdem oder
+    zwischen den Schritten von Hand geändert (dann würde die Rücknahme deine
+    Änderung überschreiben).
     """
     now = time.time() if now is None else now
     deps = _deps(deps)
@@ -1209,6 +1230,11 @@ def rollback(steps: int = 1, cfg: dict | None = None, now: float | None = None,
                                f"{_off(undo[-1]['new_offset'])} s – er wurde seitdem von Hand geändert. "
                                "Eine Rücknahme würde deine Änderung überschreiben; stelle den Wert "
                                "bei Bedarf in den Einstellungen ein.")
+        possible = len(_connected(active))
+        if steps > possible:
+            raise AutocalError(f"Zwischen den letzten {steps} automatischen Änderungen wurde der Offset von Hand "
+                               "geändert. Eine Rücknahme würde deine Änderung überschreiben – möglich "
+                               f"{'ist 1 Schritt' if possible == 1 else f'sind höchstens {possible} Schritte'}.")
         restore_offset = float(undo[0]["old_offset"])
         restore_delay = _num(undo[0].get("old_delay"))
         current_delay = _cfg_float(cfg, "gps_delay", 0.2)
@@ -1266,7 +1292,7 @@ _CAL_CACHE: dict[str, Any] = {"key": None, "t": None, "window": None, "result": 
 def _cached_getter(getter: Callable, cfg: dict, now: float) -> Callable:
     """get_calibration mit kurzem Zwischenspeicher für die Anzeige.
 
-    Eine Auswertung liest bis zu 14 Tage Verlauf (Sekunden auf einem Pi) und
+    Eine Auswertung liest bis zu 8 Tage Verlauf (Sekunden auf einem Pi) und
     hält dabei die Sperre des Verlaufs; die Seite fragt jede Minute. tick()
     nutzt den Zwischenspeicher nie.
     """
@@ -1348,7 +1374,7 @@ def _phase(cfg: dict, mode: str, decision: dict, observed: dict, fast: bool, nex
             label = f"misst ({_hours(min(done, need)).replace(' h', '')} von {_hours(need)})"
             at = start + need
             pause = _num((last_auto or {}).get("t"))
-            if auto and not fast and pause is not None:
+            if auto and not fast and pause is not None and pause <= now:
                 at = max(at, pause + AUTO_INTERVAL)   # behutsame Schritte: höchstens einer je 24 h
             what = "nächste mögliche Änderung" if auto else "ein Vorschlag"
             if start > now:
@@ -1508,7 +1534,7 @@ def api_status(cfg: dict | None = None, now: float | None = None, fresh: bool = 
         else:
             rollback_info = {"possible": True, "change_id": newest.get("id"),
                              "restores_offset": newest.get("old_offset"),
-                             "available_steps": len(active)}
+                             "available_steps": len(_connected(active))}
     manual = _manual_change(state, current, now)
     return {
         "fast_allowed": fast,
