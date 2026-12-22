@@ -333,7 +333,8 @@ export const HELP = {
   state_not_combined: {
     title: "Nicht kombiniert (−)",
     text: "Die Quelle ist erreichbar, aber deutlich ungenauer als die besten. Sie bleibt Reserve; das ist kein "
-      + "Fehler. Die Spalte „Grund“ nennt Details.",
+      + "Fehler. Die Spalte „Grund“ nennt Details. Ab Platz 2 bei „Gemeinsame Zeit“ mittelt chrony nie, dann stehen "
+      + "hier auch gute Quellen.",
   },
   state_falseticker: {
     title: "Geht falsch (x)",
@@ -441,7 +442,7 @@ export const HELP = {
   sel_not_combined: {
     title: "Nicht kombiniert (−)",
     text: "Plausibel, aber deutlich ungenauer als die besten. Die Quelle bleibt Reserve und springt ein, wenn "
-      + "eine bessere ausfällt.",
+      + "eine bessere ausfällt. Ab Platz 2 bei „Gemeinsame Zeit“ stehen hier auch gute Quellen.",
   },
 
   // ---------------------------------------------------------- NTP-Details

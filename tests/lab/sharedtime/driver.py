@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import subprocess
 import sys
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "app"))
 import clientinfo  # noqa: E402
 
+HERE = Path(__file__).resolve().parent
 LAB = "ntpgui-shared"
 NET, NET2 = f"{LAB}-net", f"{LAB}-net2"
 PREFIX = "10.0.77."
@@ -46,6 +48,9 @@ def verdict(ok, text):
 class Node:
     """Ein ntp-gui-Container. address: Dashboard und NTP von außen; refs: Adressen, unter denen andere ihn kennen."""
 
+    sources = (SOURCE,)
+    extra = "maxclockerror 50000"
+
     def __init__(self, name, address, run_args, place):
         self.name, self.address, self.run_args, self.place = name, address, run_args, place
         self.box = f"{LAB}-{name}"
@@ -54,8 +59,8 @@ class Node:
 
     def start(self, image):
         docker("run", "-d", "--name", self.box, *self.run_args, "-v", f"{self.box}:/var/lib/chrony",
-               "-e", "NTP_POOLS=", "-e", f"NTP_SERVERS={SOURCE}", "-e", "NTP_SERVER_OPTIONS=iburst minpoll 0 maxpoll 0",
-               "-e", "EXTRA_CHRONY_CONF=maxclockerror 50000", "-e", "READY_MAX_ERROR_MS=10000", "-e", "HISTORY_INTERVAL=2",
+               "-e", "NTP_POOLS=", "-e", f"NTP_SERVERS={','.join(self.sources)}", "-e", "NTP_SERVER_OPTIONS=iburst minpoll 0 maxpoll 0",
+               "-e", f"EXTRA_CHRONY_CONF={self.extra}", "-e", "READY_MAX_ERROR_MS=10000", "-e", "HISTORY_INTERVAL=2",
                "-e", f"WEB_USER={USER}", "-e", f"WEB_PASSWORD={PASSWORD}", image)
         self.wait_web()
 
@@ -94,7 +99,7 @@ class Node:
     def fast(self):
         """Partner im Sekundentakt fragen – nur zur Laufzeit, die erzeugte chrony.conf bleibt unverändert."""
         until = time.monotonic() + 20
-        while time.monotonic() < until and "200 OK" not in self.chronyc("burst", "1/1", SOURCE):
+        while time.monotonic() < until and "200 OK" not in self.chronyc("burst", "1/1", *self.sources[:1]):
             time.sleep(0.3)
         for partner in self.partners:
             self.chronyc("minpoll", partner, "0")
@@ -366,9 +371,66 @@ def point_8():
         expect(f"8 {how}: Quelle zurück", [a], {"A": ((2,), OK)}, hold=30)
 
 
+def point_9():
+    """Gute eigene Quellen (± 18 ms) neben Platz 1 im LAN: frei laufend verliert er, mit GPS gewinnt er.
+
+    Die Quellen von B gehen 8 ms anders als Platz 1. So zeigt die Uhr von B, wem sie wirklich folgt – auch dann, wenn
+    chrony die Zeit von Platz 1 nur einmitteln würde."""
+    offset_ms, own = 8.0, [PREFIX + str(n) for n in (21, 22, 23)]
+    sock = "/var/run/chrony/lab.sock"
+    a, b = nodes = [lan_node("A", "11", 1), lan_node("B", "12", 2)]
+    mount = ["-v", f"{HERE}/quellen.py:/quellen.py:ro"]
+    a.run_args, a.sources = a.run_args + mount, ()
+    # Weniger gerafft als sonst: Der angegebene Fehler wächst damit auch zwischen zwei Messungen und verdeckte das GPS.
+    a.extra = f"maxclockerror 5000\\nrefclock SOCK {sock} refid GPS poll 0"
+    b.sources, b.extra = own, os.environ.get("LAB_B_EXTRA", "")
+    cleanup()
+    docker("network", "create", "--subnet", PREFIX + "0/24", NET)
+    for n, (addr, shift) in enumerate(zip(own, (0.0, 0.5, -0.5))):
+        docker("run", "-d", "--name", f"{LAB}-own{n}", "--network", NET, "--ip", addr, *mount, "--entrypoint", "python3",
+               IMAGE, "/quellen.py", "ntp", "2", "36", str(offset_ms + shift))
+    for node in nodes:
+        node.start(IMAGE)
+
+    def gps(on):
+        if on:
+            docker("exec", "-d", a.box, "python3", "/quellen.py", "gps", sock)
+        else:
+            docker("exec", a.box, "pkill", "-f", "quellen.py")
+
+    def follows(title, addresses, clock_ms):
+        rows = [r.split(",") for r in b.chronyc("-n", "-c", "sources").splitlines()]
+        for r in rows:
+            print(f"    B sieht {r[2]}: Zustand {r[1]}, Stratum {r[3]}, ± {float(r[9]) * 1000:.1f} ms", flush=True)
+        reference = b.reference()
+        verdict(reference in addresses, f"{title}: B folgt {reference}")
+        used = [r[2] for r in rows if r[1] in "*+"]
+        verdict(set(used) <= set(addresses), f"{title}: B nutzt nur {', '.join(used)}")
+        shown = abs(float(b.chronyc("-c", "tracking").split(",")[4])) * 1000
+        verdict(abs(shown - clock_ms) < 2, f"{title}: Uhr von B {shown:.1f} ms neben Platz 1, erwartet {clock_ms:.0f} ms")
+
+    gps(True)
+    link(b, a)
+    link(a, b)
+    set_place(a, 1, [])
+    set_place(b, 2, [a])
+    lines = docker("exec", b.box, "cat", "/etc/chrony/chrony.conf").splitlines()
+    print(f"    B: {[x for x in lines if x.startswith(('server ', 'local ', 'stratumweight ', 'combinelimit '))]}", flush=True)
+    with_gps, alone = {"A": ((1,), OK), "B": ((2,), OK)}, {"A": ((10,), NO), "B": ((3,), OK)}
+    expect("9 Platz 1 mit GPS", nodes, with_gps)
+    follows("9 Platz 1 mit GPS", [a.address], 0)
+    gps(False)
+    expect("9 Platz 1 frei laufend", nodes, alone, timeout=360, hold=90)
+    follows("9 Platz 1 frei laufend", own, offset_ms)
+    verdict(b.state() == "own", "9 Platz 1 frei laufend: Zustand von B ist own")
+    gps(True)
+    expect("9 GPS zurück", nodes, with_gps)
+    follows("9 GPS zurück", [a.address], 0)
+
+
 if __name__ == "__main__":
     IMAGE = sys.argv[1] if len(sys.argv) > 1 else "ntp-gui:lab"
-    wanted = sys.argv[2:] or ["1", "7", "8"]
+    wanted = sys.argv[2:] or ["1", "7", "8", "9"]
     try:
         if set(wanted) & set("123456"):
             points_1_to_6()
@@ -376,6 +438,8 @@ if __name__ == "__main__":
             point_7()
         if "8" in wanted:
             point_8()
+        if "9" in wanted:
+            point_9()
     finally:
         cleanup()
     print(f"\n{len(FAILED)} Fehler" + "".join(f"\n  ✗ {text}" for text in FAILED))

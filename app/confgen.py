@@ -380,6 +380,9 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
     partners = [a for a in sharedtime.servers(cfg) if a not in {sharedtime.address(s["host"]) for s in cfg["ntp_sources"]}]
     if partners:
         lines += ["# Gemeinsame Zeit: eigene Server mit kleinerem Platz.", *(f"server {a} iburst" for a in partners)]
+    selection = sharedtime.selection_lines(cfg)
+    if selection:
+        lines += ["# Freilaufende Server verlieren gegen gute eigene Quellen, einer mit GPS darf gewinnen.", *selection]
 
     if cfg["gps_enable"] and not gps_device_ok(cfg):
         warn("gps", f"WARNUNG: GPS-Refclock wird übersprungen, {cfg['gps_device']} fehlt.")

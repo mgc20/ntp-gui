@@ -261,7 +261,7 @@ def summarize_sources(sources: list[dict] | None, gps_name: str) -> dict:
     for source in sources or []:
         if not isinstance(source, dict) or sharedtime.is_partner(source):
             continue
-        used = source.get("state") in _USED_STATES
+        used = sharedtime.is_used(source)
         if source.get("mode") in _NETWORK_MODES:
             if used:
                 network += 1

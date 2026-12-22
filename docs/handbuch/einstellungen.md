@@ -100,8 +100,14 @@ Hinweis „Reihenfolge der Server prüfen“. Geändert wird dann nichts von sel
 - **Starten alle Server ohne Internet und GPS neu, liefert keiner Zeit.** Freilaufzeit gibt es erst, wenn die Uhr seit dem Start von
   chronyd einmal gestellt war. So kann ein neu gestarteter Server mit falscher Uhr nicht die Führung übernehmen.
 - Speichern startet chronyd neu. Platz 1 schweigt danach während eines Ausfalls. Ändere die Plätze also nicht mitten in einem Ausfall.
-- Gib jedem Server mindestens drei eigene Netzquellen. chrony folgt im LAN gern dem anderen Server, weil dessen Antworten schneller
-  kommen. Das gilt auch, wenn nur dieser gerade frei läuft. Die eigenen Quellen überstimmen ihn erst, wenn seine Uhr deutlich abweicht.
+- Gib jedem Server mindestens drei eigene Netzquellen. Läuft ein Server mit kleinerem Platz frei, folgen die anderen dann weiter ihren
+  eigenen Quellen. Hat er GPS mit PPS oder PTP, dürfen sie ihm folgen.
+- **Grenze:** Das gilt nur, solange der größte mögliche Fehler der eigenen Quellen unter etwa ± 80 ms liegt, bei Stratum 3 unter ± 70 ms.
+  Darüber, etwa per Satellit oder schlechtem Mobilfunk, folgt chrony dem frei laufenden Server. ntp-gui zeigt dann Inselbetrieb, und
+  `/readyz` meldet `503`.
+- Ab Platz 2 schreibt ntp-gui dafür `stratumweight 0.01` und `combinelimit 0`. chrony folgt dann nur der besten Quelle und mittelt nicht
+  mehr. Die übrigen stehen auf „nicht kombiniert“, das ist normal. Ein GPS ohne PPS gilt mit mindestens ± 60 ms, damit gute Netzquellen
+  vorn bleiben.
 - **Auch ohne Quelle Zeit ausliefern** muss an sein. Das Stratum im Freilauf ist 10 für Platz 1 bis 14 für Platz 5, `LOCAL_STRATUM` gilt
   dann nicht.
 - Nicht zusammen mit `LOCAL_ORPHAN`. Eine Umgebungsvariable gibt es für die Plätze nicht.

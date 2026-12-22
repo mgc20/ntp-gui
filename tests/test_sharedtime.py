@@ -108,6 +108,20 @@ class ReferenceStateTest(unittest.TestCase):
         self.assertEqual(self.state(dict(SYNCED, stratum=10), partner=info()), "island")
         self.assertEqual(self.state(dict(SYNCED, stratum=9), partner=info()), "partner")
 
+    def test_freilaufender_partner_neben_eigenen_quellen(self):
+        """Gewählt zählt: Folgt die Uhr der Freilaufzeit, ändern erreichbare eigene Quellen daran nichts."""
+        free = dict(SYNCED, stratum=11)
+        for state in ("+", "-"):
+            self.assertEqual(self.state(free, FOLLOWS + [src(OTHER, state)]), "island")
+        self.assertEqual(self.state(dict(SYNCED, stratum=9), FOLLOWS + [src(OTHER, "-")]), "own")
+        elsewhere = dict(free, ref_name=OTHER, ref_id="C000020A")
+        self.assertEqual(self.state(elsewhere, [src(PARTNER, "-", partner=True), src(OTHER)]), "own", "hohes eigenes Stratum")
+        self.assertEqual(self.state(free, []), "island", "tracking nennt den Partner")
+        self.assertEqual(self.state(dict(free, ref_name="server1.example.org"), []), "island", "über die Referenz-ID")
+        self.assertIsNone(self.state(elsewhere, []))
+        self.assertIsNone(self.state(dict(free, ref_id="", ref_name=""), []))
+        self.assertEqual(self.state(free, [src(PARTNER, "-"), src(OTHER, "-")]), "holdover")
+
     def test_auskunft_des_partners(self):
         for ready, own, want in ((True, True, "partner"), (False, True, "partner"), (True, False, "partner"),
                                  (True, None, "partner"), (None, True, "partner"), (False, False, "partner_lost"),
@@ -231,6 +245,12 @@ class EffectTest(unittest.TestCase):
         self.assertEqual(server.reference_state_now(follows), "island")
         self.assertEqual(self.ready(follows), (False, False), "Partner hat seine Quelle verloren")
 
+    def test_wechsel_zum_freilaufenden_partner_gilt_sofort(self):
+        """Zuletzt trug eine eigene Quelle, jetzt nennt tracking den Partner mit Stratum 10 als Referenz."""
+        self.observe("own", **SHARED)
+        self.assertEqual(server.reference_state_now(dict(SYNCED, stratum=11)), "island")
+        self.assertEqual(server.reference_state_now(dict(SYNCED, ref_name=OTHER, ref_id="C000020A")), "own")
+
     def test_ohne_aussage_nur_ohne_partner_bereit(self):
         self.observe("partner")
         for step in ("gerade erst synchron", "nie beobachtet"):
@@ -352,6 +372,35 @@ class NoReferenceTest(unittest.TestCase):
         self.assertEqual(get(3600)["reference"]["window_median"], 1)
         get = autocal.make_calibration_getter(Hist, lambda: {"gps_refid": "GPS"}, clock=lambda: 200.0)
         self.assertEqual(get(3600)["reference"]["window_median"], 2)
+
+    def test_eigene_quellen_zaehlen_auch_ohne_mitteln(self):
+        """combinelimit 0 führt gute eigene Quellen als „-“. Für das GPS bleiben sie Vergleich, zu weit entfernte nicht."""
+        nts = {"authenticated": True, "ntp": {"root_delay": 0.01, "peer_delay": 0.01}}
+        rows = [src(OTHER, error=0.018), src("192.0.2.11", "-", error=0.020, **nts), src("192.0.2.12", "-", error=0.2),
+                src(PARTNER, "-", error=0.0005), src("GPS", "-", "#", error=0.06)]
+        sharedtime.mark(rows, SHARED)
+        self.assertEqual([r.get("alternate") for r in rows], [None, True, None, None, None])
+        self.assertEqual(autocal.summarize_sources(rows, "GPS"), {"current_network": 2, "current_nts": 1, "gps_used": False})
+        self.assertAlmostEqual(gpsquality.nts_distance(rows), 0.01)
+        alone = [src(OTHER, error=0.018), src("192.0.2.11", "-", error=0.020)]
+        self.assertFalse(any("alternate" in r for r in sharedtime.mark(alone, {})), "ohne Partner mittelt chrony selbst")
+        follows = [src(PARTNER, error=0.0005), src(OTHER, "-", error=0.018)]
+        self.assertFalse(any("alternate" in r for r in sharedtime.mark(follows, SHARED)))
+
+    def test_verlauf_zaehlt_eigene_quellen_ohne_mitteln(self):
+        def sample(chosen):
+            states = {name: "*" if name == chosen else "-" for name in (OTHER, "192.0.2.11", PARTNER, "GPS")}
+            return {"t": 1, "sources": {n: {"o": 0.001, "s": s, "k": "#" if n == "GPS" else "^"} for n, s in states.items()}}
+
+        def states(chosen, cfg=SHARED):
+            return {n: v["s"] for n, v in sharedtime.without_partners([sample(chosen)], cfg)[0]["sources"].items()}
+        self.assertEqual(states(OTHER), {OTHER: "*", "192.0.2.11": "+", "GPS": "-"})
+        self.assertEqual(states("GPS"), {OTHER: "-", "192.0.2.11": "-", "GPS": "*"})
+        self.assertEqual(states(PARTNER), {OTHER: "-", "192.0.2.11": "-", "GPS": "-"})
+        self.assertEqual(states(OTHER, {})["192.0.2.11"], "-")
+        original = sample(OTHER)
+        sharedtime.without_partners([original], SHARED)
+        self.assertEqual(original["sources"]["192.0.2.11"]["s"], "-", "der Verlauf selbst bleibt")
 
     def test_freilauf_test(self):
         rows = [src(PARTNER, partner=True), src(OTHER, "+")]

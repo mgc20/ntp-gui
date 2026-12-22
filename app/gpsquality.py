@@ -87,6 +87,7 @@ BOUND_FLOOR_SAMPLES = 24      # … aber nie weniger als so viele
 BOUND_MIN_SECONDS = 1800.0
 DEFAULT_DELAY = 0.2           # unbekannte Streuung: vorsichtig (± 100 ms)
 DELAY_MIN = 0.02              # NMEA ohne PPS: nie enger als ± 10 ms ansetzen
+SHARED_DELAY_MIN = 0.12       # neben Partnern zählt chrony 10 ms je Stratum: ± 60 ms, damit gute Netzquellen vorn bleiben
 DELAY_MAX = 1.0               # Obergrenze wie die Einstellung gps_delay
 PRECISION_MIN, PRECISION_MAX = 0.001, 0.1
 SHRINK_RATIO = 0.6            # 1.5.4: kleiner nur, wenn die neue Schranke ≤ 0,6 × die jetzige ist …
@@ -621,6 +622,8 @@ def refclock_values(cfg: dict, applied: dict | None | bool = False, pps: bool | 
     Einstellungen gelten), "manual" (Modus von Hand), "measured" (gemessene Schranke),
     "default" (noch nicht gemessen: mindestens DEFAULT_DELAY – ein von früher zu klein
     gespeicherter gps_delay wird nicht übernommen).
+    Mit Partnern („Gemeinsame Zeit“) gilt für die gemessene Schranke mindestens SHARED_DELAY_MIN. Das Stratum wiegt dort
+    schwerer (sharedtime.SELECTION_LINES), ein GPS ohne PPS (Stratum 0) gewönne sonst gegen genauere Netzquellen.
     applied=False: aus der Datenbank lesen (confgen); None/dict: vorgegeben (Tests, Web).
     pps: schon entschieden (confgen beim Erzeugen), None: has_pps(cfg).
     """
@@ -634,6 +637,8 @@ def refclock_values(cfg: dict, applied: dict | None | bool = False, pps: bool | 
         applied = read_applied()
     applied = _valid_applied(applied)
     if applied:
+        if sharedtime.servers(cfg) and cfg.get("gps_select") != "prefer":
+            applied = dict(applied, delay=max(applied["delay"], SHARED_DELAY_MIN))
         return {"delay": applied["delay"], "precision": applied["precision"], "source": "measured"}
     return {"delay": unmeasured_delay(cfg), "precision": precision, "source": "default"}
 
@@ -798,7 +803,7 @@ def nts_distance(sources: Any) -> float | None:
     Wie chrony sie rechnet: halbe Root- plus Peer-Laufzeit und die Dispersionen. None = unbekannt."""
     best = None
     for src in sources or []:
-        if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or src.get("state") not in {"*", "+"}:
+        if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or not sharedtime.is_used(src):
             continue
         if sharedtime.is_partner(src):
             continue

@@ -34,6 +34,12 @@ MAX_PLACE = 5
 MAX_SERVERS = 4                  # so viele Server mit kleinerem Platz höchstens
 MAX_OFFSET_SECONDS = 1.0         # so weit darf die Uhr eines Partners beim Eintragen höchstens abweichen
 KEYS = ("shared_time_place", "shared_time_servers")
+# Auswahl in chrony mit Partnern. Mit den Standardwerten gewinnt ein frei laufender Partner im LAN gegen gute eigene
+# Quellen: Er ist näher, und 1 ms je Stratum gleicht das nicht aus. Mit 10 ms verliert Stratum 10 gegen eigene Quellen
+# (Stratum 2) bis etwa ± 80 ms, ein Partner mit GPS (Stratum 1) gewinnt weiter. Ohne combinelimit 0 mittelte chrony den
+# frei laufenden Partner trotzdem ein, nach Entfernung gewichtet und damit fast allein.
+SELECTION_LINES = ("stratumweight 0.01", "combinelimit 0")
+COMBINE_FACTOR = 3.0             # Standard von combinelimit: so viel weiter weg gilt eine Quelle noch als gleichwertig
 
 
 class SharedTimeError(ValueError):
@@ -75,6 +81,11 @@ def servers(cfg: dict | None) -> list[str]:
     if (place(cfg) or 0) < 2:
         return []
     return list(dict.fromkeys(a for a in map(address, (cfg or {}).get("shared_time_servers") or []) if a))
+
+
+def selection_lines(cfg: dict | None) -> tuple[str, ...]:
+    """Zeilen für chrony.conf, damit frei laufende Partner gute eigene Quellen nicht verdrängen – leer ohne Partner."""
+    return SELECTION_LINES if servers(cfg) else ()
 
 
 def local_stratum(cfg: dict | None) -> int | None:
@@ -204,21 +215,46 @@ def conflicts(cfg: dict, entries: list[dict]) -> list[tuple[str, str]]:
 
 
 def mark(sources: list[dict], cfg: dict | None) -> list[dict]:
-    """Quellen, die Partner sind, mit partner=True kennzeichnen (an Ort und Stelle)."""
+    """Quellen, die Partner sind, mit partner=True kennzeichnen (an Ort und Stelle).
+
+    alternate=True: eigene Netzquelle, die chrony nur wegen combinelimit 0 nicht mit der gewählten mittelt. Als
+    Vergleich für das GPS zählt sie weiter (is_used)."""
     partners = partner_addresses(cfg)
     if partners:
+        own = []
         for source in sources:
-            if source.get("mode") in ("^", "=") and address(source.get("name")) in partners:
-                source["partner"] = True
+            if source.get("mode") in ("^", "="):
+                if address(source.get("name")) in partners:
+                    source["partner"] = True
+                else:
+                    own.append(source)
+        limit = next((s.get("error") for s in own if s.get("state") == "*"), None)
+        for source in own:
+            error = source.get("error")
+            if source.get("state") == "-" and isinstance(limit, (int, float)) and isinstance(error, (int, float)) \
+                    and error <= COMBINE_FACTOR * limit:
+                source["alternate"] = True
     return sources
+
+
+def is_used(source: dict) -> bool:
+    """Trägt die Quelle die Zeit, oder wäre sie ohne combinelimit 0 dabei?"""
+    return source.get("state") in ("*", "+") or source.get("alternate") is True
 
 
 def is_partner(source: Any) -> bool:
     return isinstance(source, dict) and source.get("partner") is True
 
 
+def _own_network(value: Any) -> bool:
+    return isinstance(value, dict) and value.get("k") in ("^", "=")
+
+
 def without_partners(samples: list[dict], cfg: dict | None) -> list[dict]:
-    """Verlaufspunkte ohne die Werte der Partner – sie sind keine Messreferenz. Ohne Partner unverändert."""
+    """Verlaufspunkte ohne die Werte der Partner – sie sind keine Messreferenz. Ohne Partner unverändert.
+
+    Mit Partnern mittelt chrony nicht (combinelimit 0). Trägt eine eigene Netzquelle die Zeit, zählen die übrigen („-“)
+    hier deshalb als mitgenutzt („+“), sonst fehlte der GPS-Kalibrierung die zweite Quelle zum Vergleich."""
     partners = partner_addresses(cfg)
     if not partners:
         return samples
@@ -226,7 +262,11 @@ def without_partners(samples: list[dict], cfg: dict | None) -> list[dict]:
     for sample in samples:
         values = sample.get("sources") if isinstance(sample, dict) else None
         if isinstance(values, dict) and any(address(name) in partners for name in values):
-            sample = {**sample, "sources": {n: v for n, v in values.items() if address(n) not in partners}}
+            values = {n: v for n, v in values.items() if address(n) not in partners}
+            sample = {**sample, "sources": values}
+        if isinstance(values, dict) and any(_own_network(v) and v.get("s") == "*" for v in values.values()):
+            sample = {**sample, "sources": {n: {**v, "s": "+"} if _own_network(v) and v.get("s") == "-" else v
+                                            for n, v in values.items()}}
         out.append(sample)
     return out
 
@@ -248,6 +288,18 @@ def _partner_state(info: Any) -> str:
     if info.get("own_source") is False and info.get("ready") is False:
         return "partner_lost"
     return "partner_unknown"   # Partner mit älterer Version nennt die Werte nicht
+
+
+def _follows_partner(tracking: dict, cfg: dict) -> bool:
+    """Nennt schon tracking einen Partner als Referenz? Bei IPv4 ist die Referenz-ID seine Adresse."""
+    partners = partner_addresses(cfg)
+    if not partners:
+        return False
+    try:
+        by_id = str(ipaddress.IPv4Address(int(str(tracking.get("ref_id")), 16)))
+    except ValueError:
+        by_id = None
+    return address(tracking.get("ref_name")) in partners or by_id in partners
 
 
 def partner_is_island(state: str | None, tracking: dict) -> bool:
@@ -274,12 +326,14 @@ def reference_state(tracking: Any, sources: Any, cfg: dict | None, partner_info:
         if isinstance(limit, int) and stratum > limit:
             return "island"   # folgt per Orphan einem Server, der selbst nur seine eigene Uhr hat
     rows = [s for s in sources if isinstance(s, dict)] if isinstance(sources, (list, tuple)) else []
+    free_running = stratum is not None and stratum >= PARTNER_ISLAND_STRATUM
     if not rows:
-        return None
+        return "island" if free_running and _follows_partner(tracking, cfg) else None
     selected = next((s for s in rows if s.get("state") == "*"), None)
     if selected is None:
         return "holdover"
+    if free_running and (is_partner(selected) or _follows_partner(tracking, cfg)):
+        return "island"   # auch neben guten eigenen Quellen: Die Uhr folgt gerade der Freilaufzeit
     if any(s.get("state") in ("*", "+", "-") and not is_partner(s) for s in rows):
         return "own"
-    state = _partner_state((partner_info or {}).get(address(selected.get("name"))))
-    return "island" if partner_is_island(state, tracking) else state
+    return _partner_state((partner_info or {}).get(address(selected.get("name"))))

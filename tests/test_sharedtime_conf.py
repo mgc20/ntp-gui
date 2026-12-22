@@ -27,6 +27,7 @@ import backup  # noqa: E402
 import confgen  # noqa: E402
 import diagnostics  # noqa: E402
 import egress  # noqa: E402
+import gpsquality  # noqa: E402
 import insights  # noqa: E402
 import owndevices  # noqa: E402
 import peers  # noqa: E402
@@ -76,6 +77,34 @@ class ConfTest(unittest.TestCase):
         self.assertIn(f"\nserver {A} iburst\n", text)
         self.assertIn("\nlocal stratum 11 activate 0.5\n", text)
         self.assertNotIn("local stratum 5", text)
+
+    def test_auswahl_nur_mit_partnern(self):
+        """Ein frei laufender Partner darf gute eigene Quellen nicht verdrängen; ohne Partner bleibt chronys Standard."""
+        for place, partners, extra in ((2, [A], {}), (5, [A, B], {}), (2, [A], {"serve_unsynced": False})):
+            lines = self.render(shared_time_place=place, shared_time_servers=partners, **extra).splitlines()
+            self.assertEqual([x for x in lines if x.startswith(("stratumweight", "combinelimit"))],
+                             ["stratumweight 0.01", "combinelimit 0"])
+            self.assertFalse([x for x in lines if x.startswith("server ") and "prefer" in x])
+        for place, partners in ((0, []), (0, [A]), (1, []), (1, [A])):
+            text = self.render(shared_time_place=place, shared_time_servers=partners)
+            self.assertNotIn("stratumweight", text)
+            self.assertNotIn("combinelimit", text)
+
+    def test_gps_ohne_pps_bleibt_ersatz(self):
+        """Mit 10 ms je Stratum gewönne ein GPS ohne PPS (Stratum 0) sonst gegen genauere Netzquellen."""
+        base = {"gps_enable": True, "gps_bound_mode": "measured", "gps_delay": 0.2, "gps_precision": 0.1}
+        applied = {"delay": 0.03, "precision": 0.01}
+
+        def delay(measured=applied, pps=False, **extra):
+            return gpsquality.refclock_values({**base, **extra}, measured, pps=pps)["delay"]
+        self.assertEqual(delay(), 0.03)
+        self.assertEqual(delay(**cfg(1)), 0.03)
+        self.assertEqual(delay(**cfg(2, [A])), 0.12)
+        self.assertEqual(delay({"delay": 0.3, "precision": 0.01}, **cfg(2, [A])), 0.3)
+        self.assertEqual(delay(None, **cfg(2, [A])), 0.2)
+        self.assertEqual(delay(**cfg(2, [A], gps_select="prefer")), 0.03, "ausdrücklich bevorzugt")
+        self.assertEqual(delay(**cfg(2, [A], gps_bound_mode="manual", gps_delay=0.04)), 0.04, "von Hand gesetzt")
+        self.assertEqual(delay(pps=True, **cfg(2, [A], gps_delay=0.05)), 0.05)
 
     def test_ohne_inselbetrieb_nur_die_partner(self):
         self.assertEqual(self.lines(shared_time_place=2, shared_time_servers=[A], serve_unsynced=False),

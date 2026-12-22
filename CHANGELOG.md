@@ -13,6 +13,8 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 - **Gemeinsame Zeit:** Fallen Internet und GPS überall aus, behalten zwei bis fünf eigene Server dieselbe Zeit. Jeder
   bekommt einen festen Platz, der mit dem kleinsten führt. Neue Einstellungen: „Platz bei gemeinsamer Zeit“ und „Server
   mit kleinerem Platz“, ab Werk aus. Starten alle Server ohne Internet und GPS neu, liefert keiner Zeit.
+  Läuft nur ein Server frei, folgen die anderen weiter ihren eigenen Quellen. Dafür nutzt chrony ab Platz 2 nur die
+  beste Quelle und mittelt nicht mehr.
 - **Meine Server:** neues Feld „NTP-Adresse“ (`ntp_address`) für Server hinter einem Reverse Proxy.
 - **Hinweis „Reihenfolge der Server prüfen“**, wenn Plätze doppelt sind oder nicht mehr zusammenpassen.
 
