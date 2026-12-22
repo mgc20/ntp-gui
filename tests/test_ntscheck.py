@@ -66,11 +66,25 @@ class ParseTest(unittest.TestCase):
                       record(0x8002, b"\x00\x01") + end, record(0x8003, b"\x00\x00") + end, record(0x8000 | 99) + REPLY):
             self.assertIs(ntscheck.parse(reply), False, reply[:20])
 
+    def test_piecewise(self):
+        """Byteweise dasselbe Ergebnis, und jeder Datensatz wird nur einmal gelesen."""
+        for data, wanted in ((REPLY, True), (record(0x8000), False), (record(0x7000) * 500 + REPLY, True)):
+            reply = ntscheck._Reply()
+            with mock.patch.object(ntscheck.struct, "unpack_from", wraps=struct.unpack_from) as reads:
+                results = [reply.feed(data[i:i + 1]) for i in range(len(data))]
+            self.assertEqual(results, [None] * (len(data) - 1) + [wanted])
+            self.assertLessEqual(reads.call_count, len(data))
+        reply = ntscheck._Reply()
+        with mock.patch.object(ntscheck.struct, "unpack_from", wraps=struct.unpack_from) as reads:
+            for _ in range(4000):
+                self.assertIsNone(reply.feed(record(0x7000)))
+        self.assertEqual(reads.call_count, 4000)
+
 
 class NtsServer:
     """NTS-KE auf 127.0.0.1: TLS 1.3 mit ALPN, liest die Anfrage und schickt reply."""
 
-    def __init__(self, cert, key, reply=REPLY, alpn=("ntske/1",), tls12=False):
+    def __init__(self, cert, key, reply=REPLY, alpn=("ntske/1",), tls12=False, bytewise=False):
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.load_cert_chain(cert, key)
         if tls12:
@@ -78,6 +92,7 @@ class NtsServer:
         if alpn:
             self.ctx.set_alpn_protocols(list(alpn))
         self.reply = reply
+        self.bytewise = bytewise      # je Byte ein TLS-Datensatz, danach offen lassen
         self.requests = []
         self.hits = 0
         self.sock = socket.create_server(("127.0.0.1", 0))
@@ -95,7 +110,12 @@ class NtsServer:
             try:
                 with self.ctx.wrap_socket(raw, server_side=True) as conn:
                     self.requests.append(conn.recv(1024))
-                    conn.sendall(self.reply)
+                    if not self.bytewise:
+                        conn.sendall(self.reply)
+                        continue
+                    for i in range(len(self.reply)):
+                        conn.sendall(self.reply[i:i + 1])
+                    conn.recv(1)
             except OSError:
                 raw.close()
 
@@ -195,6 +215,21 @@ class CheckTest(unittest.TestCase):
         out = ntscheck.check("127.0.0.1", NAME, time.time(), silent.getsockname()[1], timeout=0.5)
         self.assertEqual(out["problem"], "net")
         self.assertLess(time.monotonic() - started, 4)
+
+    def test_deadline_holds_for_received_data(self):
+        """Was schon angekommen ist, bleibt nach dem Abschalten lesbar: Trotzdem ist nach der Frist Schluss."""
+        srv = self.server(reply=record(0x7000) * 1000, bytewise=True)
+        feed, feeds = ntscheck._Reply.feed, []
+
+        def slow(reply, chunk):
+            feeds.append(chunk)
+            time.sleep(0.02)
+            return feed(reply, chunk)
+        started = time.monotonic()
+        with mock.patch.object(ntscheck._Reply, "feed", slow):
+            self.assertEqual(self.check(srv, timeout=1.0)["problem"], "net")
+        self.assertLess(time.monotonic() - started, 10)     # ohne Prüfung der Frist mindestens 80 s
+        self.assertLess(len(feeds), 100)
 
     def test_loopback_only_with_permission(self):
         srv = self.server()

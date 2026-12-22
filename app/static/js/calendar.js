@@ -99,22 +99,28 @@ function longDay(day) {
   return dateText(day, { weekday: "short", day: "numeric", month: "long", year: "numeric" });
 }
 
-function pct(value) {
+/** Anteil in Prozent, im Kalender und im übrigen Bericht gleich gerundet. */
+export function fmtPct(value) {
   if (!isNum(value)) return "–";
-  // Abrunden: 98,99 % ist noch nicht „99 %“ (Stufe „gut“) und 99,99 % nicht „100 %“.
-  const scale = value >= GOOD_PCT ? 100 : 10;
-  return `${fmtNumber(Math.floor(value * scale + 1e-6) / scale, scale === 100 ? 2 : 1)}\u00a0%`;
+  const digits = value >= GOOD_PCT ? 2 : 1;
+  const scale = 10 ** digits;
+  const rounded = Math.round(value * scale) / scale;
+  // An den Stufen abrunden: 98,99 % ist noch nicht „99 %“ (Stufe „gut“) und 99,999 % nicht „100 %“.
+  const shown = [LIMITED_PCT, GOOD_PCT, 100].some((limit) => value < limit && rounded >= limit)
+    ? Math.floor(value * scale + 1e-6) / scale : rounded;
+  // Geschütztes Leerzeichen: „100 %“ bricht nie zwischen Zahl und Zeichen um.
+  return `${fmtNumber(shown, digits)}\u00a0%`;
 }
 
 /** Ein Tag als Satz – für Vorlesen, Tooltip und die Zeile unter dem Raster. */
 export function dayText({ day, level, row }) {
   const values = { day: longDay(day), level: tr(`level.${level}`) };
   if (level !== "none") {
-    return tr("day", { ...values, synced: pct(row.synced_pct), holdover: pct(row.holdover_pct),
-      coverage: pct(row.coverage_pct), max: fmtSeconds(row.max_offset_s) });
+    return tr("day", { ...values, synced: fmtPct(row.synced_pct), holdover: fmtPct(row.holdover_pct),
+      coverage: fmtPct(row.coverage_pct), max: fmtSeconds(row.max_offset_s) });
   }
   return row && isNum(row.coverage_pct) && row.coverage_pct < COVERAGE_PCT
-    ? tr("day_partial", { ...values, coverage: pct(row.coverage_pct) }) : tr("day_none", values);
+    ? tr("day_partial", { ...values, coverage: fmtPct(row.coverage_pct) }) : tr("day_none", values);
 }
 
 // --- Raster ----------------------------------------------------------------------------------------------------
@@ -195,9 +201,9 @@ function dayTable(days) {
   const rows = days.slice().reverse().map(({ day, level, row }) => el("tr", {},
     el("td", { text: dateText(day, { day: "2-digit", month: "2-digit", year: "numeric" }) }),
     el("td", { text: tr(`level.${level}`) }),
-    el("td", { class: "num", text: pct(row?.synced_pct) }),
-    el("td", { class: "num", text: pct(row?.holdover_pct) }),
-    el("td", { class: "num", text: pct(row?.coverage_pct) }),
+    el("td", { class: "num", text: fmtPct(row?.synced_pct) }),
+    el("td", { class: "num", text: fmtPct(row?.holdover_pct) }),
+    el("td", { class: "num", text: fmtPct(row?.coverage_pct) }),
     el("td", { class: "num", text: fmtSeconds(row?.max_offset_s) })));
   return el("div", { class: "table-scroll kalender-table", tabindex: "0", role: "region", "aria-label": t("pages.report.daily_title") },
     el("table", { class: "bericht-table" },

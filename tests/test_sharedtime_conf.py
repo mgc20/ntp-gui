@@ -197,6 +197,7 @@ class CheckTest(unittest.TestCase):
             self.reject(cfg(2, [A]), [entry(age=age)], text="nicht geantwortet")
         self.assertEqual(sharedtime.check(cfg(), cfg(2, [A]), [entry(age=180.0)]), [])
         self.reject(cfg(2, [A]), [entry(place=None)], text="nennt keinen Platz")
+        self.reject(cfg(2, [A]), [entry(place=None)], text="mindestens Version 1.17")
         for place in (2, 3):
             self.reject(cfg(2, [A]), [entry(place=place)], text=f"hat Platz {place}")
         self.reject(cfg(2, [A]), [entry(offset=None)], text="NTP-Messung")

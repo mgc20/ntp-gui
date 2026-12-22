@@ -123,7 +123,8 @@ def _check_partner(addr: str, own_place: int, entries: list[dict]) -> None:
                               "Prüfe den Eintrag unter „Meine Server“ und versuch es dann noch einmal.")
     other = entry.get("place")
     if other is None:
-        raise SharedTimeError(f"{addr} nennt keinen Platz. Stell dort zuerst den Platz ein und warte eine Minute.")
+        raise SharedTimeError(f"{addr} nennt keinen Platz. Stell ihn dort zuerst ein und warte eine Minute. Nötig ist "
+                              "mindestens Version 1.17.")
     if other >= own_place:
         raise SharedTimeError(f"{addr} hat Platz {other}. Hier gehören nur Server mit kleinerem Platz als "
                               f"{own_place} hin.")

@@ -351,8 +351,8 @@ function calibrationCard(ctx, gpsSource) {
       body.push(emptyState("Den Delay (größter möglicher Fehler) misst ntp-gui im Modus „gemessen“ selbst. „Übernehmen“ setzt nur Offset und Rolle. Den Delay stellst du von Hand ein unter System → Einstellungen → GPS → „Max. Fehler ohne PPS“."));
     }
     body.push(emptyState(autoNow?.mode === "auto"
-      ? "Nach dem Übernehmen startet chrony neu, die Messwerte bleiben erhalten. Die Abweichung sollte danach um 0 schwanken. Wechselst du Empfänger, USB-Port oder Firmware, misst ntp-gui neu und korrigiert selbst."
-      : "Nach dem Übernehmen startet chrony neu, die Messwerte bleiben erhalten. Die Abweichung sollte danach um 0 schwanken. Wechselst du Empfänger, USB-Port oder Firmware, kalibriere neu."));
+      ? "Nach dem Übernehmen startet chrony neu. Die Abweichung sollte danach um 0 schwanken. Wechselst du Empfänger, USB-Port oder Firmware, misst ntp-gui neu und korrigiert selbst."
+      : "Nach dem Übernehmen startet chrony neu. Die Abweichung sollte danach um 0 schwanken. Wechselst du Empfänger, USB-Port oder Firmware, kalibriere neu."));
 
     const host = el("div", { class: "chart-host" });
     body.push(host);

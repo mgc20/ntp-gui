@@ -162,6 +162,18 @@ class CalendarTest(unittest.TestCase):
                           answer=answer)
         self.assertEqual(out, [["2026-12-07", "none"], ["2026-12-06", "limited"]])   # zeilenweise: Montag, dann Sonntag
 
+    def test_percent_matches_the_report(self):
+        """Kalender und Tagestabelle runden gleich, und keine Zahl zeigt eine Stufe, die der Wert nicht erreicht."""
+        values = [1100 / 12, 100 / 12, 97.25, 0, 0.04, 89.96, 90, 98.96, 98.999, 99, 99.126, 99.994, 99.996, 100, None]
+        shown = ["91,7", "8,3", "97,3", "0", "0", "89,9", "90", "98,9", "98,9", "99", "99,13", "99,99", "99,99", "100"]
+        out = self.run_js("out([D.values.map(cal.fmtPct), cal.dayText({ day: '2026-12-02', level: 'limited', row: D.day })]);",
+                          values=values, day=row("2026-12-02", 1100 / 12, 100 / 12))
+        self.assertEqual(out[0], [f"{text}{NB}%" for text in shown] + ["–"])
+        self.assertIn(f"91,7{NB}% synchron, 8,3{NB}% Freilauf", out[1])
+        report = (JS / "pages" / "report.js").read_text(encoding="utf-8")
+        self.assertIn("fmtPct as pct", report)
+        self.assertNotIn("function pct", report)
+
     # --- Zeichnung --------------------------------------------------------------------------------------
     def test_grid(self):
         out = self.run_js("""

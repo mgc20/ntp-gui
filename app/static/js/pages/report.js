@@ -9,7 +9,7 @@
 // CSV: Link auf /api/v1/history?format=csv mit Stufe und Trennzeichen (Komma/Punkt oder Semikolon/Komma).
 import { el, svgEl, fmtSeconds, fmtNumber, fmtDuration, fmtDate, fmtZoned, serverZone, isNum, apiFailure } from "../util.js";
 import { card, statCard, emptyState, loadingOr, notice, infoButton } from "../ui.js";
-import { calendarView } from "../calendar.js";
+import { calendarView, fmtPct as pct } from "../calendar.js";
 import { bandRuns, legend } from "../timeline.js";
 import { t } from "../i18n.js";
 
@@ -105,11 +105,6 @@ export async function downloadCsv(href, slot, button) {
   } finally {
     button.removeAttribute("aria-busy");
   }
-}
-
-function pct(value) {
-  // Geschütztes Leerzeichen: „100 %“ bricht nie zwischen Zahl und Zeichen um.
-  return isNum(value) ? `${fmtNumber(value, value >= 99.995 || value === 0 ? 0 : value >= 99 ? 2 : 1)}\u00a0%` : "–";
 }
 
 function toneFor(value, good, warn) {

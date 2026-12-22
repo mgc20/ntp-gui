@@ -1311,7 +1311,8 @@ export function render(ctx) {
       el("span", { class: "settings-intro muted" }, rich("Dashboard-Werte haben **Vorrang** vor der Compose-Datei."), " ",
         infoButton("settings_source", "Wie Einstellungen wirken", { title: "Wie Einstellungen wirken", text:
           "Werte aus dem Dashboard haben **Vorrang** vor Umgebungsvariablen aus der Compose-Datei. Diese sind nur Startwerte. "
-          + "Nach dem Speichern starten die Zeitdienste in wenigen Sekunden neu, chrony behält seine Messwerte. "
+          + "Nach dem Speichern starten die Zeitdienste in wenigen Sekunden neu. chrony behält seine Messwerte. "
+          + "Ausnahme ist „Gemeinsame Zeit“: Speichere dann nicht während eines Ausfalls. "
           + "Eine eigene `/config/chrony.conf` ersetzt die Konfiguration von ntp-gui komplett." }))),
     hitsBox);
 

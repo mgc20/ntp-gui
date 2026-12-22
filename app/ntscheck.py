@@ -39,30 +39,44 @@ def request() -> bytes:
         + struct.pack("!HH", 0x8000, 0)
 
 
+class _Reply:
+    """Antwort auf request(), stückweise. Liest jeden Datensatz nur einmal: Sonst kostete eine Antwort in vielen kleinen
+    Stücken quadratisch Zeit."""
+
+    def __init__(self) -> None:
+        self.data = bytearray()
+        self.pos = 0
+        self.protocol = self.aead = self.cookies = False
+
+    def feed(self, chunk: bytes) -> bool | None:
+        """True = brauchbar, False = abgelehnt oder unvollständig, None = noch nicht zu Ende."""
+        self.data += chunk
+        while len(self.data) - self.pos >= 4:
+            kind, size = struct.unpack_from("!HH", self.data, self.pos)
+            end = self.pos + 4 + size
+            if len(self.data) < end:
+                return None
+            body = bytes(self.data[self.pos + 4:end])
+            self.pos = end
+            critical, kind = bool(kind & 0x8000), kind & 0x7FFF
+            if kind == 0:
+                return self.protocol and self.aead and self.cookies
+            if kind == 1:
+                self.protocol = body == b"\x00\x00"
+            elif kind in (2, 3):              # Fehler, Warnung
+                return False
+            elif kind == 4:
+                self.aead = body == struct.pack("!H", AEAD_AES_SIV_CMAC_256)
+            elif kind == 5:
+                self.cookies = self.cookies or size > 0
+            elif critical and kind not in (6, 7):
+                return False
+        return None
+
+
 def parse(data: bytes) -> bool | None:
-    """Antwort auf request(): True = brauchbar, False = abgelehnt oder unvollständig, None = noch nicht zu Ende."""
-    pos = 0
-    protocol = aead = cookies = False
-    while len(data) - pos >= 4:
-        kind, size = struct.unpack_from("!HH", data, pos)
-        body = data[pos + 4:pos + 4 + size]
-        if len(body) < size:
-            return None
-        pos += 4 + size
-        critical, kind = bool(kind & 0x8000), kind & 0x7FFF
-        if kind == 0:
-            return protocol and aead and cookies
-        if kind == 1:
-            protocol = body == b"\x00\x00"
-        elif kind in (2, 3):              # Fehler, Warnung
-            return False
-        elif kind == 4:
-            aead = body == struct.pack("!H", AEAD_AES_SIV_CMAC_256)
-        elif kind == 5:
-            cookies = cookies or size > 0
-        elif critical and kind not in (6, 7):
-            return False
-    return None
+    """Eine Antwort am Stück, Ergebnis wie _Reply.feed()."""
+    return _Reply().feed(data)
 
 
 def context() -> ssl.SSLContext:
@@ -82,14 +96,16 @@ def _exchange(address: str, port: int, name: str, deadline: notify._Deadline) ->
             if sock.selected_alpn_protocol() != ALPN:
                 raise ValueError("ALPN")
             sock.sendall(request())
-            data = bytearray()
+            reply = _Reply()
             while True:
+                # Schon empfangene Daten bleiben nach dem Abschalten lesbar: Die Frist gilt auch für sie.
+                if deadline.fired:
+                    raise TimeoutError
                 chunk = sock.recv(4096)
-                data.extend(chunk)
-                result = parse(bytes(data))
+                result = reply.feed(chunk)
                 if result:
                     return cert
-                if result is False or not chunk or len(data) > MAX_RESPONSE:
+                if result is False or not chunk or len(reply.data) > MAX_RESPONSE:
                     raise ValueError("Antwort")
 
 
