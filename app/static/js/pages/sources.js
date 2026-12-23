@@ -1,9 +1,10 @@
 import { t as tr } from "../i18n.js";
 import { el, fmtSeconds, fmtDuration, fmtLogInterval, fmtNumber, fmtDate, isNum, rich } from "../util.js";
-import { card, kv, badge, infoButton, reachRegister, rangeButtons, rangePicker, emptyState, chartCard, loadingNotice, notice, chronyFailure } from "../ui.js";
+import { card, kv, badge, infoButton, reachRegister, rangeButtons, rangePicker, emptyState, chartCard, loadingNotice, notice, chronyFailure, stackTable } from "../ui.js";
+import { agreementModel, agreementView } from "../agreement.js";
 import { lineChart } from "../charts.js";
 import { SELECT_STATE_HELP, SELECT_STATE_SHORT } from "../help.js";
-import { axisSeconds } from "./overview.js";
+import { axisSeconds } from "../clockhistory.js";
 
 export const STATE = {
   "*": ["ausgewählt", "good", "state_best"],
@@ -92,6 +93,8 @@ function details(source) {
     ["Vertrauensbereich", hasMeasurement(source) && isNum(source.interval_low) ? `${fmtSeconds(source.interval_low, 3, true)} … ${fmtSeconds(source.interval_high, 3, true)}` : "–", "interval"],
     ["Bewertung", isNum(source.score) ? fmtNumber(source.score, 2) : "–", "score"],
     ["Optionen", (source.effective_options || []).join(", ") || "keine", "select_options"],
+    ["Jitter", hasMeasurement(source) && isNum(source.std_dev) ? fmtSeconds(source.std_dev) : "–", "jitter"],
+    ["Unsicherheit", uncertainty(source), "interval"],
     ["Messwerte", isNum(source.samples) ? `${source.samples} über ${fmtDuration(source.span)}` : "–", "samples"],
     ["Letzte 8 Abfragen", reachRegister(source.reach || 0), "reach"],
     ["Letzter Empfang", lastRx(source), "last_rx"],
@@ -228,6 +231,33 @@ function reportRow(src, statusSources) {
     el("td", { class: "num", text: src.gaps ? tr("pages.sources.report.gaps_value", { n: src.gaps, longest: fmtDuration(src.longest_gap_s) }) : "0" }));
 }
 
+const TRUSTED = ["*", "+", "-"];
+
+/** Karte „So einig sind sich deine Quellen“: Vertrauensbereiche auf einer Achse (agreement.js). */
+function agreementCard(ctx, sources, open) {
+  const entries = sources.map((source) => {
+    const ok = hasMeasurement(source);
+    const bounds = isNum(source.interval_low) && isNum(source.interval_high) ? [source.interval_low, source.interval_high]
+      : isNum(source.offset) && isNum(source.error) ? [source.offset - source.error, source.offset + source.error] : [null, null];
+    const [label, tone] = STATE[source.state] || [source.state_label || "–", "muted"];
+    const doubled = sources.some((other) => other !== source && (other.hostname || other.name) === (source.hostname || source.name));
+    return { name: source.name, label: doubled || !source.hostname ? source.name : source.hostname, tone, state: badge(label, tone),
+      low: ok ? bounds[0] : null, high: ok ? bounds[1] : null, offset: ok && isNum(source.offset) ? source.offset : null,
+      used: TRUSTED.includes(source.state), text: uncertainty(source),
+      poll: isNum(source.poll) ? 2 ** source.poll : null, since: isNum(source.last_rx) ? source.last_rx : null, open: () => open(source.name) };
+  });
+  const model = agreementModel(entries);
+  const measured = model.rows.filter((row) => row.measured).length;
+  const summary = !measured ? tr("pages.sources.agree.nothing")
+    : model.overlap ? tr("pages.sources.agree.overlap", { count: model.trusted, low: fmtSeconds(model.overlap.low, 3, true), high: fmtSeconds(model.overlap.high, 3, true) })
+      : model.trusted > 1 ? tr("pages.sources.agree.apart") : tr("pages.sources.agree.single");
+  const memory = ctx.uiState.agreePlaces || (ctx.uiState.agreePlaces = new Map());
+  return card(tr("pages.sources.agree.title"), { class: "agree-card", help: "interval", sub: tr("pages.sources.agree.sub") },
+    agreementView(model, { list: tr("pages.sources.agree.title"), clock: tr("pages.sources.agree.clock"), none: tr("pages.sources.agree.none"),
+      open: (label) => tr("pages.sources.agree.open", { name: label }), summary,
+      value: (row) => (row.measured ? `${row.offset === null ? "–" : fmtSeconds(row.offset, 3, true)}  ${row.text}` : "–") }, memory));
+}
+
 /** Zeilen des Zeugnisses, Pool-Mitglieder unter einer Kopfzeile mit dem Pool-Namen. */
 export function reportRows(report, statusSources = []) {
   const rows = [];
@@ -265,10 +295,10 @@ function reportCard(ctx) {
     [tr("pages.sources.report.col.iqr"), "report_iqr", "num"], [tr("pages.sources.report.col.gaps"), "report_gaps", "num"],
   ];
   const rows = reportRows(report, ctx.status.sources || []);
-  const table = el("div", { class: "table-scroll" }, el("table", { class: "sources-table report-table" },
+  const table = el("div", { class: "table-scroll" }, stackTable(el("table", { class: "sources-table report-table" },
     el("thead", {}, el("tr", {}, head.map(([label, help, cls]) => el("th", { class: cls || null },
       el("span", { text: label }), infoButton(help, label))))),
-    el("tbody", {}, rows.length ? rows : el("tr", {}, el("td", { colspan: head.length, class: "empty-note", text: tr("pages.sources.report.none") })))));
+    el("tbody", {}, rows.length ? rows : el("tr", {}, el("td", { colspan: head.length, class: "empty-note", text: tr("pages.sources.report.none") }))))));
   const notes = [tr("pages.sources.report.stand", { time: fmtDate(report.generated, { time: "short" }), coverage: fmtNumber(report.coverage_pct, 0) })];
   if (!report.majority) notes.push(tr("pages.sources.report.no_majority", { n: report.majority_min }));
   return card(title, options, table, el("p", { class: "card-sub report-note", text: notes.join(" ") }));
@@ -295,27 +325,29 @@ export function render(ctx) {
       onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
       el("td", {}, el("div", { class: "src-name" }, el("span", { class: "chev", "aria-hidden": "true", text: open ? "▾" : "▸" }),
         el("div", {}, el("div", { class: "mono", text: label }),
-          source.hostname ? el("div", { class: "sub mono", text: source.name }) : null)),
+          source.hostname ? el("div", { class: "sub mono", text: source.name }) : null,
+          el("div", { class: "sub src-brief", text: tr("pages.sources.brief", { type: TYPE[source.mode] || source.mode_label || "–",
+            stratum: source.stratum ?? "–", poll: fmtLogInterval(source.poll) }) }))),
         nts ? badge(source.authenticated ? "NTS ✓" : "NTS", source.authenticated ? "good" : "warn") : null),
-      el("td", { text: TYPE[source.mode] || source.mode_label || "–" }),
-      el("td", { class: "num", text: source.stratum ?? "–" }),
-      el("td", { class: "num", text: fmtLogInterval(source.poll) }),
-      el("td", {}, reachRegister(source.reach || 0)),
+      el("td", { "data-col": "type", text: TYPE[source.mode] || source.mode_label || "–" }),
+      el("td", { class: "num", "data-col": "stratum", text: source.stratum ?? "–" }),
+      el("td", { class: "num", "data-col": "poll", text: fmtLogInterval(source.poll) }),
+      el("td", { "data-col": "reach" }, reachRegister(source.reach || 0)),
       el("td", { class: "num", "data-col": "offset", text: offsetText(source) }),
-      el("td", { class: "num", text: hasMeasurement(source) && isNum(source.std_dev) ? fmtSeconds(source.std_dev) : "–" }),
+      el("td", { class: "num", "data-col": "jitter", text: hasMeasurement(source) && isNum(source.std_dev) ? fmtSeconds(source.std_dev) : "–" }),
       el("td", { class: "num", "data-col": "uncertainty", text: uncertainty(source) }),
-      el("td", {}, stateBadge(source)),
-      showReason ? el("td", {}, reasonCell(source)) : null));
+      el("td", { "data-col": "state" }, stateBadge(source)),
+      showReason ? el("td", { "data-col": "reason" }, reasonCell(source)) : null));
     if (open) rows.push(el("tr", { class: "src-detail" }, el("td", { colspan: columns }, details(source))));
   }
 
   const head = [
-    ["Quelle", "hostname_vs_ip"], ["Typ", "source_type"], ["Stratum", "stratum", "num"], ["Intervall", "poll", "num"],
-    ["Letzte 8", "reach"], ["Offset", "source_offset", "num"], ["Jitter", "jitter", "num"],
+    ["Quelle", "hostname_vs_ip"], ["Typ", "source_type", null, "type"], ["Stratum", "stratum", "num", "stratum"], ["Intervall", "poll", "num", "poll"],
+    ["Letzte 8", "reach"], ["Offset", "source_offset", "num"], ["Jitter", "jitter", "num", "jitter"],
     ["Unsicherheit", "interval", "num"], ["Zustand", "state_combined"], showReason ? ["Grund", "select_reason"] : null,
   ].filter(Boolean);
-  const table = el("div", { class: "table-scroll" }, el("table", { class: "sources-table" },
-    el("thead", {}, el("tr", {}, head.map(([label, help, cls]) => el("th", { class: cls || null },
+  const table = el("div", { class: "table-scroll" }, el("table", { class: "sources-table src-cards" },
+    el("thead", {}, el("tr", {}, head.map(([label, help, cls, col]) => el("th", { class: cls || null, "data-col": col || null },
       el("span", { text: label }), infoButton(help, label))))),
     el("tbody", {}, rows.length ? rows : el("tr", {}, el("td", { colspan: columns, class: "empty-note", text: "Keine Zeitquellen konfiguriert." })))));
 
@@ -348,15 +380,23 @@ export function render(ctx) {
     }),
   });
 
+  // Klick auf einen Namen in der Übersicht der Bereiche: Zeile unten aufklappen und hinrollen.
+  const openSource = (name) => {
+    expanded.add(name);
+    ctx.rerender();
+    ctx.afterRender(() => document.querySelector(`.src-row[data-source="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "center" }));
+  };
+
   return [
+    sources.length && !down ? agreementCard(ctx, sources, openSource) : null,
     card("Zeitquellen", { help: "source_type", sub: "Ein Klick auf eine Zeile zeigt alle Werte der Quelle." },
       down ? notice(down) : null, down && !rows.length ? null : table),
     ntsServerCard(status.nts_server),
     reportCard(ctx),
     offsetCard,
-    card("So wählt chrony", { class: "explain", help: "select_reason",
+    card(tr("pages.sources.steps"), { class: "explain", help: "select_reason",
       sub: tr("pages.sources.steps_line") },
-      el("details", { class: "explain-more" }, el("summary", { text: tr("pages.sources.steps") }),
+      el("details", { class: "explain-more" }, el("summary", { text: tr("pages.sources.steps_more") }),
       el("ol", { class: "steps" },
         el("li", {}, rich("**Messen**: chrony fragt jede Quelle regelmäßig. Daraus entsteht ein **Vertrauensbereich**, in dem laut dieser Quelle die echte Zeit liegt.")),
         el("li", {}, rich("**Mehrheit finden**: chrony sucht, wo sich die meisten Bereiche überschneiden. Eine Quelle außerhalb **geht falsch (x)** und wird ignoriert.")),

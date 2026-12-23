@@ -61,7 +61,7 @@ export const LOOKS = Object.freeze({
   pastel: { bg: "#24213a", scheme: "dark" },
 });
 /** Hintergrund von Hell/Dunkel aus app.css (ohne Thema). */
-export const THEME_BG = Object.freeze({ dark: "#0d1117", light: "#f4f6f9" });
+export const THEME_BG = Object.freeze({ dark: "#0d1f21", light: "#edf3f1" });
 /** Feste Farbpalette (Namen für ?accent= und ?color=). Jede Farbe hat auf Schwarz mindestens 4,5:1. */
 export const PALETTE = Object.freeze({
   amber: "#ffb000", red: "#ff4d40", green: "#3ddc68", cyan: "#2ee6f0", white: "#f2f2f2", ice: "#a8d8ff",

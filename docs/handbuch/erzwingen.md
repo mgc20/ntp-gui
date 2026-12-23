@@ -1,8 +1,8 @@
 # Zeitserver erzwingen
 
 Viele Geräte ignorieren den Zeitserver aus DHCP und fragen fest eingebaute Namen wie `time.windows.com`. Ohne Internet
-gehen sie dann falsch. Unter **Clients → Zeitserver erzwingen** gibt es fertige Anleitungen mit der Adresse deines Servers
-und eine Prüfung.
+gehen sie dann falsch. Unter **Geräte → Gerät einrichten → Gerät ignoriert den Router** gibt es
+fertige Anleitungen mit der Adresse deines Servers und eine Prüfung.
 
 | Weg | Wie | Erreicht nicht |
 |---|---|---|

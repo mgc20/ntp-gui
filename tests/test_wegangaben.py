@@ -1,14 +1,14 @@
 """Wegangaben in Bedientexten (1.6): „Einstellungen → X“ nennt nur Reiter, die es wirklich gibt.
 
-Seit 1.6 liegen die Einstellungen unter System → Einstellungen und sind in Reiter geteilt
+Die Einstellungen stehen als eigener Eintrag in der Navigation und sind in Reiter geteilt
 (pages/settings.js TABS: Quellen, LAN-Server, GPS, PTP, Dashboard & Zugang, Sichern). Texte, die noch
 Abschnitte der alten Seite nennen („Einstellungen → Dashboard“, „Einstellungen → NTS“,
 „Einstellungen → Zeitquellen, erweitert“ …), schicken Nutzer ins Leere. Geprüft wird jede Datei unter
 app/ – Python-Texte vom Server, JS-Seiten und Hilfen, i18n-Kataloge:
 
   * Nach „Einstellungen →“ bzw. „Settings →“ folgt der Name eines Reiters in derselben Sprache.
-  * Davor steht „System →“ – die Einstellungen sind ein Reiter der Gruppe System.
-  * Nach „System →“ bzw. „Uhr & Hardware →“ folgt ein Reiter dieser Gruppe (routes.js PAGES).
+  * Den früheren Bereich „System“ nennt keine Wegangabe mehr.
+  * Nach „Uhr & Hardware →“ bzw. „Diagnose →“ folgt ein Reiter dieser Gruppe (routes.js PAGES).
 
 Ausgenommen sind Menüpfade fremder Geräte (AdGuard, Pi-hole, UniFi) und Link-Pfeile am Textende
 („Zu den Einstellungen →“). Über Zeilen zerlegte Texte ("… → " + "…") werden vorher zusammengefügt.
@@ -30,7 +30,8 @@ FOREIGN = ("Client-Einstellungen",   # AdGuard Home
            "All settings",           # Pi-hole v6
            "Policy Table",           # UniFi Network 9.4+
            "Policy Engine",          # UniFi Network 9.3
-           "Netzwerke")              # UniFi (DHCP-Beispiel auf der Clients-Seite)
+           "Netzwerke",             # UniFi (DHCP-Beispiel auf der Clients-Seite)
+           "Einrichtung")           # eigene Seite von ntp-gui, verlinkt in den Einstellungen
 
 ARROW = r"\s*→\s*"
 # Zeilenweise zerlegte Zeichenketten: "…" + "…" (JS) bzw. "…" "…" (Python) bzw. `…` + `…`.
@@ -93,9 +94,9 @@ def check_text(text: str, tabs: dict, groups: dict) -> list:
             shown = text[max(0, m.start() - 20):m.end() + 40].replace("\n", " ")
             if not _starts_with_name(rest, tabs[lang]):
                 problems.append(f"kein Reiter nach „{word} →“: …{shown}…")
-            elif not re.search("System" + ARROW + r"$", text[max(0, m.start() - 12):m.start()]):
-                problems.append(f"„System →“ fehlt vor „{word} →“: …{shown}…")
-    # Gruppenname → Reiter in allen Sprachen („System“ heißt in beiden Katalogen gleich).
+    for m in re.finditer(r"(?<![\w-])System" + ARROW + r"(?=\S)", text):
+        problems.append(f"den Bereich „System“ gibt es nicht mehr: …{text[max(0, m.start() - 20):m.end() + 40]}…")
+    # Gruppenname → Reiter in allen Sprachen.
     merged = {}
     for by_group in groups.values():
         for group, names in by_group.items():
@@ -169,9 +170,9 @@ class WegangabenTest(unittest.TestCase):
         self.assertIn("Dashboard & Zugang", self.tabs["de"])
         self.assertIn("Quellen", self.tabs["de"])
         self.assertIn("Dashboard & access", self.tabs["en"])
-        self.assertIn("Benachrichtigungen", self.groups["de"]["System"])
-        self.assertIn("Einstellungen", self.groups["de"]["System"])
-        self.assertIn("Settings", self.groups["en"]["System"])
+        self.assertIn("Bericht", self.groups["de"]["Diagnose"])
+        self.assertIn("Hardware", self.groups["de"]["Uhr & Hardware"])
+        self.assertIn("Report", self.groups["en"]["Diagnostics"])
 
     def test_jede_wegangabe_nennt_einen_echten_reiter(self):
         problems = []
@@ -189,8 +190,9 @@ class WegangabenTest(unittest.TestCase):
             "prüfe unter Einstellungen → Benachrichtigungen",
             'Rückgängig: Einstellungen → "\n    "Dashboard → „Vertrauenswürdige Proxys“.',
             "API key (Settings → Dashboard → API keys)",
-            "unter Einstellungen → Quellen ohne Gruppe",
+            "unter System → Einstellungen → Quellen",
             "unter System → Werkzeuge",
+            "unter Diagnose → Werkzeuge",
         ]
         for text in bad:
             with self.subTest(text=text):
@@ -198,13 +200,13 @@ class WegangabenTest(unittest.TestCase):
 
     def test_pruefung_laesst_richtige_und_fremde_wege_durch(self):
         good = [
-            "unter System → Einstellungen → Dashboard & Zugang → „Erlaubte Namen“",
-            "(System → Einstellungen → Quellen → „NTS (Network Time Security)“ → Erweitert → „NTS-Server für das LAN anbieten“)",
-            "Rückgängig: System → \"\n    + \"Einstellungen → Quellen → „DNS für ntp-gui“.",
-            "(System → Settings → Dashboard & access → API keys)",
-            "System → Einstellungen → LAN-Server",
-            "unter System → Benachrichtigungen",
-            "Fünf Schritte unter **System → Einrichtung**",
+            "unter Einstellungen → Dashboard & Zugang → „Erlaubte Namen“",
+            "(Einstellungen → Quellen → „NTS (Network Time Security)“ → Erweitert → „NTS-Server für das LAN anbieten“)",
+            "Rückgängig: \"\n    + \"Einstellungen → Quellen → „DNS für ntp-gui“.",
+            "(Settings → Dashboard & access → API keys)",
+            "Einstellungen → LAN-Server",
+            "unter Diagnose → Bericht",
+            "Fünf Schritte unter **Einstellungen → Einrichtung**",
             "Zu den Einstellungen →",
             "Pi-hole v6: Einstellungen → All settings → Miscellaneous",
             "  Einstellungen → Policy Table → Create New Policy → NAT\\n",

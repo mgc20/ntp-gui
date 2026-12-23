@@ -569,11 +569,11 @@ class LayoutCssTest(unittest.TestCase):
         return match.group(1)
 
     def test_long_names_wrap(self):
-        for selector in (".verdict-title h2", ".hint-title", ".hint-text"):
+        for selector in (".flow-verdict", ".hint-title", ".hint-text"):
             self.assertIn("overflow-wrap: anywhere", self.rule(selector), selector)
 
     def test_focus_not_hidden_behind_bottom_bar(self):
-        blocks = re.findall(r"@media \(max-width: 640px\) \{(.*?)\n\}", self.CSS, re.S)
+        blocks = re.findall(r"@media \(max-width: 999\.98px\) \{(.*?)\n\}", self.CSS, re.S)
         self.assertTrue(any("scroll-padding-bottom" in block and ".bottombar" in block for block in blocks))
 
     def test_kv_rows_have_max_width(self):

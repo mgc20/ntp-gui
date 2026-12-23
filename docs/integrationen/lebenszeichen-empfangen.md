@@ -8,7 +8,7 @@ Ab Werk ist das **aus**. Den umgekehrten Weg, ntp-gui meldet sich bei einem Wäc
 
 ## Einrichten
 
-1. Öffne **System → Benachrichtigungen → Lebenszeichen empfangen** und klick auf **+ Lebenszeichen**.
+1. Öffne **Meldungen → Lebenszeichen empfangen** und klick auf **+ Lebenszeichen**.
 2. Trag die Werte ein:
 
    | Feld | Bedeutung |

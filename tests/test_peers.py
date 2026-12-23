@@ -790,7 +790,7 @@ class RouteTest(unittest.TestCase):
 
 
 class FrontendTest(unittest.TestCase):
-    """Seite System → Instanzen: Daten der Gegenstelle nur als Text, Route und Leerzustand vorhanden."""
+    """Seite Meine Server: Daten der Gegenstelle nur als Text, Route und Leerzustand vorhanden."""
 
     ROOT = Path(__file__).resolve().parents[1] / "app" / "static"
 
@@ -804,7 +804,7 @@ class FrontendTest(unittest.TestCase):
 
     def test_route_and_module(self):
         routes = (self.ROOT / "js" / "routes.js").read_text(encoding="utf-8")
-        self.assertIn('{ id: "instances", path: "system/instanzen", nav: "system", tab: true', routes)
+        self.assertIn('{ id: "instances", path: "system/instanzen", nav: "instances"', routes)
         app = (self.ROOT / "js" / "app.js").read_text(encoding="utf-8")
         self.assertIn('import * as instances from "./pages/instances.js";', app)
         for lang in ("de", "en"):

@@ -624,6 +624,18 @@ class History:
                 out.append((int(b), point))
         return out
 
+    def rollup_values(self, key: str, lower: float, upper: float) -> list[tuple[int, float, float | None]]:
+        """[(b, t, Wert)] einer Zahl auf oberster Ebene der 5-Minuten-Punkte, nach b sortiert – wie rollup_points, aber
+        ohne die Punkte zu dekodieren (eine Woche ≈ 2016 Zeilen)."""
+        assert key == "served" or key in _NUMERIC_TOP
+        lo = int(lower) // ROLLUP_SECONDS * ROLLUP_SECONDS
+        if not self._sql:
+            return [(b, point["t"], point.get(key)) for b, point in self.rollup_points(lower, upper)]
+        with self._lock:
+            return [(int(t) // ROLLUP_SECONDS, t, value) for t, value in self._db(
+                _cte("samples_5m") + f"SELECT d.t, {_num_expr('d.j', '$.' + key)} FROM d ORDER BY d.t",
+                {"lo": lo, "hi": upper, "p": self._pending_rollup_json()})]
+
     def nearest(self, at: float, window: float) -> dict | None:
         """Der Messpunkt, der `at` am nächsten liegt (höchstens `window` Sekunden entfernt), sonst None."""
         best = None

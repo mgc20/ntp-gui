@@ -74,12 +74,34 @@ async function changeProfile(ctx, st, { name, entry, seen, done }) {
   }
 }
 
+// Nur die erste Gruppe („Darstellung“) steht offen, die übrigen klappen auf. Offen ist auch, was schon Werte trägt.
+function foldGroups(form, st) {
+  st.folds = st.folds || {};
+  form.querySelectorAll(".link-group").forEach((group, index) => {
+    if (!index) return;
+    const legend = group.querySelector("legend");
+    const filled = () => [...group.querySelectorAll("input, select")].filter((node) => (node.type === "checkbox" ? node.checked : node.value !== "")).length;
+    const note = el("span", { class: "link-fold-count" });
+    const count = () => { const n = filled(); note.textContent = n ? t("pages.displays.changed", { count: n }) : ""; };
+    const fold = el("details", { class: "link-fold", open: st.folds[index] ?? filled() > 0 ? true : null },
+      el("summary", {}, el("span", { text: legend.textContent }), note));
+    fold.addEventListener("toggle", () => { st.folds[index] = fold.open; });
+    group.addEventListener("input", count);
+    group.addEventListener("change", count);
+    count();
+    legend.classList.add("sr-only");
+    group.replaceWith(fold);
+    fold.append(group);
+  });
+}
+
 function builderCard(ctx, st, profiles, readonly) {
   const output = el("input", { type: "text", class: "mono link-output", readonly: true, id: "displays-link",
     "aria-label": t("pages.displays.link_label") });
   const href = () => link.clockHref(link.buildQuery(st.raw, ZONES));
   const update = () => { output.value = `${window.location.origin}${href()}`; };
   const form = link.buildForm({ values: st.raw, prefix: "dl", zones: ZONES, onChange: update });
+  foldGroups(form, st);
   update();
 
   const choose = el("select", { id: "displays-load", "aria-label": t("pages.displays.load_label") },

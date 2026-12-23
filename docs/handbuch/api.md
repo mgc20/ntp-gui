@@ -56,6 +56,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/report?von=…&bis=…` | [Bericht](uhrqualitaet.md#bericht) |
 | `/api/history/days` | Werte je Tag für den [Jahreskalender](uhrqualitaet.md#jahreskalender) |
 | `/api/timeline`, `/api/timeline/markers`, `/api/timeline/at?t=` | „Heute“-Zeitleiste, Ereignisse für Diagramme, Zustand zu einem Zeitpunkt |
+| `/api/overview/day` | Diagramme der Übersicht: 24 h in 5-Minuten-Schritten, Anfragen je Stunde und Tag |
 | `/api/events?since=&kinds=&level=` | Ereignisprotokoll |
 | `/api/logs?lines=500&q=&level=warn` | Container-Log, mit `minute=<Unix-Zeit>` nur um diese Minute |
 | `/api/v1/sources/report?days=7` | [Quellen-Bewertung](uhrqualitaet.md#quellen-bewertung), auch `days=30` |
@@ -147,7 +148,7 @@ Jede Fehlerantwort in JSON hat neben dem Text `error` einen festen `code`. Werte
 
 ## Status für meine Server
 
-Betreibst du mehrere ntp-gui, zeigt **System → Meine Server** alle auf einer Seite. So richtest du es ein:
+Betreibst du mehrere ntp-gui, zeigt **Meine Server** alle auf einer Seite. So richtest du es ein:
 
 1. Leg auf dem **anderen** Server einen Schlüssel mit Recht **nur Status für meine Server** (`summary`) an.
 2. Trag hier Name, Adresse des Dashboards (etwa `http://192.168.1.20:8080`) und Schlüssel ein. Höchstens 16 Server sind möglich.
@@ -164,7 +165,7 @@ Die Karte **Alle Server** fasst zusammen (`group` in `GET /api/v1/peers`):
   Widerspricht sich seine Auskunft, etwa bereit und Inselbetrieb, gilt er auch als unbekannt.
 - **Fällt ein Server aus**, übernimmt nur einer, der bereit ist und eine eigene Quelle hat. Sonst bleibt Freilaufzeit, falls ein Server
   einen Platz bei [Gemeinsame Zeit](einstellungen.md#gemeinsame-zeit) hat und **Auch ohne Quelle Zeit ausliefern** dort an ist.
-  Steht einer deiner Server als normale Zeitquelle unter **Zeitquellen**, zählt er dort als eigene Quelle. Die Aussage zum Ausfall
+  Steht einer deiner Server als normale Zeitquelle unter **Quellen**, zählt er dort als eigene Quelle. Die Aussage zum Ausfall
   kann dann zu gut sein.
 - Umschalten müssen deine Geräte selbst. Trag dort alle Server ein. Eine gemeinsame Internetleitung erkennt ntp-gui nicht.
 - **Abstand der Uhren** zeigt alle Abweichungen in einem Maßstab, dieser Server steht bei 0. Bei nur zwei Servern bleibt offen, welche
@@ -190,7 +191,7 @@ Die Antwort selbst:
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.17.0", "generated": 1790000000,
+#  "holdover": false, "version": "1.18.0", "generated": 1790000000,
 #  "ready": true, "own_source": true, "place": null}
 ```
 

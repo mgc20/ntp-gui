@@ -547,12 +547,12 @@ i18n._setCatalogs({{ de: {json.dumps(json.loads((JS.parent / "i18n" / "de.json")
 const P = {json.dumps(payload)};
 const status = {{ system: {{ time: 1783000000, addresses: ["192.168.1.10"] }}, serverstats: {{}},
   clients: [{{ address: "192.168.1.77", ntp_last_rx: 5 }}] }};
-const ok = clients.render(ctx({{ status, subpath: "einrichten", data: () => P }}));
+const ok = clients.render(ctx({{ status, subpath: "einrichten/linux", data: () => P }}));
 const ui = {{ clientconf: null }};
-const win = clients.render(ctx({{ status, subpath: "einrichten", uiState: {{ clientconf: {{ own: true,
+const win = clients.render(ctx({{ status, subpath: "einrichten/windows", uiState: {{ clientconf: {{ own: true,
   ownAddr: "192.168.1.10", peers: {{}}, extra: "", shared: "", nts: false, poll: "", fallback: "", format: "windows",
   device: "192.168.1.77" }} }}, data: () => P }}));
-const bad = clients.render(ctx({{ status, subpath: "einrichten", data: () => undefined,
+const bad = clients.render(ctx({{ status, subpath: "einrichten/linux", data: () => undefined,
   dataError: () => ({{ status: 400, message: "Server: ungültig" }}) }}));
 console.log(JSON.stringify({{ ok: text(ok), win: text(win), bad: text(bad),
   pressed: withAttr(ok, "aria-pressed", "true").map((n) => n.textContent) }}));
@@ -585,9 +585,9 @@ const status = {{ system: {{ time: 1783000000, addresses: ["192.168.1.10"] }}, s
 const conf = {{ own: true, ownAddr: "192.168.1.10", peers: {{}}, extra: "", shared: "", nts: false, poll: "",
   fallback: "", format: "chrony", device: "192.168.1.60" }};
 const uiState = {{ clientconf: conf, visit: 3 }};
-const first = clients.render(ctx({{ status, subpath: "einrichten", uiState, data }}));
+const first = clients.render(ctx({{ status, subpath: "einrichten/linux", uiState, data }}));
 mon = {{ available: true, clients: {{ ...mon.clients, "192.168.1.61": {{ last_seen: 1782999990 }} }} }};
-const second = clients.render(ctx({{ status, subpath: "einrichten", uiState, data }}));
+const second = clients.render(ctx({{ status, subpath: "einrichten/linux", uiState, data }}));
 const seen = (root) => text(root).split("Neu seit")[0];
 const fresh = (root) => text(root).split("Neu seit")[1];
 console.log(JSON.stringify({{ seen: seen(first), firstNew: fresh(first), secondNew: fresh(second),
@@ -614,18 +614,18 @@ const stored = (ip) => (key) => (key === "owndevices:86400" ? (ip === undefined 
 const asked = [];
 const spy = (key, url) => {{ asked.push([key, url]); return stored("192.168.1.10")(key); }};
 const a = {{}};
-const first = clients.render(ctx({{ status, subpath: "einrichten", uiState: a, data: spy }}));
+const first = clients.render(ctx({{ status, subpath: "einrichten/linux", uiState: a, data: spy }}));
 const late = {{}};
-clients.render(ctx({{ status, subpath: "einrichten", uiState: late, data: stored(undefined) }}));
+clients.render(ctx({{ status, subpath: "einrichten/linux", uiState: late, data: stored(undefined) }}));
 const lateBefore = {{ ...late.clientconf }};
-const lateRoot = clients.render(ctx({{ status, subpath: "einrichten", uiState: late, data: stored("192.168.1.20") }}));
+const lateRoot = clients.render(ctx({{ status, subpath: "einrichten/linux", uiState: late, data: stored("192.168.1.20") }}));
 const touched = {{}};
-clients.render(ctx({{ status, subpath: "einrichten", uiState: touched, data: stored(undefined) }}));
+clients.render(ctx({{ status, subpath: "einrichten/linux", uiState: touched, data: stored(undefined) }}));
 touched.clientconf.ownTouched = true;
-clients.render(ctx({{ status, subpath: "einrichten", uiState: touched, data: stored("192.168.1.20") }}));
+clients.render(ctx({{ status, subpath: "einrichten/linux", uiState: touched, data: stored("192.168.1.20") }}));
 const none = {{}};
-const noneRoot = clients.render(ctx({{ status, subpath: "einrichten", uiState: none, data: stored("") }}));
-const main = clients.render(ctx({{ status, uiState: {{}}, data: stored("192.168.1.10") }}));
+const noneRoot = clients.render(ctx({{ status, subpath: "einrichten/linux", uiState: none, data: stored("") }}));
+const main = clients.render(ctx({{ status, subpath: "einrichten/router", uiState: {{}}, data: stored("192.168.1.10") }}));
 console.log(JSON.stringify({{ a: a.clientconf, first: text(first), lateBefore, late: late.clientconf,
   lateText: text(lateRoot), touched: touched.clientconf, none: none.clientconf, noneText: text(noneRoot),
   main: text(main), asked: asked.filter(([k]) => k.startsWith("owndevices")) }}));
@@ -640,7 +640,7 @@ console.log(JSON.stringify({{ a: a.clientconf, first: text(first), lateBefore, l
         self.assertEqual((out["touched"]["ownAddr"], out["touched"]["own"]), ("192.168.1.20", False))
         self.assertEqual((out["none"]["ownAddr"], out["none"]["own"]), ("", False))
         self.assertIn("Speichere die Adresse unter „Eigene Geräte“", out["noneText"])
-        # Die Schnipsel der Clients-Seite nutzen dieselbe Adresse.
+        # Die Schnipsel unter „Im Router, für alle“ nutzen dieselbe Adresse.
         self.assertIn("Adresse dieses Servers: 192.168.1.10", out["main"])
         self.assertIn("server 192.168.1.10 iburst", out["main"])
 

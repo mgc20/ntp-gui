@@ -1,4 +1,4 @@
-// Karte „Einstellungen vergleichen“ unter System → Meine Server. Gelesen wird nur auf Klick (POST /api/peers/compare),
+// Karte „Einstellungen vergleichen“ unter Meine Server. Gelesen wird nur auf Klick (POST /api/peers/compare),
 // der Server gibt nur eine feste Liste von Schwellen, Anzeige- und Auswahlwerten heraus. Übernommen wird einzeln, über
 // denselben Weg wie die Einstellungen: Vorschau (POST /api/settings/preview), Speichern (POST /api/settings) und
 // „Rückgängig“. Beim anderen Server ändert sich nie etwas.

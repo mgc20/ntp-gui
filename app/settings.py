@@ -1411,9 +1411,9 @@ SCHEMA: list[dict] = [
                 "Lebenszeichen“ sendet bei einer Störung nichts, für einfache Wächter."),
     _field("mqtt_enable", "web", "MQTT an eigenen Broker", "bool", False, _as_bool, restart=RESTART_NONE,
            advanced=True,
-           help="Sendet den Status an deinen MQTT-Broker, z. B. für Home Assistant. Position, Adressen "
-                "sowie Quellen- und Gerätenamen gehen nie hinaus. Den Titel nennt er nur mit „Titel im "
-                "Status mitsenden“. ntp-gui nimmt keine Befehle an. Standard: aus."),
+           help="Sendet Status und wenige Messwerte wie Gerätezahl, Anfragen und CPU-Temperatur an deinen "
+                "Broker, z. B. für Home Assistant. Position, Adressen und Namen gehen nie hinaus, der Titel "
+                "nur mit „Titel im Status mitsenden“. Standard: aus."),
     _field("mqtt_url", "web", "MQTT: Broker", "text", "", _mqtt_check("validate_url"), restart=RESTART_NONE,
            advanced=True, placeholder="z. B. mqtts://broker.lan:8883 oder mqtt://192.168.1.10",
            help="Adresse deines Brokers. mqtts:// ist verschlüsselt (Port 8883), das Zertifikat wird "
@@ -2552,7 +2552,7 @@ def _migrate_3_4(data: dict) -> list[dict]:
         return []
     text = ("ntp-gui stellt den GPS-Offset jetzt selbst nach, aber nie während einer GPS-Störung. Jede Änderung "
             "steht im Ereignisprotokoll und lässt sich auf der GPS-Seite zurücknehmen. Du musst nichts tun. Willst "
-            "du selbst entscheiden, wähle unter System → Einstellungen → GPS → „Automatische Kalibrierung“ den "
+            "du selbst entscheiden, wähle unter Einstellungen → GPS → „Automatische Kalibrierung“ den "
             "Wert „vorschlagen“.")
     # Ein bewusst gesetzter Offset (z. B. gegen ein asymmetrisches Netz) – ausdrücklich nennen. GPS_OFFSET=0.0
     # aus den Compose-Vorlagen ist keine eigene Wahl.

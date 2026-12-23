@@ -1,4 +1,4 @@
-// Karte „Lebenszeichen empfangen“ (System → Benachrichtigungen): eigene Server und Aufgaben rufen regelmäßig eine
+// Karte „Lebenszeichen empfangen“ (Meldungen): eigene Server und Aufgaben rufen regelmäßig eine
 // geheime Adresse auf, bleibt der Aufruf aus, warnt ntp-gui. Die Adresse kommt vom Server nur beim Anlegen und bei
 // „Neue Adresse erzeugen“, sie steht danach nirgends mehr. Namen landen nur per textContent im DOM.
 import { el, apiPost, fmtDate, fmtDuration } from "../util.js";

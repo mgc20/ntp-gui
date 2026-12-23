@@ -443,7 +443,7 @@ class TransportWatch:
                             + gateway +
                             "Bestätige nur, wenn dort wirklich dein Proxy läuft (Caddy, Nginx Proxy "
                             "Manager, Zoraxy, Traefik …). Sonst könnte ein anderes Gerät mit dieser Adresse "
-                            "eine falsche Browser-Adresse vortäuschen. Rückgängig: System → "
+                            "eine falsche Browser-Adresse vortäuschen. Rückgängig: "
                             "Einstellungen → Dashboard & Zugang → Erweitert → „Vertrauenswürdige Proxys“."),
             })
         return out

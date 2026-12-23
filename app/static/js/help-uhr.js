@@ -91,7 +91,7 @@ export const HELP_UHR = {
   temp_sensor: {
     title: "Temperatursensor",
     text: "Quelle der Temperatur. „auto“ wählt den Fühler, der dem Quarz am nächsten ist, meist den der CPU. "
-      + "Genauer ist ein **DS18B20** direkt am Quarz. Auswählen unter **System → Einstellungen → Dashboard & "
+      + "Genauer ist ein **DS18B20** direkt am Quarz. Auswählen unter **Einstellungen → Dashboard & "
       + "Zugang → Erweitert**. In VMs gibt es meist keinen, dann steht hier „nicht verfügbar“.",
   },
   temp_now: {

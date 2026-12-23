@@ -5,7 +5,7 @@
 // hinterherhinken – fehlt ein Schlüssel, steht der deutsche Text da, nie der rohe Schlüssel.
 //
 //   t("nav.overview")                       → „Übersicht“
-//   t("overview.facts.clients", { count })  → „1 Client“ / „5 Clients“ (Plural: _one/_other)
+//   t("overview.facts.clients", { count })  → „1 Gerät“ / „5 Geräte“ (Plural: _one/_other)
 //   t("x.y", { name: "GPS" })               → ersetzt {name}
 //
 // Texte landen wie überall nur per textContent im DOM; Parameter werden nicht als HTML gelesen.
@@ -37,17 +37,39 @@ export const CORE_DE = {
     "theme_label": "Hell oder dunkel umschalten",
     "language_title": "Sprache: Deutsch / English (Beta)",
     "language_label": "Sprache wechseln (Language)",
-    "title_short": "NTP-GUI",
+    "clock_link_text": "Uhr im Vollbild",
+    "search": {
+      "open": "Suchen",
+      "label": "Seiten, Geräte, Einstellungen und Hilfe durchsuchen",
+      "placeholder": "Seite, Gerät, Einstellung oder Begriff",
+      "results": "Treffer",
+      "hint": "Pfeiltasten wählen, Enter öffnet, Esc schließt.",
+      "hits_one": "{count} Treffer",
+      "hits_other": "{count} Treffer",
+      "more_one": "{count} weiteren anzeigen",
+      "more_other": "{count} weitere anzeigen",
+      "none": "Nichts gefunden zu „{query}“.",
+      "place_configurator": "Geräte einrichten",
+      "place_troubleshoot": "Mein Gerät bekommt keine Zeit",
+      "place_output": "Ausgabe vom Gerät prüfen",
+      "place_enforce": "Zeitserver erzwingen",
+      "place_owndevices": "Eigene Geräte",
+      "place_clock": "Vollbild-Uhr",
+      "group": {
+        "pages": "Seiten",
+        "devices": "Geräte",
+        "settings": "Einstellungen",
+        "help": "Hilfe"
+      }
+    },
     "bottom_label": "Hauptbereiche",
     "more": "Mehr",
     "more_label": "Weitere Bereiche",
-    "ptp_off": "Nicht genutzt – in {link} einschalten.",
-    "ptp_off_link": "System → Einstellungen → PTP",
     "logout": "Abmelden",
     "shortcuts": {
       "hint": "Tastenkürzel (?)",
       "title": "Tastenkürzel",
-      "search": "Suche auf dieser Seite",
+      "search": "Alles durchsuchen",
       "help": "Diese Übersicht",
       "then": "dann",
       "close": "Schließen",
@@ -57,14 +79,14 @@ export const CORE_DE = {
   "nav": {
     "label": "Bereiche",
     "overview": "Übersicht",
-    "sources": "Zeitquellen",
+    "sources": "Quellen",
     "gps": "GPS",
     "ptp": "PTP",
     "clockquality": "Uhrqualität",
     "hardware": "Hardware",
-    "clients": "Clients",
+    "clients": "Geräte",
     "diagnose": "Diagnose",
-    "notify": "Benachrichtigungen",
+    "notify": "Meldungen",
     "instances": "Meine Server",
     "report": "Bericht",
     "settings": "Einstellungen",
@@ -72,17 +94,13 @@ export const CORE_DE = {
     "help": "Hilfe",
     "uhr": "Uhr & Hardware",
     "displays": "Anzeigen",
-    "system": "System",
-    "short": {
-      "overview": "Übersicht",
-      "sources": "Quellen"
-    }
+    "manage": "Verwalten"
   },
   "overview": {
     "band_label": "Gesamtzustand",
     "verdict": {
-      "check_count_one": "{count} Punkt unten prüfen",
-      "check_count_other": "{count} Punkte unten prüfen",
+      "check_count_one": "{count} Punkt prüfen",
+      "check_count_other": "{count} Punkte prüfen",
       "no_issues": "keine offenen Hinweise",
       "stratum": "Stratum {n}",
       "warn_count_one": "{count} Hinweis",
@@ -107,6 +125,8 @@ export const CORE_DE = {
       "syncing_pill_short": "sync …",
       "warn_title": "Synchron – mit Hinweisen",
       "synced": "Synchron",
+      "time_ok": "Die Zeit stimmt",
+      "time_ok_text": "Die Uhr ist synchron.",
       "good_title": "Alles in Ordnung",
       "good_text": "Die Uhr ist synchron, alle Dienste laufen."
     },
@@ -114,8 +134,8 @@ export const CORE_DE = {
       "via": "über {source}",
       "local_clock": "lokale Uhr",
       "sources_used": "{used} von {total} Quellen genutzt",
-      "clients_one": "{n} Client",
-      "clients_other": "{n} Clients"
+      "clients_one": "{n} Gerät",
+      "clients_other": "{n} Geräte"
     },
     "kpi": {
       "offset": "Abweichung",
@@ -123,8 +143,8 @@ export const CORE_DE = {
       "max_error_note": "größte mögliche Abweichung von UTC",
       "frequency": "Frequenz",
       "requests": "Anfragen",
-      "requests_note_one": "{n} Client im LAN",
-      "requests_note_other": "{n} Clients im LAN",
+      "requests_note_one": "{n} Gerät im LAN",
+      "requests_note_other": "{n} Geräte im LAN",
       "tone_warn": "erhöht",
       "tone_crit": "kritisch"
     },
@@ -133,7 +153,7 @@ export const CORE_DE = {
       "sources": "Zeitquellen",
       "gps": "GPS",
       "ptp": "PTP",
-      "clients": "Clients",
+      "clients": "Geräte",
       "services": "Dienste"
     },
     "hints": {

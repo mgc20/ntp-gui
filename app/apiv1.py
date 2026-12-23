@@ -190,6 +190,11 @@ endpoint("GET", "/timeline", "/api/timeline", "read",
          "Zeitleiste der letzten 24 h in 5-Minuten-Schritten (states: g synchron, "
          "w Warnung, c Fehler, h Freilauf, n keine Daten), dazu Ereignisse und der Tagesbericht für gestern.",
          ["now", "start", "end", "bucket", "states", "runs", "markers", "report", "thresholds"])
+endpoint("GET", "/overview/day", "/api/overview/day", "read",
+         "Daten der Diagramme auf der Übersicht. day: die letzten 24 h in 5-Minuten-Schritten (series: offset in s, freq in "
+         "ppm, temp in °C, snr in dB-Hz, fix 0/1, rate in Anfragen/min; sources: Zustand und Offset je Quelle). week: "
+         "Anfragen/min je Stunde der letzten sieben Tage. Ohne Messwert null.",
+         ["day", "week"])
 endpoint("GET", "/timeline/markers", "/api/timeline/markers", "read",
          "Ereignisse zum Einzeichnen in Diagramme: Quellenwechsel, GPS-Ausfall, Neustart, Pi-Spannung, Warnungen. "
          "Älteste zuerst, höchstens 2000.",
@@ -354,7 +359,7 @@ def describe() -> dict:
         "auth": {
             "basic": "Benutzer und Passwort des Dashboards (HTTP Basic), darf alles.",
             "bearer": "Header „Authorization: Bearer ntpg_…“ mit einem API-Schlüssel aus "
-                      "System → Einstellungen → Dashboard & Zugang. Recht „read“: nur GET. Recht „admin“: auch "
+                      "Einstellungen → Dashboard & Zugang. Recht „read“: nur GET. Recht „admin“: auch "
                       "POST, aber nicht „session“-Endpunkte. Recht „clock“: nur POST /api/v1/clock/signal. "
                       "Recht „summary“: nur GET /api/v1/summary (Status für meine Server). "
                       "Recht „check“: nur GET /api/v1/check (Statusabfrage fürs Monitoring). "

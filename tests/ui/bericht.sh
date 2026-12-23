@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rundgang „Wochen-/Monatsbericht“ (1.15): ein Testserver mit 35 Tagen erfundenem Verlauf samt Ereignissen
-# (seed_bericht.py). Prüft System → Bericht (Vorgaben, Kennzahlen, Diagramme, Band, Tabellen) bei 390 und 1440 px,
+# (seed_bericht.py). Prüft Diagnose → Bericht (Vorgaben, Kennzahlen, Diagramme, Band, Tabellen) bei 390 und 1440 px,
 # hell und dunkel, den Druck als PDF auf A4 (hell, Diagramme nicht abgeschnitten), den CSV-Export in beiden
 # Varianten und dass ein Schlüssel mit Recht „summary“ 403 bekommt.
 # Aufruf aus dem Repository: tests/ui/bericht.sh [Port] (Standard 19950). TOUR_SHOTS=<Ordner> legt Bildschirmfotos

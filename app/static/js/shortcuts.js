@@ -15,6 +15,8 @@ export const SEQUENCE_MS = 1500;
 /** Tippt der Nutzer gerade in ein Feld? Dann gehört jede Taste dem Feld. */
 export function isTypingTarget(target) {
   if (!target || typeof target !== "object") return false;
+  // Ältere Chrome-Versionen lassen den Fokus nach dem Schließen kurz im unsichtbaren Feld des Dialogs.
+  if (target.closest?.("dialog:not([open])")) return false;
   if (target.isContentEditable) return true;
   const tag = String(target.tagName || "").toUpperCase();
   if (tag === "TEXTAREA" || tag === "SELECT") return true;

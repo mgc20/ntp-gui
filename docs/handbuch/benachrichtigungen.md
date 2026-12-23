@@ -1,6 +1,6 @@
 # Benachrichtigungen
 
-Unter **System → Benachrichtigungen** legst du Kanäle an. Je Kanal wählst du, ab welcher Stufe und für welche Themen er
+Unter **Meldungen** legst du Kanäle an. Je Kanal wählst du, ab welcher Stufe und für welche Themen er
 Nachrichten bekommt. Höchstens 10 Kanäle sind möglich. **Ohne Kanal verlässt nichts den Server.**
 
 | Kanal | Adresse | Thema oder Schlüssel | Token |
@@ -97,7 +97,7 @@ den Schlüssel des Wächters und gilt deshalb als Geheimnis. **Jetzt senden** te
 ### Lebenszeichen empfangen
 
 Umgekehrt warnt ntp-gui, wenn sich ein eigener Server oder eine Aufgabe nicht mehr meldet, etwa ein Backup. Leg unter
-**System → Benachrichtigungen → Lebenszeichen empfangen** einen Eintrag an und lass die angezeigte Adresse regelmäßig aufrufen.
+**Meldungen → Lebenszeichen empfangen** einen Eintrag an und lass die angezeigte Adresse regelmäßig aufrufen.
 Die Adresse ist geheim und wird nur einmal angezeigt. Standard ist aus. Anleitung:
 [Lebenszeichen empfangen](../integrationen/lebenszeichen-empfangen.md).
 
@@ -113,5 +113,5 @@ Node-RED. Standard ist aus.
 | `<präfix>/event` | optional: neue Ereignisse |
 
 ntp-gui **sendet nur** und nimmt keine Befehle an. Bei `mqtts://` prüft es das Zertifikat immer, `mqtt://` geht nur im eigenen
-Netz. **Verbindung testen** steht auf der Seite Benachrichtigungen. Anleitung mit Home Assistant und Rechten für Mosquitto:
+Netz. **Verbindung testen** steht auf der Seite Meldungen. Anleitung mit Home Assistant und Rechten für Mosquitto:
 [MQTT](../integrationen/mqtt.md).

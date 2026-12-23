@@ -421,7 +421,7 @@ export const HELP_HARDWARE = {
   gps_source_state: {
     title: "Zustand in chrony",
     text: "Zeigt, ob chrony das GPS nutzt, nur beobachtet, für falsch hält oder keine Daten bekommt. Die "
-      + "Zustände erklärt die Seite „Zeitquellen“.",
+      + "Zustände erklärt die Seite „Quellen“.",
   },
   gps_select_reason: {
     title: "Grund",

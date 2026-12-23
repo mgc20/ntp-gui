@@ -83,7 +83,7 @@ class FixtureTest(unittest.TestCase):
         result = analyze("w32tm_status_en.txt")
         self.assertEqual(result["generator"], "windows")
         self.assertIn("w32tm /config /manualpeerlist", result["next"])
-        self.assertIn("Clients einrichten", result["next"])
+        self.assertIn("Gerät einrichten", result["next"])
         self.assertIn("öffentlichen Server time.windows.com", result["text"])
         self.assertEqual(analyze("timesync_status_foreign.txt")["generator"], "timesyncd")
         self.assertEqual(analyze("chronyc_sources_ours.txt")["generator"], "chrony")
@@ -634,8 +634,8 @@ console.log(JSON.stringify({{ empty: text(empty), pre, emptyErr, shown: text(sho
         self.assertEqual(out["posted"][0]["body"], {"text": "Leap Indicator: 0"})
         self.assertIn("<img src=x onerror=1>", out["shown"])
         self.assertEqual(out["imgs"], 0)
-        self.assertIn("#/clients/einrichten", out["links"])
-        self.assertIn("#/clients?s=fehlersuche", out["links"])
+        self.assertIn("#/clients/einrichten/windows", out["links"])
+        self.assertIn("#/clients/probleme?s=fehlersuche", out["links"])
         self.assertIn("Einstellungen für Windows erzeugen", out["shown"])
         self.assertNotIn("onerror", out["hidden"])
 
@@ -648,7 +648,7 @@ i18n._setCatalogs({{ de: {json.dumps(de)}, en: {{}} }}, "de");
 const node = ts.troubleshootCard(ctx({{}}), []);
 console.log(JSON.stringify({{ links: withAttr(node, "href", "#").map((n) => n.attrs.href), text: text(node) }}));
 """)
-        self.assertIn("#/clients?s=ausgabe", out["links"])
+        self.assertIn("#/clients/probleme?s=ausgabe", out["links"])
         self.assertIn("Ausgabe vom Gerät prüfen", out["text"])
 
 

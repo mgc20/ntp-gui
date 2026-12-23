@@ -202,7 +202,7 @@ def source_report_insights(report: dict[str, Any] | None,
         add(REPORT_LEVEL, "Nur eine Netzquelle: Fehler fallen nicht auf",
             f"In den letzten {days} Tagen war nur eine Netzquelle verlässlich da. Geht sie falsch, merkt chrony das "
             "nicht. Erst drei Quellen können sich gegenseitig prüfen. Trag weitere Server oder einen Pool ein "
-            "(System → Einstellungen → Quellen).", "report_single_source")
+            "(Einstellungen → Quellen).", "report_single_source")
     return out
 
 
@@ -272,7 +272,7 @@ def exposure_insights(cfg: dict[str, Any], clients: list[dict] | None = None, ga
     return out
 
 
-DNS_MODE_HINT = ("Trag unter System → Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server ein, "
+DNS_MODE_HINT = ("Trag unter Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server ein, "
                  "am besten mit DNS-over-TLS oder DNS-over-HTTPS. Oder nimm ntp-gui im DNS-Server von der "
                  "Umschreibung aus.")
 
@@ -334,7 +334,7 @@ def dns_insights(dns: dict[str, Any], cfg: dict[str, Any], sources: list[dict] |
     if dns.get("effective_mode") == "system":
         add("warn", "DNS-Modus ohne Server",
             f"Eingestellt ist „{dns.get('mode_label') or mode}“, aber es ist kein Server eingetragen. "
-            "ntp-gui nutzt deshalb weiter den System-DNS. Trag unter System → Einstellungen → Quellen → "
+            "ntp-gui nutzt deshalb weiter den System-DNS. Trag unter Einstellungen → Quellen → "
             "„DNS für ntp-gui“ mindestens einen Server ein.", "dns_no_servers")
         return out
     if dns.get("error"):
@@ -359,7 +359,7 @@ def dns_insights(dns: dict[str, Any], cfg: dict[str, Any], sources: list[dict] |
         add("warn", "Adresse des DoT/DoH-Servers nicht ermittelbar",
             f"ntp-gui findet die Adresse von {', '.join(dict.fromkeys(unpinned))} nicht über den "
             "System-DNS. Das passiert oft bei „dns: 127.0.0.1“ in der Compose-Datei. Trag die Adresse "
-            "unter System → Einstellungen → Quellen → „DNS für ntp-gui“ → Erweitert → „Feste Adressen "
+            "unter Einstellungen → Quellen → „DNS für ntp-gui“ → Erweitert → „Feste Adressen "
             "für DoT/DoH“ ein, z. B. dns.quad9.net=9.9.9.9.", "dns_pin_needed")
     if dns.get("nts_note"):
         add("info", "NTS hängt an einem einzigen DNS-Server", str(dns["nts_note"]), "dns_nts_single")
@@ -666,7 +666,7 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
     if not (ui.get("auth") or {}).get("enabled") and not ui.get("readonly"):
         add("info", "Dashboard ohne Passwort",
             "Jeder im LAN kann die Einstellungen ändern. Setz ein Passwort unter "
-            "System → Einstellungen → Dashboard & Zugang.", action="settings", key="no_auth")
+            "Einstellungen → Dashboard & Zugang.", action="settings", key="no_auth")
     if (ui.get("auth") or {}).get("weak"):
         add("warn", "Schwaches Passwort aus der Umgebung",
             "Das Passwort in WEB_PASSWORD bzw. WEB_PASSWORD_FILE ist kurz oder ein bekannter Beispielwert. "

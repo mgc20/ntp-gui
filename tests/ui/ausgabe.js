@@ -1,7 +1,7 @@
 // Rundgang „Ausgabe vom Gerät prüfen“ (1.16) – gestartet von ausgabe.sh mit einem echten Testserver.
 //
 // Geprüft:
-//  * die Fehlersuche verlinkt die Karte, #/clients?s=ausgabe springt hin,
+//  * die Fehlersuche verlinkt die Karte, #/clients/probleme?s=ausgabe springt hin,
 //  * w32tm englisch → „fragt time.windows.com statt ntp-gui“, w32tm deutsch → „Local CMOS Clock“,
 //  * chronyc -n sources mit der eingetragenen Adresse dieser Instanz → „folgt ntp-gui“,
 //  * Unsinn → Klartextfehler, kein Befund; der Text wird nur als Text gezeigt (kein eingeschleustes Element),
@@ -55,7 +55,7 @@ async function main() {
       page.on("pageerror", (e) => errors.push(e.message));
       // Der absichtlich unbekannte Text (400) meldet der Browser selbst als Ladefehler – kein Befund.
       page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("status of 400")) errors.push(m.text()); });
-      await page.goto(`${BASE}/#/clients`, { waitUntil: "load" });
+      await page.goto(`${BASE}/#/clients/probleme`, { waitUntil: "load" });
       await page.waitForSelector("#fehlersuche .ts-output a", { timeout: 20000 });
       await page.click("#fehlersuche .ts-output a");
       await page.waitForSelector("#ausgabe-pruefen textarea", { timeout: 20000 });
@@ -98,8 +98,8 @@ async function main() {
       // Sprung in den Konfigurator mit passendem Format.
       await checkText(page, fixture("w32tm_peers_en.txt"));
       await page.click("#ausgabe-pruefen a:has-text('Einstellungen für Windows erzeugen')");
-      await page.waitForSelector(".clientconf-formats", { timeout: 20000 });
-      const pressed = await page.textContent(".clientconf-formats [aria-pressed='true']");
+      await page.waitForSelector(".clientconf-output[data-format]", { timeout: 20000 });
+      const pressed = await page.textContent(".place-chip[aria-current]");
       if (pressed !== "Windows") found.push(`${tag}: Konfigurator mit Format ${pressed}`);
       if (errors.length) found.push(`${tag}: Konsole: ${errors.join(" | ")}`);
       lines.push(`${tag} geprüft`);

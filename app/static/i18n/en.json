@@ -13,17 +13,39 @@
     "theme_label": "Switch between light and dark",
     "language_title": "Language: Deutsch / English (Beta)",
     "language_label": "Change language (Sprache)",
-    "title_short": "NTP-GUI",
+    "clock_link_text": "Full-screen clock",
+    "search": {
+      "open": "Search",
+      "label": "Search pages, devices, settings and help",
+      "placeholder": "Page, device, setting or term",
+      "results": "Results",
+      "hint": "Arrow keys select, Enter opens, Esc closes.",
+      "hits_one": "{count} result",
+      "hits_other": "{count} results",
+      "more_one": "show {count} more",
+      "more_other": "show {count} more",
+      "none": "Nothing found for “{query}”.",
+      "place_configurator": "Set up devices",
+      "place_troubleshoot": "My device gets no time",
+      "place_output": "Check output from the device",
+      "place_enforce": "Enforce the time server",
+      "place_owndevices": "My own devices",
+      "place_clock": "Full-screen clock",
+      "group": {
+        "pages": "Pages",
+        "devices": "Devices",
+        "settings": "Settings",
+        "help": "Help"
+      }
+    },
     "bottom_label": "Main sections",
     "more": "More",
     "more_label": "More sections",
-    "ptp_off": "Not in use – turn it on in {link}.",
-    "ptp_off_link": "System → Settings → PTP",
     "logout": "Log out",
     "shortcuts": {
       "hint": "Keyboard shortcuts (?)",
       "title": "Keyboard shortcuts",
-      "search": "Search on this page",
+      "search": "Search everything",
       "help": "This overview",
       "then": "then",
       "close": "Close",
@@ -33,23 +55,19 @@
   "nav": {
     "label": "Sections",
     "overview": "Overview",
-    "sources": "Time sources",
+    "sources": "Sources",
     "gps": "GPS",
     "ptp": "PTP",
     "clockquality": "Clock quality",
     "hardware": "Hardware",
-    "clients": "Clients",
+    "clients": "Devices",
     "diagnose": "Diagnostics",
     "notify": "Notifications",
     "settings": "Settings",
     "setup": "Setup",
     "help": "Help",
     "uhr": "Clock & hardware",
-    "system": "System",
-    "short": {
-      "overview": "Overview",
-      "sources": "Sources"
-    },
+    "manage": "Manage",
     "displays": "Displays",
     "instances": "My servers",
     "report": "Report"
@@ -57,8 +75,8 @@
   "overview": {
     "band_label": "Overall status",
     "verdict": {
-      "check_count_one": "check {count} item below",
-      "check_count_other": "check {count} items below",
+      "check_count_one": "check {count} item",
+      "check_count_other": "check {count} items",
       "no_issues": "no open notes",
       "stratum": "Stratum {n}",
       "warn_count_one": "{count} note",
@@ -83,6 +101,8 @@
       "syncing_pill_short": "sync …",
       "warn_title": "Synchronised – with notes",
       "synced": "Synchronised",
+      "time_ok": "The time is right",
+      "time_ok_text": "The clock is synchronised.",
       "good_title": "All good",
       "good_text": "The clock is synchronised and all services are running."
     },
@@ -90,8 +110,8 @@
       "via": "via {source}",
       "local_clock": "local clock",
       "sources_used": "{used} of {total} sources in use",
-      "clients_one": "{n} client",
-      "clients_other": "{n} clients"
+      "clients_one": "{n} device",
+      "clients_other": "{n} devices"
     },
     "kpi": {
       "offset": "Offset",
@@ -99,8 +119,8 @@
       "max_error_note": "largest possible offset from UTC",
       "frequency": "Frequency",
       "requests": "Requests",
-      "requests_note_one": "{n} client on the LAN",
-      "requests_note_other": "{n} clients on the LAN",
+      "requests_note_one": "{n} device on the LAN",
+      "requests_note_other": "{n} devices on the LAN",
       "tone_warn": "elevated",
       "tone_crit": "critical"
     },
@@ -109,7 +129,7 @@
       "sources": "Time sources",
       "gps": "GPS",
       "ptp": "PTP",
-      "clients": "Clients",
+      "clients": "Devices",
       "services": "Services"
     },
     "hints": {
@@ -143,6 +163,7 @@
     }
   },
   "settings": {
+    "setup_link": "Setup assistant",
     "section": {
       "ntp": {
         "title": "Time sources (NTP)",
@@ -271,7 +292,7 @@
     "german_only": "These explanations are only available in German so far.",
     "api": {
       "title": "API & automation",
-      "intro": "For monitoring, scripts and Home Assistant. Once a password is set you need an API key (System → Settings → Dashboard & access → API keys). Only /healthz and /readyz always work without one.",
+      "intro": "For monitoring, scripts and Home Assistant. Once a password is set you need an API key (Settings → Dashboard & access → API keys). Only /healthz and /readyz always work without one.",
       "metrics": "Measurements in Prometheus format",
       "status": "Overall state as JSON, the same data as in the dashboard",
       "healthz": "Checks whether chronyd is running (for the container healthcheck)",
@@ -298,6 +319,12 @@
     "result_topic": "Open topic"
   },
   "pages": {
+    "ptp": {
+      "off_title": "PTP is not switched on",
+      "off_text": "PTP distributes time on the LAN with microsecond accuracy, even better with a suitable network card. NTP is enough for most devices.",
+      "off_button": "Turn on PTP in the settings"
+    },
+    "terms_intro": "Terms on this card:",
     "gps": {
       "bound_badge": "waits for restart",
       "bound_pending": "saved: {delay}, applies after the next chronyd restart ({when})",
@@ -310,6 +337,76 @@
       }
     },
     "clients": {
+      "area": {
+        "label": "Parts of the devices page",
+        "list": "All devices",
+        "problems": "Solve a problem",
+        "setup": "Set up a device"
+      },
+      "hero": {
+        "all_one": "device asks here",
+        "all_other": "devices ask here",
+        "wrong_one": "is wrong",
+        "wrong_other": "are wrong",
+        "silent_one": "went silent",
+        "silent_other": "went silent",
+        "rate": "requests per minute",
+        "search": "Find a device",
+        "search_hint": "Name or address",
+        "none": "No device matches.",
+        "all_columns": "All values"
+      },
+      "state": {
+        "wrong": "is wrong",
+        "silent": "went silent",
+        "chatty": "asks very often",
+        "off": "slightly off",
+        "ok": "runs right",
+        "unknown": "time unknown"
+      },
+      "radar": {
+        "title": "Your devices around the server",
+        "center": "Server",
+        "legend": "The further out, the more wrong the clock. A moving dot means the device has just asked.",
+        "lane": "Dashed ring: time unknown.",
+        "label": "Devices by offset around this server: {total} in total, {ok} run right, {wrong} are wrong, {silent} went silent. Details are in the list."
+      },
+      "empty": {
+        "title": "No device has asked for the time yet"
+      },
+      "place": {
+        "question": "Where do you want to enter the time server?",
+        "router": {
+          "title": "In the router, for everyone",
+          "short": "Router",
+          "text": "UniFi, OPNsense, Pi-hole, MikroTik"
+        },
+        "windows": {
+          "title": "On a Windows computer",
+          "short": "Windows",
+          "text": "Commands to copy"
+        },
+        "linux": {
+          "title": "On a Linux computer",
+          "short": "Linux",
+          "text": "chrony or systemd"
+        },
+        "mac": {
+          "title": "On a Mac",
+          "short": "Mac",
+          "text": "Command to copy"
+        },
+        "viele": {
+          "title": "On many computers",
+          "short": "Many computers",
+          "text": "Ansible or cloud-init"
+        },
+        "umleiten": {
+          "title": "Device ignores the router",
+          "short": "Redirect requests",
+          "text": "Redirect requests to this server"
+        }
+      },
       "name_add": "Add a name",
       "name_change": "Rename",
       "name_input": "Own name for {address} (Enter saves, Esc cancels)",
@@ -347,12 +444,29 @@
           "skip": "skipped"
         },
         "output_hint": "Can you access the device? Its own output often tells more:",
-        "output_link": "Check output from the device"
+        "output_link": "Check output from the device",
+        "odd": "Devices that stand out",
+        "odd_sub": "Tap one and ntp-gui looks for the cause.",
+        "odd_more": "{count} more in the list"
       }
     },
     "sources": {
+      "brief": "{type} · stratum {stratum} · every {poll}",
+      "agree": {
+        "title": "How well your sources agree",
+        "sub": "Each bar shows where this source puts the true time. Narrower means more precise. The axis is compressed towards the edges.",
+        "clock": "your clock",
+        "none": "no measurement",
+        "open": "{name}: show all values",
+        "nothing": "No measurement yet. The bars appear with the first reply.",
+        "overlap_one": "{count} source: time between {low} and {high}.",
+        "overlap_other": "{count} sources overlap. They put the true time between {low} and {high}, relative to your clock.",
+        "apart": "The sources in use currently have no range in common.",
+        "single": "A comparison needs at least two usable sources."
+      },
       "steps": "How chrony picks the time",
       "steps_line": "Measure → find the majority → pick the best → combine.",
+      "steps_more": "The steps in detail",
       "no_measurement": "no measurement in this range",
       "nts_chain": {
         "label": "Certificate chain",
@@ -374,7 +488,7 @@
         "pool_one": "pool · {count} server",
         "pool_other": "pool · {count} servers",
         "gaps_value": "{n} (longest {longest})",
-        "stand": "As of {time} · history for {coverage} % of the period",
+        "stand": "As of {time}, history for {coverage} % of the period.",
         "no_majority": "Offset needs at least {n} network sources. With fewer it is unclear which one is off.",
         "col": {
           "source": "Source",
@@ -404,16 +518,117 @@
       }
     },
     "diagnose": {
+      "strip": {
+        "label": "Timeline with {count} events, details in the list below",
+        "more": "more",
+        "hint": "● Info ▲ Warning ■ Critical. Tap a mark to see it in the list.",
+        "cut": "Only the latest {count} events. Older ones are missing here."
+      },
       "intro": "Log, events and diagnostic bundle for troubleshooting. Nothing is uploaded automatically.",
       "privacy": "With privacy filter.",
       "troubleshoot_hint": "A single device gets no time?",
-      "troubleshoot_link": "Clients → My device gets no time",
+      "troubleshoot_link": "Devices → My device gets no time",
       "minute_filter": "At {time} (± 1 minute)",
       "minute_clear": "Remove time filter",
       "bundle_outdated": "Not saved: the selection has changed in the meantime. Please download it again.",
       "minute_empty": "There are no lines around this minute."
     },
     "more": "More",
+    "flow": {
+      "title": "Time flow",
+      "from": "Where the time comes from",
+      "to": "Who gets it",
+      "legend": "Tracks in the ring",
+      "today": "today",
+      "yesterday": "yesterday",
+      "more_sources_one": "{count} more source",
+      "more_sources_other": "{count} more sources",
+      "all_sources": "show all sources",
+      "more_devices_one": "{count} more device",
+      "more_devices_other": "{count} more devices",
+      "all_devices": "show all devices",
+      "no_devices": "No device asks yet",
+      "quiet": "not asking right now",
+      "asks": "asks for the time",
+      "summary": "{state}. Sources in use: {used}. Devices: {count}. The ring shows the last 24 hours.",
+      "source": {
+        "lead": "leading",
+        "used": "also in use",
+        "ready": "ready",
+        "wrong": "wrong time",
+        "rough": "very unsteady",
+        "gone": "not answering",
+        "unknown": "no data"
+      },
+      "ring": {
+        "snr": "GPS signal",
+        "rate": "Requests",
+        "temp": "Temperature",
+        "offset": "Offset",
+        "event": "Event"
+      }
+    },
+    "day": {
+      "now": "Now:",
+      "title": "One day, everything connected",
+      "what": "Day view",
+      "play": "Play the day",
+      "stop": "Stop",
+      "back": "Back to now",
+      "range": "Point in the last 24 hours",
+      "at": "{time}:",
+      "lead": "{source} leads",
+      "no_lead": "no source leads",
+      "no_data": "no data",
+      "reachable": "{count} of {total} sources answer",
+      "event": "Event: {title}.",
+      "track": {
+        "offset": "Offset",
+        "snr": "GPS signal",
+        "rate": "Requests",
+        "temp": "Temperature",
+        "freq": "Frequency"
+      },
+      "span": "{from} … {to}",
+      "no_fix": "no fix",
+      "canvas": "Last 24 hours: {list}. The values are in the table below.",
+      "gps_effect": "{hours} h without GPS fix: the offset was then typically {without}, with a fix {with}.",
+      "few": "Not enough history yet. The first curves appear here after about 15 minutes.",
+      "loading": "Loading the day …",
+      "table": "Values as a table",
+      "hour": "From",
+      "source": "Leading source",
+      "spark": "Requests/min, last 24 h",
+      "more_hints_one": "{count} more hint",
+      "more_hints_other": "{count} more hints",
+      "spread": {
+        "title": "The narrower, the steadier",
+        "sub": "Spread of the measurements per source, last 24 h.",
+        "few": "not enough data",
+        "empty": "Not enough measurements yet. After about an hour you see here how steady each source is.",
+        "axis": "Axis: ± {limit} around the middle (0). The dot is the value at the time marker.",
+        "row": "{name}: middle {middle}, spread ± {spread}."
+      },
+      "temp": {
+        "title": "Temperature and drift",
+        "title_clear": "Heat shifts the clock",
+        "clear": "Each degree changes the drift by {slope}. chrony corrects this.",
+        "weak": "No clear relation in the last 24 h.",
+        "few": "Not enough data for a conclusion yet.",
+        "none": "No temperature sensor. With one, you see here whether heat shifts the clock.",
+        "empty": "No matching values of temperature and frequency yet.",
+        "axes": "Temperature across, frequency up. The line shows the last 70 minutes.",
+        "label": "Scatter plot: temperature {from} to {to}, frequency {low} to {high}."
+      },
+      "week": {
+        "title": "When everyone asks",
+        "sub": "Requests per hour and weekday, last 7 days.",
+        "peak": "Busiest: {day} from {hour}:00, {value}/min.",
+        "cell": "{day} from {hour}:00: {value}/min.",
+        "cell_none": "{day} from {hour}:00: no data.",
+        "empty": "No requests measured yet. The pattern grows every hour."
+      }
+    },
     "timeline": {
       "title": "Last 24 hours",
       "sub": "Tap a spot to see the state at that time.",
@@ -478,6 +693,7 @@
       }
     },
     "displays": {
+      "changed": "{count} set",
       "open": "Open clock",
       "loading": "Loading settings …",
       "setup_link": "Set up displays",
@@ -522,7 +738,7 @@
       "public_state_on": "On: anyone on the network can open the clock and the profiles without a password.",
       "public_state_off": "Off (default): the clock needs the same login as the dashboard.",
       "public_what": "Visible: time, traffic light, accuracy, kind of source, the server's time zone, on-air signal and the profiles.",
-      "public_not": "Still protected: names and addresses of sources, settings, clients and all other pages.",
+      "public_not": "Still protected: names and addresses of sources, settings, devices and all other pages.",
       "public_on": "Allow without login",
       "public_off": "Protect again",
       "public_done_on": "The clock is now reachable without login",
@@ -548,7 +764,7 @@
       "signal_done_ttl": "Signal: {state}, off in {span}",
       "signal_failed": "Signal not set: {message}",
       "signal_note": "You switch the signal yourself. It is not a tally from the vision mixer. Screens show it after about 1 s. After a restart it is off.",
-      "signal_api": "For Stream Deck and Bitfocus Companion: under System → Settings → Dashboard & access create an API key with the right “clock on-air signal only”. Use it to send `POST /api/v1/clock/signal` with `{\"state\": \"on_air\"}`.",
+      "signal_api": "For Stream Deck and Bitfocus Companion: under Settings → Dashboard & access create an API key with the right “clock on-air signal only”. Use it to send `POST /api/v1/clock/signal` with `{\"state\": \"on_air\"}`.",
       "preset": {
         "studio": "Studio",
         "tile": "Multiviewer tile",
@@ -597,7 +813,7 @@
       "sent_none": "Fault: nothing sent (type: heartbeat only)",
       "sent_failed": "Not delivered: {error}",
       "privacy": "Only an empty request (GET) is sent. A watchdog on the internet sees your public IP address. Ideally run it in your own network.",
-      "where": "Configure under System → Settings → Dashboard & access (“Lebenszeichen: Adresse”).",
+      "where": "Configure under Settings → Dashboard & access (“Lebenszeichen: Adresse”).",
       "settings_link": "To the settings →",
       "notify_link": "Status and “Send now” under Notifications →"
     },
@@ -657,7 +873,7 @@
     },
     "mqtt": {
       "title": "MQTT",
-      "sub": "Sends the status to your own MQTT broker, e.g. for Home Assistant. ntp-gui accepts no commands.",
+      "sub": "Sends the status and a few readings to your own MQTT broker, e.g. for Home Assistant. ntp-gui accepts no commands.",
       "off": "Off. ntp-gui opens no connection.",
       "never": "nothing yet",
       "on": "on",
@@ -704,7 +920,7 @@
       "test_ok": "Connection and login successful",
       "test_failed": "Test failed: {error}",
       "privacy": "Only state, measurements, kind of source and version are sent. Position, addresses, source names and device names never leave the server. The title is sent only if you allow it.",
-      "where": "Configure under System → Settings → Dashboard & access (“MQTT to your own broker”).",
+      "where": "Configure under Settings → Dashboard & access (“MQTT to your own broker”).",
       "settings_link": "To the settings →",
       "notify_link": "Status and “Test connection” under Notifications →"
     },
@@ -723,7 +939,7 @@
       "list_title": "Added servers",
       "sub": "Shows your other ntp-gui servers. Each one is asked for its status every 60 s. Within your own network ntp-gui also compares the clocks. Nothing goes to third parties, and without an entry nothing is sent.",
       "empty": "No server added yet.",
-      "empty_how": "On the other server create an API key with the scope “status for my servers only”: System → Settings → Dashboard & access → API keys. Then enter it here with a name and address.",
+      "empty_how": "On the other server create an API key with the scope “status for my servers only”: Settings → Dashboard & access → API keys. Then enter it here with a name and address.",
       "empty_link": "Create a key for my servers →",
       "add": "+ Server",
       "loading": "Loading …",
@@ -853,7 +1069,7 @@
         "gps": "GPS available",
         "gps_note": "time with a fix",
         "gps_off": "GPS not used",
-        "clients": "Clients (max)",
+        "clients": "Devices (max)",
         "clients_note": "{mean} on average",
         "holdover_note_one": "{count} time",
         "holdover_note_other": "{count} times"
@@ -966,7 +1182,7 @@
       "enable_idle": "On. Checks start as soon as a device is added.",
       "server_ip": "Address of this server",
       "server_ip_save": "Apply",
-      "server_ip_note": "Your devices reach ntp-gui at this address, usually the host's LAN address. ntp-gui uses it to tell whether a device follows it. Without it there is no “does not follow” alert. “Set up clients” uses it too.",
+      "server_ip_note": "Your devices reach ntp-gui at this address, usually the host's LAN address. ntp-gui uses it to tell whether a device follows it. Without it there is no “does not follow” alert. “Set up a device” uses it too.",
       "range_label": "History range",
       "range_24h": "24 h",
       "range_7d": "7 days",
@@ -1026,11 +1242,9 @@
       }
     },
     "clientconf": {
-      "title": "Set up clients",
+      "title": "Set up a device",
       "sub": "Ready-made settings for your devices, to copy or download. You apply them yourself, ntp-gui sends nothing.",
-      "back": "← All clients",
-      "open": "Open configurator",
-      "open_note": "For chrony, systemd-timesyncd, Windows, cloud-init, Ansible and DHCP.",
+      "dhcp_title": "DHCP with several servers",
       "servers": "Servers",
       "own": "This server",
       "own_addr": "Address of this server",
@@ -1045,7 +1259,7 @@
       "shared_placeholder": "e.g. time.home.lan",
       "nts": "NTS",
       "nts_on": "Use NTS (chrony only)",
-      "nts_off": "NTS is off on this server. First turn it on under System → Settings → Sources in the NTS section.",
+      "nts_off": "NTS is off on this server. First turn it on under Settings → Sources in the NTS section.",
       "poll": "Poll interval",
       "poll_default": "Device default",
       "poll_option": "every {seconds} s (2^{exp})",
@@ -1107,6 +1321,20 @@
       "generator": "Generate settings for {platform}",
       "troubleshoot": "Troubleshooting “My device gets no time”",
       "own_unknown": "This server does not know its own address. Enter it under “Own devices” so the check can recognise it."
+    },
+    "notify_ways": {
+      "label": "All ways of reporting at a glance",
+      "channels": "Channels",
+      "none": "none",
+      "off": "off",
+      "on": "on",
+      "error": "error",
+      "connected": "connected",
+      "connecting": "connecting",
+      "active": "{count} active",
+      "broken": "{count} with errors",
+      "watching": "{count} watched",
+      "late": "{count} overdue"
     },
     "notify_email": {
       "type_hint": "Plain-text email via your own mail server or mail account.",
@@ -1254,7 +1482,7 @@
       "check": "Check",
       "sources": "Time sources",
       "gps": "GPS",
-      "clients": "Clients",
+      "clients": "Devices",
       "notify": "Notifications"
     },
     "lead": {
@@ -1330,7 +1558,7 @@
       "page_link": "To the GPS page →"
     },
     "clients": {
-      "card": "Clients",
+      "card": "Devices",
       "sub": "Enter this address in your devices or your router. The easiest way is to let the router hand it out (DHCP option 42).",
       "address": "Address",
       "hostname": "Host name",
@@ -1364,7 +1592,7 @@
       "check": "Hardware checked",
       "sources": "Time sources with NTS",
       "gps": "GPS: yes or no",
-      "clients": "First client asks",
+      "clients": "First device asks",
       "notify": "Notifications",
       "optional": "optional",
       "ok": "done",

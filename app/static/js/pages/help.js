@@ -1,5 +1,5 @@
 import { el, rich } from "../util.js";
-import { card, infoButton } from "../ui.js";
+import { card, infoButton, stackTable } from "../ui.js";
 import { HELP } from "../help.js";
 import { HELP_SECTIONS, topic, topicHref, helpHref, neighbours, resolveHelp, searchHelp } from "../helpnav.js";
 import { t, language, REFERENCE } from "../i18n.js";
@@ -30,12 +30,12 @@ function apiCard() {
 
 function setupCard() {
   return card("Welcher Aufbau passt zu mir?", { class: "explain", sub: "Jede Stufe baut auf der vorigen auf. Für die meisten Heimnetze reicht NTS." },
-    el("div", { class: "table-scroll" }, el("table", { class: "setup-table" },
+    el("div", { class: "table-scroll" }, stackTable(el("table", { class: "setup-table" },
       el("thead", {}, el("tr", {}, [["Aufbau", null], ["Genauigkeit", "setup_accuracy"], ["Hardware", "hw_check"],
         ["Wann sinnvoll", null]].map(([h, help]) => el("th", {}, el("span", { text: h }), help ? infoButton(help, h) : null)))),
       el("tbody", {}, SETUPS.map(([name, help, accuracy, hardware, when]) => el("tr", {},
         el("th", {}, el("span", { text: name }), infoButton(help, name)), el("td", { class: "mono", text: accuracy }),
-        el("td", { text: hardware }), el("td", { text: when })))))));
+        el("td", { text: hardware }), el("td", { text: when }))))))));
 }
 
 // Ein Eintrag: Titel mit Link auf sich selbst (zum Kopieren und Teilen), darunter der Text.

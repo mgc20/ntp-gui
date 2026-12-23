@@ -153,7 +153,7 @@ antwortet nicht“. Nach einem Neustart des Servers ist das Signal aus.
 
 ### Signal per API setzen
 
-Lege unter **System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
+Lege unter **Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
 **nur On-Air-Signal der Uhr** an. Er kann nichts anderes lesen oder ändern.
 
 ```bash

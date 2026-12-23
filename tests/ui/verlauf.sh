@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rundgang „Verlauf im Raster“ (1.15): ein Testserver mit 3 Tagen erfundenem Verlauf samt Ereignissen
-# (seed_bericht.py). Prüft auf der Übersicht das Raster der Verläufe (kein Diagramm mit mehr als 40 % Leerraum
+# (seed_bericht.py). Prüft auf der Seite Uhrqualität das Raster der Verläufe (kein Diagramm mit mehr als 40 % Leerraum
 # daneben), den gekoppelten Cursor (Maus, Tastatur, Zeitleiste „Heute“, Ansage), Touch und Scrollen bei 390 px,
 # Druck und „mehr Kontrast“. Aufruf aus dem Repository: tests/ui/verlauf.sh [Port] (Standard 20030).
 # TOUR_SHOTS=<Ordner> legt Bildschirmfotos dort ab.

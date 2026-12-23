@@ -5,7 +5,7 @@ NAS oder Sicherungsserver abholen. ntp-gui schickt selbst nichts hinaus, es antw
 
 ## Schlüssel anlegen
 
-Lege unter **System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
+Lege unter **Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
 **nur Sicherung abholen** (`backup`) an. Nimm je Ziel einen eigenen, dann kannst du ihn einzeln widerrufen.
 
 | Anfrage | Ergebnis |
@@ -59,7 +59,7 @@ curl -fsS --max-time 300 -H @/etc/ntp-gui/backup.header \
 
 `-f` meldet einen Fehler, statt eine Datei mit Fehlertext zu schreiben. `-H @datei` braucht curl ab 7.55.
 
-Du kannst auch die letzte **nächtliche Sicherung** abholen. Schalte sie vorher unter **System → Einstellungen →
+Du kannst auch die letzte **nächtliche Sicherung** abholen. Schalte sie vorher unter **Einstellungen →
 Sichern** ein:
 
 ```bash

@@ -66,7 +66,7 @@ export const HELP_GNSS = {
     title: "Woher der max. Fehler stammt",
     text: "**Gemessen**: aus dem Vergleich mit deinen Netzquellen über 6 Stunden, mindestens ± 10 ms. "
       + "**Vorsichtiger Standard**: ± 100 ms, bis genug gemessen ist. **Von Hand**: aus deinen "
-      + "Einstellungen. **Mit PPS** bestimmt der Sekundenimpuls die Genauigkeit. Ändern: **System → "
+      + "Einstellungen. **Mit PPS** bestimmt der Sekundenimpuls die Genauigkeit. Ändern: **"
       + "Einstellungen → GPS → Max. Fehler ohne PPS**.",
   },
   gpsq_spread: {

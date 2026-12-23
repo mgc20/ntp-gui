@@ -22,11 +22,18 @@ async function openContext(browser, mode, extra = {}) {
 async function brightSurfaces(page, selector = "#main") {
   return page.evaluate((sel) => {
     const out = [];
+    // Helle Akzent- und Statusfarben (Knöpfe, Punkte) sind gewollt; sie tragen dunkle Schrift.
+    const probe = document.body.appendChild(document.createElement("i"));
+    const wanted = new Set(["--accent", "--good", "--warn", "--crit", "--info", "--dev", "--hot"].map((name) => {
+      probe.style.backgroundColor = `var(${name})`;
+      return getComputedStyle(probe).backgroundColor;
+    }));
+    probe.remove();
     const bright = (color) => {
       const m = color.match(/[\d.]+/g);
       if (!m || m.length < 3) return false;
       const [r, g, b, a = 1] = m.map(Number);
-      // Relative Leuchtdichte (WCAG): Weiß und helle Grautöne liegen weit über 0,45, die Akzentfarbe darunter.
+      // Relative Leuchtdichte (WCAG): Weiß und helle Grautöne liegen weit über 0,45.
       const lin = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
       return a > 0.5 && 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) > 0.45;
     };
@@ -35,7 +42,7 @@ async function brightSurfaces(page, selector = "#main") {
         const r = node.getBoundingClientRect();
         if (r.width < 8 || r.height < 8) continue;
         const bg = getComputedStyle(node).backgroundColor;
-        if (!bright(bg)) continue;
+        if (!bright(bg) || wanted.has(bg)) continue;
         const name = `${node.tagName.toLowerCase()}${node.className && typeof node.className === "string" ? "." + node.className.trim().split(/\s+/).join(".") : ""}`;
         out.push(`${name} (${bg})`);
         if (out.length >= 8) return out;

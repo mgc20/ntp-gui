@@ -59,7 +59,7 @@ COMMANDS = ["w32tm /query /status /verbose", "w32tm /query /peers", "timedatectl
             "timedatectl status", "chronyc -n tracking", "chronyc -n sources", "ntpq -pn"]
 
 THIS = "ntp-gui"
-GEN_HINT = "Passende Einstellungen erzeugt „Clients einrichten“."
+GEN_HINT = "Passende Einstellungen findest du unter „Gerät einrichten“."
 NOT_OURS_HINT = ("Ist das doch dieser Server, z. B. über die Adresse des Docker-Hosts? Dann trage sie unter "
                  "„Eigene Geräte“ als „Adresse dieses Servers“ ein.")
 NOT_OURS_NAME_HINT = ("Ist das doch dieser Server, nur unter einem anderen Namen? Öffne das Dashboard über "

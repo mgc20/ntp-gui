@@ -159,7 +159,7 @@ def parse_params(query: dict, nts_available: bool = False) -> dict:
         raise ConfigError("Ersatzquelle: muss sich von den Servern unterscheiden.")
     nts = parse_bool(query.get("nts"), "nts")
     if nts and not nts_available:
-        raise ConfigError("Der NTS-Server ist hier nicht aktiv. Schalte ihn zuerst ein: System → Einstellungen → Quellen, "
+        raise ConfigError("Der NTS-Server ist hier nicht aktiv. Schalte ihn zuerst ein: Einstellungen → Quellen, "
                           "Abschnitt NTS.")
     return {"servers": servers, "shared": shared, "fallback": fallback, "nts": nts,
             "poll": parse_poll(query.get("poll"))}

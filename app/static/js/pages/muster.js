@@ -4,7 +4,7 @@
 import { el, fmtSeconds, fmtDuration, fmtNumber, fmtPpm, fmtDate, fmtRate } from "../util.js";
 import { card, statCard, kv, kvRow, badge, infoButton, rangePicker, emptyState, errorState, chartCard, notice } from "../ui.js";
 import { lineChart } from "../charts.js";
-import { axisSeconds } from "./overview.js";
+import { axisSeconds } from "../clockhistory.js";
 
 // Feste Zeitachse: 60 Punkte im Minutenabstand bis zum Zeitpunkt `end`.
 function series(end, fn) {

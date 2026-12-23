@@ -102,7 +102,7 @@ Dieses Board zeigt mehrere eigene ntp-gui-Server nebeneinander. Trag sie alle in
 [Scrape-Job von ntp-gui](grafana-prometheus.md) ein und importiere `ntp-gui-verbund.json`. Stell oben unter
 **Scrape-Job** den `job_name` ein (Vorgabe `ntp-gui`), sonst fehlen ausgefallene Server.
 
-Das Board nutzt nur Werte aus `/metrics`. Die Gegenmessung stammt aus **System → Meine Server**, die Server heißen
+Das Board nutzt nur Werte aus `/metrics`. Die Gegenmessung stammt aus **Meine Server**, die Server heißen
 dort `p1` bis `p16`.
 
 ## 4. Ereignisse von ntp-gui als Anmerkungen

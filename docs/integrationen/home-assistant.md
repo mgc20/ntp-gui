@@ -5,7 +5,7 @@ Zusatz-Integration. Hast du einen MQTT-Broker, geht es auch darüber: [MQTT](mqt
 
 ## 1. API-Schlüssel anlegen
 
-Lege unter **System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
+Lege unter **Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
 **nur lesen** an. Er wird nur einmal angezeigt. Trag ihn in `secrets.yaml` ein:
 
 ```yaml
@@ -62,21 +62,35 @@ rest:
         unit_of_measurement: "ppm"
         state_class: measurement
 
-      - name: "Zeitserver Referenz"
-        unique_id: ntpgui_reference
-        value_template: "{{ value_json.tracking.ref_name | default('keine') }}"
-
       - name: "Zeitserver Clients"
         unique_id: ntpgui_clients
-        value_template: "{{ value_json.client_count | int(0) }}"
+        # Geräte, die seit dem Start von chronyd Zeit geholt haben
+        value_template: "{{ value_json.client_count }}"
+        availability: "{{ value_json.chrony_running }}"
         state_class: measurement
         icon: mdi:lan
 
-      - name: "Zeitserver GPS-Satelliten"
-        unique_id: ntpgui_gps_sats
-        value_template: "{{ value_json.gps.satellites_used | default(0) | int(0) }}"
+      - name: "Zeitserver Anfragen gesamt"
+        unique_id: ntpgui_requests_total
+        # Zähler seit dem Start von chronyd, „Anfragen pro Minute“ siehe unten
+        value_template: "{{ value_json.serverstats.ntp_packets_received }}"
+        availability: "{{ value_json.serverstats.ntp_packets_received is number }}"
+        state_class: total_increasing
+        icon: mdi:counter
+
+      - name: "Zeitserver erreichbare Quellen"
+        unique_id: ntpgui_sources_reachable
+        value_template: "{{ value_json.sources | selectattr('reach') | list | count }}"
+        availability: "{{ value_json.chrony_running }}"
         state_class: measurement
-        icon: mdi:satellite-variant
+        icon: mdi:server-network
+
+      - name: "Zeitserver genutzte Quellen"
+        unique_id: ntpgui_sources_used
+        value_template: "{{ value_json.sources | selectattr('state', 'in', ['*', '+']) | list | count }}"
+        availability: "{{ value_json.chrony_running }}"
+        state_class: measurement
+        icon: mdi:server-network
 
       - name: "Zeitserver Hinweise"
         unique_id: ntpgui_warnings
@@ -103,9 +117,48 @@ rest:
         # nur mit eingeschaltetem Update-Hinweis (Einstellungen → Dashboard & Zugang)
         value_template: "{{ value_json.update.available | default(false) }}"
         device_class: update
+
+  # Art der Referenz (GPS, PPS, PTP, NTP …), nie der Name einer Quelle
+  - resource: http://zeitserver.lan:8080/api/v1/summary
+    headers:
+      Authorization: !secret ntpgui_auth
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: "Zeitserver Referenz"
+        unique_id: ntpgui_reference
+        value_template: "{{ value_json.reference or 'keine' }}"
+
+  # CPU-Temperatur – weglassen, wenn dein Gerät keinen Sensor hat
+  - resource: http://zeitserver.lan:8080/api/v1/temperature?range=3600&points=100
+    headers:
+      Authorization: !secret ntpgui_auth
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: "Zeitserver CPU-Temperatur"
+        unique_id: ntpgui_cpu_temp
+        value_template: "{{ value_json.celsius | round(1) }}"
+        # nur der eingebaute Sensor, kein angeschlossener Fühler (w1)
+        availability: "{{ value_json.celsius is number and value_json.sensor.kind != 'w1' }}"
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+
+sensor:
+  - platform: derivative
+    name: "Zeitserver Anfragen pro Minute"
+    unique_id: ntpgui_requests_per_min
+    source: sensor.zeitserver_anfragen_gesamt
+    unit_time: min
+    time_window: "00:05:00"
+    round: 1
 ```
 
-Pass Adresse und Port an. Ohne GPS lässt du die beiden GPS-Sensoren weg.
+Pass Adresse und Port an. Ohne GPS lässt du den Sensor „GPS-Fix“ weg.
+
+Satellitenzahl und Position stehen hier absichtlich nicht: Ihr Verlauf kann verraten, wo das Gerät
+steht.
 
 ## 3. Template-Sensoren
 

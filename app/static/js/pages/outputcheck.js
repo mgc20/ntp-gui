@@ -1,11 +1,11 @@
-// Clients → „Ausgabe vom Gerät prüfen“ (1.16): Die Ausgabe eines Bordmittel-Befehls (w32tm, timedatectl, chronyc,
+// Geräte → „Ausgabe vom Gerät prüfen“ (1.16): Die Ausgabe eines Bordmittel-Befehls (w32tm, timedatectl, chronyc,
 // ntpq) einfügen, der Server erkennt den Typ und nennt genau einen Befund mit dem nächsten Schritt
 // (POST /api/clients/outputcheck, Recht „read“). Der Text bleibt nur im Speicher dieser Seite – kein
 // localStorage, der Server speichert ihn nicht. Alles vom Server landet nur per textContent im DOM.
 import { t as tr } from "../i18n.js";
 import { el, apiPost } from "../util.js";
 import { card, infoButton } from "../ui.js";
-import { configState } from "./clientconf.js";
+import { configState, configHref } from "./clientconf.js";
 
 export const MAX_BYTES = 32 * 1024;
 export const ANCHOR = "ausgabe";
@@ -59,12 +59,12 @@ function resultView(ctx, result, knownIp) {
   const facts = (result.facts || []).filter((f) => f && f.value !== "");
   const links = [];
   if (result.generator) {
-    links.push(el("a", { href: "#/clients/einrichten", text: tr("pages.outputcheck.generator", {
+    links.push(el("a", { href: configHref(result.generator), text: tr("pages.outputcheck.generator", {
       platform: tr(`pages.clientconf.format.${result.generator}`) }),
     onclick: () => { configState(ctx, knownIp).format = result.generator; } }));
   }
   if (result.level === "crit" || result.level === "warn") {
-    links.push(el("a", { href: "#/clients?s=fehlersuche", text: tr("pages.outputcheck.troubleshoot") }));
+    links.push(el("a", { href: "#/clients/probleme?s=fehlersuche", text: tr("pages.outputcheck.troubleshoot") }));
   }
   return el("div", { class: "ts-result oc-result" },
     el("div", { class: "verdict", "data-tone": tone, role: "status" },
@@ -88,7 +88,7 @@ function commandList() {
       cmds.flatMap((cmd, i) => (i ? [", ", el("code", { text: cmd })] : [el("code", { text: cmd })]))))));
 }
 
-// Sprungziel #/clients?s=ausgabe (Hinweis in der Fehlersuche): einmal je Hash-Wechsel hinscrollen.
+// Sprungziel #/clients?s=ausgabe (führt zu #/clients/probleme; Hinweis in der Fehlersuche): einmal je Hash-Wechsel hinscrollen.
 function jumpHere(ctx) {
   const query = String(window.location?.hash || "").split("?")[1] || "";
   if (new URLSearchParams(query).get("s") !== ANCHOR || ctx.uiState.scrolled) return;

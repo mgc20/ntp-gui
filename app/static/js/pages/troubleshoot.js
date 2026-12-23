@@ -7,6 +7,7 @@ import { card, badge, infoButton } from "../ui.js";
 import { clientHref } from "./clientdetail.js";
 
 const LEVEL = { ok: "good", warn: "warn", fail: "crit" };
+const ODD_SHOWN = 8;
 const ACTION_HREF = { settings: "#/system/einstellungen", diagnose: "#/system/diagnose", sources: "#/quellen" };
 
 // checked: die Adresse, zu der result gehört – in der Schreibweise des Servers (Kurzform, ohne ::ffff:).
@@ -79,7 +80,7 @@ function resultView(ctx, result, snippets) {
       el("ol", { class: "enforce-list ts-checks" }, (result.checks || []).map(checkRow))));
 }
 
-// Sprungziel #/clients?s=fehlersuche (Hinweis auf der Diagnose-Seite): einmal je Hash-Wechsel zur Karte
+// Sprungziel #/clients?s=fehlersuche (führt zu #/clients/probleme; Hinweis auf der Diagnose-Seite): einmal je Hash-Wechsel zur Karte
 // scrollen und das Feld fokussieren – erst nach dem Zeichnen, app.js stellt danach die Scrollposition wieder her.
 function jumpHere(ctx) {
   const query = String(window.location?.hash || "").split("?")[1] || "";
@@ -91,6 +92,20 @@ function jumpHere(ctx) {
     node.scrollIntoView({ block: "start" });
     node.querySelector("input")?.focus({ preventScroll: true });
   }, 0));
+}
+
+/** Auffällige Geräte zum Antippen: startet die Prüfung mit ihrer Adresse. Ohne Auffällige keine Karte. */
+export function noticeableCard(ctx, devices, mark) {
+  if (!devices.length) return null;
+  return card(tr("pages.clients.ts.odd"), { sub: tr("pages.clients.ts.odd_sub") },
+    el("ul", { class: "odd-list" }, devices.slice(0, ODD_SHOWN).map((d) => el("li", {},
+      el("button", { type: "button", class: "odd-device", disabled: state.busy || null, "data-focus-key": `odd:${d.address}`,
+        "aria-pressed": state.checked === d.address && state.input === d.address ? "true" : "false",
+        onclick: () => run(ctx, d.address) },
+      mark(d.state), el("span", { class: "odd-text" }, el("strong", { text: d.name || d.address }),
+        el("span", { text: [tr(`pages.clients.state.${d.state}`), d.state === "silent" ? d.lastText : d.offsetText].filter(Boolean).join(", ") })))))),
+    devices.length > ODD_SHOWN ? el("p", { class: "field-help" }, el("a", { href: "#/clients",
+      text: tr("pages.clients.ts.odd_more", { count: devices.length - ODD_SHOWN }) })) : null);
 }
 
 export function troubleshootCard(ctx, snippets) {
@@ -111,7 +126,7 @@ export function troubleshootCard(ctx, snippets) {
     form,
     // Wer an das Gerät herankommt: dessen eigene Sicht (w32tm, timedatectl, chronyc) prüfen lassen.
     el("p", { class: "field-help ts-output" }, `${tr("pages.clients.ts.output_hint")} `,
-      el("a", { href: "#/clients?s=ausgabe", text: tr("pages.clients.ts.output_link") })),
+      el("a", { class: "button", href: "#/clients/probleme?s=ausgabe", text: tr("pages.clients.ts.output_link") })),
     state.error ? el("p", { class: "field-error", role: "alert", text: state.error }) : null,
     state.result && (matches || !state.input) ? resultView(ctx, state.result, snippets) : null);
 }

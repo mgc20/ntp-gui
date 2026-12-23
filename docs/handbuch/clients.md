@@ -1,6 +1,6 @@
 # Clients
 
-Die Seite **Clients** zeigt, wer deinen Zeitserver fragt und wie genau die Uhren gehen. Für Geräte, die ihn nicht von
+Die Seite **Geräte** zeigt, wer deinen Zeitserver fragt und wie genau die Uhren gehen. Für Geräte, die ihn nicht von
 selbst nutzen, gibt es [Zeitserver erzwingen](erzwingen.md).
 
 ## Per DHCP verteilen (Option 42)
@@ -41,7 +41,7 @@ Daemon.
 
 ## Geräte einzeln einrichten
 
-**Clients → Konfigurator öffnen** baut fertige Einstellungen zum Kopieren für chrony, systemd-timesyncd, Windows,
+**Geräte → Gerät einrichten** baut fertige Einstellungen zum Kopieren für chrony, systemd-timesyncd, Windows,
 cloud-init, Ansible und DHCP, jeweils mit einem Befehl zum Prüfen. ntp-gui erzeugt nur Text und verbindet sich mit keinem
 Gerät. „Hat es geklappt?“ zeigt danach, ob das Gerät schon fragt. Details:
 [Clients einrichten](../integrationen/clients-einrichten.md).
@@ -87,6 +87,7 @@ MAC-Adresse (nur im selben Netz).
 
 ## Überblick und Alarm
 
+- **Liste und Bild:** Auffällige Geräte stehen oben. Im Bild daneben heißt weiter außen: Die Uhr geht falscher.
 - **Uhrgüte:** Note von 0 bis 100 je Gerät. Ab 70 ist sie gut. Die Gangabweichung sagt in ppm, wie schnell die Uhr
   wegläuft.
 - **Gruppen und Netze:** Fass Geräte nach Netz zusammen, etwa `IoT = 192.168.1.0/24`. Fragt aus einem Netz niemand, fehlt
@@ -97,7 +98,7 @@ MAC-Adresse (nur im selben Netz).
 
 ## Mein Gerät bekommt keine Zeit
 
-Gib unter **Clients → Mein Gerät bekommt keine Zeit** die IP-Adresse des Geräts ein. ntp-gui nennt einen Befund mit dem
+Gib unter **Geräte → Problem lösen** die IP-Adresse des Geräts ein oder tippe ein auffälliges Gerät an. ntp-gui nennt einen Befund mit dem
 nächsten Schritt. Geprüft wird der Reihe nach:
 
 1. Darf die Adresse fragen (erlaubte und ausgenommene Netze)?
@@ -110,8 +111,8 @@ nächsten Schritt. Geprüft wird der Reihe nach:
 
 Die Prüfung schickt nichts ins Netz.
 
-**Kommst du an das Gerät heran?** Führ dort einen dieser Befehle aus und füg die Ausgabe unter **Clients → Ausgabe vom
-Gerät prüfen** ein. ntp-gui sagt, ob das Gerät ihm folgt. Der Text wird weder gespeichert noch weitergegeben.
+**Kommst du an das Gerät heran?** Führ dort einen dieser Befehle aus und füg die Ausgabe unter **Geräte → Problem
+lösen → Ausgabe vom Gerät prüfen** ein. ntp-gui sagt, ob das Gerät ihm folgt. Der Text wird weder gespeichert noch weitergegeben.
 
 | System | Befehl |
 |---|---|
@@ -124,7 +125,7 @@ Details: [Ausgabe vom Gerät prüfen](../integrationen/ausgabe-pruefen.md).
 
 ## Eigene Geräte regelmäßig prüfen
 
-Unter **Clients → Eigene Geräte** trägst du Router, NAS oder andere Server ein. ntp-gui prüft bis zu 64 davon, ohne
+Unter **Geräte → Eigene Geräte** trägst du Router, NAS oder andere Server ein. ntp-gui prüft bis zu 64 davon, ohne
 Software auf dem Gerät:
 
 - **NTP-Server:** eine NTP-Anfrage, höchstens alle 64 s.

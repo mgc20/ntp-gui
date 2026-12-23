@@ -1,4 +1,4 @@
-"""Einstellungen mit einem eigenen Server vergleichen (System → Meine Server).
+"""Einstellungen mit einem eigenen Server vergleichen (Meine Server).
 
 * Nur auf Klick des Admins, nie im Takt: eine Anfrage ``GET <Adresse>/api/v1/settings`` mit dem Schlüssel, der beim Eintrag
   steht. Fehlt ihm das Recht „read“, sagt die Antwort genau das. Beim anderen Server ändert sich nichts.

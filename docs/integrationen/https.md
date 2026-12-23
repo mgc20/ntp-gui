@@ -16,7 +16,7 @@ HTTP mit Anmeldung“. Ohne Passwort und Schlüssel ist HTTPS nicht nötig.
 | **`TRUSTED_PROXIES`** = Adresse des Proxys | Nur dann glaubt ntp-gui, was der Proxy über Browser-Adresse und HTTPS meldet. Trag nur den Proxy ein (`/32` oder `/128`), **nie ein ganzes Netz**. Sonst kann jedes Gerät eine falsche Adresse vortäuschen. Standard: leer. |
 | **Erlaubte Namen** oder **`WEB_ALLOWED_HOSTS`** | Nur ohne Passwort nötig, wenn der Name nicht auf `.lan`, `.local`, `.home.arpa` oder `.internal` endet, z. B. `zeit.example.com`. Das schützt vor DNS-Rebinding. |
 
-Proxys und Namen stellst du auch im Dashboard ein: **System → Einstellungen → Dashboard & Zugang**, dort
+Proxys und Namen stellst du auch im Dashboard ein: **Einstellungen → Dashboard & Zugang**, dort
 **Vertrauenswürdige Proxys** und **Erlaubte Namen**. Erkennt ntp-gui einen Proxy, der noch fehlt, bietet die
 Übersicht einen Knopf zum Eintragen an.
 

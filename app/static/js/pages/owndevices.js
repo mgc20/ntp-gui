@@ -1,4 +1,4 @@
-// Clients → „Eigene Geräte“ (1.16): Geräte im eigenen Netz regelmäßig prüfen – ohne Agent auf den Geräten.
+// Geräte → „Eigene Geräte“ (1.16): Geräte im eigenen Netz regelmäßig prüfen – ohne Agent auf den Geräten.
 // NTP-Server per NTP-Abfrage, Linux mit chrony per „chronyc tracking/sources“ (lesend). Ampel, Abweichung,
 // Verlauf (24 h oder 7 Tage) und der Hinweis „folgt nicht ntp-gui“. Namen, Adressen und Referenz-IDs stehen nur
 // hier im lokalen Dashboard – Ereignisse, Benachrichtigungen und /metrics kennen nur das Pseudonym (d1 …).

@@ -469,7 +469,7 @@
       "id": 7,
       "type": "stat",
       "title": "Gegenstellen nicht erreichbar",
-      "description": "Einträge unter System → Meine Server, deren letzte Abfrage scheiterte (ntpgui_federation_peer_up == 0), über alle Server.",
+      "description": "Einträge unter Meine Server, deren letzte Abfrage scheiterte (ntpgui_federation_peer_up == 0), über alle Server.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

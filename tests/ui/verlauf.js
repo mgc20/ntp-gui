@@ -43,7 +43,7 @@ async function openPage(browser, width, theme, found, label, extra = {}, prepare
       window.__csp = (window.__csp || []).concat(`${e.violatedDirective} ${e.blockedURI}`);
     });
   }, theme);
-  await page.goto(`${BASE}/#/`, { waitUntil: "load" });
+  await page.goto(`${BASE}/#/uhr/qualitaet`, { waitUntil: "load" });
   await page.waitForSelector(".charts-grid .chart-card", { timeout: 30000 });
   await page.waitForSelector(".timeline-track", { timeout: 30000 });
   await page.waitForFunction(() => document.querySelectorAll(".charts-grid svg.chart-svg[data-t0]").length >= 1, null, { timeout: 30000 });

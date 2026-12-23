@@ -375,7 +375,7 @@ def snip_unbound(ip: str | None, hosts: list[str], port: int = 123) -> dict:
 def _dns_common_notes(ip: str | None, port: int) -> list[str]:
     notes = [
         "Wichtig: Für ntp-gui selbst darf die Umschreibung nicht gelten, sonst fragt chronyd "
-        "sich selbst. Am einfachsten trägst du unter System → Einstellungen → Quellen → "
+        "sich selbst. Am einfachsten trägst du unter Einstellungen → Quellen → "
         "„DNS für ntp-gui“ "
         "eigene Server ein (DoT/DoH). Oder nimm ntp-gui im DNS-Server aus. "
         "Oder nutze Quellen, die nicht umgeschrieben werden, z. B. "

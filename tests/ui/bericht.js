@@ -1,4 +1,4 @@
-// Rundgang „Wochen-/Monatsbericht“ (1.15, System → Bericht) – gestartet von bericht.sh mit einem Testserver mit
+// Rundgang „Wochen-/Monatsbericht“ (1.15, Diagnose → Bericht) – gestartet von bericht.sh mit einem Testserver mit
 // 35 Tagen erfundenem Verlauf und Ereignissen (seed_bericht.py).
 //
 // Geprüft:

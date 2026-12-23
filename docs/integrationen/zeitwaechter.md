@@ -10,7 +10,7 @@ Auch ein zweites ntp-gui kann der Wächter sein, siehe [Lebenszeichen empfangen]
 
 ## Einrichten
 
-**System → Einstellungen → Dashboard & Zugang**:
+**Einstellungen → Dashboard & Zugang**:
 
 | Einstellung | Bedeutung |
 |---|---|
@@ -21,7 +21,7 @@ Auch ein zweites ntp-gui kann der Wächter sein, siehe [Lebenszeichen empfangen]
 „Automatisch“ erkennt Uptime Kuma an `/api/push/<token>` in der Adresse. Alles andere behandelt ntp-gui wie
 Healthchecks. Merkt dein Wächter nur, dass ein Aufruf ausbleibt, nimm **nur Lebenszeichen**.
 
-Zustand und den Knopf **Jetzt senden** (höchstens alle 10 s) findest du unter **System → Benachrichtigungen**.
+Zustand und den Knopf **Jetzt senden** (höchstens alle 10 s) findest du unter **Meldungen**.
 
 ### Uptime Kuma
 

@@ -1,6 +1,6 @@
 # Sichern und wiederherstellen
 
-**System → Einstellungen → Sichern → Sicherung herunterladen** speichert alles in einer Datei: Einstellungen, Verlauf,
+**Einstellungen → Sichern → Sicherung herunterladen** speichert alles in einer Datei: Einstellungen, Verlauf,
 Jahreskalender, Ereignisse, Geräte mit Namen und Notizen, Gruppen, Regeln, GPS-Kalibrierung und Benachrichtigungskanäle.
 
 **Nie enthalten** sind GPS-Position, Passwörter, API-Schlüssel, Tokens und Ziele der Kanäle, eigene DNS-Server, NTS-Schlüssel und

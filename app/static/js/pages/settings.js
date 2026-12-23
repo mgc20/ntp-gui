@@ -702,7 +702,7 @@ function hashQuery() {
 
 // Suche: Name, Schlüssel, sichtbare Zeile, ⓘ-Text (Rest des Hilfetexts und die Erklärung aus der Hilfe),
 // Umgebungsvariable und Auswahlwerte. Groß/klein und Akzente egal; jedes Wort muss vorkommen.
-function normalize(text) {
+export function normalize(text) {
   return String(text ?? "").replace(/[*`]/g, "").toLocaleLowerCase("de").replace(/ß/g, "ss").normalize("NFKD")
     .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 }
@@ -738,21 +738,48 @@ export function searchIndex(fields, help = {}) {
   for (const entry of EXTRA_ENTRIES) {
     const label = entry.labelKey ? t(entry.labelKey) : entry.label;
     out.push({ id: entry.id, tab: entry.tab, section: null, label, advanced: false, target: entry.target,
-      name: normalize(label), key: normalize(entry.id), text: normalize(`${label} ${entry.id} ${entry.words}`) });
+      name: normalize(label), keys: normalize(entry.words), key: normalize(entry.id), text: normalize(`${label} ${entry.id} ${entry.words}`) });
   }
   return out;
 }
 
-/** Treffer für eine Eingabe: erst Namen, dann Schlüssel, dann der Rest – sonst in Schema-Reihenfolge. */
+// Beginnt in text ein Wort mit word? „nts“ trifft „NTS-Server“, aber nicht „Clients“.
+function startsWord(text, word) {
+  for (let i = (text || "").indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) if (!i || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true;
+  return false;
+}
+
+/**
+ * Rang eines Treffers, klein = gut: Wortanfang im Namen, in den Suchwörtern (keys), im Schlüssel, dann mitten im Namen,
+ * Wortanfang im übrigen Text, Rest. Bei mehreren Wörtern zählt das schlechteste. Auch für die globale Suche.
+ */
+export function wordRank(item, words) {
+  const needle = words.join(" ");
+  if (item.name === needle) return -2;
+  if (item.name.startsWith(needle)) return -1;
+  return Math.max(...words.map((w) => (startsWord(item.name, w) ? 0 : startsWord(item.keys, w) ? 1 : startsWord(item.key, w) ? 2
+    : item.name.includes(w) ? 3 : startsWord(item.text, w) ? 4 : 5)));
+}
+
+/** Treffer für eine Eingabe, beste zuerst (wordRank), sonst in Schema-Reihenfolge. */
 export function search(index, query) {
   const words = normalize(query).split(" ").filter(Boolean);
   if (!words.length) return [];
-  const rank = (entry) => (words.every((w) => entry.name.includes(w)) ? 0 : words.every((w) => entry.key.includes(w)) ? 1 : 2);
   return index.map((entry, order) => ({ entry, order }))
     .filter(({ entry }) => words.every((w) => entry.text.includes(w)))
-    .map((hit) => ({ ...hit, rank: rank(hit.entry) }))
+    .map((hit) => ({ ...hit, rank: wordRank(hit.entry, words) }))
     .sort((a, b) => a.rank - b.rank || a.order - b.order)
     .map((hit) => hit.entry);
+}
+
+/** Feld eines Treffers der globalen Suche beim nächsten Zeichnen zeigen (globalsearch.js); die Adresse setzt app.js. */
+export function showEntry(uiState, entry) {
+  const st = uiState.settings = uiState.settings || {};
+  st.query = "";
+  st.focus = entry.target;
+  st.onlyChanged = false;
+  st.showAdvanced = st.showAdvanced || {};
+  if (entry.advanced && entry.section) st.showAdvanced[entry.section] = true;
 }
 
 // Verlassen der Seite (app.js: Hash-Wechsel und beforeunload) mit ungespeicherten Änderungen.
@@ -1308,6 +1335,7 @@ export function render(ctx) {
     text: t("settings.only_changed"), onclick: () => { st.onlyChanged = !st.onlyChanged; ctx.rerender(); } });
   const head = el("div", { class: "settings-head" }, tabsNav,
     el("div", { class: "settings-tools" }, searchInput, onlyChanged,
+      el("a", { class: "chip", href: route("setup"), text: t("settings.setup_link") }),
       el("span", { class: "settings-intro muted" }, rich("Dashboard-Werte haben **Vorrang** vor der Compose-Datei."), " ",
         infoButton("settings_source", "Wie Einstellungen wirken", { title: "Wie Einstellungen wirken", text:
           "Werte aus dem Dashboard haben **Vorrang** vor Umgebungsvariablen aus der Compose-Datei. Diese sind nur Startwerte. "
@@ -1378,6 +1406,13 @@ export function render(ctx) {
     // ui.scrolled setzt app.js bei jedem Hash-Wechsel zurück – so scrollt auch der zweite Sprung in der
     // Sitzung, das regelmäßige Neuzeichnen aber nicht.
     if (!target && s && s !== tab && !ui.scrolled && document.getElementById(`s-${s}`)) target = `s-${s}`;
+    // Neu gezeichnet, während der Treffer noch leuchtet (z. B. nach dem ersten Laden): Markierung behalten.
+    const left = (st.hit?.until || 0) - Date.now();
+    const marked = left > 0 && !target ? document.getElementById(st.hit.target) : null;
+    if (marked) {
+      marked.classList.add("is-hit");
+      setTimeout(() => marked.classList.remove("is-hit"), left);
+    }
     if (!target) return;
     ui.scrolled = true;
     setTimeout(() => {
@@ -1386,6 +1421,7 @@ export function render(ctx) {
       node.scrollIntoView({ block: focusField ? "center" : "start" });
       if (!focusField) return;
       node.classList.add("is-hit");
+      st.hit = { target, until: Date.now() + 2400 };
       node.querySelector("input:not([type=hidden]), select, textarea, button:not(.info)")?.focus({ preventScroll: true });
       setTimeout(() => node.classList.remove("is-hit"), 2400);
     }, 0);
@@ -1452,7 +1488,7 @@ function accessCards(ctx, schema, readonly) {
   out.push(card("Zugang zum Dashboard", { id: "s-auth" }, authBody));
   if (auth.enabled || !readonly) out.push(apiCard(ctx, readonly, auth));
   out.push(card("Nur per Umgebungsvariable", { id: "s-env", sub: "Diese Werte braucht schon der Start. Du setzt sie nur in der Compose-Datei." },
-    el("table", { class: "mini-table" }, el("tbody", {}, (schema.env_only || []).map((e) => el("tr", {},
+    el("table", { class: "mini-table env-table" }, el("tbody", {}, (schema.env_only || []).map((e) => el("tr", {},
       el("td", { class: "mono", text: e.name }), el("td", { text: e.label }),
       el("td", { class: "mono", text: e.set ? (e.value || "(gesetzt)") : "–" })))))));
   return out;

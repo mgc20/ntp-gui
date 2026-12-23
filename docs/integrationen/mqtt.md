@@ -9,9 +9,9 @@ ntp-gui **sendet nur**. Es abonniert nichts und nimmt keine Befehle an. Über MQ
 
 1. Lege im Broker einen eigenen Benutzer an, der nur unter dem Präfix schreiben darf
    ([Beispiel für Mosquitto](#mosquitto-benutzer-nur-mit-schreibrecht)).
-2. Schalte **System → Einstellungen → Dashboard & Zugang → MQTT an eigenen Broker** (Erweitert) ein und trag den
+2. Schalte **Einstellungen → Dashboard & Zugang → MQTT an eigenen Broker** (Erweitert) ein und trag den
    Broker ein. Alles wirkt ohne Neustart.
-3. Prüfe unter **System → Benachrichtigungen** die Karte **MQTT**. **Verbindung testen** meldet sich kurz an, ohne
+3. Prüfe unter **Meldungen** die Karte **MQTT**. **Verbindung testen** meldet sich kurz an, ohne
    etwas zu senden.
 
 | Einstellung | Bedeutung |
@@ -42,12 +42,14 @@ So geht es nie an ein falsches Ziel.
 | `<präfix>/event` | nein | neue Ereignisse, nur mit „Ereignisse senden“ |
 | `homeassistant/<art>/<knoten>/<feld>/config` | ja | Sensoren, nur mit „Home-Assistant-Discovery“ |
 
-**Zustand:** die Felder von `GET /api/v1/summary` ohne `ready`, `own_source` und `place`.
+**Zustand:** die Felder von `GET /api/v1/summary` ohne `ready`, `own_source` und `place`, dazu Messwerte.
 
 ```json
 {"schema_version":1,"verdict":"good","state":"good","hints":0,"stratum":1,
  "offset_s":2.5e-06,"error_bound_s":3.5e-05,"reference":"GPS","gps_fix":true,
- "holdover":false,"version":"1.17.0","generated":1790000000}
+ "holdover":false,"version":"1.18.0","generated":1790000000,
+ "clients":14,"requests_per_min":22.4,"cpu_temp_c":47.3,"sources_reachable":5,
+ "sources_used":3,"frequency_ppm":-11.482}
 ```
 
 - `verdict` ist die Ampel der Übersicht: `good`, `warn` oder `crit`.
@@ -55,6 +57,17 @@ So geht es nie an ein falsches Ziel.
 - `reference` nennt nur die Art der Quelle: `GPS`, `PPS`, `PTP`, `NTP`, `DCF77`, `REFCLOCK` oder `LOCAL`.
 - `holdover` ist `true`, solange die Uhr im Freilauf läuft.
 - `title` fehlt, solange „Titel im Status mitsenden“ aus ist oder der Titel einen Ort verrät.
+
+| Messwert | Bedeutung |
+|---|---|
+| `clients` | Geräte, die seit dem Start von chronyd Zeit geholt haben, nur die Anzahl |
+| `requests_per_min` | Anfragen pro Minute seit der letzten Nachricht, ab der zweiten Nachricht |
+| `cpu_temp_c` | Temperatur der CPU in °C, nie die eines angeschlossenen Fühlers |
+| `sources_reachable` | Quellen, die zuletzt geantwortet haben |
+| `sources_used` | Quellen, aus denen chronyd die Zeit gerade bildet |
+| `frequency_ppm` | so stark korrigiert chronyd den Gang der Uhr |
+
+`null` heißt: gerade nicht messbar. Ist der Temperatursensor in den Einstellungen aus, bleibt `cpu_temp_c` `null`.
 
 **Ereignis:**
 
@@ -66,9 +79,10 @@ Gesendet werden auch Ereignisse stummgeschalteter Geräte. Ältere Ereignisse li
 
 ## Datenschutz
 
-Position, Satelliten, Client-Adressen, Gerätenamen, Clock-IDs und Namen von Quellen werden nie gesendet. Jede
-Nachricht läuft durch den Datenschutzfilter. Findet er etwas, bleibt die Nachricht hier, und die Karte **MQTT**
-zählt sie als „zurückgehalten“. Die Client-ID ist bei jeder Verbindung zufällig.
+Position, Satelliten samt ihrer Anzahl, Client-Adressen, Gerätenamen, Clock-IDs und Namen von Quellen
+werden nie gesendet. Von Geräten und Quellen geht nur die Anzahl hinaus. Jede Nachricht läuft durch den
+Datenschutzfilter. Findet er etwas, bleibt die Nachricht hier, und die Karte **MQTT** zählt sie als
+„zurückgehalten“. Die Client-ID ist bei jeder Verbindung zufällig.
 
 ## Mosquitto: Benutzer nur mit Schreibrecht
 
@@ -105,6 +119,8 @@ Mit **Home-Assistant-Discovery** legt Home Assistant ein Gerät „ntp-gui“ an
 Abweichung, größten möglichen Fehler, Stratum, Referenz, Hinweise, GPS-Fix und Freilauf. Fällt ntp-gui weg, gelten
 alle Werte als nicht verfügbar.
 
+- Für die Messwerte (Geräte, Anfragen pro Minute, CPU-Temperatur, erreichbare und genutzte Quellen, Frequenz) entsteht
+  ein Sensor, sobald es den ersten Wert gibt. Fehlt er später, zeigt Home Assistant „unbekannt“.
 - Schaltest du die Discovery aus oder änderst Präfix oder Broker, löscht ntp-gui die alten Einträge.
 - War ntp-gui dabei nicht verbunden, lösch sie im Broker selbst, z. B. mit
   `mosquitto_pub -r -n -t homeassistant/sensor/ntp_gui/offset_s/config`.
@@ -119,6 +135,12 @@ mqtt:
       state_topic: "ntp-gui/state"
       value_template: "{{ value_json['offset_s'] }}"
       unit_of_measurement: "s"
+      availability_topic: "ntp-gui/availability"
+    - name: "Zeitserver Anfragen"
+      state_topic: "ntp-gui/state"
+      value_template: "{{ value_json['requests_per_min'] }}"
+      unit_of_measurement: "/min"
+      state_class: measurement
       availability_topic: "ntp-gui/availability"
   binary_sensor:
     - name: "Zeitserver GPS-Fix"

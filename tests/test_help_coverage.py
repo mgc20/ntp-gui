@@ -17,7 +17,8 @@ import unittest
 from pathlib import Path
 
 JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
-PAGES = sorted((JS / "pages").glob("*.js"))
+# Seiten und die Module, aus denen sie Karten beziehen.
+PAGES = [*sorted((JS / "pages").glob("*.js")), JS / "clockhistory.js", JS / "dayview.js", JS / "flow.js"]
 # help.js plus alle Hilfe-Module (help-<thema>.js mit HELP_<THEMA> und HELP_GROUP_<THEMA>),
 # die help.js in HELP bzw. HELP_GROUPS übernimmt.
 HELP_MODULES = sorted(JS.glob("help-*.js"))

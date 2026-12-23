@@ -66,7 +66,7 @@ const { chromium } = require("playwright");
 const BASE = process.argv[2] || process.env.TOUR_BASE || "http://127.0.0.1:18300";
 const SHOTS = process.env.TOUR_SHOTS || "";
 // Kanonische Routen seit 1.6 (app/static/js/routes.js).
-const routes = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/einrichten", "/#/clients/192.0.2.10", "/#/clients/192.0.2.10/pass",
+const routes = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/probleme", "/#/clients/einrichten", "/#/clients/einrichten/linux", "/#/clients/einrichten/umleiten", "/#/clients/192.0.2.10", "/#/clients/192.0.2.10/pass",
   "/#/uhr/qualitaet", "/#/uhr/hardware", "/#/uhr/ptp", "/#/uhr/anzeigen", "/#/system/diagnose", "/#/system/benachrichtigungen",
   "/#/system/instanzen", "/#/system/einstellungen", "/#/system/einrichtung", "/#/system/einrichtung/quellen", "/#/system/einrichtung/gps",
   "/#/system/einrichtung/clients", "/#/system/einrichtung/benachrichtigung", "/#/hilfe", "/#/hilfe/betrieb",
@@ -206,13 +206,14 @@ async function navChecks(browser) {
     await page.keyboard.press("ArrowRight");
     const afterArrow = await page.evaluate(() => document.activeElement?.getAttribute("href") || document.activeElement?.tagName);
     if (afterArrow !== "#/uhr/ptp") found.push(`${width} Pfeiltaste nach Reiterwechsel: Fokus auf ${afterArrow}`);
-    // PTP aus (erfundenes chronyc, keine PTP-Hardware): genau eine Zeile statt leerer Karten.
+    // PTP aus (erfundenes chronyc, keine PTP-Hardware): genau eine Karte mit Nutzen und Weg zum Einschalten.
     await page.evaluate(() => { location.hash = "#/uhr/ptp"; });
     await page.waitForTimeout(1200);
     const ptp = await page.evaluate(() => ({ off: Boolean(document.querySelector("#main .ptp-off")),
-      // Der Verweis „Mehr in der Hilfe“ unter jeder Seite (1.11) zählt nicht als Zeile.
-      children: document.querySelectorAll("#main > :not(.page-help)").length, cards: document.querySelectorAll("#main .card").length }));
-    if (!ptp.off || ptp.children !== 1 || ptp.cards) found.push(`${width} PTP aus: ${JSON.stringify(ptp)}`);
+      // Der Verweis „Mehr in der Hilfe“ unter jeder Seite (1.11) zählt nicht.
+      children: document.querySelectorAll("#main > :not(.page-help)").length, cards: document.querySelectorAll("#main .card").length,
+      link: document.querySelector("#main .ptp-off a.button")?.getAttribute("href") || "" }));
+    if (!ptp.off || ptp.children !== 1 || ptp.cards !== 1 || !ptp.link.includes("ptp")) found.push(`${width} PTP aus: ${JSON.stringify(ptp)}`);
     const bar = await page.evaluate(() => {
       const node = document.getElementById("bottombar");
       const style = node && getComputedStyle(node);
@@ -220,14 +221,14 @@ async function navChecks(browser) {
         overflow: node ? node.scrollWidth - node.clientWidth : 0,
         cut: [...document.querySelectorAll("#bottombar > a .nav-label, #bottombar > button .nav-label")]
           .filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent),
-        topNav: getComputedStyle(document.getElementById("nav")).display,
-        title: (() => { const h = document.getElementById("title-wrap"); return h ? h.scrollWidth - h.clientWidth : 0; })(),
+        topNav: document.getElementById("nav").offsetParent ? "sichtbar" : getComputedStyle(document.querySelector(".sidebar")).display,
+        title: (() => { const h = document.getElementById("page-title"); return h ? h.scrollWidth - h.clientWidth : 0; })(),
         topbar: (() => { const t = document.querySelector(".topbar-inner"); return t ? t.scrollWidth - t.clientWidth : 0; })() };
     });
     lines.push(`nav ${width}: bottombar=${bar.shown} topnav=${bar.topNav} tabs=${tabs.length}`);
     if (width <= 640) {
       if (!bar.shown) found.push(`${width}: untere Leiste fehlt`);
-      if (bar.topNav !== "none") found.push(`${width}: obere Navigation zusätzlich sichtbar`);
+      if (bar.topNav !== "none") found.push(`${width}: Seitenleiste zusätzlich sichtbar`);
       if (bar.overflow > 0 || bar.title > 0 || bar.topbar > 0 || bar.cut.length) found.push(`${width}: abgeschnitten/Überbreite ${JSON.stringify(bar)}`);
       // Letzter Inhalt nicht verdeckt: ganz nach unten, dann liegen Seite und Fußzeile über der Leiste.
       for (const route of ["#/hilfe", "#/system/einstellungen", "#/"]) {
@@ -253,7 +254,7 @@ async function navChecks(browser) {
         expanded: document.querySelector(".bottom-more").getAttribute("aria-expanded"),
         focus: Boolean(document.activeElement?.closest("#more-menu")),
         items: [...document.querySelectorAll("#more-menu a")].map((a) => a.getAttribute("href")) }));
-      if (!opened.visible || opened.expanded !== "true" || !opened.focus || opened.items.length !== 3) {
+      if (!opened.visible || opened.expanded !== "true" || !opened.focus || opened.items.length !== 7) {
         found.push(`${width} Mehr öffnen per Tastatur: ${JSON.stringify(opened)}`);
       }
       await page.keyboard.press("Escape");
@@ -268,22 +269,22 @@ async function navChecks(browser) {
       if (!await page.evaluate(() => document.getElementById("more-menu").hidden)) found.push(`${width} Mehr: Klick daneben schließt nicht`);
       // Eintrag im Menü wählen: Seite wechselt, Menü zu, „Mehr“ markiert.
       await page.click("#bottombar .bottom-more");
-      await page.click('#more-menu a[data-nav="system"]');
+      await page.click('#more-menu a[data-nav="diagnose"]');
       await page.waitForTimeout(800);
       const chosen = await page.evaluate(() => ({ hash: location.hash, hidden: document.getElementById("more-menu").hidden,
         active: document.querySelector(".bottom-more").classList.contains("is-active") }));
-      if (chosen.hash !== "#/system/diagnose" || !chosen.hidden || !chosen.active) found.push(`${width} Mehr → System: ${JSON.stringify(chosen)}`);
+      if (chosen.hash !== "#/system/diagnose" || !chosen.hidden || !chosen.active) found.push(`${width} Mehr → Diagnose: ${JSON.stringify(chosen)}`);
       // Eintrag per Tastatur wählen (auch die schon aktive Seite): Fokus landet nicht auf <body>.
       for (const round of [1, 2]) {
         await page.focus("#bottombar .bottom-more");
         await page.keyboard.press("Enter");
         await page.waitForTimeout(150);
-        await page.focus('#more-menu a[data-nav="system"]');
+        await page.focus('#more-menu a[data-nav="diagnose"]');
         await page.keyboard.press("Enter");
         await page.waitForTimeout(800);
         const kb = await page.evaluate(() => ({ hash: location.hash, active: document.activeElement?.tagName,
           hidden: document.getElementById("more-menu").hidden }));
-        if (kb.hash !== "#/system/diagnose" || kb.active === "BODY" || !kb.hidden) found.push(`${width} Mehr → System per Enter (${round}): ${JSON.stringify(kb)}`);
+        if (kb.hash !== "#/system/diagnose" || kb.active === "BODY" || !kb.hidden) found.push(`${width} Mehr → Diagnose per Enter (${round}): ${JSON.stringify(kb)}`);
       }
       // Mit Tab hinter den letzten Eintrag: Menü schließt sich, aria-expanded zurück auf false.
       await page.focus("#bottombar .bottom-more");
@@ -342,7 +343,8 @@ async function navChecks(browser) {
       await clock.close();
     } else {
       if (bar.shown) found.push(`${width}: untere Leiste auf dem Desktop sichtbar`);
-      // Tastenkürzel: g u → Uhr & Hardware, g o → Übersicht, ? → Übersicht der Kürzel, nicht im Suchfeld.
+      if (bar.topNav === "none") found.push(`${width}: Seitenleiste fehlt`);
+      // Tastenkürzel: g u → Uhr & Hardware, g y → Diagnose, ? → Übersicht der Kürzel, nicht im Suchfeld.
       await page.evaluate(() => { location.hash = "#/hilfe"; });
       await page.waitForTimeout(800);
       await page.keyboard.press("g"); await page.keyboard.press("u");
@@ -359,13 +361,35 @@ async function navChecks(browser) {
       await page.keyboard.press("Escape");
       await page.evaluate(() => { location.hash = "#/hilfe"; });
       await page.waitForTimeout(800);
+      // „/“ öffnet die globale Suche; Kürzel ruhen darin; ein Treffer führt zur Seite, Esc schließt.
       await page.keyboard.press("/");
-      const inSearch = await page.evaluate(() => document.activeElement?.type === "search");
-      if (!inSearch) found.push("/ fokussiert die Suche der Hilfe nicht");
+      const inSearch = await page.evaluate(() => document.activeElement?.id === "gsearch-input");
+      if (!inSearch) found.push("/ öffnet die globale Suche nicht");
       await page.keyboard.type("g o");
       await page.waitForTimeout(500);
       const stay = await page.evaluate(() => location.hash);
       if (stay !== "#/hilfe") found.push(`Kürzel im Suchfeld ausgelöst: ${stay}`);
+      await page.keyboard.press("Escape");
+      if (await page.evaluate(() => Boolean(document.querySelector("dialog[open]")))) found.push("Esc schließt die globale Suche nicht");
+      // Gleich nach Esc wieder „/“: muss jedes Mal öffnen und offen bleiben. Sonst den Zustand melden statt nur
+      // auf das Feld zu warten.
+      for (let round = 1; round <= 6; round += 1) {
+        await page.keyboard.press("/");
+        await page.waitForTimeout(round === 6 ? 700 : 250);
+        const seen = await page.evaluate(() => ({ open: document.getElementById("gsearch-input")?.closest("dialog")?.open === true,
+          focus: `${document.activeElement?.tagName}#${document.activeElement?.id}`, hash: location.hash,
+          dialogs: [...document.querySelectorAll("dialog[open]")].map((d) => d.className),
+          popover: Boolean(document.querySelector(".popover")), more: document.getElementById("more-menu")?.hidden }));
+        if (!seen.open) throw new Error(`„/“ nach Esc öffnet die Suche nicht (Runde ${round}): ${JSON.stringify(seen)}; davor: ${found.join(" | ") || "ohne Befund"}`);
+        if (round < 6) await page.keyboard.press("Escape");
+      }
+      await page.fill("#gsearch-input", "orphan");
+      const groups = await page.evaluate(() => [...document.querySelectorAll(".gsearch-group")].map((g) => g.getAttribute("aria-label")));
+      if (!groups.includes("Einstellungen")) found.push(`globale Suche „orphan“: ${JSON.stringify(groups)}`);
+      await page.click(".gsearch-hit:has-text('LAN-Server')");
+      await page.waitForTimeout(1200);
+      const hit = await page.evaluate(() => ({ hash: location.hash, row: Boolean(document.querySelector("[id^='row-'].is-hit")) }));
+      if (hit.hash !== "#/system/einstellungen?s=lan" || !hit.row) found.push(`globale Suche springt nicht zum Feld: ${JSON.stringify(hit)}`);
     }
     if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);
     await page.close();
@@ -375,7 +399,7 @@ async function navChecks(browser) {
 }
 
 // Einstellungen 2.0 (1.6, T2): Reiter, Höhe < 2500 px bei 1440 px (ohne aufgeklappte Erweitert-Bereiche),
-// Suche („/“ fokussiert sie, Treffer springen in den Reiter), „nur Geänderte“, Speicherleiste mit Vorschau-Dialog,
+// Suche (Treffer springen in den Reiter), „nur Geänderte“, Speicherleiste mit Vorschau-Dialog,
 // Nachfrage beim Verlassen mit ungespeicherten Änderungen, Speicherleiste bei 390 px über der unteren Leiste.
 const SETTINGS_TABS = ["quellen", "lan", "gps", "ptp", "zugang", "sichern"];
 const SETTINGS_MAX_HEIGHT = 2500;
@@ -422,11 +446,9 @@ async function settingsChecks(browser) {
     await page.waitForTimeout(800);
     const clicked = await page.evaluate(() => ({ hash: location.hash, panel: document.querySelector(".settings-panel")?.id }));
     if (clicked.hash !== "#/system/einstellungen?s=gps" || clicked.panel !== "panel-gps") found.push(`${width} Reiterklick: ${JSON.stringify(clicked)}`);
-    // Suche: „/“ fokussiert das Suchfeld; ein Treffer aus einem anderen Reiter (erweitertes Feld) springt dorthin.
+    // Suche der Einstellungen: ein Treffer aus einem anderen Reiter (erweitertes Feld) springt dorthin.
     await page.evaluate(() => document.activeElement?.blur());
-    await page.keyboard.press("/");
-    const focused = await page.evaluate(() => document.activeElement?.id);
-    if (focused !== "settings-search") found.push(`${width} „/“ fokussiert die Suche nicht (${focused})`);
+    await page.focus("#settings-search");
     await page.fill("#settings-search", "orphan");
     await page.waitForTimeout(200);
     const hitList = await page.evaluate(() => [...document.querySelectorAll(".search-hit")].map((b) => b.textContent));
@@ -715,7 +737,7 @@ async function pagesChecks(browser) {
 }
 
 // 1.13 (Teil von pagesChecks): Hinweis zum Versionswechsel auf der Übersicht (Update, Downgrade, Sicherung
-// fehlgeschlagen), Eintrag „vor-update-…“ in System → Einstellungen → Sichern (Name ohne Download-Link) und Zeile
+// fehlgeschlagen), Eintrag „vor-update-…“ in Einstellungen → Sichern (Name ohne Download-Link) und Zeile
 // „Zertifikatskette“ des eigenen NTS-Servers auf „Zeitquellen“ – mit erfundenen Antworten bei 390 und 1440 px.
 // Geprüft: keine Überbreite, keine Konsolenfehler, ✕ mindestens 24 px, Titel und Text getrennt, Hilfelink landet
 // auf update_whatsnew bzw. update_downgrade. Dazu: Legendeneintrag ohne Messung im Zeitraum nennt das.
@@ -4395,6 +4417,10 @@ async function clockLinkChecks(browser) {
     const cleared = await page.evaluate(() => document.getElementById("displays-load").value);
     if (cleared !== "") problems.push(`nach Leeren steht noch „${cleared}“ in der Auswahl`);
     await page.selectOption("#dl-design", "studio");
+    // Die übrigen Gruppen sind zugeklappt, bis jemand sie öffnet.
+    const until = page.locator("details.link-fold", { has: page.locator("#dl-until") });
+    const label = page.locator("details.link-fold", { has: page.locator("#dl-label") });
+    for (const fold of [until, label]) if (!(await fold.evaluate((node) => node.open))) await fold.locator("summary").click();
     await page.fill("#dl-until", "20:15");
     await page.fill("#dl-label", "bis ON AIR");
     const linkValue = await page.inputValue("#displays-link");
@@ -4597,7 +4623,7 @@ async function clockQuietChecks(browser) {
 
 // „Heute“-Zeitleiste (1.6, T7) mit erfundenen Antworten (page.route): ein Tag mit Holdover 03:00–04:30 und genau drei
 // bekannten Ereignissen. Bei 1440 und 390 px: genau drei Marker über dem Band an der richtigen Stelle (± 1 Fenster),
-// Holdover-Abschnitt im Band, Marker auch im Diagramm, keine Überbreite, Tippflächen ≥ 24 px; Tastatur: Band fokussieren,
+// Holdover-Abschnitt im Band, Marker auch im Diagramm (Uhr & Hardware → Uhrqualität), keine Überbreite, Tippflächen ≥ 24 px; Tastatur: Band fokussieren,
 // Pos1 + Enter öffnet „So sah es um … aus“ (ohne Satellitenwinkel), Esc schließt und gibt den Fokus ans Band zurück,
 // Tab erreicht einen Marker, Enter öffnet den Dialog zu seiner Zeit; der Filter blendet eine Art aus.
 async function timelineChecks(browser) {
@@ -4627,9 +4653,8 @@ async function timelineChecks(browser) {
     await page.route("**/api/timeline", (route) => route.fulfill({ json: timeline }));
     await page.route("**/api/timeline/markers*", (route) => route.fulfill({ json: { markers: chartMarkers } }));
     await page.goto(`${BASE}/#/`, { waitUntil: "load" });
-    // Auf Band und Diagramm warten statt fester Zeit: Bei kaltem Browser braucht das erste Diagramm länger.
+    // Auf das Band warten statt fester Zeit: Bei kaltem Browser dauert der erste Aufbau länger.
     await page.waitForSelector(".timeline-wrap .chart-event", { timeout: 15000 }).catch(() => {});
-    await page.waitForSelector(".chart-wrap .chart-event", { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(300);
     const band = await page.evaluate(() => {
       const track = document.querySelector(".timeline-track");
@@ -4644,10 +4669,9 @@ async function timelineChecks(browser) {
       });
       return { buttons, hold, role: track?.getAttribute("role"),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        chart: document.querySelectorAll(".chart-wrap .chart-event").length,
         report: document.getElementById("tagesbericht")?.innerText || "" };
     });
-    lines.push(`timeline ${width}: marker=${band.buttons.length} hold=${JSON.stringify(band.hold)} chart=${band.chart}`);
+    lines.push(`timeline ${width}: marker=${band.buttons.length} hold=${JSON.stringify(band.hold)}`);
     if (band.buttons.length !== 3) found.push(`${width} Zeitleiste: ${band.buttons.length} statt 3 Marker`);
     band.buttons.forEach((b, i) => {
       const want = (markers[i].b + 0.5) / 288;
@@ -4659,33 +4683,50 @@ async function timelineChecks(browser) {
     }
     if (band.role !== "slider") found.push(`${width} Zeitleiste: Band ohne role=slider`);
     if (band.overflow > 0) found.push(`${width} Zeitleiste: Überbreite ${band.overflow}`);
-    if (!band.chart) found.push(`${width} Zeitleiste: keine Marker im Diagramm`);
     if (!/Gestern: 99,8 % synchron, größter Fehler ± 1,2 ms, 12 Geräte, GPS 21 h nutzbar, Pi ohne Unterspannung/.test(band.report.replace(/\s+/g, " "))) {
       found.push(`${width} Tagesbericht: „${band.report.replace(/\s+/g, " ")}“`);
     }
     // Tooltip eines Markers am rechten Rand (Band: 23:30 Uhr, Diagramm: „gerade eben“): lesbar breit, nicht
     // Zeichen für Zeichen umgebrochen, innerhalb des Fensters.
-    for (const [where, selector] of [["Band", ".timeline-wrap .chart-event"], ["Diagramm", ".chart-wrap .chart-event"]]) {
-      const all = await page.$$(selector);
-      if (!all.length) continue;
-      const last = all[all.length - 1];
-      await last.scrollIntoViewIfNeeded();
-      await last.hover();
-      await page.waitForTimeout(150);
-      const tip = await last.evaluate((button) => {
-        const node = [...button.parentElement.querySelectorAll(":scope > .chart-event-tip")].find((t) => !t.hidden);
-        if (!node) return null;
-        const r = node.getBoundingClientRect();
-        return { left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height),
-          vw: document.documentElement.clientWidth };
-      });
+    const tooltip = async (where, selector) => {
+      // Die Seite baut sich alle paar Sekunden neu auf. Darum sucht jeder Schritt den Marker neu (locator), und fällt der
+      // Neuaufbau zwischen Zeigen und Messen, folgt ein zweiter Versuch.
+      const last = page.locator(selector).last();
+      let tip = null;
+      for (let attempt = 0; attempt < 5 && !tip; attempt += 1) {
+        if (attempt) await page.mouse.move(0, 0);
+        // Fällt der Neuaufbau ins Scrollen, zählt das als Versuch; bleibt der Tooltip aus, meldet es der Befund unten.
+        try { await last.scrollIntoViewIfNeeded(); } catch (error) {
+          if (!/not attached to the DOM/.test(error.message)) throw error;
+          continue;
+        }
+        await last.hover();
+        await page.waitForTimeout(150);
+        tip = await last.evaluate((button) => {
+          const node = [...button.parentElement.querySelectorAll(":scope > .chart-event-tip")].find((t) => !t.hidden);
+          if (!node) return null;
+          const r = node.getBoundingClientRect();
+          return { left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height),
+            vw: document.documentElement.clientWidth };
+        });
+      }
       lines.push(`timeline ${width}: Tooltip ${where} ${JSON.stringify(tip)}`);
       if (!tip) found.push(`${width} Zeitleiste: kein Tooltip am Marker (${where})`);
       else if (tip.w < 150 || tip.h > 120 || tip.left < 0 || tip.right > tip.vw) {
         found.push(`${width} Zeitleiste: Tooltip am rechten Rand (${where}) ${tip.w}×${tip.h} px, ${tip.left}–${tip.right}`);
       }
       await page.mouse.move(0, 0);
-    }
+    };
+    if (band.buttons.length) await tooltip("Band", ".timeline-wrap .chart-event");
+    // Dieselben Ereignisse stehen im Diagramm der Uhrqualität.
+    await page.evaluate(() => { location.hash = "#/uhr/qualitaet"; });
+    await page.waitForSelector(".chart-wrap .chart-event", { timeout: 15000 }).catch(() => {});
+    const chart = await page.locator(".chart-wrap .chart-event").count();
+    lines.push(`timeline ${width}: Marker im Diagramm=${chart}`);
+    if (!chart) found.push(`${width} Zeitleiste: keine Marker im Diagramm`);
+    else await tooltip("Diagramm", ".chart-wrap .chart-event");
+    await page.evaluate(() => { location.hash = "#/"; });
+    await page.waitForSelector(".timeline-wrap .chart-event", { timeout: 15000 }).catch(() => {});
     await page.evaluate(() => window.scrollTo(0, 0));
     // Tastatur: Band → Pos1 → Enter → Dialog → Esc → Fokus zurück.
     await page.focus(".timeline-track");
@@ -4742,7 +4783,7 @@ async function timelineChecks(browser) {
 // Übersicht ein erfundenes Band mit allen Zuständen: Muster je Zustand (synchron flach, Warnung schraffiert, Fehler
 // kariert, Holdover gepunktet) auch in Graustufen unterscheidbar (Pixelstatistik der Abschnitte), Tooltip mit Muster und
 // dem Zustand als Wort. TOUR_SHOTS: Bildschirmfotos und das Graustufenbild des Bands (kontrast-zeitleiste-grau-*.png).
-const CONTRAST_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/einrichten", "/#/uhr/qualitaet", "/#/system/diagnose",
+const CONTRAST_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/probleme", "/#/clients/einrichten", "/#/clients/einrichten/linux", "/#/clients/einrichten/umleiten", "/#/uhr/qualitaet", "/#/system/diagnose",
   "/#/system/einstellungen", "/#/hilfe"];
 const CONTRAST_MODES = [
   { name: "mehr-hell", theme: "light", contrast: "more", forcedColors: "none" },
@@ -5088,7 +5129,7 @@ const HERO_INSIGHTS = [
   { level: "warn", key: "storage", title: "Einstellungen gehen beim Neuerstellen verloren",
     text: "/var/lib/chrony liegt nicht auf einem Volume. Im Dashboard gespeicherte Einstellungen und der Verlauf verschwinden, wenn der Container neu erstellt wird. In der Compose-Datei ein Volume für /var/lib/chrony anlegen." },
   { level: "info", key: "no_auth", action: "settings", title: "Dashboard ohne Passwort",
-    text: "Jeder im LAN kann die Einstellungen ändern. Ein Passwort lässt sich unter System → Einstellungen → Dashboard & Zugang setzen." },
+    text: "Jeder im LAN kann die Einstellungen ändern. Ein Passwort lässt sich unter Einstellungen → Dashboard & Zugang setzen." },
   { level: "info", key: "gps_distance", action: "gps", title: "GPS wird nur beobachtet, nicht genutzt",
     text: "chrony bewertet das GPS als zu unsicher: Die angenommene Unsicherheit ist viel größer als die der Netzwerkquellen. Mit Internet ist das unkritisch und ohne PPS so gewollt: Das GPS ist die Rückfallebene und springt ein, wenn das Internet ausfällt." },
   { level: "info", key: "web_proxy_untrusted", action: "settings", title: "Reverse Proxy erkannt, aber nicht eingetragen",
@@ -5098,7 +5139,9 @@ const HERO_INSIGHTS = [
 ];
 
 function heroState() {
-  const hero = document.querySelector("#main .hero");
+  // Hinweise stehen auf der Übersicht über dem Zeitfluss, die Kennzahlen auf der Seite Uhrqualität.
+  const kpis = [...document.querySelectorAll("#main .clock-kpis .stat")];
+  const hero = document.querySelector("#main .hero-hints") || kpis[0]?.parentElement;
   if (!hero) return null;
   const box = (el) => el.getBoundingClientRect();
   // Größte leere Fläche in einem Block: Lücke zwischen zwei Kindern (von oben nach unten) oder unter dem letzten.
@@ -5113,8 +5156,8 @@ function heroState() {
     }
     return Math.round(Math.max(gap, r.bottom - covered));
   };
-  const blocks = [".hero-verdict", ".hero-kpis .stat", ".hero-hints"].flatMap((sel) => [...hero.querySelectorAll(sel)]);
-  const tiles = [...hero.querySelectorAll(".hero-kpis .stat")].map((tile) => {
+  const blocks = kpis.length ? kpis : [hero];
+  const tiles = kpis.map((tile) => {
     const note = tile.querySelector(".stat-note") || tile.querySelector(".stat-value");
     const spark = tile.querySelector(".stat-spark");
     return { height: Math.round(box(tile).height),
@@ -5166,14 +5209,14 @@ async function layoutFixChecks(browser) {
       await route.fulfill({ response, json: body });
     });
     await page.goto(`${BASE}/#/`, { waitUntil: "load" });
-    await page.waitForSelector("#main .hero", { timeout: 8000 }).catch(() => {});
+    await page.waitForSelector("#main .hero-hints", { timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(1500);
-    const toggle = await page.$("#main .hero .hint-summary");
+    const toggle = await page.$("#main .hero-hints .hint-summary");
     if (toggle) { await toggle.click(); await page.waitForTimeout(500); }
-    const cut = await page.evaluate(() => [...document.querySelectorAll("#main .verdict-title h2, #main .hint-title, #main .hint-text")]
+    const cut = await page.evaluate(() => [...document.querySelectorAll("#main .flow-verdict, #main .flow-facts, #main .hint-title, #main .hint-text")]
       .filter((n) => n.getClientRects().length)
       .map((n) => ({ cls: n.className || n.tagName, over: n.scrollWidth - n.clientWidth,
-        right: Math.round(n.getBoundingClientRect().right - (n.closest(".card, .hero")?.getBoundingClientRect().right ?? innerWidth)) }))
+        right: Math.round(n.getBoundingClientRect().right - (n.closest(".card, .hero-hints, .flow")?.getBoundingClientRect().right ?? innerWidth)) }))
       .filter((x) => x.over > 1 || x.right > 1));
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     lines.push(`lange Namen 390: abgeschnitten=${cut.length} ovf=${overflow}`);
@@ -5257,11 +5300,19 @@ async function heroChecks(browser) {
         await route.fulfill({ response, json: body });
       });
       await page.goto(`${BASE}/#/`, { waitUntil: "load" });
-      await page.waitForSelector("#main .hero .hint-summary", { timeout: 8000 }).catch(() => {});
+      await page.waitForSelector("#main .hero-hints .hint-summary", { timeout: 8000 }).catch(() => {});
       await page.waitForTimeout(1500);
-      const toggle = await page.$("#main .hero .hint-summary");
+      const toggle = await page.$("#main .hero-hints .hint-summary");
       if (toggle) { await toggle.click(); await page.waitForTimeout(500); }
       const st = await page.evaluate(heroState);
+      await page.goto(`${BASE}/#/uhr/qualitaet`);
+      await page.waitForSelector("#main .clock-kpis .stat", { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(800);
+      const clock = await page.evaluate(heroState);
+      if (st && clock) { st.tiles = clock.tiles; st.empty.push(...clock.empty); st.overflow = Math.max(st.overflow, clock.overflow); }
+      if (st && !st.tiles.length) found.push(`Uhrqualität ${width} ${theme}: keine Kennzahlen`);
+      await page.goto(`${BASE}/#/`);
+      await page.waitForSelector("#main .hero-hints", { timeout: 8000 }).catch(() => {});
       const tag = `Statusband ${width} ${theme}`;
       if (!st) { found.push(`${tag}: keine Karte`); await ctx.close(); continue; }
       lines.push(`hero ${width} ${theme}: h=${st.hero} tiles=${st.tiles.map((t) => `${t.height}/${t.gap}`).join(",")} `
@@ -5295,7 +5346,7 @@ async function heroChecks(browser) {
       }
       if (errors.length) found.push(`${tag}: ${errors.join("; ")}`);
       if (shots) {
-        const hero = await page.$("#main .hero");
+        const hero = await page.$("#main .hero-hints");
         await hero.screenshot({ path: `${shots}/hero_${width}_${theme}.png` });
         await page.screenshot({ path: `${shots}/seite_${width}_${theme}.png` });
       }
@@ -5325,7 +5376,7 @@ async function heroChecks(browser) {
   return { found, lines };
 }
 
-const WORD_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/einrichten", "/#/clients/192.0.2.10", "/#/uhr/qualitaet",
+const WORD_ROUTES = ["/#/", "/#/quellen", "/#/gps", "/#/clients", "/#/clients/probleme", "/#/clients/einrichten", "/#/clients/einrichten/linux", "/#/clients/einrichten/umleiten", "/#/clients/192.0.2.10", "/#/uhr/qualitaet",
   "/#/uhr/hardware", "/#/uhr/ptp", "/#/system/diagnose", "/#/system/benachrichtigungen", "/#/system/einstellungen", "/#/hilfe"];
 
 async function wordCounts(browser) {
@@ -5510,7 +5561,7 @@ async function honestChecks(browser) {
 // mit dem erfundenen chronyc, dessen Zustand eine Datei umschaltet (NTPGUI_FAKE_CHRONYC_STATE: ok, warn, crit). Die
 // Zustände ok, warn, crit und „keine Verbindung“ (Server gestoppt) ergeben vier verschiedene href von link[rel=icon]
 // und den passenden Titel („(1) Übersicht · …“, „⚠ Keine Verbindung · …“). Eine einzelne gescheiterte Abfrage (Server
-// kurz weg) ändert nichts. Keine CSP-Verletzung. Schalter aus (System → Einstellungen → Dashboard & Zugang): statisches Symbol, alter
+// kurz weg) ändert nichts. Keine CSP-Verletzung. Schalter aus (Einstellungen → Dashboard & Zugang): statisches Symbol, alter
 // Titel, auch nach dem Neuladen. /clock: dieselbe Ampel, Titel ohne Zahl. Mit TOUR_SHOTS eine nachgebaute Tab-Leiste
 // mit den vier Zuständen (Headless-Chromium hat keine echte) und der Schalter bei 390 und 1440 px.
 async function tabStateChecks(browser) {
@@ -6093,7 +6144,7 @@ async function helpChecks(browser) {
     const more = await page.evaluate(() => {
       for (const button of document.querySelectorAll("#main button.info")) {
         button.click();
-        const link = document.querySelector(".popover .popover-more");
+        const link = document.querySelector(".popover > .popover-more");
         if (link) return { href: link.getAttribute("href"), text: link.textContent };
         button.click();
       }
@@ -6103,7 +6154,7 @@ async function helpChecks(browser) {
       found.push(`${width} ⓘ ohne tiefen Hilfe-Link: ${JSON.stringify(more)}`);
     } else {
       if (width === 390) await shot("popover");
-      await page.click(".popover .popover-more");
+      await page.click(".popover > .popover-more");
       await page.waitForTimeout(900);
       s = await state();
       if (s.hash !== more.href || s.focus !== `h-${more.href.split("/").pop()}` || !s.focusInView) found.push(`${width} ⓘ-Link: ${JSON.stringify({ ...s, href: more.href })}`);

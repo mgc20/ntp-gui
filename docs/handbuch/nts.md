@@ -13,7 +13,7 @@ environment:
 ```
 
 Weitere öffentliche Server: `ptbtime3.ptb.de`, `ntp.zeitgitter.net`, `nts.time.nl`. Ob die Antworten geschützt sind, zeigt
-die Seite **Zeitquellen**.
+die Seite **Quellen**.
 
 Für TLS muss die Uhr ungefähr stimmen. Ein Raspberry Pi ohne Echtzeituhr startet aber mit falscher Zeit. Deshalb prüft
 ntp-gui die Gültigkeitszeit des Zertifikats beim allerersten Abgleich nicht (`NTS_NOCERTTIMECHECK=true`).

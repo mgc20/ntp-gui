@@ -1,4 +1,4 @@
-// „Alle Server“ (System → Meine Server): Skizze Quelle → Server, Abstand der Uhren und was bei einem Ausfall bleibt.
+// „Alle Server“ (Meine Server): Skizze Quelle → Server, Abstand der Uhren und was bei einem Ausfall bleibt.
 //
 // Getrennt in Modell und Zeichnung, damit andere Ansichten dieselben Daten verwenden können:
 //   serverModel(data)   Liste aller Server aus GET /api/peers, dieser Server zuerst (id „self“)

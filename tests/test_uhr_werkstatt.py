@@ -974,7 +974,7 @@ class FarbenUndZiffernTest(unittest.TestCase):
                 self.assertGreaterEqual(_contrast(hexcolor, bg), 4.5)
         self.assertEqual(out["kept"], {"hex": "#ffb000", "ratio": out["kept"]["ratio"], "adjusted": False})
         self.assertEqual(out["bad"], [None, None, None, "#a8d8ff"])
-        self.assertEqual(out["bgs"], ["#f6f1e7", "#000000", "#f4f6f9", "#0d1117"])
+        self.assertEqual(out["bgs"], ["#f6f1e7", "#000000", "#edf3f1", "#0d1f21"])
 
     def test_sieben_segmente(self):
         segments = self.kit["segments"]

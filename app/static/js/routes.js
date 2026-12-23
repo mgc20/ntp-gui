@@ -1,20 +1,28 @@
 // Routentabelle des Dashboards (1.6, T2 „Navigation“) – ohne DOM, damit Tests sie in Node prüfen können.
 //
-// Sieben Einträge in der Navigation: Übersicht · Zeitquellen · GPS · Clients · Uhr & Hardware · System · Hilfe.
-// „Uhr & Hardware“ und „System“ sind Gruppen mit Reitern (erster Reiter = Standard). Die Hash-Routen
-// sind deutsch und kurz (#/uhr/ptp, #/system/einstellungen). Alte Routen (#/ptp, #/einstellungen?s=gps,
-// #/hardware/…) leiten per location.replace auf die neuen weiter – ohne Verlaufseintrag; die Tabelle
-// LEGACY ist die einzige Stelle, an der die alten Namen noch stehen dürfen (tests/test_navigation.py).
+// Zehn Einträge in der Seitenleiste: Übersicht · Quellen · GPS · Geräte · Meine Server, dann unter „Verwalten“
+// Uhr & Hardware · Meldungen · Einstellungen · Diagnose · Hilfe. Schmal (unter 1000 px) steht stattdessen unten
+// eine Leiste mit den ersten vier und „Mehr“. „Uhr & Hardware“ und „Diagnose“ haben Reiter (erster = Standard).
+// Die Hash-Routen sind deutsch und kurz (#/uhr/ptp, #/system/einstellungen) und bleiben stabil, auch wenn ein
+// Eintrag in der Navigation umzieht. Alte Routen (#/ptp, #/einstellungen?s=gps, #/hardware/…) leiten per
+// location.replace auf die neuen weiter – ohne Verlaufseintrag; die Tabelle LEGACY ist die einzige Stelle, an der
+// die alten Namen noch stehen dürfen (tests/test_navigation.py).
 
-/** Navigation: id, Hash-Pfad des Ziels, Katalogschlüssel, Tastenkürzel (g + Taste), untere Leiste. */
+/**
+ * Navigation: id, Hash-Pfad des Ziels, Katalogschlüssel, Tastenkürzel (g + Taste), bottom: untere Leiste,
+ * manage: Abschnitt „Verwalten“, group: hat Reiter. Symbole je id: icons.js.
+ */
 export const NAV = [
-  { id: "overview", href: "#/", titleKey: "nav.overview", shortKey: "nav.short.overview", key: "o", bottom: true },
-  { id: "sources", href: "#/quellen", titleKey: "nav.sources", shortKey: "nav.short.sources", key: "s", bottom: true },
-  { id: "gps", href: "#/gps", titleKey: "nav.gps", shortKey: "nav.gps", key: "g", bottom: true },
-  { id: "clients", href: "#/clients", titleKey: "nav.clients", shortKey: "nav.clients", key: "c", bottom: true },
-  { id: "uhr", href: "#/uhr/qualitaet", titleKey: "nav.uhr", key: "u", group: true },
-  { id: "system", href: "#/system/diagnose", titleKey: "nav.system", key: "y", group: true },
-  { id: "help", href: "#/hilfe", titleKey: "nav.help", key: null },
+  { id: "overview", href: "#/", titleKey: "nav.overview", key: "o", bottom: true },
+  { id: "sources", href: "#/quellen", titleKey: "nav.sources", key: "s", bottom: true },
+  { id: "gps", href: "#/gps", titleKey: "nav.gps", key: "g", bottom: true },
+  { id: "clients", href: "#/clients", titleKey: "nav.clients", key: "c", bottom: true },
+  { id: "instances", href: "#/system/instanzen", titleKey: "nav.instances", key: "m" },
+  { id: "uhr", href: "#/uhr/qualitaet", titleKey: "nav.uhr", key: "u", manage: true, group: true },
+  { id: "notify", href: "#/system/benachrichtigungen", titleKey: "nav.notify", key: "n", manage: true },
+  { id: "settings", href: "#/system/einstellungen", titleKey: "nav.settings", key: "e", manage: true },
+  { id: "diagnose", href: "#/system/diagnose", titleKey: "nav.diagnose", key: "y", manage: true, group: true },
+  { id: "help", href: "#/hilfe", titleKey: "nav.help", key: "h", manage: true },
 ];
 
 /**
@@ -26,21 +34,21 @@ export const PAGES = [
   { id: "sources", path: "quellen", nav: "sources", titleKey: "nav.sources", history: true },
   { id: "gps", path: "gps", nav: "gps", titleKey: "nav.gps", history: true },
   { id: "clients", path: "clients", nav: "clients", titleKey: "nav.clients", history: true },
-  { id: "clockquality", path: "uhr/qualitaet", nav: "uhr", tab: true, titleKey: "nav.clockquality", history: false },
+  { id: "clockquality", path: "uhr/qualitaet", nav: "uhr", tab: true, titleKey: "nav.clockquality", history: true },
   { id: "hardware", path: "uhr/hardware", nav: "uhr", tab: true, titleKey: "nav.hardware", history: false },
   { id: "ptp", path: "uhr/ptp", nav: "uhr", tab: true, titleKey: "nav.ptp", history: true },
   // Studiouhr A6: Link-Baukasten und Profile der Vollbild-Uhr.
   { id: "displays", path: "uhr/anzeigen", nav: "uhr", tab: true, titleKey: "nav.displays", history: false },
-  { id: "diagnose", path: "system/diagnose", nav: "system", tab: true, titleKey: "nav.diagnose", history: false },
-  { id: "notify", path: "system/benachrichtigungen", nav: "system", tab: true, titleKey: "nav.notify", history: false },
+  { id: "diagnose", path: "system/diagnose", nav: "diagnose", tab: true, titleKey: "nav.diagnose", history: false },
+  { id: "notify", path: "system/benachrichtigungen", nav: "notify", titleKey: "nav.notify", history: false },
   // 1.14: Verbund eigener Instanzen – Kacheln der anderen eigenen Server (pages/instances.js).
-  { id: "instances", path: "system/instanzen", nav: "system", tab: true, titleKey: "nav.instances", history: false },
+  { id: "instances", path: "system/instanzen", nav: "instances", titleKey: "nav.instances", history: false },
   // 1.15: Wochen-/Monatsbericht als Druckseite mit CSV-Export (pages/report.js), ?von=JJJJ-MM-TT&bis=JJJJ-MM-TT.
-  { id: "report", path: "system/bericht", nav: "system", tab: true, titleKey: "nav.report", history: false },
-  { id: "settings", path: "system/einstellungen", nav: "system", tab: true, titleKey: "nav.settings" },
-  // 1.6 (T3): Willkommens-Assistent – Reiter „Einrichtung“ unter System, kein eigener Navigationseintrag.
+  { id: "report", path: "system/bericht", nav: "diagnose", tab: true, titleKey: "nav.report", history: false },
+  { id: "settings", path: "system/einstellungen", nav: "settings", titleKey: "nav.settings" },
+  // 1.6 (T3): Willkommens-Assistent – gehört zu den Einstellungen (Link dort), kein eigener Navigationseintrag.
   // Die Schritte sind Unterpfade (#/system/einrichtung/quellen), damit „Zurück“ im Browser einen Schritt zurückgeht.
-  { id: "setup", path: "system/einrichtung", nav: "system", tab: true, titleKey: "nav.setup", history: false },
+  { id: "setup", path: "system/einrichtung", nav: "settings", titleKey: "nav.setup", history: false },
   { id: "help", path: "hilfe", nav: "help", titleKey: "nav.help" },
   // Nur für Entwicklung: Musterseite mit allen Bausteinen, erreichbar mit ?dev=1 (nicht in der Navigation).
   { id: "muster", path: "muster", nav: null, title: "Musterseite", dev: true, history: false },
@@ -123,6 +131,8 @@ export function resolve(hash, dev = false) {
     if (!page) return { redirect: `#/${GROUPS[head]}${suffix(query)}` };
     return { page, sub: decode(parts.slice(2).join("/")), query };
   }
+  // Bis 1.17 lagen Fehlersuche und „Ausgabe prüfen“ auf derselben Seite wie die Geräteliste.
+  if (head === "clients" && parts.length === 1 && /^s=(fehlersuche|ausgabe)$/.test(query)) return { redirect: `#/clients/probleme?${query}` };
   const page = PAGES.find((p) => p.path === head && p.path !== "" && (!p.dev || dev));
   if (!page) return { page: PAGES[0], sub: "", query };
   return { page, sub: decode(parts.slice(1).join("/")), query };

@@ -1,7 +1,7 @@
 # ntp-gui auf Homepage und Glance
 
 Beide Startseiten zeigen Werte aus `/api/v1/status` mit einem „Custom API“-Widget. Du brauchst einen API-Schlüssel
-mit dem Recht **nur lesen** (**System → Einstellungen → Dashboard & Zugang → API-Schlüssel**). Ohne
+mit dem Recht **nur lesen** (**Einstellungen → Dashboard & Zugang → API-Schlüssel**). Ohne
 Dashboard-Passwort geht es ohne Schlüssel.
 
 > **Der Schlüssel ist über `http://` im Netz mitlesbar.** Er zeigt Client-Adressen, Quellennamen und

@@ -192,7 +192,7 @@ console.log(JSON.stringify({{ withChrony, empty }}));
     # --- U6 ---------------------------------------------------------------------------------
     def test_request_rate_is_mean_of_last_minute(self):
         out = self.run_js(f"""
-const ov = await import({mod("pages/overview.js")});
+const ov = await import({mod("clockhistory.js")});
 // 10-s-Messintervall, ein Gerät fragt alle 20 s (wahr: 3/min) -> served steigt abwechselnd um 1 und 0.
 const s = []; let served = 1000;
 for (let i = 0; i < 12; i++) {{ s.push({{ t: 1000 + i * 10, served }}); if (i % 2 === 0) served += 1; }}
@@ -324,7 +324,7 @@ console.log(JSON.stringify({{ t: text(cp.renderPass(ctx({{ data: () => data }}),
     def test_clients_rate_note_names_real_window(self):
         out = self.run_js(f"""
 const clients = await import({mod("pages/clients.js")});
-const ov = await import({mod("pages/overview.js")});
+const ov = await import({mod("clockhistory.js")});
 const sparse = [{{ t: 0, served: 0 }}, {{ t: 144, served: 0 }}, {{ t: 288, served: 10 }}];
 const dense = []; for (let i = 0; i < 12; i++) dense.push({{ t: 1000 + i * 10, served: i }});
 const render = (history) => text(clients.render(ctx({{ history }})));

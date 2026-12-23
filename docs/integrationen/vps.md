@@ -87,7 +87,7 @@ ssh -L 8080:127.0.0.1:8080 du@dein-vps
 # dann im Browser: http://127.0.0.1:8080
 ```
 
-**Version festhalten:** Trag statt `:latest` besser `ghcr.io/mgc20/ntp-gui:1.17` ein. Dann kommen nur
+**Version festhalten:** Trag statt `:latest` besser `ghcr.io/mgc20/ntp-gui:1.18` ein. Dann kommen nur
 Fehlerbehebungen für 1.17.
 
 **DNS für ntp-gui:** Willst du im Dashboard eigene DNS-Server, DoT oder DoH nutzen, ergänze in der Vorlage
@@ -177,7 +177,7 @@ Das Zertifikat passt, wenn die Clients denselben Namen nutzen. In `docker-compos
 ```
 
 Öffne `4460/tcp` in der Firewall und starte neu: `docker compose -f docker-compose.vps.yml up -d`. Ein erneuertes
-Zertifikat übernimmt ntp-gui binnen einer Minute. Name und Restlaufzeit zeigt die Seite **Zeitquellen**. Test von
+Zertifikat übernimmt ntp-gui binnen einer Minute. Name und Restlaufzeit zeigt die Seite **Quellen**. Test von
 außen:
 
 ```sh
@@ -188,17 +188,17 @@ chronyd -Q -t 3 "server zeit.example.com iburst nts maxsamples 1"
 
 - **ntp-gui:** Lies den [CHANGELOG](../../CHANGELOG.md), dann
   `docker compose -f docker-compose.vps.yml pull && docker compose -f docker-compose.vps.yml up -d`.
-- **Herkunft prüfen (optional):** `gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.17 --owner mgc20`.
+- **Herkunft prüfen (optional):** `gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.18 --owner mgc20`.
 - **Host:** Spiel Sicherheitsupdates automatisch ein (Debian/Ubuntu: `unattended-upgrades`). Halte Docker und Caddy
   aktuell.
-- **Update-Hinweis:** Standard ist aus. Du schaltest ihn unter **System → Einstellungen → Dashboard & Zugang** ein.
+- **Update-Hinweis:** Standard ist aus. Du schaltest ihn unter **Einstellungen → Dashboard & Zugang** ein.
 
 ## 7. Überwachen
 
 - **Lebenszeichen:** Ein Wächter auf einem anderen Rechner merkt, wenn der VPS ausfällt. Trag seine Adresse mit
   `https://` ein, siehe [zeitwaechter.md](zeitwaechter.md).
 - **Meine Server:** Am einfachsten fragen deine anderen Server den VPS ab. Lege auf dem VPS einen Schlüssel mit dem
-  Recht **nur Status für meine Server** (`summary`) an. Trag auf den anderen unter **System → Meine Server**
+  Recht **nur Status für meine Server** (`summary`) an. Trag auf den anderen unter **Meine Server**
   `https://zeit.example.org` ein.
 - **Umgekehrt:** Soll der VPS die anderen abfragen, erlaubt die Vorlage nur öffentliche `https://`-Adressen
   (`OUTBOUND_TARGETS: "public"`). Für Server im VPN setz `OUTBOUND_TARGETS: "lan"`. **Achtung:** Damit sind private
@@ -207,7 +207,7 @@ chronyd -Q -t 3 "server zeit.example.com iburst nts maxsamples 1"
 
 ## 8. Sicherung
 
-- **Im Dashboard:** **System → Einstellungen → Sichern → Sicherung herunterladen**. Gegen den Verlust des VPS hilft
+- **Im Dashboard:** **Einstellungen → Sichern → Sicherung herunterladen**. Gegen den Verlust des VPS hilft
   nur eine Kopie an einem anderen Ort ([abholen lassen](sicherung-abholen.md)).
 - **Zusätzlich aufheben:** `web_password.txt`, `~/caddy/Caddyfile` und deine Änderungen an
   `docker-compose.vps.yml`.

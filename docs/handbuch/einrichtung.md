@@ -62,7 +62,7 @@ Desktop.
 
 Beim ersten Start führt er in fünf Schritten durch Prüfung, Zeitquellen, GPS, Clients und Benachrichtigung. Jeder Schritt
 ist freiwillig, gespeichert wird nur mit **Übernehmen**. Danach zeigt die Übersicht eine Checkliste. Du findest den
-Assistenten jederzeit unter **System → Einrichtung**. Nichts davon verlässt den Server.
+Assistenten jederzeit unter **Einstellungen → Einrichtung**. Nichts davon verlässt den Server.
 
 ## Hardware-Check
 
@@ -86,7 +86,7 @@ Beispiel VK-162: „USB-GPS: geht“, aber „GPS + PPS: geht nicht“. Über se
 
 | Bereich | Inhalt |
 |---|---|
-| Übersicht | Hinweise, Kennzahlen, Diagramme, Dienste, „Heute“-Zeitleiste |
+| Übersicht | Hinweise, Zeitfluss mit den letzten 24 Stunden, „Tag abspielen“, Zeitleiste, Dienste |
 | Zeitquellen | jede Quelle mit Zustand und Grund, Quellen-Bewertung |
 | GPS | Empfang, Kalibrierung, Störungen |
 | Clients | wer fragt, wie genau die Uhren gehen, Einrichten und Fehlersuche |

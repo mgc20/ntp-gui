@@ -1,6 +1,6 @@
 # Einstellungen
 
-Fast alles stellst du im Dashboard unter **System → Einstellungen** ein. Umgebungsvariablen setzen nur die Startwerte:
+Fast alles stellst du im Dashboard unter **Einstellungen** ein. Umgebungsvariablen setzen nur die Startwerte:
 Was du im Dashboard speicherst, hat Vorrang. Ausnahme sind Benutzer und Passwort, dort gewinnt die Umgebung.
 
 ## Speichern
@@ -86,14 +86,14 @@ NTS-Variablen (`NTS_…`) stehen unter [NTS](nts.md#einstellungen), DNS-Variable
 Für zwei bis fünf eigene Server. Fallen Internet und GPS überall aus, folgen sie einer festen Reihenfolge und behalten
 dieselbe Zeit. Geräte bekommen dann eine gemeinsame, aber **ungeprüfte** Zeit. Ab Werk ist das aus.
 
-1. Trag die Server unter **System → Meine Server** gegenseitig ein, siehe [Status für meine Server](api.md#status-für-meine-server).
+1. Trag die Server unter **Meine Server** gegenseitig ein, siehe [Status für meine Server](api.md#status-für-meine-server).
    Alle brauchen mindestens Version 1.17.
 2. Stell auf dem Server mit der besten Quelle in der Karte **Gemeinsame Zeit** Platz 1 ein und klick auf **Übernehmen**.
 3. Warte eine Minute. Klick auf dem nächsten Server bei Server 1 auf **Als Zeitquelle nutzen**. Die Karte schlägt Platz 2 vor.
    Prüf die Vorschau und klick auf **Übernehmen**.
 4. Der dritte bekommt Platz 3 und nutzt Server 1 und 2. So geht es bis Platz 5 weiter.
 
-**Rückgängig** stellt den vorigen Stand wieder her. Dieselben Werte stehen unter **System → Einstellungen → LAN-Server** (Erweitert)
+**Rückgängig** stellt den vorigen Stand wieder her. Dieselben Werte stehen unter **Einstellungen → LAN-Server** (Erweitert)
 als **Platz bei gemeinsamer Zeit** und **Server mit kleinerem Platz**.
 
 ntp-gui prüft beim Speichern, ob die eingetragenen Server antworten und zusammenpassen. Passt später etwas nicht mehr, erscheint der

@@ -117,7 +117,7 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   erfundenes chronyc der Rundgang per Datei umschaltet: Die Zustände ok, warn, crit und „keine Verbindung“
   (Server gestoppt) ergeben vier verschiedene `href` von `link[rel=icon]` (data:-SVG) und den passenden Titel
   („(1) Übersicht · …“, „⚠ Keine Verbindung · …“, frühestens nach der Entprellfrist); eine einzelne gescheiterte
-  Statusabfrage (Server kurz weg) ändert nichts; keine CSP-Verletzung; mit dem Schalter in System → Einstellungen →
+  Statusabfrage (Server kurz weg) ändert nichts; keine CSP-Verletzung; mit dem Schalter in Einstellungen →
   Dashboard aus bleiben das statische Symbol und der Titel ohne Zahl, auch nach dem Neuladen; ein verborgener Tab,
   dessen Schalter ein anderer Tab einschaltet, zeigt nicht den Zustand von vor dem Verbergen, sondern fragt sofort
   ab (Ausschalten: wieder statisch); `/clock` zeigt
@@ -215,7 +215,7 @@ Zeile je Route. Rückgabecode 0 ohne Befund, 1 mit Befund, 2 bei einem Fehler im
 
 `tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle] [NTP-Port] [Port C]` (Standard 19800 bis 19804) startet zwei
 Testserver mit erfundenem chronyc und `OUTBOUND_TARGETS=loopback`, legt auf beiden einen Schlüssel mit Recht `summary`
-an und trägt sie gegenseitig unter **System → Meine Server** ein. `verbund.js` stellt dazu eine bösartige Gegenstelle
+an und trägt sie gegenseitig unter **Meine Server** ein. `verbund.js` stellt dazu eine bösartige Gegenstelle
 bereit (1 MB Antwort, HTML im Titel, falsches Schema) und prüft bei 390 und 1440 px: Kacheln mit Urteil binnen 60 s,
 `169.254.169.254` und Link-local beim Speichern mit Klartextfehler abgelehnt, „Gegenstelle liefert ungültige Daten“,
 Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Link auf „Schlüssel mit Recht summary
@@ -251,7 +251,7 @@ Bildschirmfotos ab.
 ## Client-Konfigurator (konfigurator.sh)
 
 `tests/ui/konfigurator.sh [Port]` (Standard 20310) startet einen Testserver mit erfundenem chronyc (Clients
-192.0.2.10 und 192.0.2.20). `konfigurator.js` öffnet **Clients → Konfigurator öffnen** (`#/clients/einrichten`),
+192.0.2.10 und 192.0.2.20). `konfigurator.js` öffnet **Geräte → Gerät einrichten** (`#/clients/einrichten`),
 prüft, dass „Dieser Server“ mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt ist
 und nicht breiter als die übrigen Felder wird, füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeile, lädt die `.reg`-Datei herunter
 (Kopfzeile, CRLF), prüft die Ablehnung eingeschleuster Zeichen, die passive Erkennung „fragt diesen Server“, dass
@@ -261,16 +261,16 @@ NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 p
 ## E-Mail-Kanal (mail.sh)
 
 `tests/ui/mail.sh [Port]` (Standard 20340) startet einen Testserver mit `OUTBOUND_TARGETS=loopback` und daneben den
-kleinen Test-SMTP-Server aus `tests/_smtp_server.py` (nur 127.0.0.1). `mail.js` legt auf **System →
-Benachrichtigungen** einen Kanal der Art „E-Mail“ an, prüft die Felder (Tageszusammenfassung standardmäßig aus),
+kleinen Test-SMTP-Server aus `tests/_smtp_server.py` (nur 127.0.0.1). `mail.js` legt auf **Meldungen**
+einen Kanal der Art „E-Mail“ an, prüft die Felder (Tageszusammenfassung standardmäßig aus),
 die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die Testnachricht und prüft, dass sie mit
 dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
 `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
 
 ## Lebenszeichen empfangen (lebenszeichen.sh)
 
-`tests/ui/lebenszeichen.sh [Port]` (Standard 20345) startet einen Testserver. `lebenszeichen.js` legt auf **System →
-Benachrichtigungen** einen Eintrag an, prüft die Ablehnung ungültiger Werte, ruft die einmal gezeigte Adresse auf
+`tests/ui/lebenszeichen.sh [Port]` (Standard 20345) startet einen Testserver. `lebenszeichen.js` legt auf **Meldungen**
+einen Eintrag an, prüft die Ablehnung ungültiger Werte, ruft die einmal gezeigte Adresse auf
 („gut“, mit `/fail` „meldet Fehler“), bearbeitet, erneuert und löscht den Eintrag und prüft, dass alte Adressen nicht
 mehr gelten. Dazu Fokus, Überbreite, Dunkelmodus und Konsole bei 390 und 1440 px. `TOUR_SHOTS=<Ordner>` legt die
 Bildschirmfotos ab.
@@ -289,7 +289,7 @@ Liste `200`, Status, Einstellungen und `/metrics` `403` – ohne Konsolenfehler 
 
 `tests/ui/ausgabe.sh [Port]` (Standard 20320) startet einen Testserver mit erfundenem chronyc und trägt
 192.168.1.10 als Adresse dieses Servers ein. `ausgabe.js` folgt dem Verweis aus der Fehlersuche
-(`#/clients?s=ausgabe`, Fokus im Feld), fügt Ausgaben aus `tests/fixtures/ausgaben` ein (w32tm englisch und
+(`#/clients/probleme?s=ausgabe`, Fokus im Feld), fügt Ausgaben aus `tests/fixtures/ausgaben` ein (w32tm englisch und
 deutsch, `chronyc -n sources`) und prüft den Befund, die Klartext-Fehlermeldung bei Unsinn (eingefügtes HTML
 bleibt Text), den Sprung in den Konfigurator mit dem Format Windows sowie Konsolenfehler und Überbreite bei 390 und
 1440 px. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
@@ -309,7 +309,7 @@ Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen
 `tests/ui/bericht.sh [Port]` (Standard 19950) legt mit `seed_bericht.py` 35 Tage erfundenen Verlauf samt Ereignissen
 an (Freilauf jeden fünften Tag, GPS ohne Fix jeden siebten, eine Netzquelle nachts aus). `bericht.js` prüft
 `/api/v1/report`, den CSV-Export mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je Zeile), `403` für einen
-Schlüssel mit Recht `summary`, die Seite System → Bericht bei 1440 und 390 px, hell und dunkel (Vorgabe „30 Tage“,
+Schlüssel mit Recht `summary`, die Seite Diagnose → Bericht bei 1440 und 390 px, hell und dunkel (Vorgabe „30 Tage“,
 Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite),
 den Jahreskalender (`/api/v1/history/days`, ein Feld je Tag, Pfeiltaste und Enter öffnen den Bericht des Tages, Tabelle)
 und den Druck aus dem dunklen Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
@@ -318,7 +318,7 @@ A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht.pdf` (A4) ab.
 ## Verlauf im Raster (verlauf.sh)
 
 `tests/ui/verlauf.sh [Port]` (Standard 20030) legt mit `seed_bericht.py` drei Tage erfundenen Verlauf an und öffnet die
-Übersicht mit dem Zeitraum 24 h. `verlauf.js` prüft bei 1440 px, hell und dunkel: kein Diagramm mit mehr als 40 %
+Seite Uhrqualität mit dem Zeitraum 24 h. `verlauf.js` prüft bei 1440 px, hell und dunkel: kein Diagramm mit mehr als 40 %
 Leerraum daneben (so wie die Seite kommt, nach dem Aufklappen aller Kurven und mit flacher Frequenz – eine Kurve als
 breite Sparkline-Zeile mit Wert, das letzte der drei offenen Diagramme breit); Maus über Diagramm A setzt das
 Fadenkreuz in allen Diagrammen und auf der Zeitleiste „Heute“ auf denselben Zeitstempel (x-Position je Fläche ± 2 px),
@@ -326,6 +326,16 @@ genau ein Tooltip, nach dem Verlassen überall weg; Pfeiltasten in einem Diagram
 Cursor überall, die Ansage (aria-live, polite) nennt die Werte aller Diagramme; im Druck kein Fadenkreuz, bei „mehr
 Kontrast“ ein durchgezogenes, kräftigeres. Bei 390 px: alle Karten in voller Breite, keine Überbreite, Tippen zeigt
 das Fadenkreuz und es verschwindet von selbst, Wischen über einem Diagramm scrollt die Seite und lässt nichts hängen.
+`TOUR_SHOTS=<Ordner>` legt Bildschirmfotos ab.
+
+## Übersicht mit verbundenen Diagrammen (uebersicht.sh)
+
+`tests/ui/uebersicht.sh [Port]` (Standard 20140) legt mit `seed_uebersicht.py` sieben Tage erfundenen Verlauf an (mehrere
+Quellen, GPS-Ausfall, Lücke, Neustart, Tagesgang von Temperatur und Anfragen). `uebersicht.js` prüft bei 1440 und 390 px,
+hell und dunkel: höchstens ein Hinweis offen, Quellen und Geräte neben dem Ring, eine Zeitmarke für Ring, Kurven und
+Zeitleiste, Fokus und Marke nach dem Neuaufbau der Seite, „Tag abspielen“, keine Konsolenfehler und keine Überbreite. Dazu
+„weniger Bewegung“ (Standbild), die Ruhe außerhalb des Bildes und die Zeichenlast je Bild, auch mit vierfach gebremster
+CPU. `SEED_DAYS=0.1` zeigt den Zustand kurz nach dem Start, `NTPGUI_SEED_LOOSE=1` eine Temperatur ohne Zusammenhang.
 `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos ab.
 
 ## Meldung (meldung.sh)
