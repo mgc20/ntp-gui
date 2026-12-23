@@ -371,8 +371,18 @@ async function navChecks(browser) {
       if (stay !== "#/hilfe") found.push(`Kürzel im Suchfeld ausgelöst: ${stay}`);
       await page.keyboard.press("Escape");
       if (await page.evaluate(() => Boolean(document.querySelector("dialog[open]")))) found.push("Esc schließt die globale Suche nicht");
-      await page.keyboard.press("/");
-      await page.waitForTimeout(700);
+      // Gleich nach Esc wieder „/“: muss jedes Mal öffnen und offen bleiben. Sonst den Zustand melden statt nur
+      // auf das Feld zu warten.
+      for (let round = 1; round <= 6; round += 1) {
+        await page.keyboard.press("/");
+        await page.waitForTimeout(round === 6 ? 700 : 250);
+        const seen = await page.evaluate(() => ({ open: document.getElementById("gsearch-input")?.closest("dialog")?.open === true,
+          focus: `${document.activeElement?.tagName}#${document.activeElement?.id}`, hash: location.hash,
+          dialogs: [...document.querySelectorAll("dialog[open]")].map((d) => d.className),
+          popover: Boolean(document.querySelector(".popover")), more: document.getElementById("more-menu")?.hidden }));
+        if (!seen.open) throw new Error(`„/“ nach Esc öffnet die Suche nicht (Runde ${round}): ${JSON.stringify(seen)}; davor: ${found.join(" | ") || "ohne Befund"}`);
+        if (round < 6) await page.keyboard.press("Escape");
+      }
       await page.fill("#gsearch-input", "orphan");
       const groups = await page.evaluate(() => [...document.querySelectorAll(".gsearch-group")].map((g) => g.getAttribute("aria-label")));
       if (!groups.includes("Einstellungen")) found.push(`globale Suche „orphan“: ${JSON.stringify(groups)}`);
@@ -4683,9 +4693,13 @@ async function timelineChecks(browser) {
       // Neuaufbau zwischen Zeigen und Messen, folgt ein zweiter Versuch.
       const last = page.locator(selector).last();
       let tip = null;
-      for (let attempt = 0; attempt < 3 && !tip; attempt += 1) {
+      for (let attempt = 0; attempt < 5 && !tip; attempt += 1) {
         if (attempt) await page.mouse.move(0, 0);
-        await last.scrollIntoViewIfNeeded();
+        // Fällt der Neuaufbau ins Scrollen, zählt das als Versuch; bleibt der Tooltip aus, meldet es der Befund unten.
+        try { await last.scrollIntoViewIfNeeded(); } catch (error) {
+          if (!/not attached to the DOM/.test(error.message)) throw error;
+          continue;
+        }
         await last.hover();
         await page.waitForTimeout(150);
         tip = await last.evaluate((button) => {

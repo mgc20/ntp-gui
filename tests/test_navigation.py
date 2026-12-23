@@ -395,7 +395,9 @@ out.timeout = (() => { const a = handler(ev("g")); clock += s.SEQUENCE_MS + 1; r
 out.composing = handler(ev("?", body, { isComposing: true }));
 out.prevented = handler(ev("?", body, { defaultPrevented: true }));
 out.unknownSecond = press("g", "x", "?").map((x) => x[0]);
-out.typing = [input, textarea, select, editable, checkbox, body, null, { tagName: "INPUT" }].map((t) => s.isTypingTarget(t));
+out.typing = [input, textarea, select, editable, checkbox, body, null, { tagName: "INPUT" },
+  { tagName: "INPUT", type: "search", closest: () => ({}) }, { tagName: "INPUT", type: "search", closest: () => null }]
+  .map((t) => s.isTypingTarget(t));
 out.list = s.shortcutList();
 out.calls = calls;
 console.log(JSON.stringify(out));
@@ -425,7 +427,7 @@ console.log(JSON.stringify(out));
         # „g“ im Feld, „o“ danach außerhalb: keine angefangene Folge aus dem Feld.
         self.assertEqual(self.out["mixed"][1][0], None)
         self.assertEqual(self.out["onCheckbox"][0][0], "help", "Kästchen nehmen keine Buchstaben auf")
-        self.assertEqual(self.out["typing"], [True, True, True, True, False, False, False, True])
+        self.assertEqual(self.out["typing"], [True, True, True, True, False, False, False, True, False, True])
 
     def test_nie_mit_strg_alt_meta(self):
         results = [r for r, _p in self.out["modifiers"]]
