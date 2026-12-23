@@ -2,7 +2,8 @@
 // Alles bleibt lokal: Das Paket wird nur heruntergeladen, nie hochgeladen.
 import { t as tr } from "../i18n.js";
 import { el, apiPost, isNum, fmtNumber, fmtZoned, serverZone, serverTime } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, toast, rangePicker } from "../ui.js";
+import { eventStrip } from "../eventstrip.js";
+import { card, pageIntro, infoButton, badge, kv, emptyState, toast, rangePicker } from "../ui.js";
 import { helpHref } from "../helpnav.js";
 
 // Nicht bei jedem Status-Refresh neu aufbauen – Filter, Vorschau und Scrollposition bleiben stehen.
@@ -11,11 +12,12 @@ export const live = false;
 const LOG_REFRESH_MS = 5000;
 const RECORDING_REFRESH_MS = 5000;
 const LOG_LINES = 500;
+const EVENT_LIMIT = 300;
 
 const EVENT_KINDS = {
   service: "Dienst", reload: "Neuladen", settings: "Einstellungen", source: "Quelle", gps: "GPS",
   pps: "PPS", calibration: "Kalibrierung", cert: "Zertifikat", leap: "Schaltsekunde", startup: "Start",
-  clients: "Clients", api: "API", notify: "Benachrichtigung", dns: "DNS", update: "Update-Hinweis", pi: "Pi-Zustand", access: "Zugang", heartbeat: "Lebenszeichen", backup: "Sicherung", peer: "Meine Server", ptp: "PTP", device: "Eigene Geräte", other: "Sonstiges",
+  clients: "Geräte", api: "API", notify: "Benachrichtigung", dns: "DNS", update: "Update-Hinweis", pi: "Pi-Zustand", access: "Zugang", heartbeat: "Lebenszeichen", backup: "Sicherung", peer: "Meine Server", ptp: "PTP", device: "Eigene Geräte", other: "Sonstiges",
 };
 // Filter „Stufe“: die API liefert ab der gewählten Stufe aufwärts (warn → warn + crit).
 const LEVEL_FILTERS = [["", "alle Stufen"], ["warn", "ab Warnung"], ["crit", "nur Kritisch"]];
@@ -243,7 +245,7 @@ function eventsCard(state, system = () => null) {
   const load = async () => {
     const seq = latest += 1;   // nur die Antwort auf die jüngste Anfrage zählt
     const since = Math.floor(serverTime()) - state.eventRange;
-    const params = new URLSearchParams({ since: String(since), limit: "300" });
+    const params = new URLSearchParams({ since: String(since), limit: String(EVENT_LIMIT) });
     if (state.eventKind) params.set("kinds", state.eventKind);
     if (state.eventLevel) params.set("level", state.eventLevel);
     const filtered = Boolean(state.eventKind || state.eventLevel);
@@ -252,10 +254,12 @@ function eventsCard(state, system = () => null) {
       if (seq !== latest) return;
       const list = Array.isArray(data) ? data : (data && Array.isArray(data.events) ? data.events : []);
       const events = list.filter((e) => e && typeof e === "object").sort((a, b) => (b.t || 0) - (a.t || 0));
-      keepRawState(body, () => body.replaceChildren(events.length
-        ? el("ul", { class: "diag-event-list" }, events.map((e) => eventRow(e, system())))
-        : emptyState(filtered ? "Keine Ereignisse, die zum Filter passen."
-          : "In diesem Zeitraum ist nichts Besonderes passiert.")));
+      keepRawState(body, () => body.replaceChildren(...(events.length
+        ? [eventStrip(events, { since, until: serverTime(), kinds: EVENT_KINDS, levels: LEVEL_LABEL, sys: system(),
+          full: events.length < EVENT_LIMIT, open: (i) => body.querySelectorAll(".diag-event")[i] }),
+        el("ul", { class: "diag-event-list" }, events.map((e) => eventRow(e, system())))]
+        : [emptyState(filtered ? "Keine Ereignisse, die zum Filter passen."
+          : "In diesem Zeitraum ist nichts Besonderes passiert.")])));
     } catch (error) {
       if (seq !== latest) return;
       body.replaceChildren(emptyState(error.status === 404
@@ -477,7 +481,9 @@ function bundleCard(state) {
   el("p", { class: "diag-privacy" },
     el("span", { text: `${tr("pages.diagnose.privacy")} ` }), infoButton("diag_privacy", "Datenschutzfilter", { title: "Datenschutzfilter",
       text: "Diese Daten stehen nie im Paket: Koordinaten, Satellitenwinkel, Seriennummern, MAC-Adressen, öffentliche "
-      + "IP-Adressen, eigene Domains und Zeitzonennamen.", withHelp: true })),
+      + "IP-Adressen, eigene Domains und Zeitzonennamen.", withHelp: true }),
+    infoButton("diag_no_upload", "Nichts wird hochgeladen", { title: "Nichts wird hochgeladen", withHelp: true,
+      text: "Nichts wird hochgeladen: Du lädst das Paket selbst herunter. Die Vorschau zeigt vorher genau, was drinsteht." })),
   el("div", { class: "diag-options" }, clientSwitch, recordingSwitch),
   el("div", { class: "button-row" },
     previewButton, infoButton("diag_preview", "Vorschau"),
@@ -569,17 +575,13 @@ export function render(ctx) {
   }
   return [
     // Eine Zeile: wofür die Seite ist und dass nichts hochgeladen wird; der Rest im ⓘ.
-    card("Diagnose", { help: "diag_page", class: "explain" },
-    el("p", { class: "diag-privacy" },
-      el("span", { text: `${tr("pages.diagnose.intro")} ` }),
-      infoButton("diag_no_upload", "Nichts wird hochgeladen", { title: "Nichts wird hochgeladen", withHelp: true,
-        text: "Nichts wird hochgeladen: Du lädst das Paket selbst herunter. Die Vorschau zeigt vorher genau, was drinsteht." })),
-    el("p", { class: "card-sub" }, `${tr("pages.diagnose.troubleshoot_hint")} `,
-      el("a", { href: "#/clients?s=fehlersuche", text: tr("pages.diagnose.troubleshoot_link") }), " · ",
+    pageIntro(tr("pages.diagnose.intro"), { help: "diag_page", title: "Diagnose" },
+    el("p", { class: "page-intro-text" }, `${tr("pages.diagnose.troubleshoot_hint")} `,
+      el("a", { href: "#/clients/probleme?s=fehlersuche", text: tr("pages.diagnose.troubleshoot_link") }), " · ",
       // Statt eines ⓘ direkt am Link (dessen Tippfläche überdeckte den Link): Verweis auf den Hilfe-Eintrag.
       el("a", { href: helpHref("troubleshoot"), text: tr("help.more") }))),
-    logCard(state, system),
     eventsCard(state, system),
+    logCard(state, system),
     bundleCard(state),
     recordingCard(state, ctx.readonly, system),
   ];

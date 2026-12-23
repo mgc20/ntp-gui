@@ -612,7 +612,7 @@ if __name__ == "__main__":
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class PageTest(unittest.TestCase):
-    """System → Bericht (pages/report.js) im echten JS-Interpreter mit DOM-Attrappe und deutschem Katalog."""
+    """Diagnose → Bericht (pages/report.js) im echten JS-Interpreter mit DOM-Attrappe und deutschem Katalog."""
 
     @classmethod
     def setUpClass(cls):

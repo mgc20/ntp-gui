@@ -4,6 +4,8 @@
 
 **Uhr & Hardware → Uhrqualität** zeigt, was die Uhr deines Servers langfristig beeinflusst.
 
+- **Kennzahlen, Verlauf und Details zur Systemuhr:** Abweichung, maximaler Fehler, Frequenz und Anfragen über 15 Minuten bis
+  24 Stunden, dazu alle Werte aus `chronyc tracking`.
 - **Temperatur und Frequenz:** Der Quarz läuft je nach Temperatur schneller oder langsamer. Nach 1 bis 3 Tagen siehst du den
   Zusammenhang. ntp-gui findet Sensoren selbst (Raspberry Pi, PC, DS18B20), wählen kannst du mit `TEMP_SENSOR`. In VMs gibt
   es meist keinen. ntp-gui zeigt die Werte nur und gleicht die Temperatur nicht aus.
@@ -22,7 +24,7 @@ die Abweichung über 10 ms steigt oder chronyd neu startet. Danach sind alle Que
 
 ## Quellen-Bewertung
 
-Auf der Seite **Zeitquellen** steht unter der Tabelle, wie gut jede Quelle in den letzten 7 oder 30 Tagen war. Sie entsteht
+Auf der Seite **Quellen** steht unter der Tabelle, wie gut jede Quelle in den letzten 7 oder 30 Tagen war. Sie entsteht
 aus dem Verlauf, höchstens stündlich neu, und nichts geht hinaus.
 
 - **Erreichbar:** Anteil der Zeit mit Messung
@@ -38,7 +40,7 @@ Per API: `GET /api/v1/sources/report?days=7` oder `days=30` (Leserecht).
 
 ## Bericht
 
-**System → Bericht** fasst 1 bis 31 Tage zusammen: Zeit synchron, Anteil innerhalb 1 und 10 ms, größte Abweichung, P99,
+**Diagnose → Bericht** fasst 1 bis 31 Tage zusammen: Zeit synchron, Anteil innerhalb 1 und 10 ms, größte Abweichung, P99,
 Freilauf, Neustarts, GPS-Verfügbarkeit, Zahl der Clients, Ausfälle je Quelle und Ereignisse. Er reicht so weit zurück wie der
 Verlauf, Standard sind 30 Tage. „Synchron“ heißt: Eine Quelle ist ausgewählt, und die Abweichung liegt unter 50 ms.
 

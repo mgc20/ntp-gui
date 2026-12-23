@@ -1,0 +1,197 @@
+"""Übersicht mit verbundenen Diagrammen (1.18): Rechenteil app/static/js/daymodel.js und die Seite selbst.
+
+Geprüft wird vor allem Ehrlichkeit: Lücken bleiben Lücken, Teilchen nur bei echter Messung, ein Zusammenhang nur, wenn
+die Daten ihn zeigen – und dass die Fachwerte der Systemuhr nach dem Umzug auf „Uhr & Hardware“ stehen.
+"""
+
+import json
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_gui_bausteine import NodeTest, mod  # noqa: E402
+
+JS = ROOT / "app" / "static" / "js"
+
+
+class ModellTest(NodeTest):
+    def js(self, body):
+        return self.run_js(f"""
+const m = await import({mod("daymodel.js")});
+const day = (over = {{}}) => {{
+  const n = 288; const none = () => Array(n).fill(null);
+  return {{ day: {{ start: 1783000200, bucket: 300, count: n, measured: 288, sources: {{}},
+    series: {{ offset: none(), freq: none(), temp: none(), snr: none(), fix: none(), rate: none(), ...over }} }} }};
+}};
+{body}
+""")
+
+    def test_zusammenhang_nur_wenn_die_daten_ihn_zeigen(self):
+        out = self.js("""
+const temp = Array.from({ length: 288 }, (_, i) => 45 + 5 * Math.sin(i / 46));
+const noise = (i) => Math.sin(i * 12.9898) * 0.5;
+const cut = (list, n) => list.map((v, i) => (i < n ? v : null));
+const link = (series) => { const r = m.tempLink({ temp, ...series }); return [r.state, r.points.length]; };
+console.log(JSON.stringify({
+  clear: link({ freq: temp.map((t, i) => 1 + 0.02 * t + noise(i) * 0.02) }),
+  slope: m.tempLink({ temp, freq: temp.map((t) => 1 - 0.02 * t) }).fit.slope,
+  weak: link({ freq: temp.map((_, i) => 1 + noise(i)) }),
+  few: link({ freq: cut(temp, 100) }),
+  narrow: m.tempLink({ temp: temp.map((t) => 45 + (t - 45) / 10), freq: temp }).state,
+  none: link({ temp: temp.map(() => null), freq: temp }),
+}));""")
+        self.assertEqual(out["clear"], ["clear", 288])
+        self.assertAlmostEqual(out["slope"], -0.02, places=6)
+        self.assertEqual(out["weak"][0], "weak")
+        self.assertEqual(out["few"], ["few", 100])          # unter 12 h Messwerten
+        self.assertEqual(out["narrow"], "few")              # unter 2 K Spanne
+        self.assertEqual(out["none"], ["none", 0])
+
+    def test_teilchen_nur_bei_messung_im_takt_der_abfrage(self):
+        out = self.js("""
+console.log(JSON.stringify({ flows: Object.fromEntries([..."*+-x~? "].map((s) => [s, m.sourceLine(s).flows])),
+  gap: [m.flowGap(64), m.flowGap(1024), m.flowGap(null), m.flowGap(1)],
+  parts: [m.flowParts(10000, 1600).length, m.flowParts(10000, null).length],
+  range: m.flowParts(12345, 700).every((p) => p >= 0 && p <= 1) }));""")
+        self.assertEqual(out["flows"], {"*": True, "+": True, "-": True, "x": False, "~": False, "?": False, " ": False})
+        self.assertEqual(out["gap"], [1600, 25600, None, 260])
+        self.assertEqual(out["parts"], [2, 0])
+        self.assertTrue(out["range"])
+
+    def test_jetzt_zeigt_nur_was_gerade_gemessen_wird(self):
+        out = self.js(f"""
+const v = await import({mod("dayview.js")});
+const model = m.dayModel(day({{ offset: Array(288).fill(-6e-6), snr: Array(288).fill(29), fix: Array(288).fill(1) }}));
+console.log(JSON.stringify([v.trackValue(model, "offset", null, {{ offset: null }}), v.trackValue(model, "offset", 287, {{ offset: null }}),
+  v.trackValue(model, "offset", null, {{ offset: 0 }}), v.trackValue(model, "snr", null, {{ snr: null, fix: false }}),
+  v.trackValue(model, "snr", null, {{ snr: null, fix: null }}), v.trackValue(model, "snr", 5, {{ snr: null, fix: false }}),
+  v.trackValue(model, "freq", null, undefined)]));""")
+        self.assertEqual(out, [{"value": None, "noFix": False}, {"value": -6e-6, "noFix": False}, {"value": 0, "noFix": False},
+                               {"value": None, "noFix": True}, {"value": None, "noFix": False}, {"value": 29, "noFix": False},
+                               {"value": None, "noFix": False}])
+
+    def test_ohne_antwort_keine_fuehrende_quelle(self):
+        out = self.js(f"""
+const f = await import({mod("flow.js")});
+const s = (name, state, mode, reach_percent) => ({{ name, state, mode, reach_percent, offset: 1e-6, poll: 6, reach: reach_percent ? 255 : 0 }});
+console.log(JSON.stringify([f.flowSources([s("GPS", "*", "#", 0), s("192.0.2.1", "+", "^", 0)]), f.flowSources([s("GPS", "*", "#", 100)])]
+  .map((list) => list.map((x) => [x.now, x.offset !== null, m.sourceLine(x.now).flows]))));""")
+        self.assertEqual(out, [[["?", False, False], ["?", False, False]], [["*", True, True]]])
+
+    def test_verstummt_wie_auf_der_geraeteseite(self):
+        out = self.js("""
+const now = 1783000200;
+const quiet = (interval, ago) => m.flowDevices([], { clients: { "192.0.2.40": { interval, requests: 500, last_seen: now - ago } } }, now)[0].quiet;
+console.log(JSON.stringify([quiet(64, 3000), quiet(64, 100), quiet(1024, 3000), quiet(1024, 3100)]));""")
+        self.assertEqual(out, [True, False, False, True])
+
+    def test_ring_sagt_zuerst_ob_die_zeit_stimmt(self):
+        de = (JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")
+        out = self.js(f"""
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {de}, en: {{}} }}, "de");
+const o = await import({mod("pages/overview.js")});
+const ok = {{ chrony_running: true, tracking: {{ synchronised: true }}, sources: [{{ reach_percent: 100 }}] }};
+const base = {{ tone: "warn", title: "Synchron – mit Hinweisen", text: "2 Punkte prüfen." }};
+const v = (status, insight, b = base) => {{ const r = o.clockVerdict(status, insight, b); return [r.tone, r.title]; }};
+const source = {{ key: "unreach:192.0.2.9", action: "sources", level: "warn", title: "192.0.2.9 antwortet nicht", text: "" }};
+console.log(JSON.stringify([v(ok, [source]), v({{ ...ok, tracking: {{ synchronised: false }} }}, [source]), v({{ ...ok, chrony_running: false }}, [source]),
+  v(ok, [{{ ...source, key: "no_clock_control" }}]), v(ok, [source], {{ ...base, tone: "crit" }}),
+  v({{ ...ok, sources: [{{ reach_percent: 0 }}] }}, [source]), v(ok, [{{ ...source, key: "gps_falseticker" }}]), v(ok, [{{ ...source, key: "dns_loop" }}])]));""")
+        self.assertEqual(out[0], ["good", "Die Zeit stimmt"])
+        for other in out[1:3] + out[5:]:
+            self.assertEqual(other[0], "warn")
+        self.assertEqual(out[3], ["warn", "Synchron – mit Hinweisen"])
+        self.assertEqual(out[4][0], "crit")
+
+    def test_zeitleiste_mit_versetztem_beginn(self):
+        out = self.js("""
+const data = day();
+const states = "c" + "g".repeat(286) + "w";
+const model = m.dayModel(data, { start: data.day.start - 300, bucket: 300, states, markers: [{ t: data.day.start + 10, title: "x" }, { t: 5, title: "alt" }] });
+console.log(JSON.stringify({ first: model.states[0], last: model.states.slice(-2), events: model.events.map((e) => e.slot),
+  at: [model.at(data.day.start), model.at(data.day.start - 1), model.at(model.end)], bare: m.dayModel(data).states[0], bad: m.dayModel({}) }));""")
+        self.assertEqual(out["first"], "g")
+        self.assertEqual(out["last"], ["w", "n"])       # für den neuesten Abschnitt noch kein Zustand: keine Daten
+        self.assertEqual(out["events"], [0])
+        self.assertEqual(out["at"], [0, None, None])
+        self.assertEqual(out["bare"], "n")
+        self.assertIsNone(out["bad"])
+
+    def test_streuung_gemeinsame_achse_und_ausreisser(self):
+        out = self.js("""
+const wave = (mid, width, n = 288) => Array.from({ length: 288 }, (_, i) => (i < n ? mid + width * Math.sin(i * 1.7) : null));
+const model = { sources: { a: { offsets: wave(0, 1e-5) }, b: { offsets: wave(1e-4, 1e-4) }, c: { offsets: wave(0.4, 1e-3) }, d: { offsets: wave(0, 1e-5, 5) } } };
+const { limit, rows } = m.spreads(model, ["a", "b", "c", "d"]);
+const none = m.spreads(model, ["d"]);
+console.log(JSON.stringify({ limit, peak: rows.map((r) => (r.curve ? Math.max(...r.curve) : null)), outside: rows.map((r) => r.outside),
+  enough: rows.map((r) => r.enough), none: [none.limit, none.rows[0].curve] }));""")
+        self.assertLess(out["limit"], 1e-3)
+        self.assertEqual(out["outside"], [0, 0, 1, 0])
+        self.assertEqual(out["enough"], [True, True, True, False])
+        self.assertAlmostEqual(out["peak"][0], 1)          # schmal = hoch
+        self.assertLess(out["peak"][1], 0.6)
+        self.assertEqual(out["none"], [None, None])
+
+    def test_geraete_auffaellige_zuerst_rest_gesammelt(self):
+        out = self.js("""
+const clients = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`192.0.2.${i + 1}`, { requests: 100 - i, interval: 64, last_seen: 990, measurable: true, ewma: i === 7 ? 2 : 0.001 }]));
+clients["192.0.2.1"].last_seen = 1000 - 90000;
+const list = m.flowDevices([{ address: "192.0.2.50", ntp_packets: 5000, ntp_interval: 6, ntp_last_rx: 3 }, { address: "192.0.2.51", ntp_packets: 0 }], { clients }, 1000);
+console.log(JSON.stringify({ names: list.map((d) => d.name || `+${d.more}`), bad: list[0].bad, more: list.at(-1).interval,
+  plain: m.flowDevices([{ address: "192.0.2.50", ntp_packets: 5, ntp_interval: 6, ntp_last_rx: 3 }], undefined, 1000).map((d) => [d.interval, d.quiet, d.offset]) }));""")
+        self.assertEqual(out["names"], ["192.0.2.8", "192.0.2.50", "192.0.2.2", "192.0.2.3", "192.0.2.4", "+5"])
+        self.assertTrue(out["bad"])
+        self.assertIsNone(out["more"])
+        self.assertEqual(out["plain"], [[64, False, None]])
+
+    def test_skala_ohne_werte_und_mit_ausreisser(self):
+        out = self.js("""
+const s = m.scaleOf([...Array(500).fill(0).map((_, i) => i / 500), 1000, null]);
+console.log(JSON.stringify({ none: m.scaleOf([null, null]), hi: s.hi, max: s.max, flat: m.scaleOf([5, 5], { minSpan: 2 }), runs: m.runsOf(6, (i) => i !== 2) }));""")
+        self.assertIsNone(out["none"])
+        self.assertLess(out["hi"], 2)
+        self.assertEqual(out["max"], 1000)
+        self.assertEqual((out["flat"]["lo"], out["flat"]["hi"]), (4, 6))
+        self.assertEqual(out["runs"], [[0, 2], [3, 6]])
+
+
+class SeiteTest(NodeTest):
+    def test_hinweise_hoechstens_einer_offen(self):
+        out = self.run_js(f"""
+const ov = await import({mod("pages/overview.js")});
+const items = ["warn", "ok", "crit", "info", "warn"].map((level, i) => ({{ key: `k${{i}}`, level, title: `T${{i}}`, text: "Text." }}));
+const closed = ctx(); const open = ctx(); open.uiState.overviewHintsOpen = true;
+console.log(JSON.stringify({{ closed: text(ov.hintsBlock(closed, items)), open: text(ov.hintsBlock(open, items)) }}));
+""")
+        self.assertIn("T2", out["closed"].split("pages.day.more_hints")[0])
+        self.assertNotIn("Text.", out["closed"].split("anzeigen")[-1])
+        for title in ("T0", "T1", "T3", "T4"):
+            self.assertIn(title, out["open"])
+
+    def test_fachwerte_stehen_auf_uhr_und_hardware(self):
+        clock = (JS / "clockhistory.js").read_text(encoding="utf-8")
+        for key in ("reference", "stratum", "system_offset", "rms_offset", "frequency", "skew", "root_delay", "root_dispersion", "leap",
+                    "leap_expiry", "update_interval", "ref_time", "clock_control", "uncertainty", "served_rate"):
+            self.assertIn(f'"{key}"', clock, key)
+        self.assertIn("...clockHistory(ctx)", (JS / "pages" / "clockquality.js").read_text(encoding="utf-8"))
+        self.assertRegex((JS / "routes.js").read_text(encoding="utf-8"), r'id: "clockquality"[^}]*history: true')
+
+    def test_texte_kurz_und_in_beiden_sprachen(self):
+        for lang in ("de", "en"):
+            pages = json.loads((ROOT / "app" / "static" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))["pages"]
+            stack = [pages["flow"], pages["day"]]
+            while stack:
+                for value in stack.pop().values():
+                    if isinstance(value, dict):
+                        stack.append(value)
+                    else:
+                        self.assertLessEqual(len(re.sub(r"\{\w+\}", "x", value).split()), 25, value)
+
+
+if __name__ == "__main__":
+    unittest.main()

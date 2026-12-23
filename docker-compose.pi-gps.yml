@@ -20,8 +20,8 @@
 # PTP, NTS-Server) stehen in docker-compose.all-in-one.yml.
 services:
   ntp-gui:
-    # Version festhalten statt „:latest“: „:1.17“ bleibt auf 1.17.x (nur
-    # Fehlerbehebungen), „:1.17.0“ bleibt fest auf genau dieser Version.
+    # Version festhalten statt „:latest“: „:1.18“ bleibt auf 1.18.x (nur
+    # Fehlerbehebungen), „:1.18.0“ bleibt fest auf genau dieser Version.
     # Umgezogen: Die frühere Registry-Adresse ist veraltet – dort kommen
     # keine neuen Versionen mehr, bitte auf ghcr.io/mgc20/ntp-gui umstellen.
     image: ghcr.io/mgc20/ntp-gui:latest   # arm64-Image

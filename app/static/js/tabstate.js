@@ -8,7 +8,7 @@
 //   crit    – roter Punkt mit Ausrufezeichen
 //   offline – grauer, durchgestrichener Ring („keine Verbindung zum Server“)
 
-/** Schalter „Zustand im Browser-Tab“ (System → Einstellungen → Dashboard & Zugang), nur im Browser (localStorage). Standard an. */
+/** Schalter „Zustand im Browser-Tab“ (Einstellungen → Dashboard & Zugang), nur im Browser (localStorage). Standard an. */
 export const STORAGE_KEY = "ntp-gui-tab-state";
 /** Ereignis, mit dem die Einstellungsseite den geänderten Schalter meldet. */
 export const CHANGE_EVENT = "ntp-gui-tab-state";
@@ -23,8 +23,8 @@ export const OFFLINE_AFTER_FAILURES = 2;
 export const TONES = ["good", "warn", "crit", "offline"];
 
 // Uhrsymbol wie das statische Favicon (index.html, clock.html), etwas nach links oben gerückt.
-const CLOCK = "<circle cx='10' cy='10' r='8' fill='none' stroke='#4493f8' stroke-width='2'/>"
-  + "<path d='M10 5.5v4.5l3 1.8' fill='none' stroke='#4493f8' stroke-width='2' stroke-linecap='round'/>";
+const CLOCK = "<circle cx='10' cy='10' r='8' fill='none' stroke='#1f9d8c' stroke-width='2'/>"
+  + "<path d='M10 5.5v4.5l3 1.8' fill='none' stroke='#1f9d8c' stroke-width='2' stroke-linecap='round'/>";
 // Weißer Rand um das Zeichen, damit es auf hellen und dunklen Tab-Leisten absetzt.
 const RING = "stroke='#ffffff' stroke-width='1.5'";
 const MARKS = {

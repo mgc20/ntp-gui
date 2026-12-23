@@ -5,7 +5,7 @@
 import { el, apiGet, fmtNumber, fmtDate, isNum } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, copyButton } from "../ui.js";
 import { lineChart } from "../charts.js";
-import { axisSeconds } from "./overview.js";
+import { axisSeconds } from "../clockhistory.js";
 import { fmtOffset, fmtInterval, clientHref, qualityBadge, fmtDrift } from "./clientdetail.js";
 
 const ORIGIN = { erwartet: "erwartet (deine Angabe)", vermutet: "vermutlich", unbekannt: "unbekannt" };

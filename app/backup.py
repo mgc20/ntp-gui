@@ -1343,7 +1343,7 @@ def insights(enabled: bool, now: float | None = None, mono: float | None = None)
                  "text": f"Der letzte Versuch ist gescheitert ({state['error'] or 'Ursache unbekannt'}). Prüf "
                          "freien Platz und Schreibrechte im Datenverzeichnis. ntp-gui versucht es "
                          "nächste Nacht erneut. Von Hand sicherst du unter "
-                         "System → Einstellungen → Sichern."}]
+                         "Einstellungen → Sichern."}]
     nightly = [item for item in stored() if item.get("kind") == "nightly"]
     newest = nightly[0]["t"] if nightly else None
     since = _ENABLED_SINCE["mono"]
@@ -2227,7 +2227,7 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
     }
 
 
-PEERS_REENTER = ("Meine Server (System → Meine Server) stehen nie in der Sicherung. Trag sie bei Bedarf "
+PEERS_REENTER = ("Meine Server stehen nie in der Sicherung. Trag sie bei Bedarf "
                  "neu ein")
 
 
@@ -2240,7 +2240,7 @@ def _peers_note() -> str:
         return PEERS_REENTER
 
 
-PINGS_REENTER = ("Empfangene Lebenszeichen (System → Benachrichtigungen) stehen nie in der Sicherung. "
+PINGS_REENTER = ("Empfangene Lebenszeichen stehen nie in der Sicherung. "
                  "Leg sie bei Bedarf neu an")
 
 

@@ -1,4 +1,4 @@
-// Erklärungen zu „Sichern und wiederherstellen“ (System → Einstellungen → Sichern, 1.6). Wird in help.js in HELP
+// Erklärungen zu „Sichern und wiederherstellen“ (Einstellungen → Sichern, 1.6). Wird in help.js in HELP
 // übernommen; die Schlüssel stehen gesammelt in HELP_GROUP_BACKUP, damit sie auf der Hilfe-Seite erscheinen.
 export const HELP_BACKUP = {
   backup: {
@@ -66,8 +66,8 @@ export const HELP_BACKUP = {
   backup_channels: {
     title: "Benachrichtigungskanäle",
     text: "Kanäle ohne Token und geheime Adressteile. Ist ein Kanal hier schon mit gleichem Server vorhanden, "
-      + "behält er seinen Token. **Alle anderen kommen ausgeschaltet**: Prüfe Ziel und Token unter System → "
-      + "Benachrichtigungen und schalte sie ein. **Vorsicht:** Kanäle, die nicht in der Sicherung stehen, "
+      + "behält er seinen Token. **Alle anderen kommen ausgeschaltet**: Prüfe Ziel und Token unter "
+      + "**Meldungen** und schalte sie ein. **Vorsicht:** Kanäle, die nicht in der Sicherung stehen, "
       + "werden samt Token gelöscht oder ersetzt. Die Vorschau zeigt, welche das sind.",
   },
   backup_settings: {
@@ -78,7 +78,7 @@ export const HELP_BACKUP = {
   backup_reenter: {
     title: "Bitte neu eingeben",
     text: "Das steht aus Sicherheitsgründen nicht in der Sicherung: Tokens, geheime Adressen, eigene DNS-Server "
-      + "mit Verschlüsselung, feste DNS-Adressen und die Einträge unter **System → Meine Server**. Was hier "
+      + "mit Verschlüsselung, feste DNS-Adressen und die Einträge unter **Meine Server**. Was hier "
       + "schon eingetragen ist, bleibt erhalten.",
   },
   backup_security: {

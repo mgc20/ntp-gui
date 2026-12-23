@@ -1,9 +1,9 @@
 import { el, fmtNs, fmtNumber, isNum, rich } from "../util.js";
-import { card, statCard, kv, infoButton, badge, emptyState, chartCard } from "../ui.js";
+import { card, statCard, kv, infoButton, badge, emptyState, chartCard, stackTable } from "../ui.js";
 import { route } from "../routes.js";
 import { t as tr } from "../i18n.js";
 import { lineChart } from "../charts.js";
-import { axisSeconds } from "./overview.js";
+import { axisSeconds } from "../clockhistory.js";
 import { hardwareData, matrixList } from "./hardware.js";
 
 const ACCURACY = { "0x20": "25 ns", "0x21": "100 ns", "0x22": "250 ns", "0x23": "1 µs", "0x24": "2,5 µs",
@@ -46,7 +46,7 @@ function nicTable(nics, report) {
   const yes = (v) => (v ? "ja" : "nein");
   const hw = new Map((report?.ptp?.interfaces || []).map((n) => [n.name, n]));
   const head = (text, help) => el("th", {}, text, " ", infoButton(help, text));
-  return el("div", { class: "table-scroll" }, el("table", {},
+  return el("div", { class: "table-scroll" }, stackTable(el("table", {},
     el("thead", {}, el("tr", {}, head("Netzwerkkarte", "ptp_interface"), head("Treiber", "nic_driver"), head("Zustand", "nic_state"),
       head("HW-Zeitstempel", "nic_hw_timestamps"), head("PTP-Uhr", "phc"), head("Eignung", "nic_suitability"))),
     el("tbody", {}, nics.map((n) => {
@@ -63,7 +63,7 @@ function nicTable(nics, report) {
         el("td", { class: "mono", text: n.phc || "keine" }),
         el("td", { class: "wrap-cell" }, verdict, extra?.passthrough ? badge("Passthrough", "good", "PCI-Passthrough erkannt") : null,
           extra?.nic_note ? el("div", { class: "sub", text: extra.nic_note }) : null));
-    }))));
+    })))));
 }
 
 // Die Seite wird alle paar Sekunden neu aufgebaut – aufgeklappte Details sollen offen bleiben.
@@ -72,18 +72,26 @@ function keepOpen(ctx, id) {
     ontoggle: (event) => { ctx.uiState[id] = event.currentTarget.open; } };
 }
 
-// PTP aus (1.6, T2): der Reiter bleibt, zeigt aber nur eine Zeile statt einer Seite voller leerer Karten.
-function offLine() {
-  const [before, after = ""] = tr("app.ptp_off").split("{link}");
-  return el("p", { class: "empty-note ptp-off" }, before,
-    el("a", { href: route("settings", "", "s=ptp"), text: tr("app.ptp_off_link") }), after,
-    infoButton("ptp_requirements", "Voraussetzungen für PTP"));
+const compare = () => el("div", { class: "compare" },
+  el("div", { class: "compare-col" }, el("h3", { text: "Lohnt sich für" }), el("ul", {},
+    el("li", {}, rich("Audio und Video über IP: **AES67**, **Ravenna**, Dante nur im AES67-Modus")),
+    el("li", {}, rich("Messaufbauten, Datenerfassung, Kameras mit Zeitstempeln")),
+    el("li", {}, rich("Lernen und Experimentieren im Homelab")))),
+  el("div", { class: "compare-col" }, el("h3", { text: "Nicht nötig für" }), el("ul", {},
+    el("li", {}, rich("PCs, Server, Smart-Home, Logs, Zertifikate: Dafür reicht **NTP**")),
+    el("li", {}, rich("Geräte ohne PTP: macOS gar nicht, Windows nur eingeschränkt")))));
+
+// PTP aus: eine Karte mit Nutzen und Weg zum Einschalten, wie auf der GPS-Seite – keine leeren Messwert-Karten.
+function offCard() {
+  return card(tr("pages.ptp.off_title"), { help: "ptp_requirements", class: "ptp-off" },
+    el("p", { text: tr("pages.ptp.off_text") }), compare(),
+    el("p", {}, el("a", { class: "button", href: route("settings", "", "s=ptp"), text: tr("pages.ptp.off_button") })));
 }
 
 export function render(ctx) {
   const { status, history } = ctx;
   const ptp = status.ptp || {};
-  if (!ptp.enabled) return [offLine()];
+  if (!ptp.enabled) return [offCard()];
   const devices = ctx.data("devices", "/api/devices", 30);
   const report = hardwareData(ctx);
   const matrixRows = (report?.matrix || []).filter((m) => ["ptp_hw", "ptp_sw", "ptp_to_ntp", "gps_to_ptp"].includes(m.key));
@@ -92,14 +100,7 @@ export function render(ctx) {
 
   out.push(card("Brauche ich PTP?", { help: "ptp", class: "explain" },
     el("p", {}, rich("**PTP** (IEEE 1588) verteilt die Zeit im LAN auf **Nanosekunden** genau. Dafür stempelt die Netzwerkkarte jedes Paket selbst. Verzögerungen in Betriebssystem und Treibern fallen so weg.")),
-    el("div", { class: "compare" },
-      el("div", { class: "compare-col" }, el("h3", { text: "Lohnt sich für" }), el("ul", {},
-        el("li", {}, rich("Audio und Video über IP: **AES67**, **Ravenna**, Dante nur im AES67-Modus")),
-        el("li", {}, rich("Messaufbauten, Datenerfassung, Kameras mit Zeitstempeln")),
-        el("li", {}, rich("Lernen und Experimentieren im Homelab")))),
-      el("div", { class: "compare-col" }, el("h3", { text: "Nicht nötig für" }), el("ul", {},
-        el("li", {}, rich("PCs, Server, Smart-Home, Logs, Zertifikate: Dafür reicht **NTP**")),
-        el("li", {}, rich("Geräte ohne PTP: macOS gar nicht, Windows nur eingeschränkt"))))),
+    compare(),
     emptyState("Dieser Server kann beides zugleich: PTP für Geräte, die es können, NTP für alle anderen. Dante nutzt sonst PTPv1, das dieser Server nicht kann. Schalte Dante-Geräte deshalb in den AES67-Modus."),
     el("details", keepOpen(ctx, "ptpReq"), el("summary", { text: "Alle Voraussetzungen im Detail" }), el("p", {}, rich(
       "1. **Netzwerkkarte mit Hardware-Zeitstempeln** und eigener PTP-Uhr (Prüfung unten). Gut: Intel i210/i211/i225/i226/X550, Raspberry Pi CM4/CM5. Virtuelle Karten in VMs können es nicht.  "

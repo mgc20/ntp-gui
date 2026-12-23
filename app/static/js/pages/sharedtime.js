@@ -1,4 +1,4 @@
-// Karte „Gemeinsame Zeit“ unter System → Meine Server: Platz dieses Servers und die Server mit kleinerem Platz.
+// Karte „Gemeinsame Zeit“ unter Meine Server: Platz dieses Servers und die Server mit kleinerem Platz.
 // Geändert wird erst mit „Übernehmen“, über denselben Weg wie die Einstellungen (Vorschau POST /api/settings/preview,
 // Speichern POST /api/settings). Ob die Reihenfolge passt, prüft der Server (sharedtime.py). „Rückgängig“ stellt den
 // Stand vor dem letzten Übernehmen wieder her.

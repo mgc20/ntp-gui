@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.17.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.18.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -160,12 +160,12 @@ dhcp-option=42,192.168.1.10
 Anleitungen für andere DHCP-Server, FRITZ!Box, OPNsense, UniFi und Windows Server stehen unter
 [Clients](docs/handbuch/clients.md#per-dhcp-verteilen-option-42).
 
-Einzelne Rechner stellst du mit **Clients → Konfigurator öffnen** um. Er erzeugt fertige Einstellungen für Linux, Windows,
-cloud-init und Ansible.
+Einzelne Rechner stellst du mit **Geräte → Gerät einrichten** um. Dort gibt es fertige Einstellungen für Linux,
+Windows, cloud-init und Ansible.
 
-**Geräte ignorieren deinen Zeitserver?** Viele Fernseher, Kameras und PCs fragen fest eingebaute Namen. Unter **Clients →
-Zeitserver erzwingen** gibt es Anleitungen für AdGuard Home, Pi-hole, OPNsense, MikroTik, OpenWrt und UniFi. **Wichtig:** Nimm
-dabei ntp-gui selbst aus, sonst fragt es am Ende sich selbst. Mehr: [Zeitserver erzwingen](docs/handbuch/erzwingen.md).
+**Geräte ignorieren deinen Zeitserver?** Viele Fernseher, Kameras und PCs fragen fest eingebaute Namen. Unter **Geräte →
+Gerät einrichten → Gerät ignoriert den Router** gibt es Anleitungen für AdGuard Home, Pi-hole, OPNsense, MikroTik,
+OpenWrt und UniFi. **Wichtig:** Nimm dabei ntp-gui selbst aus, sonst fragt es am Ende sich selbst. Mehr: [Zeitserver erzwingen](docs/handbuch/erzwingen.md).
 
 ### Geschützte Zeit mit NTS
 
@@ -212,7 +212,7 @@ Nginx Proxy Manager, Zoraxy und Traefik: [HTTPS](docs/integrationen/https.md).
 
 ### Benachrichtigungen aufs Handy
 
-Leg unter **System → Benachrichtigungen** einen Kanal an, zum Beispiel ntfy, und schick eine Testnachricht. Du wählst, ab welcher Stufe und
+Leg unter **Meldungen** einen Kanal an, zum Beispiel ntfy, und schick eine Testnachricht. Du wählst, ab welcher Stufe und
 für welche Themen er meldet.
 
 Fällt der ganze Rechner aus, kann ntp-gui nichts mehr senden. Dafür gibt es das **Lebenszeichen**: Uptime Kuma oder Healthchecks
@@ -221,7 +221,7 @@ schlägt Alarm, wenn es ausbleibt. Umgekehrt kann ntp-gui warnen, wenn sich ein 
 
 ### Mehrere Server für mehr Ausfallsicherheit
 
-Verteil die Adressen aller Server per DHCP. Unter **System → Meine Server** siehst du sie auf einer Seite: wer
+Verteil die Adressen aller Server per DHCP. Unter **Meine Server** siehst du sie auf einer Seite: wer
 bereit ist, wie weit die Uhren auseinanderliegen und wer bei einem Ausfall übernimmt, siehe
 [Status für meine Server](docs/handbuch/api.md#status-für-meine-server).
 
@@ -292,7 +292,7 @@ herunter oder lass sie von deinem NAS abholen. Mehr: [Sichern](docs/handbuch/sic
 docker compose pull && docker compose up -d
 ```
 
-- **Version festhalten:** `:1.17` statt `:latest` bringt nur Fehlerbehebungen, `:1.17.0` bleibt genau auf dieser Version.
+- **Version festhalten:** `:1.18` statt `:latest` bringt nur Fehlerbehebungen, `:1.18.0` bleibt genau auf dieser Version.
 - **Adresse des Images:** `ghcr.io/mgc20/ntp-gui`. Steht bei dir noch eine ältere, ändere sie. Am alten Ort erscheinen keine neuen
   Versionen mehr.
 - **Vorher sichern musst du nicht:** ntp-gui kopiert vor dem ersten Start einer neuen Version Einstellungen und Datenbank. So kommst du
@@ -394,13 +394,13 @@ sich nicht selbst.
 | Container startet nicht, Port 123 belegt | Zeitdienst des Rechners abschalten, siehe [Schnellstart](#schnellstart) |
 | Hinweis „Die Systemuhr wird nicht geregelt“ | `SYS_TIME` fehlt. Unter Compose: `cap_add: [SYS_TIME]`. |
 | Einstellungen nach Update weg | Volume für `/var/lib/chrony` fehlt |
-| Ein Gerät bekommt keine Zeit | **Clients → Mein Gerät bekommt keine Zeit** und seine Adresse eingeben |
+| Ein Gerät bekommt keine Zeit | **Geräte → Mein Gerät bekommt keine Zeit** und seine Adresse eingeben |
 | Alle Clients haben dieselbe Adresse | Docker-Bridge oder Router verdeckt sie. Nimm `network_mode: host`. |
 | GPS hat keinen Fix | Freie Sicht zum Himmel, bis zu 15 Minuten warten. [Mehr](docs/handbuch/gps.md#wenn-das-gps-nicht-anspringt) |
 | Dashboard zeigt `403` | [Name nicht erlaubt](docs/handbuch/zugang.md#erlaubte-namen): IP-Adresse nutzen oder Passwort setzen |
 | Dashboard zeigt „Einstellungen nicht lesbar“ | [Letzten Stand wiederherstellen](docs/handbuch/einstellungen.md#schutzmodus-settingsjson-nicht-lesbar) |
 
-Log, Ereignisse und Diagnosepaket findest du unter **System → Diagnose**. Einen Fehler meldest du am besten mit diesem Paket über die
+Log, Ereignisse und Diagnosepaket findest du unter **Diagnose**. Einen Fehler meldest du am besten mit diesem Paket über die
 [Issues](https://github.com/mgc20/ntp-gui/issues). Sicherheitslücken bitte vertraulich, siehe [SECURITY.md](SECURITY.md).
 
 ### Bekannte Einschränkungen
@@ -442,3 +442,6 @@ Wie, steht in [CONTRIBUTING.md](CONTRIBUTING.md). Was geplant ist, steht in der 
 ## Lizenz
 
 [MIT](LICENSE)
+
+Die mitgelieferten Schriften Inter und Space Grotesk stehen unter der SIL Open Font License 1.1, Texte in
+`app/static/fonts/`.

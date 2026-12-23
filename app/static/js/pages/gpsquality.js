@@ -2,6 +2,7 @@
 // Fehlerschranke und Antennen-Test. Daten: GET /api/gps/quality und /api/gps/antenna.
 // Alles landet als Text im DOM (el/textContent) – auch die Namen der Messungen.
 import { el, fmtNumber, fmtDate, isNum, rich, apiPost, holdoverNote } from "../util.js";
+import { helpHref } from "../helpnav.js";
 import { aloneNote } from "../restartwarn.js";
 import { card, kv, infoButton, badge, emptyState, loadingOr, toast } from "../ui.js";
 
@@ -63,7 +64,7 @@ export function receptionCard(ctx) {
       ["Fix gerade", stabilityRow(q.stability), "gpsq_unstet"],
       ["Datenbasis", isNum(a.covered_seconds) ? `${fmtNumber(a.covered_seconds / 3600, 1)} h Messzeit, ${fmtNumber(a.samples)} Messpunkte` : "–", "gpsq_basis"],
     ]),
-    el("p", { class: "card-sub" }, "Tipps für besseren Empfang ", infoButton("gpsq_tips", "Tipps für besseren Empfang")));
+    el("p", { class: "card-more" }, el("a", { href: helpHref("gpsq_tips"), text: "Tipps für besseren Empfang →" })));
 }
 
 // --- Rolle des GPS ------------------------------------------------------------------

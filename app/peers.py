@@ -4,7 +4,7 @@ Wer mehrere Zeitserver betreibt (zu Hause, im Ferienhaus, im Verein), kann sie s
 Das Prinzip ist bewusst einfach und bleibt in deiner Hand:
 
 * Pull, selbst gehostet, opt-in: Auf der Gegenstelle legst du einen API-Schlüssel mit Recht „summary“ an und
-  trägst ihn hier mit Name und Dashboard-Adresse ein (System → Meine Server). Es gibt keinen zentralen Dienst,
+  trägst ihn hier mit Name und Dashboard-Adresse ein (Meine Server). Es gibt keinen zentralen Dienst,
   keine automatische Entdeckung und keinen Server des Projekts – nur Verbindungen zwischen deinen Instanzen.
 * Ohne Eintrag passiert nichts: kein Thread, keine DNS-Abfrage, keine Verbindung (tests/test_peers.py mit
   Socket-Attrappe). Der Abfrage-Thread startet mit dem ersten Eintrag und endet mit dem letzten.
@@ -252,7 +252,7 @@ def validate(data: Any, existing: dict | None = None, env: dict | None = None) -
                             "Der gespeicherte geht nicht an ein neues Ziel.")
     key = str(key).strip()
     if not _KEY_RE.match(key):
-        raise PeerError("Schlüssel: Form ntpg_…. Lege ihn auf dem anderen Server an, mit Recht „nur Status für meine Server“ (System → "
+        raise PeerError("Schlüssel: Form ntpg_…. Lege ihn auf dem anderen Server an, mit Recht „nur Status für meine Server“ ("
                         "Einstellungen → Dashboard & Zugang → API-Schlüssel)")
     tolerance = validate_tolerance(data.get("tolerance_ms", base.get("tolerance_ms")))
     return {"name": name, "url": url, "key": key, "tolerance_ms": tolerance}

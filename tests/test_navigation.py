@@ -105,14 +105,24 @@ console.log(JSON.stringify(out));
     def resolved(self, hash_):
         return self.table["resolved"][hash_]
 
-    def test_sieben_eintraege(self):
+    def test_zehn_eintraege(self):
         titles = [n["titleKey"] for n in self.table["nav"]]
-        self.assertEqual(titles, ["nav.overview", "nav.sources", "nav.gps", "nav.clients", "nav.uhr", "nav.system", "nav.help"])
+        self.assertEqual(titles, ["nav.overview", "nav.sources", "nav.gps", "nav.clients", "nav.instances",
+                                  "nav.uhr", "nav.notify", "nav.settings", "nav.diagnose", "nav.help"])
+        self.assertEqual([n["id"] for n in self.table["nav"] if n.get("manage")], ["uhr", "notify", "settings", "diagnose", "help"])
+        icons = (JS / "icons.js").read_text(encoding="utf-8")
+        for entry in self.table["nav"]:
+            self.assertRegex(icons, r"(?m)^  %s: \"" % entry["id"])
         self.assertEqual([n["id"] for n in self.table["nav"] if n.get("bottom")], ["overview", "sources", "gps", "clients"])
 
     def test_gruppen_und_reiter(self):
         self.assertEqual(self.table["tabs"]["uhr"], ["clockquality", "hardware", "ptp", "displays"])
-        self.assertEqual(self.table["tabs"]["system"], ["diagnose", "notify", "instances", "report", "settings", "setup"])
+        self.assertEqual(self.table["tabs"]["diagnose"], ["diagnose", "report"])
+        # Einstellungen haben eigene Reiter im Inhalt: keine zweite Leiste darüber.
+        self.assertEqual([n for n, tabs in self.table["tabs"].items() if tabs], ["uhr", "diagnose"])
+        nav = {p["id"]: p["nav"] for p in self.table["pages"]}
+        self.assertEqual((nav["setup"], nav["settings"]), ("settings", "settings"))
+        self.assertIn('route("setup")', (JS / "pages" / "settings.js").read_text(encoding="utf-8"))
         # Standardreiter = erster: Gruppe ohne Reiter → erster Reiter, auch mit Abfrageteil.
         self.assertEqual(self.resolved("#/uhr")["redirect"], "#/uhr/qualitaet")
         self.assertEqual(self.resolved("#/uhr/")["redirect"], "#/uhr/qualitaet")
@@ -306,36 +316,40 @@ class FusszeileUndHilfeTest(unittest.TestCase):
         de = json.loads((STATIC / "i18n" / "de.json").read_text(encoding="utf-8"))
         self.assertEqual(de["help"]["api"]["title"], "API & Automatisierung")
 
-    def test_untere_leiste_und_kurzer_titel(self):
+    def test_untere_leiste_seitenleiste_und_seitentitel(self):
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         css = (STATIC / "app.css").read_text(encoding="utf-8")
         self.assertIn('id="bottombar"', html)
-        self.assertIn('data-i18n="app.title_short">NTP-GUI<', html)
+        self.assertIn('<aside class="sidebar">', html)
+        self.assertRegex(html, r'<h1 id="page-title">')
+        # Genau eine der beiden Leisten je Breite: Umschaltpunkt 1000 px.
+        self.assertIn("@media (min-width: 1000px)", css)
+        self.assertIn("@media (max-width: 999.98px)", css)
         self.assertIn("env(safe-area-inset-bottom", css)
         self.assertNotIn(" style=", html)
 
     def test_abstand_der_unteren_leiste_nicht_auf_clock_und_speicherleiste_darueber(self):
         # Prüfung im Browser: tests/ui/tour.js (navChecks). Hier nur die Regeln im Handy-Block, in dem die
         # untere Leiste entsteht: /clock lädt app.css mit und darf keinen 60-px-Streifen bekommen; die
-        # klebende Speicherleiste der Einstellungen muss über der Leiste (57 px) kleben, nicht dahinter.
+        # klebende Speicherleiste der Einstellungen muss über der Leiste (62 px) kleben, nicht dahinter.
         css = (STATIC / "app.css").read_text(encoding="utf-8")
         start = css.index(".bottombar { display: grid;")
-        block = css[css.rindex("@media (max-width: 640px) {", 0, start):]
+        block = css[css.rindex("@media (max-width: 999.98px) {", 0, start):]
         block = block[:block.index("\n}\n")]
         self.assertNotRegex(block, r"(?m)^\s*body\s*\{[^}]*padding-bottom")
-        self.assertRegex(block, r"body:not\(\.clock-page\)\s*\{\s*padding-bottom: calc\(60px")
+        self.assertRegex(block, r"body:not\(\.clock-page\)\s*\{\s*padding-bottom: calc\(66px")
         bottom = re.search(r"\.save-bar\s*\{\s*bottom: calc\((\d+)px \+ env\(safe-area-inset-bottom", block)
         self.assertIsNotNone(bottom)
-        self.assertGreaterEqual(int(bottom.group(1)), 57)
+        self.assertGreaterEqual(int(bottom.group(1)), 62)
 
     def test_englisch_bleibt_beta_und_neue_texte_uebersetzt(self):
         de = json.loads((STATIC / "i18n" / "de.json").read_text(encoding="utf-8"))
         en = json.loads((STATIC / "i18n" / "en.json").read_text(encoding="utf-8"))
         self.assertIn("Beta", en["app"]["language_title"])
-        for key in ("uhr", "system"):
+        for key in ("uhr", "manage", "instances", "notify"):
             self.assertIn(key, de["nav"])
             self.assertIn(key, en["nav"])
-        for key in ("more", "ptp_off", "title_short"):
+        for key in ("more", "search"):
             self.assertIn(key, en["app"])
         self.assertEqual(set(de["app"]["shortcuts"]), set(en["app"]["shortcuts"]))
 
@@ -392,7 +406,8 @@ console.log(JSON.stringify(out));
         cls.out = run_node(cls.SCRIPT % {"module": mod("shortcuts.js")})
 
     def test_g_folgen(self):
-        self.assertEqual(self.out["goKeys"], {"o": "overview", "s": "sources", "g": "gps", "c": "clients", "u": "uhr", "y": "system"})
+        self.assertEqual(self.out["goKeys"], {"o": "overview", "s": "sources", "g": "gps", "c": "clients", "m": "instances", "u": "uhr",
+                                              "n": "notify", "e": "settings", "y": "diagnose", "h": "help"})
         for key, (result, prevented) in self.out["go"].items():
             with self.subTest(key=key):
                 self.assertEqual(result, f"go:{self.out['goKeys'][key]}")
@@ -426,7 +441,7 @@ console.log(JSON.stringify(out));
     def test_aufrufe_und_liste(self):
         self.assertEqual(self.out["calls"].count("help"), 3)
         keys = [" ".join(k) for k, _label in self.out["list"]]
-        self.assertEqual(keys, ["g o", "g s", "g g", "g c", "g u", "g y", "/", "?"])
+        self.assertEqual(keys, ["g o", "g s", "g g", "g c", "g m", "g u", "g n", "g e", "g y", "g h", "/", "?"])
 
     def test_app_haengt_handler_an(self):
         app = (JS / "app.js").read_text(encoding="utf-8")

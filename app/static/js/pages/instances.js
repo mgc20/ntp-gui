@@ -1,11 +1,11 @@
-// System → Meine Server (1.14): andere EIGENE ntp-gui-Instanzen im Verbund – Kacheln mit Ampel und Kurzzustand,
+// Meine Server (1.14): andere EIGENE ntp-gui-Instanzen im Verbund – Kacheln mit Ampel und Kurzzustand,
 // dazu Eintragen, Ändern und Entfernen (Verwaltungsrecht). Alles, was von einer Gegenstelle kommt (Titel,
 // Version, Fehlertext), landet nur per textContent im DOM – nie als HTML. Der Schlüssel der Gegenstelle kommt
 // vom Server nie zurück, nur „gesetzt“ (key_set). Gegenmessung: „Abweichung zu mir“ per NTP mit Verlauf (24 h,
 // nur im Arbeitsspeicher des Servers) und Toleranzband je Gegenstelle; das Pseudonym (p1 …) steht so auch in
 // Ereignissen, Benachrichtigungen und /metrics.
 import { el, STATUS_EVENT, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate, serverTime } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice } from "../ui.js";
+import { card, pageIntro, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
 import { allServersCard } from "../servermap.js";
@@ -294,7 +294,7 @@ export function render(ctx) {
   const ui = ctx.uiState;
   const disabled = ctx.readonly ? true : null;
   const out = [];
-  out.push(card(t("pages.instances.title"), { help: "instances", class: "explain", sub: t("pages.instances.sub") }));
+  out.push(pageIntro(t("pages.instances.sub"), { help: "instances", title: t("pages.instances.title") }));
   const failed = data === undefined ? ctx.dataError?.("peers", "/api/peers") : null;
   if (data === undefined && !failed) {
     out.push(card(t("pages.instances.title"), {}, emptyState(t("pages.instances.loading"))));

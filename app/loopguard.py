@@ -319,7 +319,7 @@ def sentence(host: str | None, addr: str, cause: str) -> str:
 
 
 REMEDY = {
-    "dns": "Trag unter System → Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server (DoT/DoH) "
+    "dns": "Trag unter Einstellungen → Quellen → „DNS für ntp-gui“ eigene Server (DoT/DoH) "
            "ein. Oder nimm ntp-gui im "
            "DNS-Server von der Umschreibung aus (AdGuard: „client=~<IP>“ in der Regel "
            "oder eigener Client ohne Umschreibung).",

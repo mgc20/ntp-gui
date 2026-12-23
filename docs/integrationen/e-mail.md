@@ -5,7 +5,7 @@ darfst: Postfix im Heimnetz, Mailcow oder das Postfach bei deinem Anbieter.
 
 ## Einrichten
 
-**System → Benachrichtigungen → + Kanal**, Art **E-Mail**:
+**Meldungen → + Kanal**, Art **E-Mail**:
 
 | Feld | Bedeutung |
 |---|---|

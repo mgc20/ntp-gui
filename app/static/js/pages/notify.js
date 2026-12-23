@@ -3,7 +3,9 @@
 // (url_hidden): Dort stecken oft Zugangsdaten (Webhook-ID, ?auth=…). Ändert sich Ziel oder Art, muss das
 // Token neu eingegeben werden – der Server schickt ein gespeichertes Token nie an ein neues Ziel.
 import { el, rich, apiPost, fmtTime, fmtDate, serverTime } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen } from "../ui.js";
+import { icon } from "../icons.js";
+import { isStill } from "../motion.js";
+import { card, pageIntro, infoButton, badge, kv, emptyState, toast, isPopoverOpen } from "../ui.js";
 import { t } from "../i18n.js";
 import { pingCards } from "./pings.js";
 
@@ -335,7 +337,7 @@ export function editorCard(ctx, cfg, disabled) {
 }
 
 // --- Zeitwächter-Ping (1.11) ------------------------------------------------------------------------
-// Lebenszeichen an einen eigenen Wächter. Eingestellt wird er unter System → Einstellungen → Dashboard & Zugang;
+// Lebenszeichen an einen eigenen Wächter. Eingestellt wird er unter Einstellungen → Dashboard & Zugang;
 // hier stehen Zustand, letztes Ergebnis und „Jetzt senden“. Die Adresse kommt vom Server nur gekürzt.
 const HEARTBEAT_FLAVOR = {
   kuma: "pages.heartbeat.flavor.kuma", healthchecks: "pages.heartbeat.flavor.healthchecks", silent: "pages.heartbeat.flavor.silent",
@@ -394,7 +396,7 @@ export function heartbeatCard(ctx, hb, disabled) {
 }
 
 // --- MQTT an den eigenen Broker (1.15) ----------------------------------------------------------------
-// Eingestellt unter System → Einstellungen → Dashboard & Zugang; hier stehen Verbindung, letzte Sendung, der letzte
+// Eingestellt unter Einstellungen → Dashboard & Zugang; hier stehen Verbindung, letzte Sendung, der letzte
 // Fehler als fester Code und „Verbindung testen“. Zugangsdaten kommen vom Server nie zurück (nur „gesetzt“).
 function mqttErrorText(code, fallback) {
   const key = `pages.mqtt.codes.${code}`;
@@ -474,17 +476,50 @@ function watch(ctx, box) {
   }, REFRESH_SECONDS * 1000);
 }
 
+// --- Alle Wege auf einen Blick --------------------------------------------------------------------------
+/** Zustand der vier Wege: { id (Sprungziel), icon, name, text, tone }. pings: Antwort von /api/pings oder undefined. */
+export function notifyWays(cfg, pings) {
+  const channels = cfg.channels || [];
+  const active = channels.filter((c) => c.enabled !== false);
+  const broken = active.filter((c) => c.status?.state === "error");
+  const hb = cfg.heartbeat || {};
+  const m = cfg.mqtt || {};
+  const entries = pings?.pings || [];
+  const late = entries.filter((p) => p.state === "late" || p.state === "failed").length;
+  return [
+    { id: "kanaele", icon: "notify", name: t("pages.notify_ways.channels"), tone: broken.length ? "crit" : active.length ? "good" : "muted",
+      text: broken.length ? t("pages.notify_ways.broken", { count: broken.length })
+        : active.length ? t("pages.notify_ways.active", { count: active.length }) : t("pages.notify_ways.none") },
+    { id: "heartbeat", icon: "diagnose", name: t("pages.heartbeat.title"), tone: !hb.enabled ? "muted" : hb.error ? "crit" : "good",
+      text: !hb.enabled ? t("pages.notify_ways.off") : hb.error ? t("pages.notify_ways.error") : t("pages.notify_ways.on") },
+    { id: "pings", icon: "instances", name: t("pages.pings.title"), tone: late ? "warn" : entries.length ? "good" : "muted",
+      text: pings === undefined ? "–" : late ? t("pages.notify_ways.late", { count: late })
+        : entries.length ? t("pages.notify_ways.watching", { count: entries.length }) : t("pages.notify_ways.none") },
+    { id: "mqtt", icon: "sources", name: t("pages.mqtt.title"), tone: !m.enabled ? "muted" : m.connected ? "good" : m.error ? "crit" : "warn",
+      text: !m.enabled ? t("pages.notify_ways.off") : m.connected ? t("pages.notify_ways.connected")
+        : m.error ? t("pages.notify_ways.error") : t("pages.notify_ways.connecting") },
+  ];
+}
+
+function waysRow(ctx, cfg) {
+  return el("ul", { class: "ways", "aria-label": t("pages.notify_ways.label") }, notifyWays(cfg, ctx.data("pings", "/api/pings", 0)).map((way) =>
+    el("li", {}, el("button", { type: "button", class: "way", "data-tone": way.tone,
+      onclick: () => document.getElementById(way.id)?.scrollIntoView({ behavior: isStill() ? "auto" : "smooth", block: "start" }) },
+    el("span", { class: "way-icon" }, icon(way.icon, 22)),
+    el("span", { class: "way-name", text: way.name }),
+    el("span", { class: "way-state", text: way.text })))));
+}
+
 export function render(ctx) {
   const cfg = ctx.data("notify", "/api/notify", 0);
   const ui = ctx.uiState;
   const disabled = ctx.readonly ? true : null;
   const out = [];
   // Eine Zeile sichtbar; Datenschutzfilter, Entprellen und „behoben“ stehen im ⓘ der Karte.
-  out.push(card("Benachrichtigungen", { help: "notify", class: "explain",
-    sub: "Meldet Probleme aufs Handy (ntfy, Gotify), an Home Assistant (Webhook), per E-Mail über dein Mail-Relay oder über Apprise. "
+  out.push(pageIntro("Meldet Probleme aufs Handy (ntfy, Gotify), an Home Assistant (Webhook), per E-Mail über dein Mail-Relay oder über Apprise. "
       + "Ist ein Problem vorbei, kommt „behoben“ mit der Dauer. "
       + "Der **Datenschutzfilter** entfernt Koordinaten, öffentliche IP-Adressen und eigene Hostnamen. "
-      + "Ohne Kanal verlässt keine Meldung den Server." }));
+      + "Ohne Kanal verlässt keine Meldung den Server.", { help: "notify", title: "Benachrichtigungen" }));
   const failed = cfg === undefined ? ctx.dataError?.("notify", "/api/notify") : null;
   if (cfg === undefined && !failed) {
     out.push(card("Kanäle", {}, emptyState("Wird geladen …")));
@@ -502,11 +537,12 @@ export function render(ctx) {
   }
   if (ctx.readonly) out.push(card("Gesperrt", { class: "card-alert" }, emptyState("`WEB_READONLY=true` ist gesetzt. Du kannst Kanäle nur ansehen.")));
   const channels = cfg.channels || [];
+  out.push(waysRow(ctx, cfg));
   const list = channels.length
     ? el("ul", { class: "notify-list" }, channels.map((c) => channelCard(ctx, cfg, c, disabled)))
     : emptyState("Noch kein Kanal. Am schnellsten geht **ntfy**: Installier die App auf dem Handy, denk dir ein Thema aus, trag es hier ein und schick eine Testnachricht.");
   const full = channels.length >= ((cfg.limits || {}).channels || 10);
-  out.push(card("Kanäle", { help: "notify_channel",
+  out.push(card("Kanäle", { help: "notify_channel", id: "kanaele",
     actions: ui.notifyDraft ? null : el("button", { type: "button", class: "button primary", text: "+ Kanal", disabled: disabled || full ? true : null,
       onclick: () => { ui.notifyDraft = blankDraft(cfg); ui.notifyErrors = null; ctx.rerender(); } }) }, list));
   ctx.afterRender(() => watch(ctx, list));
@@ -516,7 +552,7 @@ export function render(ctx) {
   out.push(mqttCard(ctx, cfg.mqtt, disabled));
   out.push(card("Link zum Dashboard", { help: "notify_link" },
     kv([["Adresse", cfg.dashboard_url ? el("span", { class: "mono", text: cfg.dashboard_url }) : "nicht gesetzt, Nachrichten ohne Link", "notify_link"]]),
-    el("p", { class: "field-help" }, rich("Einstellen unter **System → Einstellungen → Dashboard & Zugang → Erweitert** (`NOTIFY_DASHBOARD_URL`). "),
+    el("p", { class: "field-help" }, rich("Einstellen unter **Einstellungen → Dashboard & Zugang → Erweitert** (`NOTIFY_DASHBOARD_URL`). "),
       el("a", { href: "#/system/einstellungen?s=web", text: "Zu den Einstellungen →" }))));
   out.push(el("p", { class: "field-help notify-foot" }, `Stand ${fmtTime(serverTime())}. Klappt eine Zustellung nicht, versucht ntp-gui es nach 30 s, 2 min und 10 min erneut. Danach verwirft es die Nachricht und vermerkt das im Ereignisprotokoll.`));
   return out;

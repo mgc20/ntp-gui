@@ -12,10 +12,12 @@ ntp-gui dorthin berichten lassen. Ein kleiner MQTT-3.1.1-Client aus der Standard
 
 Was hinausgeht (egress, Zweck „mqtt“, feste Feldlisten, jede Nachricht durch check_no_leaks und backstop):
 
-  <präfix>/state         retained, genau die Felder des Kurzzustands (summary.FIELDS), alle mqtt_interval s
+  <präfix>/state         retained, die Felder des Kurzzustands (summary.FIELDS) und Messwerte (egress.MQTT_METRICS:
+                         Gerätezahl, Anfragen/min, CPU-Temperatur, Quellen, Frequenz), alle mqtt_interval s
   <präfix>/event         nicht retained, nur mit „Ereignisse senden“: Art, Stufe, gefilterter Text, Zeit
   <präfix>/availability  retained, online/offline (Last Will)
-  homeassistant/…/config retained, nur mit „Home-Assistant-Discovery“: feste Sensoren ohne Adressen
+  homeassistant/…/config retained, nur mit „Home-Assistant-Discovery“: feste Sensoren ohne Adressen,
+                         Messwerte erst, sobald es sie gibt
 
 Ziel: mqtts:// prüft das Zertifikat immer (ssl.create_default_context, optional eine eigene CA-Datei aus dem
 Datenverzeichnis – abschalten lässt sich die Prüfung nicht). mqtt:// (unverschlüsselt) nur zu Adressen im eigenen
@@ -503,6 +505,7 @@ def client_id() -> str:
 # ---------------------------------------------------------------------------
 
 # (Komponente, Feld, Name, Einheit, Geräteklasse, Zustandsklasse)
+# Felder aus egress.MQTT_METRICS legt der Publisher erst an, wenn es einen Wert gab (kein Sensor ohne Messung).
 DISCOVERY_SENSORS = (
     ("sensor", "verdict", "Gesamturteil", None, None, None),
     ("sensor", "state", "Zustand", None, None, None),
@@ -513,6 +516,12 @@ DISCOVERY_SENSORS = (
     ("sensor", "hints", "Hinweise", None, None, "measurement"),
     ("binary_sensor", "gps_fix", "GPS-Fix", None, None, None),
     ("binary_sensor", "holdover", "Freilauf", None, "problem", None),
+    ("sensor", "clients", "Geräte", None, None, "measurement"),
+    ("sensor", "requests_per_min", "Anfragen pro Minute", "/min", None, "measurement"),
+    ("sensor", "cpu_temp_c", "CPU-Temperatur", "°C", "temperature", "measurement"),
+    ("sensor", "sources_reachable", "Erreichbare Quellen", None, None, "measurement"),
+    ("sensor", "sources_used", "Genutzte Quellen", None, None, "measurement"),
+    ("sensor", "frequency_ppm", "Frequenz", "ppm", None, "measurement"),
 )
 
 
@@ -521,13 +530,16 @@ def _node(prefix: str) -> str:
         else "ntp_gui"
 
 
-def discovery_messages(prefix: str, version: str) -> list[tuple[str, dict]]:
-    """(Thema, Inhalt) je Sensor – nur feste Namen, das Präfix und die Version, keine Adressen."""
+def discovery_messages(prefix: str, version: str, fields: Any = None) -> list[tuple[str, dict]]:
+    """(Thema, Inhalt) je Sensor – nur feste Namen, das Präfix und die Version, keine Adressen. fields: nur diese
+    Felder (None = alle)."""
     node = _node(prefix)
     device = {"identifiers": [node], "name": "ntp-gui" if prefix == DEFAULT_PREFIX else f"ntp-gui {prefix}",
               "manufacturer": "ntp-gui", "model": "Zeitserver", "sw_version": str(version or "")[:32]}
     out = []
     for component, field, name, unit, device_class, state_class in DISCOVERY_SENSORS:
+        if fields is not None and field not in fields:
+            continue
         if component == "binary_sensor":
             template = f"{{{{ 'ON' if value_json['{field}'] == true else 'OFF' }}}}"
         else:
@@ -549,6 +561,86 @@ def discovery_messages(prefix: str, version: str) -> list[tuple[str, dict]]:
             config["state_class"] = state_class
         out.append((f"{DISCOVERY_PREFIX}/{component}/{node}/{field}/config", config))
     return out
+
+
+# ---------------------------------------------------------------------------
+# Messwerte (egress.MQTT_METRICS)
+# ---------------------------------------------------------------------------
+
+RATE_MIN_AGE = 5.0            # s – kürzere Abstände ergäben eine zufällige Rate
+RATE_MAX_AGE = 2.0 * MAX_INTERVAL   # s – ältere Zählerstände (langer Ausfall des Brokers) gelten nicht mehr
+
+
+def cpu_temperature() -> float | None:
+    """Temperatur der CPU in °C. Nur bekannte CPU-Sensoren: Ein angeschlossener Fühler (DS18B20) hängt vielleicht
+    draußen, sein Verlauf verriete das Wetter am Ort. Ist die Temperatur in den Einstellungen aus, None."""
+    import thermal
+    if str(settings.values().get("temp_sensor") or "auto").strip() == "off":
+        return None
+    known = {"thermal": thermal.PREFERRED_THERMAL, "hwmon": thermal.PREFERRED_HWMON}
+    for sensor in thermal.MONITOR.sensors():
+        if sensor.get("name") in known.get(str(sensor.get("kind")), ()):
+            value = thermal.read(sensor)
+            if value is not None:
+                return value
+    return None
+
+
+class Metrics:
+    """Messwerte für den Zustand – je Feld eine Zahl oder None (nicht messbar), nie eine erfundene 0. Aus den Listen
+    von chronyd wird nur gezählt: Adressen und Namen bleiben hier."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
+        self.last: tuple[float, int] | None = None     # (Zeit, Zähler) der letzten Rate
+        self.rate: float | None = None
+
+    @staticmethod
+    def _query(parse: Callable[[str], Any], *args: str) -> Any:
+        """Wie die Abfragen in chrony.py, aber None statt einer leeren Liste, wenn chronyd nicht antwortet."""
+        import chrony
+        try:
+            return parse(chrony.run(*args))
+        except chrony.ChronyError:
+            return None
+
+    def requests(self, total: Any) -> float | None:
+        """Anfragen je Minute seit der letzten Nachricht, aus dem Zähler von chronyd."""
+        if isinstance(total, bool) or not isinstance(total, int):
+            self.last = self.rate = None
+            return None
+        now = self.clock()
+        if self.last is not None:
+            age, delta = now - self.last[0], total - self.last[1]
+            if delta >= 0 and age < RATE_MIN_AGE:
+                return self.rate
+            # Zähler kleiner als zuvor: chronyd wurde neu gestartet
+            self.rate = delta * 60.0 / age if delta >= 0 and age <= RATE_MAX_AGE else None
+        self.last = (now, total)
+        return self.rate
+
+    def __call__(self) -> dict:
+        import chrony
+        out: dict[str, Any] = dict.fromkeys(egress.MQTT_METRICS)
+        try:
+            out["cpu_temp_c"] = cpu_temperature()
+        except Exception:  # noqa: BLE001 – Sensor weg: Lücke, der Rest geht trotzdem hinaus
+            pass
+        tracking = self._query(chrony.parse_tracking, "-c", "tracking")
+        if not tracking:
+            self.requests(None)
+            return out
+        out["frequency_ppm"] = tracking.get("frequency_ppm")
+        clients = self._query(chrony.parse_clients, "-c", "clients")
+        if clients is not None:
+            out["clients"] = len(clients)
+        sources = self._query(chrony.parse_sources, "-c", "sources")
+        if sources is not None:
+            out["sources_reachable"] = sum(1 for s in sources if (s.get("reach_percent") or 0) > 0)
+            out["sources_used"] = sum(1 for s in sources if s.get("state") in ("*", "+"))
+        out["requests_per_min"] = self.requests(
+            (self._query(chrony.parse_serverstats, "serverstats") or {}).get("ntp_packets_received"))
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -587,7 +679,8 @@ class Publisher:
                  summary: Callable[[], dict] | None = None, version: str = "", *,
                  opener: Callable[..., Connection] = Connection.open, clock: Callable[[], float] = time.monotonic,
                  wall: Callable[[], float] = time.time, events_after: Callable = _events_after,
-                 events_max: Callable = _events_max, known: Callable = _known_names) -> None:
+                 events_max: Callable = _events_max, known: Callable = _known_names,
+                 metrics: Callable[[], dict] | None = None) -> None:
         self.config = config
         self.summary = summary
         self.version = version
@@ -597,6 +690,8 @@ class Publisher:
         self.events_after = events_after
         self.events_max = events_max
         self.known = known
+        self.metrics = metrics if metrics is not None else Metrics()
+        self.seen: set[str] = set()        # Messwerte, die es schon gab – nur sie bekommen einen Sensor
         self.io = threading.RLock()        # Verbindung: tick, shutdown und test nacheinander
         self.lock = threading.Lock()       # Zustand für status()
         self.conn: Connection | None = None
@@ -720,16 +815,38 @@ class Publisher:
         if self.summary is None:
             return
         try:
-            data = egress.mqtt_state(self.summary())
+            state = {**self.summary(), **self._metrics()}
+            data = egress.mqtt_state(state)
         except egress.MqttRejected:
             self._withheld()
             return
         except Exception:  # noqa: BLE001 – Zustand nicht ermittelbar: diesmal nichts senden
             return
+        new = {key for key in egress.MQTT_METRICS if state.get(key) is not None} - self.seen
+        self.seen |= new
+        if new and self.discovery_prefix is not None:
+            self._announce(self.discovery_prefix, new)
         self._publish(f"{cfg['prefix']}/state", data, retain=True)
         with self.lock:
             if self.result["error"] == "leak":
                 self.result["error"] = None
+
+    def _metrics(self) -> dict:
+        """Messwerte – scheitern sie, geht der Zustand mit Lücken (null) hinaus. Was nicht auf der festen Liste
+        steht, lehnt egress.mqtt_state ab."""
+        try:
+            return dict(self.metrics())
+        except Exception:  # noqa: BLE001
+            return dict.fromkeys(egress.MQTT_METRICS)
+
+    def _announce(self, prefix: str, fields: set) -> None:
+        for topic, config in discovery_messages(prefix, self.version, fields):
+            try:
+                data = egress.mqtt_discovery(config)
+            except egress.MqttRejected:
+                self._withheld()
+                continue
+            self._publish(topic, data, retain=True)
 
     def _events(self, cfg: dict) -> None:
         if not cfg.get("events"):
@@ -768,13 +885,7 @@ class Publisher:
         if cfg.get("discovery"):
             if self.discovery_prefix == prefix:
                 return
-            for topic, config in discovery_messages(prefix, self.version):
-                try:
-                    data = egress.mqtt_discovery(config)
-                except egress.MqttRejected:
-                    self._withheld()
-                    continue
-                self._publish(topic, data, retain=True)
+            self._announce(prefix, {*egress.MQTT_STATE_FIELDS, *self.seen})
             self.discovery_prefix = prefix
         elif self.discovery_prefix is not None:
             # Ausgeschaltet: die Einträge beim Broker löschen (leere Nachricht, retained).

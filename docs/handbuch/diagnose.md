@@ -1,6 +1,6 @@
 # Diagnose
 
-**System → Diagnose** zeigt Log, Ereignisse und das Diagnosepaket. Eine Shell im Container brauchst du nicht.
+**Diagnose** zeigt Log, Ereignisse und das Diagnosepaket. Eine Shell im Container brauchst du nicht.
 
 ## Log
 

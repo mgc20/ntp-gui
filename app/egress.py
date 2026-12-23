@@ -70,7 +70,8 @@ import pingwatch
 # (Ereignistitel) wie das Diagnosepaket; der CSV-Export hat eine feste Spaltenliste (REPORT_CSV_COLUMNS) – nur Zahlen,
 # die Zeit und die Kategorie der gewählten Quelle aus einer festen Wortliste (report_csv).
 # "mqtt" (MQTT an den eigenen Broker, 1.15): feste Feldlisten je Thema – der Zustand genau mit den Feldern des
-# Kurzzustands (MQTT_STATE_FIELDS = summary.FIELDS), Ereignisse nur Art, Stufe, gefilterter Text und Zeit
+# Kurzzustands (MQTT_STATE_FIELDS = summary.FIELDS) und wenigen Messwerten (MQTT_METRICS: nur Zahlen mit festem
+# Bereich, keine Satellitenzahl, keine Namen), Ereignisse nur Art, Stufe, gefilterter Text und Zeit
 # (MQTT_EVENT_FIELDS), Home-Assistant-Discovery nur feste Schlüssel ohne Adressen (MQTT_DISCOVERY_KEYS). Jede
 # Nachricht läuft durch check_no_leaks und backstop (mqtt_payload).
 # "devices" (Eigene Geräte prüfen, 1.16): Abfragen an selbst eingetragene Geräte im eigenen Netz – ein NTP-Paket
@@ -3051,6 +3052,17 @@ def device_check_target(ip: Any, kind: str, port: int | None = None, command: st
 # Nachrichten, jede mit fester Feldliste; was nicht darauf steht, wird abgelehnt statt still entfernt.
 MQTT_STATE_FIELDS: tuple = ("schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s",
                             "reference", "gps_fix", "holdover", "version", "generated", "title")
+# Messwerte neben dem Kurzzustand: Feld → (kleinster, größter Wert, Nachkommastellen; 0 = ganze Zahl). Nur Zahlen, null
+# = gerade nicht messbar. Bewusst nicht dabei: Satellitenzahl und Empfangswerte (als Zeitreihe grenzen sie die Region
+# ein), Position, Adressen und Namen; die Temperatur nur von der CPU, nie von einem Außenfühler (mqtt.cpu_temperature).
+MQTT_METRICS: dict[str, tuple[float, float, int]] = {
+    "clients": (0, 1_000_000, 0),
+    "requests_per_min": (0, 100_000_000, 1),
+    "cpu_temp_c": (-40, 150, 1),
+    "sources_reachable": (0, 1000, 0),
+    "sources_used": (0, 1000, 0),
+    "frequency_ppm": (-1_000_000, 1_000_000, 3),
+}
 MQTT_EVENT_FIELDS: tuple = ("kind", "level", "text", "time")
 MQTT_AVAILABILITY = ("online", "offline")
 MQTT_DISCOVERY_KEYS = frozenset({
@@ -3060,7 +3072,7 @@ MQTT_DISCOVERY_KEYS = frozenset({
 MQTT_DISCOVERY_DEVICE_KEYS = frozenset({"identifiers", "name", "manufacturer", "model", "sw_version"})
 MQTT_MAX_PAYLOAD = 4096
 _MQTT_COARSE = ("offset_s", "error_bound_s")
-_MQTT_ID_RE = re.compile(r"^ntp_gui(?:_[A-Za-z0-9_]{1,48})?_[a-z_]{4,16}$")
+_MQTT_ID_RE = re.compile(r"^ntp_gui(?:_[A-Za-z0-9_]{1,48})?_[a-z_]{4,20}$")
 
 
 class MqttRejected(ValueError):
@@ -3100,10 +3112,22 @@ def mqtt_payload(obj: Any, fixed: tuple = ()) -> bytes:
     return data
 
 
+def mqtt_metric(key: str, value: Any) -> float | int | None:
+    """Ein Messwert aus MQTT_METRICS, gerundet – oder None. Text, Wahrheitswerte und Zahlen außerhalb des festen
+    Bereichs werden abgelehnt: So passt weder ein Name noch eine Adresse in ein Zahlenfeld."""
+    low, high, digits = MQTT_METRICS[key]
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int if digits == 0 else (int, float)) \
+            or not math.isfinite(value) or not low <= value <= high:
+        raise MqttRejected(f"MQTT: Feld {key} ist kein gültiger Messwert")
+    return value if digits == 0 else round(float(value), digits) + 0.0   # + 0.0: aus -0.0 wird 0.0
+
+
 def mqtt_state(state: dict) -> bytes:
-    """Zustand für <präfix>/state: nur Felder aus MQTT_STATE_FIELDS, nur einfache Werte. Große Abweichungen
-    (ab 1 s) mit zwei Nachkommastellen – so liest kein Filter zwei Zahlen als Koordinatenpaar."""
-    if not isinstance(state, dict) or not set(state) <= set(MQTT_STATE_FIELDS):
+    """Zustand für <präfix>/state: nur Felder aus MQTT_STATE_FIELDS und MQTT_METRICS, nur einfache Werte. Große
+    Abweichungen (ab 1 s) mit zwei Nachkommastellen – so liest kein Filter zwei Zahlen als Koordinatenpaar."""
+    if not isinstance(state, dict) or not set(state) <= {*MQTT_STATE_FIELDS, *MQTT_METRICS}:
         raise MqttRejected("MQTT: Zustand mit Feldern außerhalb der festen Liste")
     out = {}
     for key in MQTT_STATE_FIELDS:
@@ -3115,6 +3139,7 @@ def mqtt_state(state: dict) -> bytes:
         if key in _MQTT_COARSE and isinstance(value, float) and abs(value) >= 1:
             value = round(value, 2)
         out[key] = value
+    out.update({key: mqtt_metric(key, state[key]) for key in MQTT_METRICS if key in state})
     return mqtt_payload(out)
 
 
@@ -3153,12 +3178,12 @@ def mqtt_discovery(config: dict) -> bytes:
         if key != "device" and not _mqtt_scalar(value):
             raise MqttRejected(f"MQTT: Discovery, Feld {key} ungültig")
     # Kennungen der Sensoren: feste Form „ntp_gui[_<präfix>]_<feld>“ – gebaut aus dem Themenpräfix (A–Z, a–z, 0–9,
-    # _) und dem Namen eines Felds des Kurzzustands, nie aus einer Hardware-Kennung.
+    # _) und dem Namen eines Felds des Zustands, nie aus einer Hardware-Kennung.
     fixed = tuple(key for key in ("unique_id", "object_id") if key in config)
     for key in fixed:
         value = config[key]
         if not isinstance(value, str) or not _MQTT_ID_RE.match(value) \
-                or not any(value.endswith("_" + field) for field in MQTT_STATE_FIELDS):
+                or not any(value.endswith("_" + field) for field in (*MQTT_STATE_FIELDS, *MQTT_METRICS)):
             raise MqttRejected(f"MQTT: Discovery, Feld {key} hat nicht die feste Form")
     return mqtt_payload(config, fixed)
 

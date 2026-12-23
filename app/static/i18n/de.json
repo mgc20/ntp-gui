@@ -13,17 +13,39 @@
     "theme_label": "Hell oder dunkel umschalten",
     "language_title": "Sprache: Deutsch / English (Beta)",
     "language_label": "Sprache wechseln (Language)",
-    "title_short": "NTP-GUI",
+    "clock_link_text": "Uhr im Vollbild",
+    "search": {
+      "open": "Suchen",
+      "label": "Seiten, Geräte, Einstellungen und Hilfe durchsuchen",
+      "placeholder": "Seite, Gerät, Einstellung oder Begriff",
+      "results": "Treffer",
+      "hint": "Pfeiltasten wählen, Enter öffnet, Esc schließt.",
+      "hits_one": "{count} Treffer",
+      "hits_other": "{count} Treffer",
+      "more_one": "{count} weiteren anzeigen",
+      "more_other": "{count} weitere anzeigen",
+      "none": "Nichts gefunden zu „{query}“.",
+      "place_configurator": "Geräte einrichten",
+      "place_troubleshoot": "Mein Gerät bekommt keine Zeit",
+      "place_output": "Ausgabe vom Gerät prüfen",
+      "place_enforce": "Zeitserver erzwingen",
+      "place_owndevices": "Eigene Geräte",
+      "place_clock": "Vollbild-Uhr",
+      "group": {
+        "pages": "Seiten",
+        "devices": "Geräte",
+        "settings": "Einstellungen",
+        "help": "Hilfe"
+      }
+    },
     "bottom_label": "Hauptbereiche",
     "more": "Mehr",
     "more_label": "Weitere Bereiche",
-    "ptp_off": "Nicht genutzt – in {link} einschalten.",
-    "ptp_off_link": "System → Einstellungen → PTP",
     "logout": "Abmelden",
     "shortcuts": {
       "hint": "Tastenkürzel (?)",
       "title": "Tastenkürzel",
-      "search": "Suche auf dieser Seite",
+      "search": "Alles durchsuchen",
       "help": "Diese Übersicht",
       "then": "dann",
       "close": "Schließen",
@@ -33,23 +55,19 @@
   "nav": {
     "label": "Bereiche",
     "overview": "Übersicht",
-    "sources": "Zeitquellen",
+    "sources": "Quellen",
     "gps": "GPS",
     "ptp": "PTP",
     "clockquality": "Uhrqualität",
     "hardware": "Hardware",
-    "clients": "Clients",
+    "clients": "Geräte",
     "diagnose": "Diagnose",
-    "notify": "Benachrichtigungen",
+    "notify": "Meldungen",
     "settings": "Einstellungen",
     "setup": "Einrichtung",
     "help": "Hilfe",
     "uhr": "Uhr & Hardware",
-    "system": "System",
-    "short": {
-      "overview": "Übersicht",
-      "sources": "Quellen"
-    },
+    "manage": "Verwalten",
     "displays": "Anzeigen",
     "instances": "Meine Server",
     "report": "Bericht"
@@ -57,8 +75,8 @@
   "overview": {
     "band_label": "Gesamtzustand",
     "verdict": {
-      "check_count_one": "{count} Punkt unten prüfen",
-      "check_count_other": "{count} Punkte unten prüfen",
+      "check_count_one": "{count} Punkt prüfen",
+      "check_count_other": "{count} Punkte prüfen",
       "no_issues": "keine offenen Hinweise",
       "stratum": "Stratum {n}",
       "warn_count_one": "{count} Hinweis",
@@ -83,6 +101,8 @@
       "syncing_pill_short": "sync …",
       "warn_title": "Synchron – mit Hinweisen",
       "synced": "Synchron",
+      "time_ok": "Die Zeit stimmt",
+      "time_ok_text": "Die Uhr ist synchron.",
       "good_title": "Alles in Ordnung",
       "good_text": "Die Uhr ist synchron, alle Dienste laufen."
     },
@@ -90,8 +110,8 @@
       "via": "über {source}",
       "local_clock": "lokale Uhr",
       "sources_used": "{used} von {total} Quellen genutzt",
-      "clients_one": "{n} Client",
-      "clients_other": "{n} Clients"
+      "clients_one": "{n} Gerät",
+      "clients_other": "{n} Geräte"
     },
     "kpi": {
       "offset": "Abweichung",
@@ -99,8 +119,8 @@
       "max_error_note": "größte mögliche Abweichung von UTC",
       "frequency": "Frequenz",
       "requests": "Anfragen",
-      "requests_note_one": "{n} Client im LAN",
-      "requests_note_other": "{n} Clients im LAN",
+      "requests_note_one": "{n} Gerät im LAN",
+      "requests_note_other": "{n} Geräte im LAN",
       "tone_warn": "erhöht",
       "tone_crit": "kritisch"
     },
@@ -109,7 +129,7 @@
       "sources": "Zeitquellen",
       "gps": "GPS",
       "ptp": "PTP",
-      "clients": "Clients",
+      "clients": "Geräte",
       "services": "Dienste"
     },
     "hints": {
@@ -143,6 +163,7 @@
     }
   },
   "settings": {
+    "setup_link": "Einrichtungs-Assistent",
     "section": {
       "ntp": {
         "title": "Zeitquellen (NTP)",
@@ -271,7 +292,7 @@
     "german_only": "Diese Erklärungen gibt es bisher nur auf Deutsch.",
     "api": {
       "title": "API & Automatisierung",
-      "intro": "Für Monitoring, Skripte und Home Assistant. Mit gesetztem Passwort brauchst du einen API-Schlüssel (System → Einstellungen → Dashboard & Zugang → API-Schlüssel). Nur /healthz und /readyz gehen immer ohne.",
+      "intro": "Für Monitoring, Skripte und Home Assistant. Mit gesetztem Passwort brauchst du einen API-Schlüssel (Einstellungen → Dashboard & Zugang → API-Schlüssel). Nur /healthz und /readyz gehen immer ohne.",
       "metrics": "Messwerte im Prometheus-Format",
       "status": "Gesamtzustand als JSON, dieselben Daten wie im Dashboard",
       "healthz": "Prüft, ob chronyd läuft (für den Container-Healthcheck)",
@@ -298,6 +319,12 @@
     "result_topic": "Thema öffnen"
   },
   "pages": {
+    "ptp": {
+      "off_title": "PTP ist nicht eingeschaltet",
+      "off_text": "PTP verteilt die Zeit im LAN auf Mikrosekunden genau, mit passender Netzwerkkarte noch genauer. Für die meisten Geräte reicht NTP.",
+      "off_button": "PTP in den Einstellungen einschalten"
+    },
+    "terms_intro": "Begriffe in dieser Karte:",
     "gps": {
       "bound_badge": "wartet auf Neustart",
       "bound_pending": "gespeichert: {delay}, gilt ab dem nächsten Neustart von chronyd ({when})",
@@ -310,6 +337,76 @@
       }
     },
     "clients": {
+      "area": {
+        "label": "Bereiche der Geräteseite",
+        "list": "Alle Geräte",
+        "problems": "Problem lösen",
+        "setup": "Gerät einrichten"
+      },
+      "hero": {
+        "all_one": "Gerät fragt hier",
+        "all_other": "Geräte fragen hier",
+        "wrong_one": "geht falsch",
+        "wrong_other": "gehen falsch",
+        "silent_one": "meldet sich nicht mehr",
+        "silent_other": "melden sich nicht mehr",
+        "rate": "Anfragen je Minute",
+        "search": "Gerät suchen",
+        "search_hint": "Name oder Adresse",
+        "none": "Kein Gerät passt zur Auswahl.",
+        "all_columns": "Alle Werte"
+      },
+      "state": {
+        "wrong": "geht falsch",
+        "silent": "meldet sich nicht mehr",
+        "chatty": "fragt sehr oft",
+        "off": "weicht etwas ab",
+        "ok": "läuft richtig",
+        "unknown": "Uhrzeit unbekannt"
+      },
+      "radar": {
+        "title": "Deine Geräte rund um den Server",
+        "center": "Server",
+        "legend": "Je weiter außen, desto falscher geht die Uhr. Läuft ein Punkt, hat das Gerät gerade gefragt.",
+        "lane": "Gestrichelte Bahn: Uhrzeit unbekannt.",
+        "label": "Geräte nach Abweichung rund um diesen Server: {total} insgesamt, {ok} laufen richtig, {wrong} gehen falsch, {silent} melden sich nicht mehr. Einzelheiten stehen in der Liste."
+      },
+      "empty": {
+        "title": "Noch fragt kein Gerät nach der Zeit"
+      },
+      "place": {
+        "question": "Wo möchtest du die Zeit eintragen?",
+        "router": {
+          "title": "Im Router, für alle",
+          "short": "Router",
+          "text": "UniFi, OPNsense, Pi-hole, MikroTik"
+        },
+        "windows": {
+          "title": "Auf einem Windows-Rechner",
+          "short": "Windows",
+          "text": "Befehle zum Kopieren"
+        },
+        "linux": {
+          "title": "Auf einem Linux-Rechner",
+          "short": "Linux",
+          "text": "chrony oder systemd"
+        },
+        "mac": {
+          "title": "Auf einem Mac",
+          "short": "Mac",
+          "text": "Befehl zum Kopieren"
+        },
+        "viele": {
+          "title": "Auf vielen Rechnern",
+          "short": "Viele Rechner",
+          "text": "Ansible oder cloud-init"
+        },
+        "umleiten": {
+          "title": "Gerät ignoriert den Router",
+          "short": "Anfragen umleiten",
+          "text": "Anfragen zu diesem Server umleiten"
+        }
+      },
       "name_add": "Namen geben",
       "name_change": "Namen ändern",
       "name_input": "Eigener Name für {address} (Enter speichert, Esc bricht ab)",
@@ -347,12 +444,29 @@
           "skip": "entfällt"
         },
         "output_hint": "Kommst du an das Gerät heran? Seine eigene Ausgabe sagt oft mehr:",
-        "output_link": "Ausgabe vom Gerät prüfen"
+        "output_link": "Ausgabe vom Gerät prüfen",
+        "odd": "Auffällige Geräte",
+        "odd_sub": "Tippe eins an, dann sucht ntp-gui die Ursache.",
+        "odd_more": "{count} weitere in der Liste"
       }
     },
     "sources": {
+      "brief": "{type} · Stratum {stratum} · alle {poll}",
+      "agree": {
+        "title": "So einig sind sich deine Quellen",
+        "sub": "Jeder Balken zeigt, wo laut dieser Quelle die echte Zeit liegt. Je schmaler, desto genauer. Außen ist die Achse gestaucht.",
+        "clock": "deine Uhr",
+        "none": "keine Messung",
+        "open": "{name}: alle Werte zeigen",
+        "nothing": "Noch keine Messung. Die Balken erscheinen mit der ersten Antwort.",
+        "overlap_one": "{count} Quelle: Zeit zwischen {low} und {high}.",
+        "overlap_other": "{count} Quellen überschneiden sich. Die echte Zeit liegt laut ihnen zwischen {low} und {high}, gemessen an deiner Uhr.",
+        "apart": "Die genutzten Quellen haben gerade keinen gemeinsamen Bereich.",
+        "single": "Für einen Vergleich braucht es mindestens zwei brauchbare Quellen."
+      },
       "steps": "So wählt chrony die Zeit",
       "steps_line": "Messen → Mehrheit finden → beste wählen → kombinieren.",
+      "steps_more": "Die Schritte im Einzelnen",
       "no_measurement": "keine Messung im Zeitraum",
       "nts_chain": {
         "label": "Zertifikatskette",
@@ -374,7 +488,7 @@
         "pool_one": "Pool · {count} Server",
         "pool_other": "Pool · {count} Server",
         "gaps_value": "{n} (längste {longest})",
-        "stand": "Stand {time} · Verlauf für {coverage} % des Zeitraums",
+        "stand": "Stand {time}, Verlauf für {coverage} % des Zeitraums.",
         "no_majority": "Versatz gibt es nur mit mindestens {n} Netzquellen. Sonst ist unklar, welche danebenliegt.",
         "col": {
           "source": "Quelle",
@@ -404,16 +518,117 @@
       }
     },
     "diagnose": {
+      "strip": {
+        "label": "Zeitleiste mit {count} Ereignissen, Einzelheiten in der Liste darunter",
+        "more": "weitere",
+        "hint": "● Info ▲ Warnung ■ Kritisch. Tippe auf ein Zeichen, um es in der Liste zu sehen.",
+        "cut": "Nur die neuesten {count} Ereignisse. Ältere fehlen hier."
+      },
       "intro": "Log, Ereignisse und Diagnosepaket für die Fehlersuche. Nichts wird automatisch hochgeladen.",
       "privacy": "Mit Datenschutzfilter.",
       "troubleshoot_hint": "Ein einzelnes Gerät bekommt keine Zeit?",
-      "troubleshoot_link": "Clients → Mein Gerät bekommt keine Zeit",
+      "troubleshoot_link": "Geräte → Mein Gerät bekommt keine Zeit",
       "minute_filter": "Um {time} (± 1 Minute)",
       "minute_clear": "Zeitfilter aufheben",
       "bundle_outdated": "Nicht gespeichert: Die Auswahl hat sich inzwischen geändert. Bitte neu herunterladen.",
       "minute_empty": "Rund um diese Minute gibt es keine Zeilen."
     },
     "more": "Mehr dazu",
+    "flow": {
+      "title": "Zeitfluss",
+      "from": "Woher die Zeit kommt",
+      "to": "Wer sie bekommt",
+      "legend": "Spuren im Ring",
+      "today": "heute",
+      "yesterday": "gestern",
+      "more_sources_one": "{count} weitere Quelle",
+      "more_sources_other": "{count} weitere Quellen",
+      "all_sources": "alle Quellen zeigen",
+      "more_devices_one": "{count} weiteres Gerät",
+      "more_devices_other": "{count} weitere Geräte",
+      "all_devices": "alle Geräte zeigen",
+      "no_devices": "Noch kein Gerät fragt",
+      "quiet": "fragt gerade nicht",
+      "asks": "fragt die Zeit ab",
+      "summary": "{state}. Genutzte Quellen: {used}. Geräte: {count}. Der Ring zeigt die letzten 24 Stunden.",
+      "source": {
+        "lead": "führt",
+        "used": "wird mitgenutzt",
+        "ready": "bereit",
+        "wrong": "geht falsch",
+        "rough": "schwankt stark",
+        "gone": "antwortet nicht",
+        "unknown": "keine Daten"
+      },
+      "ring": {
+        "snr": "GPS-Signal",
+        "rate": "Anfragen",
+        "temp": "Temperatur",
+        "offset": "Abweichung",
+        "event": "Ereignis"
+      }
+    },
+    "day": {
+      "now": "Jetzt:",
+      "title": "Ein Tag, alles im Zusammenhang",
+      "what": "Tagesverlauf",
+      "play": "Tag abspielen",
+      "stop": "Anhalten",
+      "back": "Zurück zu jetzt",
+      "range": "Zeitpunkt der letzten 24 Stunden",
+      "at": "{time} Uhr:",
+      "lead": "{source} führt",
+      "no_lead": "keine Quelle führt",
+      "no_data": "keine Daten",
+      "reachable": "{count} von {total} Quellen antworten",
+      "event": "Ereignis: {title}.",
+      "track": {
+        "offset": "Abweichung",
+        "snr": "GPS-Signal",
+        "rate": "Anfragen",
+        "temp": "Temperatur",
+        "freq": "Frequenz"
+      },
+      "span": "{from} … {to}",
+      "no_fix": "kein Fix",
+      "canvas": "Verlauf der letzten 24 Stunden: {list}. Die Werte stehen in der Tabelle darunter.",
+      "gps_effect": "{hours} h ohne GPS-Fix: Die Abweichung lag dann meist bei {without}, mit Fix bei {with}.",
+      "few": "Noch zu wenig Verlauf. Nach etwa 15 Minuten erscheinen hier die ersten Kurven.",
+      "loading": "Lade den Tagesverlauf …",
+      "table": "Werte als Tabelle",
+      "hour": "Ab",
+      "source": "Führende Quelle",
+      "spark": "Anfragen/min, letzte 24 h",
+      "more_hints_one": "{count} weiterer Hinweis",
+      "more_hints_other": "{count} weitere Hinweise",
+      "spread": {
+        "title": "Je schmaler, desto ruhiger",
+        "sub": "Streuung der Messwerte je Quelle, letzte 24 h.",
+        "few": "zu wenig Daten",
+        "empty": "Noch zu wenig Messwerte. Nach etwa einer Stunde siehst du hier, wie ruhig jede Quelle misst.",
+        "axis": "Achse: ± {limit} um die Mitte (0). Der Punkt ist der Wert zur Zeitmarke.",
+        "row": "{name}: Mitte {middle}, Streuung ± {spread}."
+      },
+      "temp": {
+        "title": "Temperatur und Gang",
+        "title_clear": "Wärme verstellt die Uhr",
+        "clear": "Je Grad ändert sich der Gang um {slope}. chrony gleicht das aus.",
+        "weak": "Kein klarer Zusammenhang in den letzten 24 h.",
+        "few": "Noch zu wenig Daten für eine Aussage.",
+        "none": "Kein Temperatursensor. Mit Sensor siehst du hier, ob Wärme die Uhr verstellt.",
+        "empty": "Noch keine gemeinsamen Werte von Temperatur und Frequenz.",
+        "axes": "Waagerecht Temperatur, senkrecht Frequenz. Die Linie zeigt die letzten 70 Minuten.",
+        "label": "Streudiagramm: Temperatur {from} bis {to}, Frequenz {low} bis {high}."
+      },
+      "week": {
+        "title": "Wann alle fragen",
+        "sub": "Anfragen je Stunde und Wochentag, letzte 7 Tage.",
+        "peak": "Am meisten: {day} ab {hour} Uhr, {value}/min.",
+        "cell": "{day} ab {hour} Uhr: {value}/min.",
+        "cell_none": "{day} ab {hour} Uhr: keine Daten.",
+        "empty": "Noch keine Anfragen gemessen. Das Muster wächst mit jeder Stunde."
+      }
+    },
     "timeline": {
       "title": "Letzte 24 Stunden",
       "sub": "Tippe auf eine Stelle, um den Zustand zu dieser Zeit zu sehen.",
@@ -478,6 +693,7 @@
       }
     },
     "displays": {
+      "changed": "{count} gesetzt",
       "open": "Uhr öffnen",
       "loading": "Lade Einstellungen …",
       "setup_link": "Anzeigen einrichten",
@@ -522,7 +738,7 @@
       "public_state_on": "An: Jeder im Netz kann die Uhr und die Profile ohne Passwort öffnen.",
       "public_state_off": "Aus (Standard): Die Uhr braucht dieselbe Anmeldung wie das Dashboard.",
       "public_what": "Sichtbar werden: Uhrzeit, Ampel, Genauigkeit, Art der Quelle, Zeitzone des Servers, On-Air-Signal und die Profile.",
-      "public_not": "Geschützt bleiben: Namen und Adressen der Quellen, Einstellungen, Clients und alle anderen Seiten.",
+      "public_not": "Geschützt bleiben: Namen und Adressen der Quellen, Einstellungen, Geräte und alle anderen Seiten.",
       "public_on": "Ohne Anmeldung erlauben",
       "public_off": "Wieder schützen",
       "public_done_on": "Uhr ist jetzt ohne Anmeldung erreichbar",
@@ -548,7 +764,7 @@
       "signal_done_ttl": "Signal: {state}, aus in {span}",
       "signal_failed": "Signal nicht gesetzt: {message}",
       "signal_note": "Du schaltest das Signal selbst. Es ist kein Tally vom Bildmischer. Bildschirme zeigen es nach etwa 1 s. Nach einem Neustart ist es aus.",
-      "signal_api": "Für Stream Deck und Bitfocus Companion: Leg unter System → Einstellungen → Dashboard & Zugang einen API-Schlüssel mit dem Recht „nur On-Air-Signal der Uhr“ an. Sende damit `POST /api/v1/clock/signal` mit `{\"state\": \"on_air\"}`.",
+      "signal_api": "Für Stream Deck und Bitfocus Companion: Leg unter Einstellungen → Dashboard & Zugang einen API-Schlüssel mit dem Recht „nur On-Air-Signal der Uhr“ an. Sende damit `POST /api/v1/clock/signal` mit `{\"state\": \"on_air\"}`.",
       "preset": {
         "studio": "Studio",
         "tile": "Multiviewer-Kachel",
@@ -597,9 +813,9 @@
       "sent_none": "Störung: nichts gesendet (Art: nur Lebenszeichen)",
       "sent_failed": "Nicht angekommen: {error}",
       "privacy": "Gesendet wird nur eine leere Anfrage (GET). Ein Wächter im Internet sieht dabei deine öffentliche IP-Adresse. Am besten läuft er im eigenen Netz.",
-      "where": "Einstellen unter System → Einstellungen → Dashboard & Zugang („Lebenszeichen: Adresse“).",
+      "where": "Einstellen unter Einstellungen → Dashboard & Zugang („Lebenszeichen: Adresse“).",
       "settings_link": "Zu den Einstellungen →",
-      "notify_link": "Zustand und „Jetzt senden“ unter Benachrichtigungen →"
+      "notify_link": "Zustand und „Jetzt senden“ unter Meldungen →"
     },
     "pings": {
       "title": "Lebenszeichen empfangen",
@@ -657,7 +873,7 @@
     },
     "mqtt": {
       "title": "MQTT",
-      "sub": "Sendet den Status an deinen eigenen MQTT-Broker, z. B. für Home Assistant. ntp-gui nimmt keine Befehle an.",
+      "sub": "Sendet Status und wenige Messwerte an deinen eigenen MQTT-Broker, z. B. für Home Assistant. ntp-gui nimmt keine Befehle an.",
       "off": "Aus. ntp-gui baut keine Verbindung auf.",
       "never": "noch nichts",
       "on": "an",
@@ -704,9 +920,9 @@
       "test_ok": "Verbindung und Anmeldung erfolgreich",
       "test_failed": "Test gescheitert: {error}",
       "privacy": "Gesendet werden nur Zustand, Messwerte, Art der Quelle und Version. Position, Adressen sowie Quellen- und Gerätenamen gehen nie hinaus. Den Titel sendet ntp-gui nur, wenn du ihn freigibst.",
-      "where": "Einstellen unter System → Einstellungen → Dashboard & Zugang („MQTT an eigenen Broker“).",
+      "where": "Einstellen unter Einstellungen → Dashboard & Zugang („MQTT an eigenen Broker“).",
       "settings_link": "Zu den Einstellungen →",
-      "notify_link": "Zustand und „Verbindung testen“ unter Benachrichtigungen →"
+      "notify_link": "Zustand und „Verbindung testen“ unter Meldungen →"
     },
     "clockquality": {
       "holdover_cause": {
@@ -723,7 +939,7 @@
       "list_title": "Eingetragene Server",
       "sub": "Zeigt deine anderen ntp-gui-Server. Jeder wird alle 60 s nach seinem Status gefragt. Im eigenen Netz vergleicht ntp-gui auch die Uhren. Nichts geht an Dritte, ohne Eintrag wird nichts gesendet.",
       "empty": "Noch kein Server eingetragen.",
-      "empty_how": "Leg auf dem anderen Server einen API-Schlüssel mit dem Recht „nur Status für meine Server“ an: System → Einstellungen → Dashboard & Zugang → API-Schlüssel. Trag ihn dann hier mit Name und Adresse ein.",
+      "empty_how": "Leg auf dem anderen Server einen API-Schlüssel mit dem Recht „nur Status für meine Server“ an: Einstellungen → Dashboard & Zugang → API-Schlüssel. Trag ihn dann hier mit Name und Adresse ein.",
       "empty_link": "Schlüssel für meine Server anlegen →",
       "add": "+ Server",
       "loading": "Wird geladen …",
@@ -853,7 +1069,7 @@
         "gps": "GPS verfügbar",
         "gps_note": "Zeit mit Position (Fix)",
         "gps_off": "GPS nicht genutzt",
-        "clients": "Clients (höchstens)",
+        "clients": "Geräte (höchstens)",
         "clients_note": "im Mittel {mean}",
         "holdover_note_one": "{count}-mal",
         "holdover_note_other": "{count}-mal"
@@ -966,7 +1182,7 @@
       "enable_idle": "An. Die Prüfung startet, sobald ein Gerät eingetragen ist.",
       "server_ip": "Adresse dieses Servers",
       "server_ip_save": "Übernehmen",
-      "server_ip_note": "Unter dieser Adresse erreichen deine Geräte ntp-gui, meist die LAN-Adresse des Hosts. ntp-gui erkennt daran, ob ein Gerät ihm folgt. Ohne sie bleibt die Meldung „folgt nicht“ aus. Auch „Clients einrichten“ nutzt sie.",
+      "server_ip_note": "Unter dieser Adresse erreichen deine Geräte ntp-gui, meist die LAN-Adresse des Hosts. ntp-gui erkennt daran, ob ein Gerät ihm folgt. Ohne sie bleibt die Meldung „folgt nicht“ aus. Auch „Gerät einrichten“ nutzt sie.",
       "range_label": "Zeitraum des Verlaufs",
       "range_24h": "24 h",
       "range_7d": "7 Tage",
@@ -1026,11 +1242,9 @@
       }
     },
     "clientconf": {
-      "title": "Clients einrichten",
+      "title": "Gerät einrichten",
       "sub": "Fertige Einstellungen für deine Geräte, zum Kopieren oder Herunterladen. Du spielst sie selbst ein, ntp-gui sendet nichts.",
-      "back": "← Alle Clients",
-      "open": "Konfigurator öffnen",
-      "open_note": "Für chrony, systemd-timesyncd, Windows, cloud-init, Ansible und DHCP.",
+      "dhcp_title": "DHCP mit mehreren Servern",
       "servers": "Server",
       "own": "Dieser Server",
       "own_addr": "Adresse dieses Servers",
@@ -1045,7 +1259,7 @@
       "shared_placeholder": "z. B. zeit.heim.lan",
       "nts": "NTS",
       "nts_on": "Mit NTS (nur chrony)",
-      "nts_off": "NTS ist auf diesem Server aus. Schalte es zuerst unter System → Einstellungen → Quellen im Abschnitt NTS ein.",
+      "nts_off": "NTS ist auf diesem Server aus. Schalte es zuerst unter Einstellungen → Quellen im Abschnitt NTS ein.",
       "poll": "Abfrageintervall",
       "poll_default": "Standard des Geräts",
       "poll_option": "alle {seconds} s (2^{exp})",
@@ -1107,6 +1321,20 @@
       "generator": "Einstellungen für {platform} erzeugen",
       "troubleshoot": "Fehlersuche „Mein Gerät bekommt keine Zeit“",
       "own_unknown": "Dieser Server kennt seine eigene Adresse nicht. Trag sie unter „Eigene Geräte“ ein, damit die Prüfung sie erkennt."
+    },
+    "notify_ways": {
+      "label": "Alle Meldewege auf einen Blick",
+      "channels": "Kanäle",
+      "none": "keine",
+      "off": "aus",
+      "on": "an",
+      "error": "Fehler",
+      "connected": "verbunden",
+      "connecting": "verbindet",
+      "active": "{count} aktiv",
+      "broken": "{count} mit Fehler",
+      "watching": "{count} überwacht",
+      "late": "{count} ausgeblieben"
     },
     "notify_email": {
       "type_hint": "Text-Mail über deinen eigenen Mailserver oder dein Mailkonto.",
@@ -1254,7 +1482,7 @@
       "check": "Prüfen",
       "sources": "Zeitquellen",
       "gps": "GPS",
-      "clients": "Clients",
+      "clients": "Geräte",
       "notify": "Benachrichtigung"
     },
     "lead": {
@@ -1330,7 +1558,7 @@
       "page_link": "Zur GPS-Seite →"
     },
     "clients": {
-      "card": "Clients",
+      "card": "Geräte",
       "sub": "Trag diese Adresse in deinen Geräten oder im Router ein. Am einfachsten verteilt sie der Router (DHCP Option 42).",
       "address": "Adresse",
       "hostname": "Rechnername",
@@ -1364,7 +1592,7 @@
       "check": "Hardware geprüft",
       "sources": "Zeitquellen mit NTS",
       "gps": "GPS: ja oder nein",
-      "clients": "Erster Client fragt",
+      "clients": "Erstes Gerät fragt",
       "notify": "Benachrichtigung",
       "optional": "optional",
       "ok": "erledigt",

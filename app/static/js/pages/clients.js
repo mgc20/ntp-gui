@@ -1,17 +1,34 @@
 import { t as tr } from "../i18n.js";
-import { el, apiGet, apiPost, fmtDuration, fmtNumber, fmtRate, fmtLogInterval, isNum, rich } from "../util.js";
+import { el, apiGet, apiPost, fmtDuration, fmtNumber, fmtRate, fmtLogInterval, isNum, rich, storageGet, storageSet } from "../util.js";
 import { card, statCard, infoButton, badge, rangeButtons, emptyState, toast, copyButton, loadingOr, loadingText, explainLine } from "../ui.js";
 import { lineChart, stepDecimals } from "../charts.js";
-import { requestRate, recentRateInfo, rateWindowText } from "./overview.js";
+import { requestRate, recentRateInfo, rateWindowText } from "../clockhistory.js";
 import { renderDetail, fmtOffset, offsetTone, fmtInterval, clientHref, STATE_TONE, STATE_SHORT, qualityBadge, fmtDrift } from "./clientdetail.js";
 import { renderPass } from "./clientpass.js";
-import { troubleshootCard } from "./troubleshoot.js";
+import { troubleshootCard, noticeableCard } from "./troubleshoot.js";
 import { ownDevicesCard, storedServerIp } from "./owndevices.js";
 import { renderConfigurator } from "./clientconf.js";
 import { outputCheckCard } from "./outputcheck.js";
+import { STATES, deviceState, byNotice } from "./clientstate.js";
+import { radarCard, highlight } from "./clientradar.js";
+import { icon } from "../icons.js";
 
-// Unterseite des Konfigurators (1.16) – Client-Adressen sind IPs, das Wort kollidiert mit keiner.
+// Drei Bereiche mit eigener Adresse (1.18): #/clients, #/clients/probleme, #/clients/einrichten. Geräte stehen
+// unter ihrer IP-Adresse (#/clients/<adresse>), die Wörter kollidieren mit keiner.
+export const PROBLEMS_PATH = "probleme";
 export const CONFIGURATOR_PATH = "einrichten";
+
+// „Wo möchtest du die Zeit eintragen?“ – je Antwort eine Adresse (#/clients/einrichten/<id>) und die passenden
+// Formate des Konfigurators (clientconf.js).
+export const SETUP_PLACES = [
+  { id: "router", icon: "router", formats: ["dhcp"] },
+  { id: "windows", icon: "clients", formats: ["windows"] },
+  { id: "linux", icon: "terminal", formats: ["chrony", "timesyncd"] },
+  { id: "mac", icon: "laptop", formats: [] },
+  { id: "viele", icon: "many", formats: ["ansible", "cloudinit"] },
+  { id: "umleiten", icon: "redirect", formats: [] },
+];
+export const ENFORCE_HREF = `#/clients/${CONFIGURATOR_PATH}/umleiten`;
 
 // Platzhalter, wenn die LAN-Adresse nicht bekannt ist – in den Beispielen gut sichtbar.
 export const IP_PLACEHOLDER = "<IP-des-Servers>";
@@ -66,8 +83,12 @@ export function clientSnippets(ip) {
     snippet("Windows (als Administrator)", `w32tm /config /manualpeerlist:"${ip},0x8" /syncfromflags:manual /update\nw32tm /resync /force\nw32tm /query /status`),
     snippet("Linux mit systemd-timesyncd", `# /etc/systemd/timesyncd.conf\n[Time]\nNTP=${ip}\n\nsudo systemctl restart systemd-timesyncd\ntimedatectl timesync-status`),
     snippet("Linux mit chrony", `# /etc/chrony/chrony.conf (oder /etc/chrony.conf)\nserver ${ip} iburst\n\nsudo systemctl restart chrony\nchronyc sources`),
-    snippet("macOS", `sudo systemsetup -setnetworktimeserver ${ip}\nsudo sntp -sS ${ip}`),
+    macSnippet(ip),
   ];
+}
+
+function macSnippet(ip) {
+  return snippet("macOS", `sudo systemsetup -setnetworktimeserver ${ip}\nsudo sntp -sS ${ip}`);
 }
 
 export function snippet(title, code) {
@@ -246,8 +267,7 @@ function groupRow(ctx, group, by) {
       el("td", {}, del)),
     group.hint || list ? el("tr", { class: "group-extra" }, el("td", { colspan: "7" },
       group.hint ? el("p", { class: "group-hint" }, el("span", { text: group.hint }), " ",
-        el("a", { href: "#/clients", onclick: (event) => { event.preventDefault(); document.getElementById("erzwingen")?.scrollIntoView({ behavior: "smooth" }); },
-          text: "Zu „Zeitserver erzwingen“" })) : null,
+        el("a", { href: ENFORCE_HREF, text: "Zu „Zeitserver erzwingen“" })) : null,
       list)) : null,
   ];
 }
@@ -391,8 +411,8 @@ function selfTest(status, ip) {
       snippet("Firewall-Umleitung (NAT) – macOS/Linux", `sntp -d ${natTarget}`),
       snippet("Linux mit chrony", `chronyc tracking\nchronyc ntpdata   # Stratum und Referenz-ID je Quelle`),
       snippet("Gegenprobe: direkt an ntp-gui", ip ? `sntp -d ${ip}` : `sntp -d ${IP_PLACEHOLDER}`)),
-    el("p", { class: "card-sub" }, rich("**Zeitüberschreitung beim NAT-Test**, aber das Gerät erscheint oben in der "
-      + "Client-Liste? Dann kommt nur die Antwort nicht zurück: das "
+    el("p", { class: "card-sub" }, rich("**Zeitüberschreitung beim NAT-Test**, aber das Gerät erscheint unter "
+      + "**Alle Geräte**? Dann kommt nur die Antwort nicht zurück: das "
       + "**Hairpin-Problem** (Gerät und ntp-gui im selben Netz). Dagegen hilft eine Masquerade-/SNAT-Regel oder ein "
       + "eigenes VLAN für ntp-gui, siehe Anleitung unten.")));
 }
@@ -470,12 +490,21 @@ const STAR_TITLE = "* von ntp-gui gemessen: chrony kennt das Gerät seit seinem 
 
 /**
  * Spalten der Geräteliste (ohne „Gerät“). has(c): hat diese Zeile einen Messwert? cell(c): Inhalt.
- * lastAge(c): Sekunden seit der letzten Anfrage (chrony oder eigene Messung) oder null.
+ * lastAge(c): Sekunden seit der letzten Anfrage (chrony oder eigene Messung) oder null. stateOf(c): Schlüssel aus
+ * STATES – ohne ihn fehlt die Spalte „Zustand“. main: steht auch in der kurzen Ansicht.
  */
-export function clientColumns({ offsets = {}, scores = {}, lastAge = () => null } = {}) {
+export function clientColumns({ offsets = {}, scores = {}, lastAge = () => null, stateOf = null } = {}) {
   const off = (c) => offsets[c.address];
   const measurable = (c) => Boolean(off(c) && off(c).measurable && isNum(off(c).ewma));
   return [
+    stateOf ? { key: "status", label: "Zustand", help: "client_state", main: true, has: () => true,
+      cell: (c) => stateCell(stateOf(c), off(c)) } : null,
+    { key: "offset", label: "Uhr geht falsch um", help: "client_offset", num: true, main: true,
+      has: measurable, cell: (c) => offsetValue(off(c)) },
+    { key: "last", label: "Zuletzt", help: "client_last", num: true, main: true,
+      has: (c) => isNum(lastAge(c)),
+      cell: (c) => (isNum(lastAge(c)) ? `vor ${fmtDuration(lastAge(c))}${isNum(c.ntp_last_rx) ? "" : "*"}` : "–"),
+      title: (c) => (isNum(c.ntp_last_rx) ? null : STAR_TITLE) },
     { key: "packets", label: "Anfragen", help: "client_packets", num: true,
       has: (c) => isNum(c.ntp_packets) || isNum(off(c)?.requests),
       cell: (c) => (isNum(c.ntp_packets) ? fmtNumber(c.ntp_packets)
@@ -485,22 +514,31 @@ export function clientColumns({ offsets = {}, scores = {}, lastAge = () => null 
       has: (c) => isNum(c.ntp_dropped), cell: (c) => fmtNumber(c.ntp_dropped) },
     { key: "interval", label: "Intervall", help: "client_interval", num: true,
       has: (c) => isNum(c.ntp_interval), cell: (c) => fmtLogInterval(c.ntp_interval) },
-    { key: "last", label: "Zuletzt", help: "client_last", num: true,
-      has: (c) => isNum(lastAge(c)),
-      cell: (c) => (isNum(lastAge(c)) ? `vor ${fmtDuration(lastAge(c))}${isNum(c.ntp_last_rx) ? "" : "*"}` : "–"),
-      title: (c) => (isNum(c.ntp_last_rx) ? null : STAR_TITLE) },
-    { key: "offset", label: "Uhr geht falsch um", help: "client_offset", num: true,
-      has: measurable, cell: (c) => offsetValue(off(c)) },
     { key: "state", label: "messbar", help: "client_measurable",
       has: (c) => Boolean(off(c) && off(c).state), cell: (c) => offsetState(off(c)) },
     { key: "score", label: "Güte", help: "client_score", num: true,
       has: (c) => isNum(scores[c.address]?.score), cell: (c) => scoreCell(scores[c.address]) },
-  ];
+  ].filter(Boolean);
 }
 
 /** Nur Spalten, in denen mindestens eine Zeile einen Messwert hat. */
 export function visibleColumns(columns, rows) {
   return columns.filter((col) => rows.some((row) => col.has(row)));
+}
+
+/** Kurze Ansicht: die Hauptspalten. Ohne eine einzige messbare Uhr rückt „Anfragen“ nach. */
+export function shortColumns(columns) {
+  const main = columns.filter((col) => col.main);
+  return main.some((col) => col.key === "offset") ? main : columns.filter((col) => col.main || col.key === "packets");
+}
+
+function stateMark(state) {
+  return el("span", { class: "state-mark", "data-shape": STATES[state].shape, "data-tone": STATES[state].tone, "aria-hidden": "true" });
+}
+
+function stateCell(state, entry) {
+  return el("span", { class: "state-cell", title: state === "unknown" ? entry?.state_text || null : null },
+    stateMark(state), el("span", { text: tr(`pages.clients.state.${state}`) }));
 }
 
 function scoreCell(q) {
@@ -587,76 +625,227 @@ async function saveName(ctx, edit, key, names) {
   }
 }
 
-export function render(ctx) {
-  if (ctx.subpath && ctx.subpath.endsWith("/pass")) {
-    const known = instanceAddress(ctx).address;
-    return renderPass(ctx, ctx.subpath.slice(0, -5), known && isIp(known) ? known : null);
-  }
-  if (ctx.subpath === CONFIGURATOR_PATH) {
-    const own = instanceAddress(ctx);
-    return renderConfigurator(ctx, own.address, { stored: own.stored });
-  }
-  if (ctx.subpath) return renderDetail(ctx, ctx.subpath);
-  const { status, history } = ctx;
+// --- Bereiche -------------------------------------------------------------------------
+function areaTabs(active) {
+  const areas = [["list", "#/clients"], ["problems", `#/clients/${PROBLEMS_PATH}`], ["setup", `#/clients/${CONFIGURATOR_PATH}`]];
+  return el("nav", { class: "area-tabs", "aria-label": tr("pages.clients.area.label") }, areas.map(([id, href]) =>
+    el("a", { class: "area-tab", href, "aria-current": id === active ? "page" : null, "data-focus-key": `area:${id}`,
+      text: tr(`pages.clients.area.${id}`) })));
+}
+
+/** Alles über die bekannten Geräte an einer Stelle: Zeilen, Messwerte, Zustände, Reihenfolge. */
+function deviceTable(ctx) {
+  const { status } = ctx;
   const clients = status.clients || [];
+  const mon = offsetData(ctx);
+  const offsets = (mon && mon.clients) || {};
+  const names = (mon && mon.names) || {};
+  const now = isNum(status.system?.time) ? status.system.time : Date.now() / 1000;
+  // chrony leert seine Client-Liste bei jedem Neustart (z. B. nach dem Speichern von Einstellungen);
+  // die eigene Messung kennt die Geräte weiter. Fehlt chronys Wert, gilt ihrer (mit * markiert).
+  const lastAge = (c) => {
+    if (isNum(c.ntp_last_rx)) return c.ntp_last_rx;
+    const seen = offsets[c.address]?.last_seen;
+    return isNum(seen) ? Math.max(0, now - seen) : null;
+  };
+  // Geräte aus chronyd, ergänzt um solche, die nur die passive Messung kennt.
+  const known = new Set(clients.map((c) => c.address));
+  const rows = clients.concat(Object.keys(offsets).filter((a) => !known.has(a)).map((address) => ({ address })));
+  const chatty = new Set((ctx.data("clientoverview", "/api/clients/overview", 15)?.chatty || []).map((item) => item.address));
+  const states = new Map(rows.map((c) => [c.address, deviceState({ entry: offsets[c.address], client: c, age: lastAge(c),
+    chatty: chatty.has(c.address) })]));
+  const devices = rows.map((c) => {
+    const entry = offsets[c.address];
+    const offset = entry?.measurable && isNum(entry.ewma) ? entry.ewma : null;
+    const age = lastAge(c);
+    return { client: c, address: c.address, name: names[c.address] || "", state: states.get(c.address), offset, age,
+      offsetText: offset === null ? "" : fmtOffset(offset), lastText: age === null ? "" : `vor ${fmtDuration(age)}` };
+  }).sort(byNotice);
+  return { mon, offsets, names, now, lastAge, rows, devices };
+}
+
+export function render(ctx) {
+  const sub = ctx.subpath || "";
+  if (sub.endsWith("/pass")) {
+    const known = instanceAddress(ctx).address;
+    return renderPass(ctx, sub.slice(0, -5), known && isIp(known) ? known : null);
+  }
+  if (sub === PROBLEMS_PATH) return renderProblems(ctx);
+  if (sub === CONFIGURATOR_PATH || sub.startsWith(`${CONFIGURATOR_PATH}/`)) {
+    return renderSetup(ctx, sub.slice(CONFIGURATOR_PATH.length + 1));
+  }
+  if (sub) return renderDetail(ctx, sub);
+  return renderList(ctx);
+}
+
+/** #/clients/probleme: Adresse prüfen lassen oder die Ausgabe des Geräts einfügen; Auffällige zum Antippen. */
+function renderProblems(ctx) {
+  const knownIp = instanceAddress(ctx).address;
+  const odd = deviceTable(ctx).devices.filter((d) => ["wrong", "silent", "chatty"].includes(d.state));
+  return [
+    areaTabs("problems"),
+    noticeableCard(ctx, odd, stateMark),
+    el("div", { class: "problem-grid" },
+      troubleshootCard(ctx, clientSnippets(knownIp || IP_PLACEHOLDER)),
+      outputCheckCard(ctx, knownIp)),
+  ];
+}
+
+/** #/clients/einrichten: erst die Frage, dann genau die passende Anleitung (#/clients/einrichten/<id>). */
+function renderSetup(ctx, id) {
+  const own = instanceAddress(ctx);
+  const place = SETUP_PLACES.find((p) => p.id === id);
+  if (!place) return [areaTabs("setup"), placeQuestion(own.address)];
+  const ip = own.address || IP_PLACEHOLDER;
+  const title = tr(`pages.clients.place.${place.id}.title`);
+  const configurator = () => renderConfigurator(ctx, own.address, { stored: own.stored, formats: place.formats, title });
+  const body = place.id === "umleiten" ? [enforceSection(ctx, own.address && isIp(own.address) ? own.address : null)]
+    : place.id === "mac" ? [card(title, { sub: addressLine(own.address) }, el("div", { class: "snippets" }, macSnippet(ip)))]
+      : place.id === "router" ? [routerCard(own.address), ...configurator()] : configurator();
+  return [
+    areaTabs("setup"),
+    el("nav", { class: "place-row", "aria-label": tr("pages.clients.place.question") }, SETUP_PLACES.map((p) =>
+      el("a", { class: "place-chip", href: `#/clients/${CONFIGURATOR_PATH}/${p.id}`, "aria-current": p === place ? "page" : null,
+        "data-focus-key": `place:${p.id}` }, icon(p.icon, 18), el("span", { text: tr(`pages.clients.place.${p.id}.short`) })))),
+    ...body,
+  ];
+}
+
+function placeQuestion(address) {
+  return el("section", { class: "place-question" },
+    el("h2", { text: tr("pages.clients.place.question") }),
+    el("p", { class: "card-sub" }, rich(addressLine(address))),
+    el("div", { class: "place-grid" }, SETUP_PLACES.map((p) => el("a", { class: "place-tile",
+      href: `#/clients/${CONFIGURATOR_PATH}/${p.id}`, "data-focus-key": `place:${p.id}` },
+    el("span", { class: "place-icon" }, icon(p.icon, 24)),
+    el("span", { class: "place-text" },
+      el("strong", { text: tr(`pages.clients.place.${p.id}.title`) }),
+      el("span", { text: tr(`pages.clients.place.${p.id}.text`) }))))));
+}
+
+function addressLine(address) {
+  return `Adresse dieses Servers: ${address ? `**${address}**` : "**unbekannt**, setze die IP des Hosts ein"}.`;
+}
+
+// Eine Zeile sichtbar (Adresse), Erklärung und FRITZ!Box-Hinweis im ⓘ; die Anleitungen für Geräte, die
+// Option 42 ignorieren, eingeklappt.
+function routerCard(knownIp) {
+  const ip = knownIp || IP_PLACEHOLDER;
+  return card(tr("pages.clients.place.router.title"), { help: "dhcp42",
+    sub: `${addressLine(knownIp)} Am einfachsten geht es per DHCP Option 42: Viele Geräte übernehmen den Server dann selbst. `
+      + "Bei der FRITZ!Box kannst du Option 42 nicht frei setzen. Stell die Geräte dort direkt ein oder nimm einen anderen DHCP-Server, z. B. Pi-hole. "
+      + "Für Geräte mit fest eingebautem Server hilft **Anfragen umleiten**." },
+  el("div", { class: "snippets" },
+    snippet("dnsmasq / Pi-hole", `dhcp-option=42,${ip}`),
+    snippet("ISC dhcpd", `option ntp-servers ${ip};`),
+    snippet("Kea DHCPv4", `"option-data": [ { "name": "ntp-servers", "data": "${ip}" } ]`),
+    snippet("MikroTik RouterOS", `/ip dhcp-server network set [find] ntp-server=${ip}`),
+    snippet("OPNsense / pfSense", `Dienste → DHCP-Server → dein LAN → NTP-Server 1: ${ip}`),
+    snippet("UniFi", `Einstellungen → Netzwerke → DHCP → NTP-Server: ${ip}`)),
+  el("details", { class: "explain-more" }, el("summary", { text: tr("pages.clients.ignore_42") }),
+    el("div", { class: "snippets" }, clientSnippets(ip))));
+}
+
+const SHOW = { all: () => true, wrong: (d) => d.state === "wrong", silent: (d) => d.state === "silent" };
+const COLUMNS_KEY = "ntp-gui-client-columns";
+
+/** Große Zahl oben: Ein Klick filtert die Liste. */
+function heroFigure(ctx, key, count) {
+  const active = (ctx.uiState.clientShow || "all") === key;
+  return el("button", { type: "button", class: "hero-figure", "data-tone": key !== "all" && count ? (key === "wrong" ? "crit" : "warn") : null,
+    "aria-pressed": active ? "true" : "false", disabled: (key !== "all" && !count && !active) || null, "data-focus-key": `client-show:${key}`,
+    onclick: () => { ctx.uiState.clientShow = active ? "all" : key; ctx.rerender(); } },
+  el("span", { class: "hero-number", text: fmtNumber(count) }),
+  el("span", { class: "hero-label", text: tr(`pages.clients.hero.${key}_${count === 1 ? "one" : "other"}`) }));
+}
+
+function renderList(ctx) {
+  const { status, history } = ctx;
   const stats = status.serverstats || {};
-  const rate = requestRate(history);
   const recent = recentRateInfo(history);
-  const lastRate = recent.rate;
-  const filter = (ctx.uiState.clientFilter || "").toLowerCase();
   // Nach Esc oder Speichern im Namensfeld: Fokus zurück auf das ✎ der Zeile.
   if (ctx.uiState.nameFocus) {
     const want = ctx.uiState.nameFocus;
     ctx.uiState.nameFocus = null;
     ctx.afterRender(() => document.querySelector(`[data-focus-key="${CSS.escape(want)}"]`)?.focus({ preventScroll: true }));
   }
-  const knownIp = instanceAddress(ctx).address;
   const guessed = serverAddress(status);
-  const ip = knownIp || IP_PLACEHOLDER;
-  const mon = offsetData(ctx);
-  const offsets = (mon && mon.clients) || {};
-  const names = (mon && mon.names) || {};
+  const { mon, offsets, names, now, lastAge, rows, devices } = deviceTable(ctx);
   const measured = Object.values(offsets).filter((c) => c.measurable && isNum(c.ewma));
   const worst = measured.reduce((acc, c) => (acc === null || Math.abs(c.ewma) > Math.abs(acc) ? c.ewma : acc), null);
+  const count = (key) => devices.filter(SHOW[key]).length;
 
-  // chrony leert seine Client-Liste bei jedem Neustart (z. B. nach dem Speichern von Einstellungen);
-  // die eigene Messung kennt die Geräte weiter. Fehlt chronys Wert, gilt ihrer (mit * markiert).
-  const lastAge = (c) => {
-    if (isNum(c.ntp_last_rx)) return c.ntp_last_rx;
-    const seen = offsets[c.address]?.last_seen;
-    return isNum(seen) ? Math.max(0, Date.now() / 1000 - seen) : null;
-  };
-  // Geräte aus chronyd, ergänzt um solche, die nur die passive Messung kennt.
-  const known = new Set(clients.map((c) => c.address));
-  const rows = clients.concat(Object.keys(offsets).filter((a) => !known.has(a)).map((address) => ({ address })));
+  const input = el("input", { type: "search", placeholder: tr("pages.clients.hero.search_hint"), value: ctx.uiState.clientFilter || "",
+    "data-focus-key": "client-filter" });
+  const hero = el("div", { class: "client-hero" },
+    ["all", "wrong", "silent"].map((key) => heroFigure(ctx, key, count(key))),
+    el("div", { class: "hero-figure" },
+      el("span", { class: "hero-number", text: fmtRate(recent.rate) }),
+      el("span", { class: "hero-label", text: tr("pages.clients.hero.rate") }),
+      el("span", { class: "hero-note", text: rateWindowText(recent.seconds) })),
+    rows.length ? el("label", { class: "hero-search" }, el("span", { text: tr("pages.clients.hero.search") }), input) : null);
 
+  return [
+    areaTabs("list"),
+    hero,
+    rows.length ? listStage(ctx, { offsets, names, lastAge, rows, devices, input, now, mon }) : emptyList(),
+    rows.length ? null : clientmonNote(mon),
+    ...ownDevicesCard(ctx, guessed && isIp(guessed) ? guessed : null),
+    overviewCard(ctx),
+    groupsCard(ctx, names),
+    rateCard(ctx, { stats, history, worst, mon, measured: measured.length, seen: Object.keys(offsets).length }),
+  ];
+}
+
+function emptyList() {
+  return el("section", { class: "card client-empty" },
+    el("h2", { text: tr("pages.clients.empty.title") }),
+    el("p", { class: "card-sub", text: "Noch keine Anfragen. Sobald die Adresse verteilt ist, erscheinen die Geräte hier." }),
+    el("div", { class: "button-row" },
+      el("a", { class: "button primary", href: `#/clients/${CONFIGURATOR_PATH}`, text: tr("pages.clients.area.setup") }),
+      el("a", { class: "button", href: `#/clients/${PROBLEMS_PATH}`, text: tr("pages.clients.area.problems") })));
+}
+
+function listStage(ctx, { offsets, names, lastAge, rows, devices, input, now, mon }) {
+  const ui = ctx.uiState;
   const quality = qualityData(ctx);
   const scores = (quality && quality.scores) || {};
-  const input = el("input", { type: "search", placeholder: "Filtern …", value: ctx.uiState.clientFilter || "",
-    "aria-label": "Clients filtern" });
+  if (ui.clientAll === undefined) ui.clientAll = storageGet(COLUMNS_KEY, false) === true;
+  const stateOf = (c) => devices.find((d) => d.address === c.address)?.state || "unknown";
   // Spalten ohne einen einzigen Messwert fallen weg (z. B. „Güte“, solange keine Uhr bewertbar ist).
-  const columns = clientColumns({ offsets, scores, lastAge });
-  const shown = visibleColumns(columns, rows);
+  const filled = visibleColumns(clientColumns({ offsets, scores, lastAge, stateOf }), rows);
+  const brief = shortColumns(filled);
+  const shown = ui.clientAll ? filled : brief;
   const mobile = isMobile();
-  const sorted = (needle) => rows.filter((c) => !needle || (c.address || "").toLowerCase().includes(needle)
-    || (names[c.address] || "").toLowerCase().includes(needle))
-    .sort((a, b) => (lastAge(a) ?? 1e12) - (lastAge(b) ?? 1e12));
+  const show = SHOW[ui.clientShow] || SHOW.all;
+  const matching = () => {
+    const needle = (ui.clientFilter || "").trim().toLowerCase();
+    return devices.filter((d) => show(d) && (!needle || `${d.name} ${d.address}`.toLowerCase().includes(needle)));
+  };
   const nameCell = (c, where) => nameEditor(ctx, { address: c.address, name: names[c.address], where, names });
-  const bodyRows = (needle) => sorted(needle).map((c) => (mobile
-    ? el("li", { class: "client-card" },
-      el("div", { class: "client-card-head" }, nameCell(c, "card")),
+  const rowProps = (d, cls = "") => ({ class: `${cls}${ui.clientRadar?.hot === d.address ? " is-hot" : ""}`.trim() || null,
+    "data-address": d.address, "data-state": d.state,
+    onpointerenter: (event) => { if (event.pointerType !== "touch") highlight(ctx, d.address); },
+    onpointerleave: (event) => { if (event.pointerType !== "touch") highlight(ctx, null); } });
+  const calm = (d) => !ui.clientAll && ["ok", "unknown"].includes(d.state);
+  const bodyRows = () => matching().map((d) => (mobile
+    ? el("li", rowProps(d, `client-card${calm(d) ? " is-brief" : ""}`),
+      el("div", { class: "client-card-head" }, nameCell(d.client, "card")),
       el("dl", { class: "client-card-facts" }, shown.map((col) => el("div", { class: "client-card-fact" },
         el("dt", { text: col.label }),
-        el("dd", { class: col.num ? "num" : null, title: col.title ? col.title(c) : null }, col.cell(c))))))
-    : el("tr", {},
-      el("td", {}, nameCell(c, "table")),
-      ...shown.map((col) => el("td", { class: col.num ? "num" : null, title: col.title ? col.title(c) : null }, col.cell(c))))));
-  const tbody = mobile ? el("ul", { class: "client-cards", "aria-label": tr("pages.clients.cards_label") }, bodyRows(filter))
-    : el("tbody", {}, bodyRows(filter));
+        el("dd", { class: col.num ? "num" : null, title: col.title ? col.title(d.client) : null }, col.cell(d.client))))))
+    : el("tr", rowProps(d),
+      el("td", {}, nameCell(d.client, "table")),
+      ...shown.map((col) => el("td", { class: col.num ? "num" : null, title: col.title ? col.title(d.client) : null }, col.cell(d.client))))));
+  const first = bodyRows();
+  const tbody = mobile ? el("ul", { class: "client-cards", "aria-label": tr("pages.clients.cards_label") }, first) : el("tbody", {}, first);
+  const none = el("p", { class: "empty-note client-none", role: "status", text: first.length ? "" : tr("pages.clients.hero.none") });
   // Nur die Zeilen tauschen – ein Neuaufbau der Seite würde dem Feld den Fokus nehmen.
   input.addEventListener("input", () => {
-    ctx.uiState.clientFilter = input.value;
-    tbody.replaceChildren(...bodyRows(input.value.toLowerCase()));
+    ui.clientFilter = input.value;
+    const found = bodyRows();
+    tbody.replaceChildren(...found);
+    none.textContent = found.length ? "" : tr("pages.clients.hero.none");
   });
   // Handy (≤ 640 px): Karten statt einer Tabelle, die man seitlich schieben müsste. Die Erklärungen der
   // Spalten (ⓘ im Tabellenkopf) stehen einmal über den Karten, die zum Sternchen sichtbar darunter.
@@ -671,58 +860,34 @@ export function render(ctx) {
       el("th", {}, "Gerät ", infoButton("client_address")),
       shown.map((col) => el("th", { class: col.num ? "num" : null }, `${col.label} `, infoButton(col.help))))),
     tbody));
+  const toggle = filled.length > brief.length ? el("button", { type: "button", class: "button", "data-focus-key": "client-columns",
+    "aria-pressed": ui.clientAll ? "true" : "false", text: tr("pages.clients.hero.all_columns"),
+    onclick: () => { ui.clientAll = !ui.clientAll; storageSet(COLUMNS_KEY, ui.clientAll); ctx.rerender(); } }) : null;
+  const radar = radarCard(ctx, devices, now);
+  const list = card("Geräte, die diesen Server fragen", { class: "client-list", help: "client_packets", actions: toggle },
+    table, none, clientmonNote(mon));
+  // Am Handy steht die Liste mit den Auffälligen zuerst, das Bild darunter.
+  return el("div", { class: `client-stage${ui.clientAll ? " is-wide" : ""}` }, mobile ? [list, radar] : [radar, list]);
+}
 
+function rateCard(ctx, { stats, history, worst, mon, measured, seen }) {
   const chartHost = el("div", { class: "chart-host" });
   ctx.afterRender(() => lineChart(chartHost, {
-    series: [{ id: "rate", label: "pro Minute", color: "var(--accent)", points: rate }],
+    series: [{ id: "rate", label: "pro Minute", color: "var(--dev)", points: requestRate(history) }],
     format: (v) => `${fmtRate(v)}/min`, axisFormat: (v, step) => fmtNumber(v, stepDecimals(step)), area: true, min: 0,
     range: ctx.range, end: ctx.status.system?.time, ariaLabel: "Beantwortete Anfragen pro Minute",
     emptyText: "Noch keine Anfragen gemessen",
   }));
-
-  // Eine Zeile sichtbar (Adresse), Erklärung und FRITZ!Box-Hinweis im ⓘ; die Anleitungen für Geräte, die
-  // Option 42 ignorieren, eingeklappt.
-  const setup = card("Clients einrichten", { help: "dhcp42",
-    sub: `Adresse dieses Servers: ${knownIp ? `**${knownIp}**` : "**unbekannt**, setze die IP des Hosts ein"}. Am einfachsten geht es per DHCP Option 42: Viele Geräte übernehmen den Server dann selbst. `
-      + "Bei der FRITZ!Box kannst du Option 42 nicht frei setzen. Stell die Geräte dort direkt ein oder nimm einen anderen DHCP-Server, z. B. Pi-hole. "
-      + "Für Geräte mit fest eingebautem Server hilft **Zeitserver erzwingen** weiter unten." },
-    el("p", { class: "clientconf-open" },
-      el("a", { class: "button primary", href: `#/clients/${CONFIGURATOR_PATH}`, text: tr("pages.clientconf.open") }),
-      el("span", { class: "field-help", text: ` ${tr("pages.clientconf.open_note")}` })),
-    el("div", { class: "snippets" },
-      snippet("dnsmasq / Pi-hole", `dhcp-option=42,${ip}`),
-      snippet("ISC dhcpd", `option ntp-servers ${ip};`),
-      snippet("Kea DHCPv4", `"option-data": [ { "name": "ntp-servers", "data": "${ip}" } ]`),
-      snippet("MikroTik RouterOS", `/ip dhcp-server network set [find] ntp-server=${ip}`),
-      snippet("OPNsense / pfSense", `Dienste → DHCP-Server → dein LAN → NTP-Server 1: ${ip}`),
-      snippet("UniFi", `Einstellungen → Netzwerke → DHCP → NTP-Server: ${ip}`)),
-    el("details", { class: "explain-more" }, el("summary", { text: tr("pages.clients.ignore_42") }),
-    el("div", { class: "snippets" }, clientSnippets(ip))));
-
-  return [
-    el("div", { class: "stat-row" },
-      statCard({ label: "Clients", help: "client_packets", value: fmtNumber(rows.length), tone: rows.length ? "good" : "muted",
+  const dropped = stats.ntp_packets_dropped || 0;
+  return card("Anfragen pro Minute", { help: "served_rate", actions: rangeButtons(ctx.range, ctx.setRange) },
+    chartHost,
+    el("div", { class: "stat-row rate-stats" },
+      statCard({ label: "Anfragen insgesamt", help: "client_packets", value: fmtNumber(stats.ntp_packets_received),
         note: "seit dem Start von chrony" }),
-      statCard({ label: "Anfragen", help: "served_rate", value: fmtRate(lastRate), unit: "/min",
-        tone: "muted", note: `${rateWindowText(recent.seconds)} · ${fmtNumber(stats.ntp_packets_received)} insgesamt` }),
-      statCard({ label: "Verworfen", help: "client_dropped", value: fmtNumber(stats.ntp_packets_dropped ?? 0),
-        tone: (stats.ntp_packets_dropped || 0) > 0 ? "warn" : "muted", note: "z. B. durch Begrenzung" }),
-      statCard({ label: "Größte Abweichung", help: "client_offset", value: fmtOffset(worst),
-        tone: offsetTone(worst), note: mon && mon.available
-          ? `${fmtNumber(measured.length)} von ${fmtNumber(Object.keys(offsets).length)} Geräten messbar`
-          : "Messung nicht aktiv" })),
-    card("Geräte, die diesen Server fragen", { help: "client_packets", actions: input,
-      sub: rows.length ? null : "Noch keine Anfragen. Sobald die Adresse verteilt ist, erscheinen die Geräte hier." },
-      rows.length ? table : null, clientmonNote(mon)),
-    troubleshootCard(ctx, clientSnippets(ip)),
-    outputCheckCard(ctx, knownIp),
-    ...ownDevicesCard(ctx, guessed && isIp(guessed) ? guessed : null),
-    overviewCard(ctx),
-    groupsCard(ctx, names),
-    card("Anfragen pro Minute", { help: "served_rate", actions: rangeButtons(ctx.range, ctx.setRange) }, chartHost),
-    setup,
-    enforceSection(ctx, knownIp && isIp(knownIp) ? knownIp : null),
-  ];
+      statCard({ label: "Verworfen", help: "client_dropped", value: fmtNumber(dropped), tone: dropped > 0 ? "warn" : "muted",
+        note: "z. B. durch Begrenzung" }),
+      statCard({ label: "Größte Abweichung", help: "client_offset", value: fmtOffset(worst), tone: offsetTone(worst),
+        note: mon && mon.available ? `${fmtNumber(measured)} von ${fmtNumber(seen)} Geräten messbar` : "Messung nicht aktiv" })));
 }
 
 export { rich };

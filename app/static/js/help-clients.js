@@ -15,6 +15,12 @@ export const HELP_CLIENTS = {
       + "geht nach. Die Laufzeit im Netz zählt mit, daher sind Werte unter etwa **5 ms** gut. Bleibt der "
       + "Wert dauerhaft groß, stellt das Gerät seine Uhr nicht oder nur selten.",
   },
+  client_state: {
+    title: "Zustand eines Geräts",
+    text: "**Geht falsch:** mehr als 0,5 s daneben. **Weicht etwas ab:** mehr als 5 ms. **Meldet sich nicht mehr:** seit "
+      + "dem Dreifachen des üblichen Abstands still. **Fragt sehr oft:** öfter als alle 8 s. **Uhrzeit unbekannt:** Das "
+      + "Gerät verrät seine Uhrzeit nicht oder wurde noch nicht gemessen.",
+  },
   client_measurable: {
     title: "Messbar?",
     text: "**messbar**: Das Gerät sendet seine echte Uhrzeit mit. **verschleiert**: Es sendet absichtlich eine "
@@ -168,7 +174,7 @@ export const HELP_CLIENTS = {
   },
   client_rule_offset: {
     title: "Eigene Alarm-Schwelle",
-    text: "Ersetzt für dieses Gerät die allgemeine Schwelle aus **System → Einstellungen → LAN-Server**. "
+    text: "Ersetzt für dieses Gerät die allgemeine Schwelle aus **Einstellungen → LAN-Server**. "
       + "Gemeldet wird, wenn die Uhr zweimal hintereinander und mindestens so viele Minuten darüber liegt. "
       + "„Wieder im Rahmen“ folgt unter der halben Schwelle. Beispiel: 50 ms für eine Zeiterfassung, 2000 ms "
       + "für eine Kamera.",
@@ -191,7 +197,7 @@ export const HELP_CLIENTS = {
   },
   client_nts: {
     title: "NTS für Clients",
-    text: "NTS schützt die Zeit vor Fälschung. Dafür muss unter **System → Einstellungen → Quellen** „NTS-Server "
+    text: "NTS schützt die Zeit vor Fälschung. Dafür muss unter **Einstellungen → Quellen** „NTS-Server "
       + "für das LAN anbieten“ an sein. chrony ab 4.0 und NTPsec können NTS. Windows, systemd-timesyncd, "
       + "Apple und die meisten IoT-Geräte können es nicht. NTS-Clients sind meist „nicht messbar“, das ist "
       + "in Ordnung.",
@@ -365,7 +371,7 @@ export const HELP_CLIENTS = {
     text: "Sagt, ob das Gerät ntp-gui folgt, und nennt den nächsten Schritt. Erkennt die Prüfung diesen Server "
       + "nicht, trag seine IP unter „Eigene Geräte“ als **Adresse dieses Servers** ein. `timedatectl status` "
       + "nennt keinen Server, nimm dafür `timedatectl timesync-status`. Die passenden Einstellungen baut "
-      + "**Clients einrichten**.",
+      + "**Gerät einrichten**.",
   },
   enforce_verdict: {
     title: "Ergebnis der Prüfung",
@@ -382,14 +388,14 @@ export const HELP_CLIENTS = {
   },
   // --- Client-Konfigurator (1.16) ---------------------------------------------
   client_config: {
-    title: "Clients einrichten",
+    title: "Gerät einrichten",
     text: "Baut fertige Einstellungen für **chrony**, **systemd-timesyncd**, **Windows**, **cloud-init**, "
       + "**Ansible** und **DHCP**. Zu jedem Format gibt es einen Befehl zum Prüfen. ntp-gui erzeugt nur Text "
       + "und verbindet sich mit keinem Gerät.",
   },
   client_config_servers: {
     title: "Server",
-    text: "Diese Zeitserver soll das Gerät fragen: **dieser Server**, deine anderen aus **System → Meine "
+    text: "Diese Zeitserver soll das Gerät fragen: **dieser Server**, deine anderen aus **Meine "
       + "Server** oder frei eingetragene. Möglich sind höchstens 8 IP-Adressen oder Hostnamen. DHCP kann nur "
       + "Adressen verteilen, Namen fehlen dort.",
   },
@@ -436,7 +442,7 @@ export const HELP_GROUP_CLIENTS = {
   id: "client-uhren",
   title: "Zeitserver erzwingen und Client-Uhren",
   keys: [
-    "clientmon", "clientmon_status", "client_offset", "client_measurable",
+    "clientmon", "clientmon_status", "client_offset", "client_state", "client_measurable",
     "clients_overview", "clients_histogram", "clients_worst", "clients_silent", "clients_chatty", "clients_alarm",
     "client_detail", "client_offset_chart", "client_interval_chart", "client_typical_interval", "client_version",
     "client_seen", "client_rdns", "client_mac", "client_vlan", "client_software", "client_meta", "client_probe",

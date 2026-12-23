@@ -22,13 +22,40 @@ export const HELP = {
     title: "Gesamtzustand",
     text: "Fasst den Zustand des Zeitservers zusammen. **Grün**: Die Uhr ist synchron, nichts zu tun. **Gelb**: "
       + "noch nicht synchron, Inselbetrieb oder ein Hinweis zum Prüfen. **Rot**: chronyd antwortet nicht, oder "
-      + "eine Störung betrifft die Clients. Die Kennzahlen daneben zeigen den aktuellen Wert und den Verlauf; "
-      + "einzelne Spitzen sind dort abgeschnitten.",
+      + "eine Störung betrifft die Clients. Die Kennzahlen und Verläufe der Uhr stehen unter **Uhr & Hardware → "
+      + "Uhrqualität**.",
+  },
+  overview_flow: {
+    title: "Zeitfluss",
+    text: "Links die Quellen, rechts die Geräte, in der Mitte die letzten 24 Stunden als Uhr. Punkte fließen nur, wo "
+      + "wirklich gemessen oder gefragt wird, 40-mal schneller als in echt. Tippe auf eine Quelle, um sie "
+      + "hervorzuheben. Beim Blick zurück stehen die Geräte still: Für sie gibt es keinen Verlauf.",
+  },
+  overview_day: {
+    title: "Ein Tag, alles im Zusammenhang",
+    text: "Alle Kurven und der Ring zeigen denselben Zeitpunkt. Zieh den Regler, fahr über eine Kurve oder tippe auf "
+      + "**Tag abspielen**. Lücken heißen: keine Messung. Senkrechte Striche sind Ereignisse, eine gestrichelte "
+      + "Grundlinie beim GPS-Signal heißt: kein Fix.",
+  },
+  overview_spread: {
+    title: "Streuung je Quelle",
+    text: "Je schmaler der Hügel, desto gleichmäßiger misst die Quelle. „±“ nennt die halbe Breite, in der die mittlere "
+      + "Hälfte der Werte liegt. Liegt eine Quelle weit neben den anderen, steht statt des Hügels ein Pfeil mit dem Wert.",
+  },
+  overview_temp: {
+    title: "Temperatur und Gang",
+    text: "Jeder Punkt sind 5 Minuten. Ein Quarz läuft je nach Wärme etwas schneller oder langsamer. Von einem "
+      + "Zusammenhang spricht ntp-gui erst ab 12 Stunden Messwerten, 2 Grad Unterschied und einer Korrelation ab 0,7.",
+  },
+  overview_week: {
+    title: "Anfragen je Stunde",
+    text: "Jede Zeile ist ein Tag, jede Spalte eine Stunde in der Zeit des Servers. Je kräftiger das Feld, desto mehr "
+      + "Anfragen je Minute. Gestrichelte Felder: keine Messung.",
   },
   overview_hints: {
     title: "Hinweise",
-    text: "Zeigt, was gerade Aufmerksamkeit braucht. **Rot** ist eine Störung, **gelb** eine Warnung. „Details“ "
-      + "öffnet die Erklärung, „anzeigen“ die reinen Informationen. Ist etwas erledigt, verschwindet der "
+    text: "Zeigt, was gerade Aufmerksamkeit braucht. **Rot** ist eine Störung, **gelb** eine Warnung. Offen steht "
+      + "nur der dringendste, „anzeigen“ öffnet alle weiteren. „Details“ zeigt die ganze Erklärung. Ist etwas erledigt, verschwindet der "
       + "Hinweis von selbst.",
   },
   overview_best_source: {
@@ -213,7 +240,7 @@ export const HELP = {
     title: "Einrichtung",
     text: "Führt dich in fünf Schritten durch Hardware, Zeitquellen, GPS, Adresse für die Clients und "
       + "Benachrichtigung. Jeder Schritt ist freiwillig; geändert wird nur, was du mit „Übernehmen“ "
-      + "bestätigst. Du findest den Assistenten unter **System → Einrichtung**. Ohne dein Zutun wird nichts "
+      + "bestätigst. Du findest den Assistenten unter **Einstellungen → Einrichtung**. Ohne dein Zutun wird nichts "
       + "verschickt.",
   },
 
@@ -894,7 +921,8 @@ export const SELECT_STATE_SHORT = {
 };
 
 export const HELP_GROUPS = [
-  { id: "uebersicht", title: "Übersicht und Diagramme", keys: ["overview_verdict", "overview_hints", "overview_best_source",
+  { id: "uebersicht", title: "Übersicht und Diagramme", keys: ["overview_verdict", "overview_flow", "overview_day", "overview_spread", "overview_temp",
+    "overview_week", "overview_hints", "overview_best_source",
     "overview_restarts", "auto_restarts", "overview_events", "timeline", "daily_report", "chart_stats", "chart_markers", "number_format"] },
   { id: "grundlagen", title: "Grundlagen", keys: ["ntp", "chronyd", "services", "stratum", "island", "minsources", "dhcp42", "setup", "clock_control", "local_orphan", "shared_time",
     "setup_accuracy"] },

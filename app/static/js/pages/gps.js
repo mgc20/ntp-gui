@@ -4,7 +4,7 @@ import { aloneNote } from "../restartwarn.js";
 import { card, statCard, kv, infoButton, badge, emptyState, errorState, loadingOr, toast, chartCard } from "../ui.js";
 import { lineChart, skyPlot, snrBars } from "../charts.js";
 import { stateBadge, reasonCell, reasonDiffers, hasMeasurement } from "./sources.js";
-import { axisSeconds } from "./overview.js";
+import { axisSeconds } from "../clockhistory.js";
 import { hardwareData, hardwareError, pickReceiver, accuracyLadder, PPS_PATH } from "./hardware.js";
 import { receptionCard, roleCard, antennaCard } from "./gpsquality.js";
 import { gnssCard } from "./gnss.js";
@@ -348,7 +348,7 @@ function calibrationCard(ctx, gpsSource) {
     body.push(el("div", { class: "cal-apply" },
       el("label", { class: "inline-field" }, el("span", {}, "Rolle ", infoButton("gps_role", "Rolle")), role), apply));
     if (delayManaged) {
-      body.push(emptyState("Den Delay (größter möglicher Fehler) misst ntp-gui im Modus „gemessen“ selbst. „Übernehmen“ setzt nur Offset und Rolle. Den Delay stellst du von Hand ein unter System → Einstellungen → GPS → „Max. Fehler ohne PPS“."));
+      body.push(emptyState("Den Delay (größter möglicher Fehler) misst ntp-gui im Modus „gemessen“ selbst. „Übernehmen“ setzt nur Offset und Rolle. Den Delay stellst du von Hand ein unter Einstellungen → GPS → „Max. Fehler ohne PPS“."));
     }
     body.push(emptyState(autoNow?.mode === "auto"
       ? "Nach dem Übernehmen startet chrony neu. Die Abweichung sollte danach um 0 schwanken. Wechselst du Empfänger, USB-Port oder Firmware, misst ntp-gui neu und korrigiert selbst."
@@ -416,7 +416,7 @@ export function render(ctx) {
   const gpsJitter = measured && isNum(gpsSource.std_dev) ? fmtSeconds(gpsSource.std_dev) : "–";
   const report = hardwareData(ctx);
 
-  const tiles = el("div", { class: "stat-row" },
+  const tiles = el("div", { class: "stat-row is-six" },
     statCard({ label: "Fix", help: "fix", value: gps.running ? (gps.mode_label || "–") : "gpsd offline",
       tone: gps.has_fix ? "good" : gps.running ? "warn" : "crit", note: gps.device || "" }),
     statCard({ label: "Satelliten", help: "satellites", value: `${gps.satellites_used ?? 0} / ${gps.satellites_seen ?? 0}`,
@@ -482,16 +482,20 @@ export function render(ctx) {
     isNum(gps.lat) ? ["Position", `${fmtNumber(gps.lat, 5)}; ${fmtNumber(gps.lon, 5)}${isNum(gps.alt) ? ` · ${fmtNumber(gps.alt, 0)} m` : ""}`, "gps_position"] : null,
   ]));
 
+  // Läuft der Empfänger, steht oben, was er gerade sieht. Sonst zuerst, was mit ihm los ist.
+  const receiver = receiverCard(ctx, report);
+  const first = !gps.running || !gps.has_fix;
   return [
-    receiverCard(ctx, report),
+    first ? receiver : null,
     tiles,
+    satCard,
+    satHistory,
     el("div", { class: "grid-2" }, receptionCard(ctx), roleCard(ctx)),
     gnssCard(ctx),
     el("div", { class: "grid-2" }, chronyCard, facts),
+    first ? null : receiver,
     calibrationCard(ctx, gpsSource),
-    satCard,
     antennaCard(ctx),
-    satHistory,
     card("Was bringt GPS hier?", { class: "explain", help: "gps_value" }, el("p", {}, rich(
       "Ohne PPS ist GPS auf Millisekunden genau, etwa wie NTP über gutes Festnetz. "
       + "Der Vorteil ist die **Unabhängigkeit**: Die Zeit stimmt auch ohne Internet, und falsche Internetzeit fällt auf. "

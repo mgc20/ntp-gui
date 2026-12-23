@@ -6,6 +6,54 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.18.0] – 2026-12-23
+
+Schwerpunkt: Neue Oberfläche – lebendige Übersicht, Seitenleiste und Suche über alles.
+
+### Hinzugefügt
+
+- **Zeitfluss auf der Übersicht:** Links die Quellen, rechts die Geräte, dazwischen die letzten 24 Stunden als Ring um die
+  Uhr. Punkte fließen nur, wo wirklich gemessen oder gefragt wird, und halten ohne Verbindung an.
+- **Ein Tag im Zusammenhang:** Ring, Kurven und Karten zeigen denselben Zeitpunkt. Zieh den Regler oder tippe auf „Tag
+  abspielen“. „Anhalten“ lässt den Zeitpunkt stehen. Neue Karten: Streuung je Quelle, Temperatur und Gang, Anfragen je Stunde und Wochentag. Lücken bleiben
+  Lücken.
+- **API:** `GET /api/v1/overview/day` liefert diese Daten.
+- **Suche über alles:** „/“ oder das Suchfeld in der Seitenleiste findet Seiten, Geräte, Einstellungen und Hilfe. Ein
+  Treffer springt direkt zur Stelle. Wortanfänge stehen vorn, „weitere anzeigen“ zeigt den Rest.
+- **Neue Tastenkürzel:** `g m` Meine Server, `g n` Meldungen, `g e` Einstellungen, `g h` Hilfe. `g y` öffnet jetzt die
+  Diagnose.
+- **Mehr Werte in Home Assistant:** Über MQTT kommen Gerätezahl, Anfragen pro Minute, CPU-Temperatur, erreichbare und
+  genutzte Quellen und Frequenz dazu, auch wenn MQTT schon eingeschaltet war. Einen Sensor gibt es nur für Werte, die es wirklich gibt. Die REST-Anleitung
+  zeigt dieselben Werte.
+- **So einig sind sich deine Quellen:** Auf „Quellen“ steht jede Quelle als Balken auf einer gemeinsamen Achse. Du siehst,
+  wo sich alle überschneiden, wer danebenliegt und wer gerade nicht antwortet.
+- **Zeitleiste der Ereignisse:** „Diagnose“ zeigt Ereignisse je Art auf einer Zeitachse, z. B. GPS weg und gleich danach
+  ein Quellenwechsel. Ein Tipp auf ein Zeichen springt zum Eintrag.
+- **Meldewege auf einen Blick:** Oben auf „Meldungen“ steht der Zustand von Kanälen, Lebenszeichen und MQTT.
+- **Geräte als Bild:** Rund um den Server siehst du, welche Uhr wie weit daneben liegt. Ein Punkt läuft, wenn ein Gerät
+  gerade gefragt hat. Bild und Liste heben sich gegenseitig hervor.
+- **Problem lösen:** Auffällige Geräte stehen oben. Ein Tipp startet die Suche nach der Ursache.
+
+### Geändert
+
+- **Übersicht:** Oben steht höchstens ein Hinweis offen, alle weiteren liegen hinter einer Zeile. Kennzahlen, Verlauf und
+  „Details zur Systemuhr“ findest du jetzt unter Uhr & Hardware → Uhrqualität.
+- **Geräteseite:** drei Bereiche mit eigener Adresse: Alle Geräte, Problem lösen, Gerät einrichten. Die Liste nennt je
+  Gerät einen Zustand und zeigt Auffällige zuerst, „Alle Werte“ blendet die übrigen Spalten ein. „Gerät einrichten“
+  fragt zuerst, wo du die Zeit einträgst.
+- **Navigation:** Am Computer gibt es links eine feste Seitenleiste, auf Handy und Tablet eine untere Leiste mit
+  Symbolen. „System“ entfällt: Meldungen, Einstellungen, Diagnose und „Meine Server“ sind eigene Einträge. Alte
+  Adressen und Lesezeichen gehen weiter.
+- **Aussehen:** neue Farben für Hell und Dunkel, größere Überschriften, ruhigere Karten. Die Schriften Inter und Space
+  Grotesk liefert ntp-gui selbst aus, es wird nichts nachgeladen.
+- **Weniger ⓘ:** je Karte höchstens eines. Es sammelt die Erklärungen der ganzen Karte; Eingabefelder behalten ihr
+  eigenes.
+- **Handy und Tablet:** Quellen, Quellen-Bewertung, Bericht, Hardware, PTP und Hilfe zeigen Karten statt abgeschnittener
+  Tabellen. Auf dem Tablet bleibt der Zustand jeder Quelle im Bild. Auf dem Handy steht die Geräteliste vor dem Bild. Der Zustand
+  einer Quelle steht gleich in der ersten Zeile, Name und Wert stehen nebeneinander.
+- **GPS:** Himmelskarte und Satelliten stehen jetzt oben. Linien verbinden die genutzten Satelliten mit deinem Empfänger.
+- **Link-Baukasten:** Nur „Darstellung“ steht offen, die übrigen Gruppen klappen auf.
+
 ## [1.17.0] – 2026-12-22
 
 Schwerpunkt: Meine Server – mehrere eigene Zeitserver zusammen betreiben. Dazu kürzere Texte.
@@ -2918,6 +2966,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.18.0]: https://github.com/mgc20/ntp-gui/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/mgc20/ntp-gui/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/mgc20/ntp-gui/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/mgc20/ntp-gui/compare/v1.15.0...v1.16.0

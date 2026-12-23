@@ -23,6 +23,10 @@ const FORMATS = [["chrony", "chronyc sources"], ["systemd-timesyncd", "timedatec
   ["Windows", "w32tm /query /status"], ["cloud-init", "cloud-init status"], ["Ansible", "chronyc sources"],
   ["DHCP", "dnsmasq --test"]];
 
+// Format → Antwort auf „Wo möchtest du die Zeit eintragen?“
+const PLACE = { chrony: "Linux", "systemd-timesyncd": "Linux", Windows: "Windows", "cloud-init": "Viele Rechner",
+  Ansible: "Viele Rechner", DHCP: "Router" };
+
 async function overflow(page) {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
@@ -53,8 +57,8 @@ async function main() {
       // Die absichtlich ungültige Eingabe (400) meldet der Browser selbst als Ladefehler – kein Befund.
       page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("status of 400")) errors.push(m.text()); });
       await page.goto(`${BASE}/#/clients`, { waitUntil: "load" });
-      await page.waitForSelector(".clientconf-open a", { timeout: 20000 });
-      await page.click(".clientconf-open a");
+      await page.click(".area-tab:has-text('Gerät einrichten')", { timeout: 20000 });
+      await page.click(".place-tile:has-text('Linux')", { timeout: 20000 });
       await page.waitForSelector(".clientconf-inputs", { timeout: 20000 });
       const all = await page.textContent("main");
       if (!all.includes("Hat es geklappt?")) found.push(`${tag}: Bereich „Hat es geklappt?“ fehlt`);
@@ -87,7 +91,10 @@ async function main() {
         await page.screenshot({ path: `${SHOTS}/${shot("konfigurator_1440")}.png`, fullPage: true });
       }
       for (const [label, check] of FORMATS) {
-        await page.click(`.clientconf-formats button:has-text('${label}')`);
+        await page.click(`.place-chip:has-text('${PLACE[label]}')`);
+        await page.waitForSelector(`.place-chip[aria-current]:has-text('${PLACE[label]}')`, { timeout: 10000 });
+        const pick = page.locator(`.clientconf-formats button:has-text('${label}')`);
+        if (await pick.count()) await pick.click();
         text = await output(page);
         if (!text.includes(check)) found.push(`${tag}: ${label} ohne Prüfzeile „${check}“`);
         if (label === "Windows" && width === 390 && SHOTS) {

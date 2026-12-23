@@ -1,105 +1,14 @@
-import { el, apiPost, fmtSeconds, fmtNs, fmtNumber, fmtFixed, fmtRate, fmtDuration, fmtPpm, fmtDate, isNum, sourceLabel, serverZone, fmtZoned } from "../util.js";
-import { card, statCard, kv, badge, toast, insightLink, insightAction, insightFixes, rangeButtons, infoButton, emptyState, loadingOr, chartCard, oneLine, ACTION_LABEL } from "../ui.js";
-import { lineChart, sparkline, stepDecimals } from "../charts.js";
+import { el, apiPost, fmtSeconds, fmtNs, fmtNumber, fmtRate, fmtDuration, isNum, sourceLabel, serverZone, fmtZoned } from "../util.js";
+import { card, kv, badge, toast, insightLink, insightAction, insightFixes, infoButton, emptyState, loadingOr, oneLine, ACTION_LABEL } from "../ui.js";
+import { sparkline } from "../charts.js";
 import { t as tr } from "../i18n.js";
 import { route, setupHref } from "../routes.js";
 import { timelineCard, dailyReportCard } from "../timeline.js";
 import { groupLine } from "../servermap.js";
+import { recentRate, isIsland } from "../clockhistory.js";
+import { dayView, DAY_URL } from "../dayview.js";
+import { answers } from "../daymodel.js";
 
-
-function offsetTone(offset) {
-  if (!isNum(offset)) return "muted";
-  const abs = Math.abs(offset);
-  return abs < 0.005 ? "good" : abs < 0.05 ? "warn" : "crit";
-}
-
-export function requestRate(samples) {
-  const out = [];
-  for (let i = 1; i < samples.length; i += 1) {
-    const a = samples[i - 1];
-    const b = samples[i];
-    if (!isNum(a.served) || !isNum(b.served) || b.t <= a.t) continue;
-    const delta = b.served - a.served;
-    out.push([b.t, delta >= 0 ? (delta / (b.t - a.t)) * 60 : null]);
-  }
-  return out;
-}
-
-// „Anfragen/min jetzt“: Mittel über das letzte Zeitfenster (Standard 60 s) statt nur über das letzte
-// Messintervall – bei 10 s Abstand sprang ein Gerät, das alle 20 s fragt, sonst zwischen 6 und 0/min.
-// Nach einem Zählerrücksprung (Neustart von chronyd) zählt nur die Zeit danach. Liegen die Punkte
-// weiter auseinander als das Fenster (lange Zeiträume), gilt das letzte Intervall. Kein Wert: null.
-// recentRateInfo liefert zusätzlich, über wie viele Sekunden gemittelt wurde (für eine ehrliche Notiz).
-export function recentRateInfo(samples, window = 60) {
-  const pts = (samples || []).filter((s) => s && isNum(s.t) && isNum(s.served));
-  if (pts.length < 2) return { rate: null, seconds: null };
-  const b = pts[pts.length - 1];
-  let a = null;
-  for (let i = pts.length - 2; i >= 0; i -= 1) {
-    const p = pts[i];
-    if (p.served > pts[i + 1].served || p.t >= pts[i + 1].t) break; // Zählerrücksprung oder Zeit rückwärts
-    if (a && b.t - p.t > window) break;
-    a = p;
-    if (b.t - p.t >= window) break;
-  }
-  return a && b.t > a.t ? { rate: ((b.served - a.served) / (b.t - a.t)) * 60, seconds: b.t - a.t } : { rate: null, seconds: null };
-}
-
-export function recentRate(samples, window = 60) {
-  return recentRateInfo(samples, window).rate;
-}
-
-// Notiz zur Rate: „Mittel der letzten 60 s“, „Mittel der letzten 2,4 min“ – das tatsächliche Fenster.
-export function rateWindowText(seconds) {
-  if (!isNum(seconds) || seconds <= 0) return "noch zu wenige Messpunkte";
-  if (seconds < 90) return `Mittel der letzten ${fmtNumber(Math.round(seconds), 0, { group: false })} s`;
-  if (seconds < 5400) {
-    const min = seconds / 60;
-    return `Mittel der letzten ${fmtNumber(min, 1)} min`;
-  }
-  return `Mittel der letzten ${fmtNumber(seconds / 3600, 1)} h`;
-}
-
-// Inselbetrieb: die eigene Uhr – oder ein Server, der selbst keine Quelle hat (chronyd hält sich dann für synchron).
-const isIsland = (t) => Boolean(t.local_reference) || t.reference_state === "island";
-
-const LEAP = {
-  normal: ["Normal", "good"], "insert second": ["Schaltsekunde wird eingefügt", "info"],
-  "delete second": ["Schaltsekunde wird entfernt", "info"], "not synchronised": ["Nicht synchron", "warn"],
-};
-
-function ppm(value) {
-  return fmtPpm(value, { digits: 3 });
-}
-
-// Alles, was „chronyc tracking“ über die Systemuhr weiß – jede Zeile mit ⓘ.
-export function trackingDetails(status, ref) {
-  const t = status.tracking || {};
-  const system = status.system || {};
-  const refName = ref ? sourceLabel(ref) : (t.ref_name || "");
-  const refText = t.local_reference ? "keine – Inselbetrieb (LOCAL)"
-    : [refName, t.ref_id && t.ref_id !== refName ? `ID ${t.ref_id}` : ""].filter(Boolean).join(" · ") || "–";
-  const leap = LEAP[(t.leap_status || "").toLowerCase()];
-  const refAge = isNum(t.ref_time) && t.ref_time > 0 ? Date.now() / 1000 - t.ref_time : null;
-  const control = system.clock_control;
-  return el("div", { class: "grid-2" }, kv([
-    ["Referenz", refText, "reference"],
-    ["Stratum", t.stratum ?? "–", "stratum"],
-    ["Abweichung jetzt", fmtSeconds(t.system_time_offset, 3, true), "system_offset"],
-    ["RMS-Mittel", fmtSeconds(t.rms_offset), "rms_offset"],
-    ["Frequenzfehler", ppm(t.frequency_ppm), "frequency"],
-    ["Skew (Unsicherheit der Frequenz)", ppm(t.skew_ppm), "skew"],
-  ]), kv([
-    ["Root Delay", fmtSeconds(t.root_delay), "root_delay"],
-    ["Root Dispersion", fmtSeconds(t.root_dispersion), "root_dispersion"],
-    ["Schaltsekunden-Status", leap ? badge(leap[0], leap[1]) : (t.leap_status || "–"), "leap"],
-    ["Aktualisierungsintervall", isNum(t.update_interval) ? fmtDuration(t.update_interval) : "–", "update_interval"],
-    ["Referenzzeit", refAge === null ? "–"
-      : `${fmtDate(t.ref_time, { time: "medium", zone: serverZone(status.system) ? status.system : null })} (vor ${fmtDuration(refAge)})`, "ref_time"],
-    ["Uhrensteuerung", control === true ? badge("aktiv, chrony stellt die Uhr", "good")
-      : control === false ? badge("aus (-x), nur messen und verteilen", "warn") : "unbekannt", "clock_control"],
-  ]));
-}
 
 // Dienste unter dem Supervisor (aus RUN_DIR/services.json).
 const SERVICE_STATE = {
@@ -118,11 +27,9 @@ function serviceSince(svc) {
 }
 
 // --- Übersicht: alles auf einen Blick ----------------------------------------
-// Aufbau: Statusband (Gesamturteil + Kennzahlen mit Mini-Verlauf + wichtige
-// Hinweise), darunter je Teilsystem eine Kachel mit Link zur Detailseite,
-// dann die Verläufe und ganz unten die Details der Systemuhr.
+// Aufbau: der dringendste Hinweis, der Zeitfluss mit den verbundenen Diagrammen (dayview.js), die Zeitleiste und je
+// Teilsystem eine Kachel mit Link zur Detailseite. Verläufe und Einzelwerte der Systemuhr stehen auf „Uhr & Hardware“.
 
-const VERDICT_ICON = { good: "✓", warn: "!", crit: "✕", muted: "…" };
 const LEVEL_RANK = { crit: 0, warn: 1, info: 2, ok: 3 };
 const TONE_RANK = { muted: 0, good: 1, info: 1, warn: 2, crit: 3 };
 const LEVEL_ICON = { ok: "✓", info: "i", warn: "!", crit: "✕" };
@@ -170,6 +77,22 @@ export function verdict(status, insights) {
   }
   return finish({ tone: "good", title: tr("overview.verdict.good_title"), text: tr("overview.verdict.good_text"),
     pill: synced, pillShort: synced });
+}
+
+// Hinweise anderer Bereiche, die an der Uhrzeit selbst zweifeln lassen.
+const DOUBT = /^(minsources|dns_loop|loop_.*|gps_falseticker|gnss_.*|leap_list)$/;
+
+/**
+ * Urteil in der Mitte des Rings: Zuerst zählt, ob die Zeit stimmt. Warnungen zu anderen Bereichen (eine von mehreren
+ * Quellen antwortet nicht, Sicherung fehlt) färben die Uhr nicht um; sie stehen schon im Hinweis darüber und in der
+ * Kopfzeile. Antwortet gar keine Quelle oder spricht ein Hinweis gegen die Uhrzeit, bleibt es beim allgemeinen Urteil.
+ */
+export function clockVerdict(status, insights, v = verdict(status, insights)) {
+  const synced = status.chrony_running && status.tracking?.synchronised && !isIsland(status.tracking)
+    && (status.sources || []).some(answers);
+  const clock = insights.some((i) => (i.level === "warn" || i.level === "crit") && (panelOf(i) === "clock" || DOUBT.test(String(i.key || ""))));
+  if (v.tone !== "warn" || !synced || clock) return v;
+  return { ...v, tone: "good", title: tr("overview.verdict.time_ok"), text: tr("overview.verdict.time_ok_text") };
 }
 
 // Zu welcher Kachel gehört ein Hinweis? So färbt sich die betroffene Kachel mit,
@@ -233,40 +156,42 @@ function hintRow(ctx, item) {
       insightAction(item)));
 }
 
+/**
+ * Hinweise ganz oben: Offen steht höchstens EINER, der dringendste. Alles Weitere – andere Störungen und Warnungen,
+ * Informationen, Erfolgsmeldungen – liegt hinter „n weitere“, das die Zahl je Art nennt.
+ */
 export function hintsBlock(ctx, insights) {
-  // „Synchron mit …“ sagt das Statusband schon – keine eigene Zeile.
+  // „Synchron mit …“ sagt der Zeitfluss schon – keine eigene Zeile.
   const shown = insights.filter((i) => i.key !== "synced");
   const sorted = [...shown].sort((a, b) => (LEVEL_RANK[a.level] ?? 2) - (LEVEL_RANK[b.level] ?? 2));
-  const serious = sorted.filter((i) => i.level === "crit" || i.level === "warn");
-  const rest = sorted.filter((i) => i.level !== "crit" && i.level !== "warn");
-  const infos = rest.filter((i) => i.level !== "ok");
+  const isSerious = (i) => i.level === "crit" || i.level === "warn";
+  const first = sorted.filter(isSerious).slice(0, 1);
+  const rest = sorted.slice(first.length);
+  const moreSerious = rest.filter(isSerious);
+  const infos = rest.filter((i) => !isSerious(i) && i.level !== "ok");
   const oks = rest.filter((i) => i.level === "ok");
   const open = Boolean(ctx.uiState.overviewHintsOpen);
   const parts = [];
-  if (serious.length) parts.push(el("ul", { class: "hint-list", "aria-label": tr("overview.hints.serious_label") }, serious.map((i) => hintRow(ctx, i))));
+  if (first.length) parts.push(el("ul", { class: "hint-list", "aria-label": tr("overview.hints.serious_label") }, first.map((i) => hintRow(ctx, i))));
   if (rest.length) {
     const toggle = el("button", {
       type: "button", class: "hint-summary", "aria-expanded": open ? "true" : "false", "aria-controls": "hints-rest",
-      "data-focus-key": "hints-toggle",
+      "data-focus-key": "hints-toggle", "data-level": moreSerious[0]?.level || null,
       onclick: () => { ctx.uiState.overviewHintsOpen = !open; ctx.rerender(); },
     },
     el("span", { class: "hint-summary-icons", "aria-hidden": "true" }, rest.slice(0, 4).map((i) =>
       el("span", { class: "insight-icon", "data-level": i.level, text: LEVEL_ICON[i.level] || "i" }))),
     el("span", { class: "hint-summary-text" },
-      // 1.6.1: Erfolgsmeldungen („GPS wird genutzt“) sind keine Informationen – eigene Zahl „in Ordnung“.
       el("strong", { text: [
+        moreSerious.length ? tr("pages.day.more_hints", { count: moreSerious.length }) : null,
         infos.length ? tr("overview.hints.info_count", { count: infos.length }) : null,
         oks.length ? tr("overview.hints.ok_count", { count: oks.length }) : null,
       ].filter(Boolean).join(" · ") }),
       el("span", { class: "muted", text: ` · ${rest.map((i) => i.title).join(" · ")}` })),
     el("span", { class: "hint-summary-action", text: tr(open ? "overview.hints.hide" : "overview.hints.show") }));
     parts.push(el("div", { class: "hint-more" }, toggle, infoButton("overview_hints", tr("overview.hints.label"))));
-    // 1.6.1: Ausgeklappte Infos sehen aus wie die Warnungen darüber (kompakte Zeile, Aktionen rechts) –
-    // nicht als größere Karten, die mehr Platz brauchen als das Wichtigere.
     if (open) parts.push(el("div", { class: "insights-rest", id: "hints-rest" },
       el("ul", { class: "hint-list", "aria-label": tr("overview.hints.rest_label") }, rest.map((i) => hintRow(ctx, i)))));
-  } else if (serious.length) {
-    parts.push(el("div", { class: "hint-more hint-more-quiet" }, infoButton("overview_hints", tr("overview.hints.label"))));
   }
   return parts.length ? el("div", { class: "hero-hints" }, parts) : null;
 }
@@ -303,49 +228,11 @@ function meter(used, total, label) {
     el("span", { text: `${used} / ${total}` }));
 }
 
-// Schaltsekunden-Liste in einer Zeile: Tage bis zum Ablauf, nur wenn chrony die Datei liest.
-function leapText(leap) {
-  if (!leap || leap.source === "tz") return leap && leap.source === "tz" ? "über Zeitzone (leapsectz)" : "–";
-  if (leap.reason === "disabled") return badge("abgeschaltet", "warn");
-  if (!leap.available) return badge("fehlt", "warn");
-  if (leap.reason === "hash") return badge("Prüfsumme falsch", "warn");
-  if (leap.expired || (isNum(leap.days_left) && leap.days_left < 0)) return badge("abgelaufen", "warn");
-  const tone = leap.level === "warn" ? "warn" : "good";
-  return badge(`noch ${leap.days_left} Tage`, tone, leap.expires_date ? `gilt bis ${leap.expires_date}` : null);
-}
-
-function syncPanel(status, ref, rootDistance, issues, temp) {
-  const t = status.tracking || {};
-  if (!status.chrony_running) {
-    return panel({ title: "Systemuhr", help: "chronyd", tone: "crit", state: "keine Antwort", value: "–",
-      valueNote: "chronyd läuft nicht", body: emptyState("Ohne chronyd verteilt der Server keine Zeit. Den Grund nennt meist das Log auf der Diagnose-Seite."),
-      href: "#/system/diagnose", linkLabel: "Zur Diagnose" });
-  }
-  const local = isIsland(t);
-  const synced = t.synchronised && !local;
-  const lost = synced && t.reference_state === "partner_lost";
-  const tone = synced && !lost ? offsetTone(t.system_time_offset) : "warn";
-  return panel({
-    title: "Systemuhr", help: "system_offset", tone, issues,
-    state: lost ? "ohne Quelle" : synced ? "synchron" : local ? "Inselbetrieb" : "synchronisiert …",
-    value: fmtSeconds(t.system_time_offset, 3, true), valueNote: "Abweichung jetzt",
-    body: kv([
-      ["Max. Fehler", rootDistance === null ? "–" : `± ${fmtSeconds(rootDistance)}`, "uncertainty"],
-      ["Stratum", t.stratum ?? "–", "stratum"],
-      ["Referenz", t.local_reference ? "LOCAL" : (sourceLabel(ref) !== "–" ? sourceLabel(ref) : t.ref_name || "–"), "reference"],
-      ["Uhrensteuerung", status.system?.clock_control === false ? "aus (-x)" : status.system?.clock_control ? "aktiv" : "–", "clock_control"],
-      isNum(temp) ? ["Temperatur", `${fmtNumber(temp, 1)} °C`, "temp_now"] : null,
-      ["Schaltsekunden-Liste", leapText(status.leap), "leap_expiry"],
-    ].filter(Boolean)),
-    href: "#/quellen", linkLabel: "Zu den Quellen",
-  });
-}
-
 function sourcesPanel(status, issues) {
   const sources = status.sources || [];
   const used = sources.filter((s) => s.state === "*" || s.state === "+");
   const best = sources.find((s) => s.state === "*");
-  const reachable = sources.filter((s) => (s.reach_percent ?? 0) > 0);
+  const reachable = sources.filter(answers);
   const nts = sources.filter((s) => s.authenticated).length;
   const avgReach = sources.length ? sources.reduce((sum, s) => sum + (s.reach_percent || 0), 0) / sources.length : null;
   const tone = !sources.length ? "warn" : used.length ? (used.length < sources.length && reachable.length < sources.length ? "warn" : "good") : "crit";
@@ -430,7 +317,7 @@ function unusedStrip(status) {
       el("a", { href: m.href, text: "mehr →", "aria-label": `${m.name}: mehr erfahren und einrichten` }))));
 }
 
-function clientsPanel(ctx, lastRate, rate, issues, spanOpts) {
+function clientsPanel(ctx, lastRate, issues) {
   const { status } = ctx;
   const count = status.client_count ?? 0;
   const mon = ctx.data("clientoffsets", "/api/clients/offsets", 15);
@@ -440,18 +327,21 @@ function clientsPanel(ctx, lastRate, rate, issues, spanOpts) {
       worst = { ip: entry.name || entry.hostname || ip, ewma: entry.ewma };
     }
   }
+  // Mini-Verlauf aus denselben Tagesdaten wie der Zeitfluss.
+  const day = ctx.data("overview-day", DAY_URL, 30)?.day;
+  const rate = (day?.series?.rate || []).map((v, i) => [day.start + (i + 0.5) * day.bucket, v]);
   const served = (status.serverstats || {}).ntp_packets_received;
   return panel({
-    title: "Clients", help: "served_rate", tone: count ? "good" : "muted", state: count ? "aktiv" : "noch keine", issues,
+    title: tr("overview.area.clients"), help: "served_rate", tone: count ? "good" : "muted", state: count ? "aktiv" : "noch keine", issues,
     value: fmtNumber(count), valueNote: count === 1 ? "Gerät fragt nach der Zeit" : "Geräte fragen nach der Zeit",
     body: kv([
       ["Anfragen/min", fmtRate(lastRate), "served_rate"],
       ["Anfragen gesamt", fmtNumber(served), "client_packets"],
-      ["Größte Client-Abweichung", worst ? `${fmtSeconds(worst.ewma, 1, true)} · ${worst.ip}` : "–", "client_offset"],
+      ["Größte Abweichung", worst ? `${fmtSeconds(worst.ewma, 1, true)} · ${worst.ip}` : "–", "client_offset"],
     ]),
     extra: rate.some((p) => isNum(p[1])) ? el("div", { class: "panel-spark" },
-      el("span", { class: "panel-spark-label", text: "Anfragen/min im gewählten Zeitraum" }), sparkline(rate, { min: 0, ...spanOpts })) : null,
-    href: "#/clients", linkLabel: "Zu den Clients",
+      el("span", { class: "panel-spark-label", text: tr("pages.day.spark") }), sparkline(rate, { min: 0, range: 86400, end: day.start + day.count * day.bucket })) : null,
+    href: "#/clients", linkLabel: "Alle Geräte",
   });
 }
 
@@ -574,13 +464,6 @@ function eventsPanel(ctx) {
     href: "#/system/diagnose", linkLabel: "Alle Ereignisse" });
 }
 
-const OFFSET_BANDS = [
-  { from: 0.005, to: 0.05, tone: "warn", label: "> 5 ms" }, { from: -0.05, to: -0.005, tone: "warn", label: "< −5 ms" },
-  { from: 0.05, tone: "crit", label: "> 50 ms" }, { to: -0.05, tone: "crit", label: "< −50 ms" },
-];
-
-const TONE_WORD_KEY = { warn: "overview.kpi.tone_warn", crit: "overview.kpi.tone_crit" };
-
 // --- Einrichtung (1.6, T3) ---------------------------------------------------------
 // Update von 1.5.x: einmalig der dezente Hinweis „Einrichtung prüfen“. Erststart oder nach „Fertig“: die
 // Checkliste („3 von 5 erledigt“), bis alles grün ist oder jemand sie schließt (beides merkt sich der Server).
@@ -666,24 +549,16 @@ export function render(ctx) {
   const t = status.tracking || {};
   const sources = status.sources || [];
   const insights = status.insights || [];
-  const rootDistance = isNum(t.root_delay) && isNum(t.root_dispersion) ? t.root_delay / 2 + t.root_dispersion : null;
-  const rate = requestRate(history);
   const lastRate = recentRate(history);
   const ref = sources.find((s) => s.state === "*");
-  // x-Achse aller Verläufe: gewählter Zeitraum bis jetzt (Serverzeit).
-  const span = { range: ctx.range, end: isNum(status.system?.time) ? status.system.time : Date.now() / 1000 };
   // Temperatur: letzter Messpunkt des Verlaufs (nur wenn ein Sensor aufzeichnet, höchstens 5 min alt – nach Serverzeit).
+  const end = isNum(status.system?.time) ? status.system.time : Date.now() / 1000;
   const lastSample = history.length ? history[history.length - 1] : null;
-  const lastTemp = lastSample && isNum(lastSample.temp) && span.end - lastSample.t < 300 ? lastSample.temp : null;
+  const fresh = lastSample && end - lastSample.t < 300;
+  const lastTemp = fresh && isNum(lastSample.temp) ? lastSample.temp : null;
 
-  const series = (key) => history.map((s) => [s.t, isNum(s[key]) ? s[key] : null]);
-  const distance = history.map((s) => [s.t, isNum(s.root_delay) && isNum(s.root_dispersion) && s.stratum > 0 && s.stratum < 16
-    ? s.root_delay / 2 + s.root_dispersion : null]);
-  const offsets = series("offset");
-  const freq = series("freq");
-
-  // --- Statusband -------------------------------------------------------------
-  const v = verdict(status, insights);
+  // --- Zeitfluss und verbundene Diagramme (dayview.js) ----------------------------
+  const v = clockVerdict(status, insights);
   const clientCount = status.client_count ?? 0;
   const facts = status.chrony_running ? [
     t.stratum ? tr("overview.verdict.stratum", { n: t.stratum }) : null,
@@ -691,38 +566,27 @@ export function render(ctx) {
     tr("overview.facts.sources_used", { used: sources.filter((s) => s.state === "*" || s.state === "+").length, total: sources.length }),
     tr("overview.facts.clients", { count: clientCount, n: fmtNumber(clientCount) }),
   ].filter(Boolean) : null;
-  const offTone = offsetTone(t.system_time_offset);
-  const kpis = el("div", { class: "hero-kpis" },
-    statCard({ label: tr("overview.kpi.offset"), help: "system_offset", value: fmtSeconds(t.system_time_offset, 3, true), tone: offTone,
-      note: TONE_WORD_KEY[offTone] ? el("span", {}, badge(tr(TONE_WORD_KEY[offTone]), offTone), ` RMS ${fmtSeconds(t.rms_offset)}`) : `RMS ${fmtSeconds(t.rms_offset)}`,
-      spark: sparkline(offsets, { zero: true, ...span }) }),
-    statCard({ label: tr("overview.kpi.max_error"), help: "uncertainty", value: rootDistance === null ? "–" : `± ${fmtSeconds(rootDistance)}`,
-      tone: "muted", note: tr("overview.kpi.max_error_note"), spark: sparkline(distance, { min: 0, ...span }) }),
-    statCard({ label: tr("overview.kpi.frequency"), help: "frequency", value: fmtNumber(t.frequency_ppm, 3, { group: false }), unit: "ppm",
-      tone: "muted", note: `Skew ${fmtPpm(t.skew_ppm, { digits: 3 })}`, spark: sparkline(freq, span) }),
-    statCard({ label: tr("overview.kpi.requests"), help: "served_rate", value: fmtRate(lastRate), unit: "/min",
-      tone: "muted", note: tr("overview.kpi.requests_note", { count: clientCount, n: fmtNumber(clientCount) }),
-      spark: sparkline(rate, { min: 0, ...span }) }));
-  const hero = el("section", { class: "card hero", "data-tone": v.tone, "aria-label": tr("overview.band_label") },
-    el("div", { class: "hero-top" },
-      el("div", { class: "hero-verdict" },
-        el("span", { class: "verdict-icon", "aria-hidden": "true", text: VERDICT_ICON[v.tone] }),
-        el("div", { class: "verdict-text" },
-          el("div", { class: "verdict-title" }, el("h2", { text: v.title }), infoButton("overview_verdict", tr("overview.band_label"))),
-          el("p", { class: "verdict-sub", text: v.text }),
-          facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact", text: i ? `· ${f}` : f }))) : null,
-          // Nur mit eingetragenen Servern.
-          groupLine(ctx.data("overview-peers", "/api/peers", 30)))),
-      kpis),
-    hintsBlock(ctx, insights));
+  const gps = status.gps || {};
+  const note = versionNote(ctx, status.ui?.version_change);
+  const noteFirst = note?.getAttribute("data-level") === "warn";
+  const day = dayView(ctx, { verdict: v,
+    facts: [
+      el("p", { class: "verdict-sub" }, el("span", { text: v.text }), " ", infoButton("overview_verdict", tr("overview.band_label"))),
+      facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact", text: i ? `· ${f}` : f }))) : null,
+      // Nur mit eingetragenen Servern.
+      groupLine(ctx.data("overview-peers", "/api/peers", 30))],
+    now: { offset: status.chrony_running ? t.system_time_offset : null, snr: gps.has_fix ? gps.snr_avg : null,
+      fix: gps.enabled ? Boolean(gps.has_fix) : null, rate: status.chrony_running && fresh ? lastRate : null, temp: lastTemp, freq: status.chrony_running ? t.frequency_ppm : null },
+    // Einrichtung und „Was ist neu“ unter dem Zeitfluss: Die Uhr steht beim Öffnen im Bild. Warnungen bleiben oben.
+    afterFlow: [noteFirst ? null : note, setupCard(ctx, status.ui?.setup)].filter(Boolean) });
 
   // --- Teilsysteme ------------------------------------------------------------
   const own = (id) => issuesFor(insights, id);
   const list = [
-    syncPanel(status, ref, rootDistance, own("clock"), lastTemp), sourcesPanel(status, own("sources")),
+    sourcesPanel(status, own("sources")),
     (status.gps || {}).enabled ? gpsPanel(status, own("gps")) : null,
     (status.ptp || {}).enabled ? ptpPanel(status, own("ptp")) : null,
-    clientsPanel(ctx, lastRate, rate, own("clients"), span), servicesPanel(status.services, own("services"), status),
+    clientsPanel(ctx, lastRate, own("clients")), servicesPanel(status.services, own("services"), status),
   ].filter(Boolean);
   // Die Ereignisse füllen die Zeile auf (4 bzw. 2 Spalten), damit keine Lücke bleibt.
   const events = eventsPanel(ctx);
@@ -732,80 +596,14 @@ export function render(ctx) {
   events.classList.add("panel-fill");
   const panels = el("div", { class: "panels" }, list, events);
 
-  // --- Verläufe -----------------------------------------------------------------
-  const charts = el("div", { class: "charts-grid" });
-  const chartCards = [
-    ["Abweichung der Systemuhr", "system_offset", "Negativ heißt: Die Systemuhr geht vor.",
-      { series: [{ id: "offset", label: "Abweichung", color: "var(--accent)", points: offsets }], current: t.system_time_offset,
-        format: (x) => fmtSeconds(x, 3, true), axisFormat: axisSeconds, bands: OFFSET_BANDS,
-        ariaLabel: "Verlauf der Abweichung der Systemuhr" }],
-    ["Maximaler Fehler zu UTC", "uncertainty", "So weit kann die Uhr höchstens von UTC abweichen.",
-      { series: [{ id: "dist", label: "± max.", color: "var(--accent)", points: distance }], current: rootDistance,
-        format: (x) => `± ${fmtSeconds(x)}`, axisFormat: axisSeconds, min: 0, zeroLine: false,
-        ariaLabel: "Verlauf des maximalen Fehlers zu UTC" }],
-    ["Frequenzfehler", "frequency", "Wie schnell der Quarz ungeregelt laufen würde.",
-      { series: [{ id: "freq", label: "ppm", color: "var(--accent)", points: freq }], current: t.frequency_ppm,
-        format: (x) => fmtPpm(x, { digits: 3 }), axisFormat: (x, step) => `${fmtFixed(x, stepDecimals(step))} ppm`, zeroLine: false,
-        ariaLabel: "Verlauf des Frequenzfehlers" }],
-    ["Beantwortete Anfragen", "served_rate", "NTP-Anfragen aus dem LAN pro Minute.",
-      { series: [{ id: "rate", label: "pro Minute", color: "var(--accent)", points: rate }], current: lastRate ?? undefined,
-        nowLabel: "zuletzt", format: (x) => `${fmtRate(x)}/min`, axisFormat: (x, step) => fmtNumber(x, stepDecimals(step)), min: 0,
-        emptyText: "Noch keine Anfragen gemessen", ariaLabel: "Verlauf der beantworteten Anfragen pro Minute" }],
-  ];
-  // Flache oder leere Verläufe klappen zu einer Zeile zusammen („stabil um ± 420 µs – Diagramm zeigen“).
-  // Die Abweichung schwankt um 0 – „flach“ heißt dort: Spannweite unter 1 µs.
-  const flat = { offset: { flatAbs: 1e-6 }, dist: { flatRel: 0.02 }, freq: { flatAbs: 0.005 }, rate: { flatRel: 0.05 } };
-  const zone = serverZone(status.system) ? status.system : null;
-  for (const [title, help, sub, opts] of chartCards) {
-    const id = opts.series[0].id;
-    charts.append(chartCard(ctx, { title, help, sub, key: `overview-${id}`, series: opts.series, format: opts.format, zone,
-      current: opts.current,
-      spark: () => sparkline(opts.series[0].points, { ...span, zero: opts.zeroLine !== false, min: opts.min }),
-      ...flat[id], draw: (host) => lineChart(host, { height: 200, key: `overview-${id}`, cursorLabel: title, ...span, ...opts }) }));
-  }
-  arrangeCharts(charts);
-
   return [
-    hero,
-    versionNote(ctx, status.ui?.version_change),
-    setupCard(ctx, status.ui?.setup),
+    hintsBlock(ctx, insights),
+    noteFirst ? note : null,
+    ...day,
     // 1.6 (T7): „Was war um 03:12?“ – Zustandsband der letzten 24 h mit Ereignismarkern, darunter der Tagesbericht.
     timelineCard(ctx),
     dailyReportCard(ctx),
     panels,
     unusedStrip(status),
-    el("div", { class: "toolbar section-head" },
-      el("h2", { class: "section-title", text: "Verlauf" }),
-      el("span", { class: "toolbar-label", text: "Zeitraum" }), rangeButtons(ctx.range, ctx.setRange)),
-    charts,
-    status.chrony_running ? card("Details zur Systemuhr", { help: "reference", id: "systemuhr",
-      sub: "Was chrony über die eigene Uhr meldet (`chronyc tracking`). Das ⓘ erklärt jeden Wert." },
-    trackingDetails(status, ref)) : null,
   ].filter(Boolean);
 }
-
-/**
- * Raster der Verläufe (1.15): Eingeklappte Kurven stehen als volle Zeile. Bleibt von den offenen Diagrammen eines
- * übrig (ungerade Anzahl im 2-Spalten-Raster), wird das letzte breit – kein Diagramm mit leerer Hälfte daneben.
- * data-open sagt dem 4-Spalten-Raster großer Monitore, wie es die offenen Diagramme verteilt (app.css).
- */
-export function arrangeCharts(grid) {
-  const open = [...grid.childNodes].filter((node) => node.classList && !node.classList.contains("is-collapsed"));
-  grid.setAttribute("data-open", String(open.length));
-  open.forEach((node, i) => node.classList.toggle("chart-odd-last", open.length % 2 === 1 && i === open.length - 1));
-  return open.length;
-}
-
-// Achsenbeschriftung: Einheit aus dem ganzen Achsenbereich (`extent`), damit eine
-// Achse nicht mitten drin von ns auf µs springt; Nachkommastellen aus der
-// Schrittweite, damit sich benachbarte Gitterlinien nie gleich beschriften.
-export function axisSeconds(value, step, extent) {
-  const abs = Math.max(isNum(extent) ? extent : Math.abs(value), step);
-  let unit = "s"; let scale = 1;
-  if (abs < 1e-6) { unit = "ns"; scale = 1e9; } else if (abs < 1e-3) { unit = "µs"; scale = 1e6; } else if (abs < 1) { unit = "ms"; scale = 1e3; }
-  const scaled = step * scale;
-  const decimals = scaled >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(scaled) - 1e-9));
-  return `${value === 0 ? "0" : fmtFixed(value * scale, decimals)} ${unit}`;
-}
-
-

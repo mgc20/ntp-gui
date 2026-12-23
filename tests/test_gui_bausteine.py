@@ -225,7 +225,7 @@ class SeitenTest(NodeTest):
 globalThis.getComputedStyle = () => ({{ getPropertyValue: () => "" }});
 const status = {STATUS};
 const history = {HISTORY};
-const pages = {{ overview: await import({mod("pages/overview.js")}), sources: await import({mod("pages/sources.js")}),
+const pages = {{ overview: await import({mod("pages/overview.js")}), clock: await import({mod("pages/clockquality.js")}), sources: await import({mod("pages/sources.js")}),
   muster: await import({mod("pages/muster.js")}) }};
 const res = {{}};
 for (const [name, page] of Object.entries(pages)) res[name] = text(page.render(ctx({{ status, history }})));
@@ -238,9 +238,10 @@ console.log(JSON.stringify(res));
                 self.assertIsNone(TRAILING_ZERO.search(page_text), TRAILING_ZERO.search(page_text))
         self.assertIn("± 1 ms", out["muster"].replace("± ", "± "))
         self.assertIn("1 ms", out["overview"])          # Abweichung 0,001 s
-        self.assertIn("14 ms", out["overview"])         # RMS
+        self.assertIn("1 ms", out["clock"])
+        self.assertIn("14 ms", out["clock"])            # RMS
         # Konstanter maximaler Fehler: eine Zeile statt eines leeren Diagramms.
-        self.assertIn("stabil um ± 420 µs", out["overview"])
+        self.assertIn("stabil um ± 420 µs", out["clock"])
 
 
 class BausteinTest(NodeTest):

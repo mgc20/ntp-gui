@@ -1,0 +1,154 @@
+// Rundgang „Übersicht mit verbundenen Diagrammen“, gestartet von uebersicht.sh. Aufruf: node uebersicht.js <Adresse>
+const path = require("path");
+const { chromium } = require("playwright");
+
+const base = process.argv[2];
+const shots = process.env.TOUR_SHOTS;
+let failed = 0;
+const check = (name, ok, detail = "") => { if (!ok) failed += 1; console.log(`${ok ? "ok  " : "FEHL"} ${name}${ok ? "" : ` ${JSON.stringify(detail)}`}`); };
+
+// Acht erfundene Geräte (RFC 5737), eines geht 1,6 s falsch.
+const DEVICES = [["192.0.2.31", "wohnzimmer-tv", 940, 64, 0.0021], ["192.0.2.32", "nas", 2100, 64, 0.0004], ["192.0.2.33", "drucker", 120, 1024, -0.012],
+  ["192.0.2.34", "kamera-hof", 800, 64, 1.62], ["192.0.2.35", "laptop", 300, 256, 0.0011], ["192.0.2.36", "tablet", 210, 256, 0.003],
+  ["192.0.2.37", "heizung", 95, 1024, -0.004], ["192.0.2.38", "steckdose", 40, 1024, 0.02]];
+
+async function open(browser, options) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.route("**/api/clients/offsets*", (route) => route.fulfill({ json: { available: true, running: true,
+    names: Object.fromEntries(DEVICES.map(([ip, name]) => [ip, name])),
+    clients: Object.fromEntries(DEVICES.map(([ip, , requests, interval, ewma]) => [ip, { state: "ok", measurable: true, ewma, requests, interval, last_seen: Date.now() / 1000 - 20 }])) } }));
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector(".day-canvas");
+  await page.waitForTimeout(2600);
+  return { context, page, errors };
+}
+
+const values = (page) => page.$$eval(".day-value", (list) => list.map((n) => n.textContent));
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+(async () => {
+  const browser = await chromium.launch();
+  for (const scheme of ["dark", "light"]) {
+    for (const width of [1440, 390]) {
+      const { context, page, errors } = await open(browser, { viewport: { width, height: width > 600 ? 900 : 844 }, colorScheme: scheme, deviceScaleFactor: 1, hasTouch: width < 600 });
+      const tag = `${width} ${scheme}`;
+      check(`${tag}: kein Überlauf`, (await overflow(page)) <= 0, await overflow(page));
+      check(`${tag}: höchstens ein Hinweis offen`, (await page.$$(".hero-hints li.hint-row")).length <= 1);
+      if (shots) {   // einmal durchs Bild: Diagramme zeichnen erst, wenn sie sichtbar werden
+        for (let y = 0; y < await page.evaluate(() => document.body.scrollHeight); y += 700) { await page.evaluate((top) => window.scrollTo(0, top), y); await page.waitForTimeout(1700); }
+        await page.waitForTimeout(1600);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: path.join(shots, `uebersicht-${width}-${scheme}.png`), fullPage: true });
+      }
+      if (width > 600) {
+        const state = await page.evaluate(() => ({ sources: document.querySelectorAll(".flow-left button").length, devices: document.querySelectorAll(".flow-right li").length,
+          warn: [...document.querySelectorAll(".flow-right [data-tone=warn] .flow-name")].map((n) => n.textContent) }));
+        check(`${tag}: Quellen und Geräte neben dem Ring`, state.sources === 4 && state.devices === 6 && state.warn[0] === "kamera-hof", state);
+        // Zeitmarke mit dem Regler: Ring, Werte, Zeitleiste und Karten zeigen denselben Zeitpunkt.
+        const live = await values(page);
+        await page.$eval(".day-range", (n) => { n.value = "192"; n.dispatchEvent(new Event("input", { bubbles: true })); });
+        await page.waitForTimeout(200);
+        const past = await page.evaluate(() => ({ clock: document.querySelector(".flow-time").textContent, say: document.querySelector(".day-sentence").textContent,
+          verdict: document.querySelector(".flow-verdict").textContent, band: !document.querySelector(".timeline-linked").hidden,
+          flow: document.querySelector(".flow-left button[data-tone=crit] .flow-name")?.textContent }));
+        check(`${tag}: Zeitmarke gilt überall (GPS-Ausfall)`, past.band && past.say.startsWith(past.clock) && /192\.0\.2\.1 führt/.test(past.say) && past.flow === "GPS", past);
+        check(`${tag}: Werte wechseln mit`, JSON.stringify(live) !== JSON.stringify(await values(page)));
+        if (shots) await page.screenshot({ path: path.join(shots, `uebersicht-${width}-${scheme}-marke.png`) });
+        // Neuaufbau der Seite (alle paar Sekunden) lässt Marke, Fokus und Zeichenfläche stehen.
+        await page.focus(".day-range");
+        await page.$eval(".day-canvas", (n) => { n.probe = 1; });
+        await page.waitForTimeout(6000);
+        const kept = await page.evaluate(() => [document.querySelector(".day-canvas").probe, document.activeElement.className, document.querySelector(".day-range").value]);
+        check(`${tag}: Neuaufbau behält Zeitmarke und Fokus`, kept[0] === 1 && kept[1] === "day-range" && Number(kept[2]) >= 190, kept);
+        await page.keyboard.press("End");
+        await page.waitForTimeout(200);
+        check(`${tag}: Ende = jetzt`, (await page.$eval(".day-range", (n) => n.getAttribute("aria-valuetext"))) === "jetzt");
+        await page.click(".flow-left button >> nth=1");
+        check(`${tag}: Quelle hervorgehoben`, (await page.getAttribute(".flow-left button >> nth=1", "aria-pressed")) === "true");
+        await page.click(".flow-left button >> nth=1");
+      }
+      // Abspielen: rund 14 s für den Tag, Anhalten lässt die Zeitmarke stehen, der nächste Klick spielt dort weiter.
+      await page.click(".day-play");
+      await page.waitForTimeout(3000);
+      const at = Number(await page.$eval(".day-range", (n) => n.value));
+      check(`${tag}: Tag läuft`, at > 30 && at < 90, at);
+      if (shots && width > 600) await page.locator(".day-figures").screenshot({ path: path.join(shots, `karten-${scheme}.png`) });
+      await page.click(".day-play");
+      await page.waitForTimeout(200);
+      check(`${tag}: Anhalten`, (await page.$eval(".day-play", (n) => n.getAttribute("aria-pressed"))) === "false");
+      const value = () => page.$eval(".day-range", (n) => Number(n.value));
+      const held = await value();
+      await page.mouse.move(2, 2);
+      await page.waitForTimeout(900);
+      check(`${tag}: Marke bleibt nach Anhalten stehen`, held >= at && held < 120 && (await value()) === held, [at, held, await value()]);
+      await page.click(".day-play");
+      await page.waitForTimeout(600);
+      await page.click(".day-play");
+      await page.waitForTimeout(200);
+      const on = await value();
+      check(`${tag}: spielt an der Stelle weiter`, on > held && on < held + 60, [held, on]);
+      await page.click(".day-back");
+      await page.waitForTimeout(200);
+      check(`${tag}: zurück zu jetzt`, (await value()) === 287 && !(await page.isVisible(".day-back")), await value());
+      check(`${tag}: keine Fehler`, errors.length === 0, errors);
+      await context.close();
+    }
+  }
+  // Zeichenlast: Kosten je Bild und Bilder je Sekunde im Ruhezustand, dazu 4-fach gebremste CPU (etwa ein Raspberry Pi).
+  for (const slow of [1, 4]) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.load = { on: false, frames: 0, ms: 0, long: 0, images: 0 };
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (fn) => raf((t) => {
+        const from = performance.now(); fn(t); const took = performance.now() - from;
+        if (window.load.on) { window.load.frames += 1; window.load.ms += took; window.load.long = Math.max(window.load.long, took); }
+      });
+      const draw = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage = function drawImage(...args) { if (window.load.on) window.load.images += 1; return draw.apply(this, args); };
+    });
+    const cdp = await context.newCDPSession(page);
+    await page.goto(`${base}/#/`);
+    await page.waitForSelector(".day-canvas");
+    await page.waitForTimeout(3000);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });
+    const measure = async (name, ms) => {
+      await page.evaluate(() => { Object.assign(window.load, { on: true, frames: 0, ms: 0, long: 0, images: 0 }); });
+      await page.waitForTimeout(ms);
+      const got = await page.evaluate(() => { window.load.on = false; return window.load; });
+      const mean = got.ms / Math.max(1, got.frames);
+      console.log(`last CPU ÷ ${slow}, ${name}: ${mean.toFixed(2)} ms je Bild, längstes ${got.long.toFixed(1)} ms, ${(got.frames / ms * 1000).toFixed(0)} Bilder/s, ${got.images} Ringbilder in ${ms / 1000} s`);
+      return mean;
+    };
+    check(`Zeichenlast Ruhe (÷ ${slow})`, (await measure("Ruhe", 4000)) < 6 * slow);
+    await page.click(".day-play");
+    check(`Zeichenlast Abspielen (÷ ${slow})`, (await measure("Abspielen", 4000)) < 10 * slow);
+    await page.click(".day-play");
+    if (slow === 1) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(500);
+      await page.evaluate(() => { Object.assign(window.load, { on: true, frames: 0 }); });
+      await page.waitForTimeout(2000);
+      const frames = await page.evaluate(() => window.load.frames);
+      check("Außerhalb des Bildes ruht die Schleife", frames < 20, frames);
+    }
+    await context.close();
+  }
+  const still = await open(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const top = await still.page.$eval(".flow-canvas-top", (n) => [...n.getContext("2d").getImageData(0, 0, n.width, n.height).data].some(Boolean));
+  const ring = await still.page.$eval(".flow-canvas", (n) => [...n.getContext("2d").getImageData(0, 0, n.width, n.height).data].some(Boolean));
+  check("Weniger Bewegung: Standbild ohne Teilchen, Ring steht", !top && ring, [top, ring]);
+  check("Weniger Bewegung: keine Fehler", still.errors.length === 0, still.errors);
+  await still.page.goto(`${base}/#/uhr/qualitaet`);
+  await still.page.waitForSelector("#systemuhr");
+  check("Einzelwerte der Systemuhr auf Uhr & Hardware", (await still.page.$$(".clock-kpis .stat")).length === 4 && (await still.page.$$(".charts-grid > *")).length === 4);
+  if (shots) await still.page.screenshot({ path: path.join(shots, "uhr-1440.png"), fullPage: true });
+  await browser.close();
+  console.log(failed ? `${failed} Prüfungen fehlgeschlagen` : "Alle Prüfungen bestanden");
+  process.exit(failed ? 1 : 0);
+})().catch((error) => { console.error(error); process.exit(1); });

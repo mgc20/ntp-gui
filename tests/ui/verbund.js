@@ -1,4 +1,4 @@
-// Rundgang „Eigene Instanzen“ (1.14, System → Instanzen) – gestartet von verbund.sh mit zwei echten Testservern
+// Rundgang „Eigene Instanzen“ (1.14, Meine Server) – gestartet von verbund.sh mit zwei echten Testservern
 // (OUTBOUND_TARGETS=loopback) und einer bösartigen Gegenstelle, die dieses Skript selbst bereitstellt.
 //
 // Geprüft:
@@ -201,7 +201,7 @@ async function realServers(browser, found, lines) {
   } catch { found.push("Übersicht ohne Zeile „Meine Server“"); }
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/uebersicht_meine_server.png` });
   // Auf B steht nur A – mit gelungener NTP-Messung also vorgewählt.
-  await page.goto(`${B}/#/clients/einrichten`, { waitUntil: "load" });
+  await page.goto(`${B}/#/clients/einrichten/linux`, { waitUntil: "load" });
   try {
     await page.waitForFunction(() => document.querySelector(".clientconf-peers input")?.checked
       && document.querySelector(".clientconf-peers").textContent.includes("NTP geprüft")

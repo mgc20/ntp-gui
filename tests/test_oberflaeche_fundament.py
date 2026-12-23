@@ -1,0 +1,240 @@
+"""Fundament der Oberfläche: Schriften vom eigenen Server, gemeinsame Zeichenschleife (motion.js), globale Suche
+(globalsearch.js) und die Regel „höchstens ein ⓘ je Karte“ (ui.js gatherInfos)."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
+import settings  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "app" / "static"
+JS = STATIC / "js"
+
+
+def mod(path: str) -> str:
+    return json.dumps((JS / path).resolve().as_uri())
+
+
+def run_node(body: str):
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "run.mjs"
+        script.write_text(body, encoding="utf-8")
+        result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+class SchriftenTest(unittest.TestCase):
+    CSS = (STATIC / "app.css").read_text(encoding="utf-8")
+
+    def test_nur_eigene_dateien_mit_lizenz(self):
+        urls = re.findall(r"url\(\"?([^)\"]+)\"?\)", self.CSS)
+        self.assertEqual(len(urls), 4)
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertTrue(url.startswith("/static/fonts/"))
+                data = (STATIC / url.removeprefix("/static/")).read_bytes()
+                self.assertEqual(data[:4], b"wOF2")
+        for name in ("OFL-Inter.txt", "OFL-SpaceGrotesk.txt"):
+            self.assertIn("SIL Open Font License, Version 1.1", (STATIC / "fonts" / name).read_text(encoding="utf-8"))
+        for path in (STATIC / "index.html", STATIC / "app.css"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"fonts\.(googleapis|gstatic)|@import")
+
+    def test_vollbild_uhr_laedt_keine_schrift(self):
+        """/clock ist auf Wunsch ohne Anmeldung lesbar – die Schriften gehören nicht zu den freigegebenen Pfaden."""
+        rule = re.search(r"body\.clock-page \{ font-family: ([^}]+)\}", self.CSS).group(1)
+        self.assertNotIn("Inter", rule)
+        self.assertNotIn("Grotesk", rule)
+
+    def test_auslieferung(self):
+        server = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+        self.assertIn('".woff2": "font/woff2"', server)
+
+    def test_farbrollen_in_beiden_themen(self):
+        for theme in ("dark", "light"):
+            block = re.search(r':root\[data-theme="%s"\] \{(.*?)\n\}' % theme, self.CSS, re.S).group(1)
+            for token in ("--side", "--dev", "--hot", "--band"):
+                self.assertRegex(block, token + r": #[0-9a-f]{6}", f"{theme} {token}")
+
+
+MOTION_ENV = """
+let now = 1000, nextFrame = null, asked = 0;
+const on = {}, observers = [];
+globalThis.performance = { now: () => now };
+globalThis.requestAnimationFrame = (fn) => { nextFrame = fn; asked += 1; return asked; };
+const media = { matches: REDUCED, addEventListener(type, fn) { on.motion = fn; } };
+globalThis.window = { devicePixelRatio: 3, matchMedia: (q) => (/motion/.test(q) ? media : { matches: false, addEventListener() {} }),
+  addEventListener(type, fn) { on[type] = fn; } };
+globalThis.document = { hidden: false, documentElement: {}, addEventListener(type, fn) { on[type] = fn; } };
+globalThis.getComputedStyle = () => ({ getPropertyValue: (n) => ` ${n}` });
+globalThis.MutationObserver = class { constructor(fn) { on.theme = fn; } observe() {} };
+globalThis.IntersectionObserver = class { constructor(fn) { this.fn = fn; this.seen = new Set(); observers.push(this); }
+  observe(n) { this.seen.add(n); } unobserve(n) { this.seen.delete(n); } };
+const show = (node, yes) => observers[0].fn([{ target: node, isIntersecting: yes }]);
+const step = (ms = 16) => { now += ms; const fn = nextFrame; nextFrame = null; if (fn) fn(now); return Boolean(fn); };
+const canvas = () => { const x = { setTransform() {}, clearRect() {} }; return { clientWidth: 100, clientHeight: 50, width: 0, height: 0,
+  isConnected: true, getContext: () => x }; };
+const m = await import(MODULE);
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class MotionTest(unittest.TestCase):
+    def run_motion(self, body: str, reduced: bool = False):
+        env = MOTION_ENV.replace("REDUCED", "true" if reduced else "false").replace("MODULE", mod("motion.js"))
+        return run_node(env + body)
+
+    def test_statisch_zeichnet_nur_bei_aenderung(self):
+        out = self.run_motion("""
+const a = canvas(); let draws = 0, last = null;
+const s = m.scene(a, { draw: (f) => { draws += 1; last = { grow: f.grow, w: f.w, dpr: f.dpr, ink: f.colors.ink }; } });
+const hiddenIdle = nextFrame === null;
+show(a, true); let frames = 0; while (step() && frames < 500) frames += 1;
+const built = draws; const idle = nextFrame === null;
+s.invalidate(); step();
+const after = draws - built;
+on.theme(); step();
+console.log(JSON.stringify({ hiddenIdle, idle, built, after, theme: draws - built - after, last, px: [a.width, a.height] }));
+""")
+        self.assertTrue(out["hiddenIdle"], "außerhalb des Bildes läuft keine Schleife")
+        self.assertTrue(out["idle"], "nach dem Aufbau ruht die Schleife")
+        self.assertEqual((out["after"], out["theme"]), (1, 1))
+        self.assertEqual(out["last"], {"grow": 1, "w": 100, "dpr": 2, "ink": "--ink"})
+        self.assertEqual(out["px"], [200, 100], "Auflösung höchstens 2-fach")
+
+    def test_eine_schleife_pause_und_abmelden(self):
+        out = self.run_motion("""
+const a = canvas(), b = canvas(); const n = { a: 0, b: 0 };
+m.scene(a, { animate: true, draw: () => { n.a += 1; } });
+m.scene(b, { animate: true, fps: 30, draw: () => { n.b += 1; } });
+show(a, true); show(b, true); asked = 0;
+for (let i = 0; i < 60; i += 1) step(1000 / 60);
+const both = { ...n, asked };
+document.hidden = true; step(); const paused = !step(); document.hidden = false; on.visibilitychange(); const back = nextFrame !== null;
+show(a, false); const before = n.a; for (let i = 0; i < 10; i += 1) step(); const offscreen = n.a - before;
+b.isConnected = false; m.releaseDetached(); step(); const done = nextFrame === null;
+console.log(JSON.stringify({ both, paused, back, offscreen, done, watched: [...observers[0].seen].length }));
+""")
+        self.assertEqual(out["both"]["a"], 60)
+        self.assertLessEqual(out["both"]["asked"], 61, "eine Anforderung je Bild, nicht je Diagramm")
+        self.assertAlmostEqual(out["both"]["b"], 30, delta=2)
+        self.assertTrue(out["paused"] and out["back"] and out["done"])
+        self.assertEqual((out["offscreen"], out["watched"]), (0, 1))
+
+    def test_ein_bild_je_sekunde_ruht_dazwischen(self):
+        out = self.run_motion("""
+let nap = null, delay = 0;
+globalThis.setTimeout = (fn, ms) => { nap = fn; delay = ms; return 1; }; globalThis.clearTimeout = () => { nap = null; };
+const a = canvas(); let draws = 0;
+const s = m.scene(a, { animate: true, fps: 30, draw: () => { draws += 1; } });
+show(a, true); for (let i = 0; i < 120; i += 1) step(1000 / 60);
+s.fps(1); draws = 0; asked = 0;
+const until = now + 10000;
+while (now < until) { if (nextFrame) step(1000 / 60); else if (nap) { now += delay; const fn = nap; nap = null; fn(); } else break; }
+const slow = { draws, asked };
+s.fps(30); draws = 0; for (let i = 0; i < 60; i += 1) { if (nextFrame) step(1000 / 60); else if (nap) { now += delay; const fn = nap; nap = null; fn(); } }
+console.log(JSON.stringify({ slow, fast: draws }));
+""")
+        self.assertAlmostEqual(out["slow"]["draws"], 10, delta=1)
+        self.assertLessEqual(out["slow"]["asked"], 40, "zwischen zwei Bildern läuft keine Schleife")
+        self.assertGreater(out["fast"], 20)
+
+    def test_ohne_verbindung_keine_teilchen(self):
+        for name in ("flow.js", "pages/clientradar.js"):
+            self.assertIn("isStale()", (JS / name).read_text(encoding="utf-8"))
+        self.assertIn("is-stale", (JS / "app.js").read_text(encoding="utf-8"))
+
+    def test_weniger_bewegung_ist_ein_standbild(self):
+        out = self.run_motion("""
+const a = canvas(); const seen = [];
+m.scene(a, { animate: true, draw: (f) => seen.push([f.still, f.now, f.grow]) });
+show(a, true); for (let i = 0; i < 20; i += 1) step();
+console.log(JSON.stringify({ seen, idle: nextFrame === null }));
+""", reduced=True)
+        self.assertEqual(out, {"seen": [[True, 0, 1]], "idle": True})
+
+    def test_fehler_haelt_die_anderen_nicht_an(self):
+        out = self.run_motion("""
+console.error = () => {};
+const a = canvas(), b = canvas(); const n = { a: 0, b: 0 };
+const s = m.scene(a, { animate: true, draw: () => { n.a += 1; throw new Error("x"); } });
+m.scene(b, { animate: true, draw: () => { n.b += 1; } });
+show(a, true); show(b, true); for (let i = 0; i < 10; i += 1) step();
+const first = { ...n }; s.invalidate(); step();
+let ticks = 0; const t = m.ticker(() => { ticks += 1; }); for (let i = 0; i < 5; i += 1) step(); t.stop(); step();
+console.log(JSON.stringify({ first, again: n.a, ticks }));
+""")
+        self.assertEqual(out, {"first": {"a": 1, "b": 10}, "again": 2, "ticks": 5})
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class SucheTest(unittest.TestCase):
+    def test_bereiche_und_reihenfolge(self):
+        de = (STATIC / "i18n" / "de.json").read_text(encoding="utf-8")
+        out = run_node(f"""
+globalThis.document = {{ addEventListener() {{}}, createElement: () => ({{}}) }};
+globalThis.window = {{ addEventListener() {{}}, location: {{ hash: "" }} }};
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {de}, en: {{}} }}, "de");
+const g = await import({mod("globalsearch.js")});
+const r = await import({mod("routes.js")});
+const devices = g.deviceEntries({{ clients: [{{ address: "192.0.2.10" }}, {{ address: "2001:db8::1" }}],
+  monitor: {{ names: {{ "192.0.2.20": "<b>Küche</b>" }}, clients: {{ "192.0.2.10": {{}} }} }},
+  own: [{{ name: "Router", address: "192.0.2.1" }}, {{ name: "doppelt", address: "192.0.2.20" }}] }});
+const fields = [{{ key: "local_orphan", label: "Inselbetrieb", section: "lan", advanced: true, help: "orphan" }}];
+const groups = [{{ id: "pages", entries: g.pageEntries() }}, {{ id: "devices", entries: devices }},
+  {{ id: "settings", entries: g.settingEntries(fields) }}, {{ id: "help", entries: g.helpEntries() }}];
+const find = (q) => Object.fromEntries(g.findAll(groups, q).map((x) => [x.id, x.hits.map((h) => h.title)]));
+const all = groups.flatMap((x) => x.entries);
+console.log(JSON.stringify({{ devices: devices.map((d) => [d.title, d.where, d.href]), kueche: find("KUCHE"), old: find("zeitquellen").pages,
+  mail: find("benachrichtigungen").pages, field: find("orphan").settings, pps: find("pps").help, empty: g.findAll(groups, "  "),
+  max: Math.max(...g.findAll(groups, "e").map((x) => x.hits.length)), limit: g.PER_GROUP,
+  bad: all.filter((x) => !x.title || (x.href.startsWith("#") && r.resolve(x.href).redirect)).map((x) => x.href) }}));
+""")
+        self.assertEqual(out["devices"], [["<b>Küche</b>", "192.0.2.20", "#/clients/192.0.2.20"],
+                                          ["Router", "192.0.2.1", "#/clients?s=eigene-geraete"],
+                                          ["192.0.2.10", "", "#/clients/192.0.2.10"],
+                                          ["2001:db8::1", "", "#/clients/2001%3Adb8%3A%3A1"]])
+        self.assertEqual(out["kueche"]["devices"], ["<b>Küche</b>"])
+        self.assertEqual(out["old"][0], "Quellen")          # frühere Namen führen zum Ziel
+        self.assertEqual(out["mail"][0], "Meldungen")
+        self.assertEqual(out["field"], ["Inselbetrieb"])
+        self.assertTrue(out["pps"][0].lower().startswith("pps"))
+        self.assertEqual((out["empty"], out["bad"]), ([], []))
+        self.assertLessEqual(out["max"], out["limit"])
+
+    def test_wortanfang_zaehlt_mehr_und_nichts_geht_verloren(self):
+        fields = json.dumps(settings.public_schema()["fields"], ensure_ascii=False)
+        out = run_node(f"""
+globalThis.document = {{ addEventListener() {{}}, createElement: () => ({{}}) }};
+globalThis.window = {{ addEventListener() {{}}, location: {{ hash: "" }} }};
+const g = await import({mod("globalsearch.js")});
+const groups = [{{ id: "settings", entries: g.settingEntries({fields}) }}];
+const find = (q, open) => g.findAll(groups, q, open)[0];
+const names = (r) => r.hits.map((h) => h.title);
+const all = find("passwort", new Set(["settings"]));
+console.log(JSON.stringify({{ password: names(find("passwort")), nts: names(find("nts")), total: all.total, open: all.hits.length, limit: g.PER_GROUP }}));
+""")
+        self.assertIn("Zugang zum Dashboard", out["password"])
+        self.assertIn("NTS", out["nts"][0])
+        self.assertFalse([name for name in out["nts"] if "Client" in name and "NTS" not in name], out["nts"])
+        self.assertGreater(out["total"], out["limit"])
+        self.assertEqual(out["open"], out["total"])
+
+    def test_kein_html_aus_daten(self):
+        source = (JS / "globalsearch.js").read_text(encoding="utf-8")
+        self.assertNotRegex(source, r"innerHTML|insertAdjacentHTML")
+
+
+if __name__ == "__main__":
+    unittest.main()

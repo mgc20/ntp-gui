@@ -1,4 +1,4 @@
-// Jahreskalender (System → Bericht): ein Feld je Tag, sieben Zeilen (Montag bis Sonntag), eine Spalte je Woche.
+// Jahreskalender (Diagnose → Bericht): ein Feld je Tag, sieben Zeilen (Montag bis Sonntag), eine Spalte je Woche.
 // Zeichnet nur, was GET /api/history/days (daystats.payload) liefert, und lädt selbst nichts.
 //
 // Vier Stufen, je mit Farbe und Symbol: gut, eingeschränkt, schlecht, keine Daten. Tage vor der ersten Aufzeichnung
@@ -6,7 +6,7 @@
 // Bedienung: Das Raster ist ein Tabstopp. Pfeile gehen einen Tag bzw. eine Woche, Bild auf/ab vier Wochen,
 // Pos1/Ende zum ersten bzw. letzten Tag, Enter oder Leertaste wählen den Tag wie ein Klick.
 import { el, svgEl, fmtNumber, fmtSeconds, fmtZoned, isNum } from "./util.js";
-import { emptyState } from "./ui.js";
+import { emptyState, stackTable } from "./ui.js";
 import { t } from "./i18n.js";
 
 export const LEVELS = ["good", "limited", "bad", "none"];
@@ -206,9 +206,9 @@ function dayTable(days) {
     el("td", { class: "num", text: fmtPct(row?.coverage_pct) }),
     el("td", { class: "num", text: fmtSeconds(row?.max_offset_s) })));
   return el("div", { class: "table-scroll kalender-table", tabindex: "0", role: "region", "aria-label": t("pages.report.daily_title") },
-    el("table", { class: "bericht-table" },
+    stackTable(el("table", { class: "bericht-table" },
       el("thead", {}, el("tr", {}, head.map(([text, num]) => el("th", { scope: "col", class: num ? "num" : null, text })))),
-      el("tbody", {}, rows)));
+      el("tbody", {}, rows))));
 }
 
 function tableBox(data, state) {

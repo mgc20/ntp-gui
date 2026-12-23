@@ -4,7 +4,7 @@
     abgehängte Flächen werden nach einer Frist abgemeldet, die Ansage wartet und nennt die Werte aller Teilnehmer,
     Ausblenden nur durch den Auslöser, Maus weg räumt nur einen Maus-Cursor ab, ein wiederhergestellter Fokus holt
     einen ausgeblendeten Cursor nicht zurück.
-  * arrangeCharts (overview.js): Das letzte von ungerade vielen offenen Diagrammen wird breit.
+  * arrangeCharts (clockhistory.js): Das letzte von ungerade vielen offenen Diagrammen wird breit.
   * chartCard (ui.js): eingeklappte, flache Kurve als Zeile mit Sparkline und aktuellem Wert.
   * CSS, Zeitleiste und Texte: Raster ab etwa 1100 px, Druck ohne Fadenkreuz, „mehr Kontrast“ mit kräftigem
     Fadenkreuz, das Band nimmt am Bus teil, Hinweistext in de und en.
@@ -288,7 +288,7 @@ console.log(JSON.stringify(out));
 class RasterTest(NodeTest):
     def test_letztes_von_ungerade_vielen_offenen_diagrammen_wird_breit(self):
         out = self.run_js(f"""
-const ov = await import({mod("pages/overview.js")});
+const ov = await import({mod("clockhistory.js")});
 const card = (collapsed) => {{
   const classes = new Set(collapsed ? ["is-collapsed"] : []);
   return {{ classList: {{ contains: (c) => classes.has(c), toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) }}, classes }};
@@ -359,9 +359,12 @@ class QuelltextTest(unittest.TestCase):
         timeline = (JS / "timeline.js").read_text(encoding="utf-8")
         self.assertIn("linkCursor({ node: track", timeline)
         self.assertIn('track.setAttribute("data-cursor-link", "")', timeline)
-        overview = (JS / "pages" / "overview.js").read_text(encoding="utf-8")
-        self.assertIn("cursorLabel: title", overview)
-        self.assertIn("arrangeCharts(charts);", overview)
+        clock = (JS / "clockhistory.js").read_text(encoding="utf-8")
+        self.assertIn("cursorLabel: title", clock)
+        self.assertIn("arrangeCharts(charts);", clock)
+        day = (JS / "dayview.js").read_text(encoding="utf-8")
+        self.assertIn("linkCursor({ node: flow.node", day)
+        self.assertEqual(day.count('"data-cursor-link": ""'), 2)
         charts = (JS / "charts.js").read_text(encoding="utf-8")
         self.assertIn("linkCursor({ node: svg, id: cursorId", charts)
         self.assertIn('svg.setAttribute("data-cursor-link", "")', charts)

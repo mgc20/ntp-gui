@@ -11,14 +11,14 @@ import { t as tr } from "./i18n.js";
 // Je Thema eigene Stufen, alle mit mindestens 3:1 Kontrast zum Diagrammhintergrund (--surface,
 // tests/test_seiten.py prüft das). Rot und Gelb fehlen bewusst: Sie bedeuten „kritisch“ und „Warnung“.
 export const SERIES_PALETTE = {
-  light: ["#2a78d6", "#c4511f", "#13865c", "#a36b00", "#c2457a", "#0f7c8c", "#8a5a2b", "#57606a"],
-  dark: ["#3987e5", "#e0753f", "#2bb383", "#d19a1c", "#e0699a", "#2fb3c4", "#c08a55", "#8b949e"],
+  light: ["#2f6fb8", "#b0561f", "#16805f", "#86690a", "#b0447f", "#0b7891", "#7e5433", "#526663"],
+  dark: ["#6fb0f2", "#eb9a63", "#4fcf9f", "#d8b95a", "#ee92bf", "#4fc3dc", "#cda47c", "#a3b7b4"],
 };
 // GPS, PPS und andere Referenzuhren (chrony-refclock) haben immer dieselbe Signalfarbe, die keine
 // Netzquelle bekommt.
-export const SIGNAL_COLOR = { light: "#8250df", dark: "#b392f0" };
+export const SIGNAL_COLOR = { light: "#7a46c4", dark: "#c3a6ff" };
 // Hintergrund der Diagramme (Karte, --surface in app.css) – Bezug für den Kontrasttest.
-export const CHART_BACKGROUND = { light: "#ffffff", dark: "#151b23" };
+export const CHART_BACKGROUND = { light: "#ffffff", dark: "#142b2d" };
 
 const SIGNAL_NAME = /^(gps|pps|nmea|gnss|shm|phc|sock)\d*$/i;
 
@@ -1312,6 +1312,16 @@ export function skyPlot(container, satellites) {
     text.textContent = label;
     svg.append(text);
   }
+  // Linie Satellit → Empfänger nur bei wirklich genutzten Satelliten, unter allen Punkten; kräftiger bei starkem Signal.
+  for (const sat of satellites) {
+    if (!sat.used || !isNum(sat.elevation) || !isNum(sat.azimuth) || sat.elevation < 0) continue;
+    const dist = r * (1 - sat.elevation / 90);
+    const angle = (sat.azimuth * Math.PI) / 180;
+    const line = svgEl("line", { x1: c + dist * Math.sin(angle), y1: c - dist * Math.cos(angle), x2: c, y2: c, class: "sky-beam" });
+    line.style.opacity = String(isNum(sat.snr) ? Math.max(0.25, Math.min(1, sat.snr / 45)) : 0.4);
+    svg.append(line);
+  }
+  svg.append(svgEl("circle", { cx: c, cy: c, r: 5, class: "sky-home" }));
   const tooltip = el("div", { class: "tooltip", hidden: true });
   for (const sat of satellites) {
     if (!isNum(sat.elevation) || !isNum(sat.azimuth) || sat.elevation < 0) continue;

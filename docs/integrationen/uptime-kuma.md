@@ -20,7 +20,7 @@ Mehr in [bereitschaft.md](bereitschaft.md).
 
 ## 2. Stimmt die Zeit? Statusabfrage
 
-Lege einen API-Schlüssel mit dem Recht **nur Statusabfrage (Monitoring)** an (**System → Einstellungen → Dashboard
+Lege einen API-Schlüssel mit dem Recht **nur Statusabfrage (Monitoring)** an (**Einstellungen → Dashboard
 & Zugang → API-Schlüssel**):
 
 | Feld | Wert |
@@ -59,12 +59,12 @@ Bleibt der Push aus, meldet Uptime Kuma einen Ausfall.
 
 ## 4. ntp-gui meldet sich selbst: Lebenszeichen
 
-Lege einen Monitor vom Typ **Push** an und trag seine Adresse unter **System → Einstellungen → Dashboard & Zugang →
+Lege einen Monitor vom Typ **Push** an und trag seine Adresse unter **Einstellungen → Dashboard & Zugang →
 Lebenszeichen: Adresse** ein. ntp-gui ruft sie jede Minute auf und meldet auch Störungen. Bleibt der Aufruf aus,
 schlägt Uptime Kuma Alarm. Das klappt auch, wenn Uptime Kuma ntp-gui nicht erreicht. Mehr:
 [zeitwaechter.md](zeitwaechter.md).
 
 ## Und die Benachrichtigungen von ntp-gui?
 
-ntp-gui meldet Probleme auch selbst (**System → Benachrichtigungen**). Fällt aber der ganze Rechner aus, merkt das
+ntp-gui meldet Probleme auch selbst (**Meldungen**). Fällt aber der ganze Rechner aus, merkt das
 nur ein Wächter von außen.

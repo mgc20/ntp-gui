@@ -1,7 +1,7 @@
 // Hardware-Check: Was kann dieses Gerät von dem, was ntp-gui kann?
 // Alle Werte aus /api/hardware landen nur als Text im DOM (el/textContent).
 import { el, apiGet, fmtNumber, fmtTime, isNum, rich } from "../util.js";
-import { card, kv, infoButton, badge, emptyState, errorState, toast, copyButton, explainLine } from "../ui.js";
+import { stackTable, card, kv, infoButton, badge, emptyState, errorState, toast, copyButton, explainLine } from "../ui.js";
 
 // Kein Neuaufbau alle paar Sekunden: Kopierbare Ausschnitte bleiben markierbar,
 // aufgeklappte Details bleiben offen. Neu geladen wird per Knopf oder Seitenwechsel.
@@ -214,7 +214,7 @@ function ppsCard(report) {
   const kindLabel = { gpio: "GPIO", ldisc: "seriell (DCD)", phc: "Netzwerkkarte", unknown: "unbekannt" };
   const head = (text, help) => el("th", {}, text, " ", infoButton(help, text));
   return card("PPS-Quellen", { help: "hw_pps_sources" },
-    el("div", { class: "table-scroll" }, el("table", { class: "hw-table" },
+    el("div", { class: "table-scroll" }, stackTable(el("table", { class: "hw-table" },
       el("thead", {}, el("tr", {}, head("Gerät", "hw_device_path"), head("Art", "hw_pps_kind"), head("Impulse", "hw_pps_state"),
         el("th", { class: "num" }, "Rate ", infoButton("hw_pps_rate", "Rate")), el("th", { class: "num" }, "Phase ", infoButton("hw_pps_phase", "Phase")),
         head("Verfügbarkeit", "hw_presence"), head("Eingetragen", "hw_pps_configured"))),
@@ -228,7 +228,7 @@ function ppsCard(report) {
           el("td", { class: "num", text: isNum(p.phase_us) ? `${fmtNumber(p.phase_us, 1, { group: false })} µs` : "–" }),
           el("td", {}, presence(p)),
           el("td", { text: p.configured ? "ja" : "nein" }));
-      })))));
+      }))))));
 }
 
 const NIC_CLASS = {
@@ -242,7 +242,7 @@ function ptpCard(report) {
   const nics = report.ptp?.interfaces || [];
   const head = (text, help, cls) => el("th", { class: cls || null }, text, " ", infoButton(help, text));
   const kindLabel = { nic: "Netzwerkkarte", vm: "VM-Uhr", unknown: "unbekannt" };
-  const clockTable = clocks.length ? el("div", { class: "table-scroll" }, el("table", { class: "hw-table" },
+  const clockTable = clocks.length ? el("div", { class: "table-scroll" }, stackTable(el("table", { class: "hw-table" },
     el("thead", {}, el("tr", {}, head("Uhr", "phc"), head("Name", "hw_clock_name"), head("Art", "hw_ptp_kind"),
       head("Karte", "ptp_interface"), head("Pins / ext. Zeitst.", "hw_ptp_pins"), head("PPS", "hw_pps_available"),
       head("Verfügbarkeit", "hw_presence"))),
@@ -253,9 +253,9 @@ function ptpCard(report) {
       el("td", { class: "mono", text: c.interface || "–" }),
       el("td", { class: "num", text: `${c.n_pins ?? "–"} / ${c.n_external_timestamps ?? "–"}` }),
       el("td", { text: yesNo(c.pps_available === 1 ? true : c.pps_available === 0 ? false : c.pps_available) }),
-      el("td", { class: "wrap-cell" }, presence({ host_present: true, ...c }), c.error ? el("div", { class: "sub", text: c.error }) : null))))))
+      el("td", { class: "wrap-cell" }, presence({ host_present: true, ...c }), c.error ? el("div", { class: "sub", text: c.error }) : null)))))))
     : emptyState("Keine PTP-Hardwareuhr (`/dev/ptp*`) gefunden. Hardware-PTP geht hier nicht.");
-  const nicTable = nics.length ? el("div", { class: "table-scroll" }, el("table", { class: "hw-table" },
+  const nicTable = nics.length ? el("div", { class: "table-scroll" }, stackTable(el("table", { class: "hw-table" },
     el("thead", {}, el("tr", {}, head("Netzwerkkarte", "ptp_interface"), head("Treiber", "nic_driver"), head("Zustand", "nic_state"),
       head("HW-Zeitstempel", "nic_hw_timestamps"), head("PTP-Uhr", "phc"), head("Eignung", "hw_nic_class"))),
     el("tbody", {}, nics.map((n) => {
@@ -269,7 +269,7 @@ function ptpCard(report) {
         el("td", { class: "wrap-cell" }, el("span", { class: "badge-row" }, badge(label, tone),
           n.passthrough ? badge("Passthrough", "good", "PCI-Passthrough erkannt") : null),
           n.nic_note ? el("div", { class: "sub", text: n.nic_note }) : null));
-    })))) : emptyState("Keine Netzwerkkarten sichtbar.");
+    }))))) : emptyState("Keine Netzwerkkarten sichtbar.");
   const bridge = report.permissions?.network === "bridge";
   return card("PTP-Uhren und Netzwerkkarten", { help: "hw_ptp_clocks" },
     el("h3", { class: "mini-head" }, "PTP-Hardwareuhren ", infoButton("hw_ptp_clocks", "PTP-Hardwareuhren")), clockTable,

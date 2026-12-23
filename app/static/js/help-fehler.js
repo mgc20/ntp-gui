@@ -12,7 +12,7 @@ export const HELP_FEHLER = {
   err_chrony_unreachable: {
     title: "Zeitdienst nicht erreichbar (CHRONY_UNREACHABLE)",
     text: "chronyd läuft nicht oder startet gerade neu. **Was tun?** Warte ein paar Sekunden, vor allem nach dem "
-      + "Speichern von Einstellungen. Bleibt der Fehler, suche unter Diagnose → Log nach `[chrony]`; dort "
+      + "Speichern von Einstellungen. Bleibt der Fehler, suche auf der Seite „Diagnose“ im Log nach `[chrony]`; dort "
       + "steht meist der Grund. Sonst starte den Container mit `docker compose restart` neu. Für "
       + "`CHRONY_FAILED` gilt dasselbe.",
   },

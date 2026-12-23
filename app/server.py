@@ -71,6 +71,7 @@ import clocksignal
 import clientmon
 import clients3
 import daystats
+import dayview
 import devices
 import diagnostics
 import dnsfwd
@@ -119,7 +120,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.17.0")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.18.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
@@ -553,7 +554,11 @@ CONTENT_TYPES = {
     ".ico": "image/x-icon",
     ".png": "image/png",
     ".json": "application/json; charset=utf-8",  # Sprachkataloge (static/i18n)
+    ".woff2": "font/woff2",                      # Schriften (static/fonts)
+    ".txt": "text/plain; charset=utf-8",         # Lizenztexte der Schriften
 }
+# Schriften ändern sich nie unter demselben Namen – sonst lüde jeder Seitenaufruf sie neu, mit sichtbarem Schriftwechsel.
+CACHED_SUFFIXES = {".woff2": "private, max-age=2592000"}
 
 
 # ---------------------------------------------------------------------------
@@ -2496,7 +2501,7 @@ def host_rejection_text(host: str) -> str:
     return (f"Zugriff über den Namen „{host}“ abgelehnt. Ohne Passwort antwortet ntp-gui nur auf "
             "IP-Adressen, localhost, eigene, einteilige und erlaubte Namen sowie *.local, *.lan, *.home.arpa "
             "und *.internal. Sonst könnte jede Webseite, die du besuchst, Log, Status und Position aus deinem "
-            "Netz lesen (DNS-Rebinding). Abhilfe: Öffne das Dashboard über die IP-Adresse und erlaube den Namen unter System → Einstellungen → "
+            "Netz lesen (DNS-Rebinding). Abhilfe: Öffne das Dashboard über die IP-Adresse und erlaube den Namen unter Einstellungen → "
             "Dashboard & Zugang → „Erlaubte Namen“. Oder setze die Umgebungsvariable "
             f"WEB_ALLOWED_HOSTS={host} (mehrere mit Komma, „*.example.org“ für alle Unternamen). Oder "
             "setze ein Passwort, im Dashboard oder per WEB_USER/WEB_PASSWORD: Dann gilt jeder Name. "
@@ -3101,7 +3106,7 @@ class Handler(BaseHTTPRequestHandler):
                 _REJECTED_HOSTS.add(host)
         if first:
             print(f"[web] Anfrage für unbekannten Host-Namen „{host}“ abgelehnt (Schutz vor DNS-Rebinding). "
-                  "Erlaube ihn unter System → Einstellungen → Dashboard & Zugang → „Erlaubte Namen“ oder "
+                  "Erlaube ihn unter Einstellungen → Dashboard & Zugang → „Erlaubte Namen“ oder "
                   "mit WEB_ALLOWED_HOSTS. Oder setze ein Passwort.", flush=True)
         text = host_rejection_text(host)
         self.close_connection = True  # ein evtl. POST-Body bleibt ungelesen
@@ -3327,7 +3332,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.NOT_FOUND, b"not found\n", "text/plain; charset=utf-8")
             return
         content_type = CONTENT_TYPES.get(path.suffix, "application/octet-stream")
-        self._send(HTTPStatus.OK, path.read_bytes(), content_type, {"Cache-Control": "no-cache"})
+        self._send(HTTPStatus.OK, path.read_bytes(), content_type,
+                   {"Cache-Control": CACHED_SUFFIXES.get(path.suffix, "no-cache")})
 
     def _internal_error(self, where: str, exc: BaseException) -> None:
         """Unerwarteter Fehler: Einzelheiten nur ins Log, an den Client eine allgemeine Meldung (keine Pfade)."""
@@ -3590,6 +3596,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/timeline":
             # 1.6 (T7): Zustandsband 24 h, Marker darin, Tagesbericht für gestern – vorverdichtet (timeline.py).
             self._send_json(timeline.build(HISTORY, titles=clientinfo.with_display_titles))
+        elif path == "/api/overview/day":
+            self._send_json(dayview.build(HISTORY))   # Tagesbild und Wochenmuster (dayview.py), zwischengespeichert
         elif path == "/api/timeline/markers":
             self._send_json(timeline.chart_markers(env_like(query.get("range"), 86400.0),
                                                    titles=clientinfo.with_display_titles))
@@ -4175,6 +4183,7 @@ class Handler(BaseHTTPRequestHandler):
             onboarding.restored()  # Sicherung auf frischer Installation: „Einrichtung prüfen“ statt Assistent
             sourcereport.reset()   # Quellen-Zeugnis aus dem eingespielten Verlauf neu rechnen
             report.reset()         # Wochen-/Monatsbericht ebenso
+            dayview.reset()        # Tagesbild der Übersicht ebenso
             self._send_json(self._after_change(result))
         elif path == "/api/restore/cancel":
             token = data.get("token")

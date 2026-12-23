@@ -1,7 +1,7 @@
 # Eigene Geräte regelmäßig prüfen
 
 ntp-gui prüft auf Wunsch, ob die Uhren von Router, NAS oder Raspberry Pi richtig gehen und ob sie ihre Zeit von
-ntp-gui holen. Auf den Geräten installierst du nichts. Du findest das unter **Clients → Eigene Geräte**.
+ntp-gui holen. Auf den Geräten installierst du nichts. Du findest das unter **Geräte → Eigene Geräte**.
 
 ## Einschalten
 

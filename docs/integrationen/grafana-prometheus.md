@@ -11,8 +11,8 @@ Nagios, Icinga, Checkmk und Zabbix in [monitoring.md](monitoring.md).
 
 ## 1. Prometheus
 
-Ist ein Passwort gesetzt, braucht `/metrics` einen API-Schlüssel mit dem Recht **nur lesen** (**System →
-Einstellungen → Dashboard & Zugang → API-Schlüssel**):
+Ist ein Passwort gesetzt, braucht `/metrics` einen API-Schlüssel mit dem Recht **nur lesen** (**Einstellungen →
+Dashboard & Zugang → API-Schlüssel**):
 
 ```yaml
 # prometheus.yml

@@ -69,8 +69,8 @@ elif cmd == "sources":
     if pool:
         print(f"^,+,192.0.2.21,2,6,377,30,{0.000180 * w:.9f},0.000170,0.012")
         print(f"^,-,192.0.2.22,2,6,377,31,{-0.000210 * w:.9f},-0.000200,0.015")
-elif cmd == "sourcename" and pool and len(args) > 1:
-    print("pool.example.org" if args[1] in ("192.0.2.21", "192.0.2.22") else args[1])
+elif cmd == "sourcename" and len(args) > 1:
+    print("pool.example.org" if pool and args[1] in ("192.0.2.21", "192.0.2.22") else args[1])
 elif cmd == "sourcestats":
     print("GPS,10,5,150,0.010,0.002,0.0000010,0.0000020")
     print("192.0.2.1,10,5,600,0.050,0.010,0.000140,0.000050")

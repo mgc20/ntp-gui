@@ -26,7 +26,7 @@ export const HELP_BETRIEB = {
   instances: {
     title: "Meine Server",
     text: "Zeigt deine anderen ntp-gui-Server mit Ampel, Abweichung und Version. Jeder Server wird alle 60 s "
-      + "direkt abgefragt, ohne zentralen Dienst. Leg dort unter **System → Einstellungen → Dashboard & "
+      + "direkt abgefragt, ohne zentralen Dienst. Leg dort unter **Einstellungen → Dashboard & "
       + "Zugang → API-Schlüssel** einen Schlüssel mit „nur Status für meine Server“ an. Trag ihn hier mit "
       + "Name und Adresse ein. Möglich sind höchstens 16.",
   },
@@ -122,10 +122,10 @@ export const HELP_BETRIEB = {
   },
   mqtt: {
     title: "MQTT an den eigenen Broker",
-    text: "Schickt den Zustand des Servers an deinen MQTT-Broker, etwa für Home Assistant. Standard **aus**, "
-      + "einschalten unter **System → Einstellungen → Dashboard & Zugang → Erweitert**. ntp-gui sendet nur und "
-      + "nimmt keine Befehle an. Position, Adressen und Namen von Quellen oder Geräten werden nie gesendet. Den "
-      + "Titel des Dashboards sendet es nur, wenn du das einschaltest.",
+    text: "Schickt Zustand und wenige Messwerte (Gerätezahl, Anfragen, CPU-Temperatur, Quellen, Frequenz) an "
+      + "deinen Broker, etwa für Home Assistant. Standard **aus**, einschalten unter **Einstellungen → Dashboard "
+      + "& Zugang → Erweitert**. ntp-gui nimmt keine Befehle an. Position, Adressen und Namen sendet es nie, den "
+      + "Titel nur, wenn du das einschaltest.",
   },
   mqtt_topics: {
     title: "MQTT: Themen und Nachrichten",

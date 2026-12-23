@@ -1,7 +1,7 @@
 # Ausgabe vom Gerät prüfen
 
 Ob ein Gerät ntp-gui folgt, weiß das Gerät selbst am besten. Führ dort einen der Befehle unten aus und füg die
-Ausgabe auf der Clients-Seite unter **Ausgabe vom Gerät prüfen** ein (`#/clients?s=ausgabe`). ntp-gui nennt dir
+Ausgabe unter **Geräte → Problem lösen** bei **Ausgabe vom Gerät prüfen** ein (`#/clients/probleme?s=ausgabe`). ntp-gui nennt dir
 einen Befund und den nächsten Schritt.
 
 ## Unterstützte Befehle
@@ -33,7 +33,7 @@ Windows-Ausgaben gehen auf Deutsch und Englisch.
 ## Woran ntp-gui sich selbst erkennt
 
 ntp-gui vergleicht die Ausgabe mit seinen eigenen Adressen und Namen, mit der **Adresse dieses Servers** unter
-**Clients → Eigene Geräte** und mit deinen anderen Servern. Namen löst es dabei nicht auf.
+**Geräte → Eigene Geräte** und mit deinen anderen Servern. Namen löst es dabei nicht auf.
 
 Steht dort „folgt nicht ntp-gui“, obwohl das Gerät richtig eingestellt ist?
 

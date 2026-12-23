@@ -1,6 +1,6 @@
 // Einstieg: Navigation, Aktualisierung, Datencache, Neustart-Anzeige.
 import { el, STATUS_EVENT, apiGet, storageGet, storageSet, fmtTime, fmtServerDateTime, serverZone, staleText, isNum, serverClock, serverNow, reloadSettled, logout, noteServerClock, noteServerZone } from "./util.js";
-import { toast, isPopoverOpen, infoButton, badge } from "./ui.js";
+import { toast, isPopoverOpen, infoButton, badge, gatherInfos } from "./ui.js";
 import { resetChartState, setChartMarkers } from "./charts.js";
 import * as overview from "./pages/overview.js";
 import * as sources from "./pages/sources.js";
@@ -21,6 +21,9 @@ import * as muster from "./pages/muster.js";
 import { t, initI18n, setLanguage, language, LANGUAGES, onLanguageChange } from "./i18n.js";
 import { NAV, resolve, route, tabsOf, navOf, stampEntry, hashChange } from "./routes.js";
 import { pageTopic, topicHref } from "./helpnav.js";
+import { icon } from "./icons.js";
+import { releaseDetached } from "./motion.js";
+import { createSearch } from "./globalsearch.js";
 import { createShortcuts, shortcutList } from "./shortcuts.js";
 import { captureFocus, restoreFocus, renderGate, afterQueue } from "./focus.js";
 import { createTabState, enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "./tabstate.js";
@@ -55,7 +58,7 @@ const main = document.getElementById("main");
 const nav = document.getElementById("nav");
 
 // 1.13: Zustand im Browser-Tab – Favicon-Ampel und Zahl der Hinweise im Titel (tabstate.js). Schalter unter
-// System → Einstellungen → Dashboard & Zugang, nur in diesem Browser; „keine Verbindung“ erst nach der Entprellfrist.
+// Einstellungen → Dashboard & Zugang, nur in diesem Browser; „keine Verbindung“ erst nach der Entprellfrist.
 const favicon = document.querySelector("link[rel~='icon']");
 const tabStateOn = () => enabledFrom(storageGet(TAB_STATE_KEY, true));
 const tabState = createTabState({
@@ -191,6 +194,7 @@ function render({ background = false } = {}) {
   state.shown = page;
   tabState.base(`${pageTitle(page)} · ${state.status?.system?.title || "ntp-gui"}`);
   markActive(page);
+  renderTitle(page);
   renderTabs(page);
   if (!state.status && !["help", "settings", "muster"].includes(page.id)) {
     main.replaceChildren(el("p", { class: "empty-note", text: t("app.connecting_server") }));
@@ -223,6 +227,8 @@ function render({ background = false } = {}) {
   }
   const focus = captureFocus(main, document.activeElement);
   main.replaceChildren(...nodes.filter(Boolean), pageHelpLink(page.id));
+  gatherInfos(main);
+  releaseDetached();
   after.flush();
   restoreFocus(main, focus, document.activeElement, document.body);
   window.scrollTo(0, scroll);
@@ -243,8 +249,6 @@ function renderHeader() {
   const sys = status.system || {};
   document.getElementById("title").textContent = sys.title || "ntp-gui";
   document.getElementById("hostname").textContent = sys.hostname || "";
-  // Handy: sichtbar nur „NTP-GUI“ – voller Titel und Rechnername im Titelattribut und im „Mehr“-Menü.
-  document.getElementById("title-wrap")?.setAttribute("title", [sys.title, sys.hostname].filter(Boolean).join(" · "));
   renderMoreHost();
   // Uhrzeit des Servers, nicht die des Browsers (sys.timezone ist nur die Abkürzung, z. B. „CEST“).
   const zone = serverZone(sys) ? sys.timezone || "" : "UTC";
@@ -258,7 +262,7 @@ function renderHeader() {
   pill.title = v.pillTitle;
   pill.setAttribute("aria-label", v.ariaLabel);
   const serious = (status.insights || []).filter((i) => i.level === "warn" || i.level === "crit");
-  // Übersicht zählt alle Probleme, „Hardware“ nur die aus dem Hardware-Check.
+  // Übersicht zählt alle Probleme, „Uhr & Hardware“ nur die aus dem Hardware-Check.
   setBadge("overview", serious.length);
   setBadge("uhr", serious.filter((i) => i.action === "hardware").length);
   renderUpdateBanner(status.update);
@@ -450,22 +454,30 @@ function watchReload() {
 }
 
 // --- Navigation ----------------------------------------------------------------------
-// Oben (Desktop) alle sieben Einträge, auf dem Handy (≤ 640 px, app.css) stattdessen die untere Leiste
-// mit vier Einträgen und „Mehr“. Gruppen („Uhr & Hardware“, „System“) zeigen über dem Inhalt Reiter.
+// Ab 1000 px (app.css) die Seitenleiste mit allen Einträgen, schmaler stattdessen die untere Leiste mit vier
+// Einträgen und „Mehr“. Gruppen („Uhr & Hardware“, „Diagnose“) zeigen über dem Inhalt Reiter.
 const MORE = NAV.filter((n) => !n.bottom).map((n) => n.id);
 const bottombar = document.getElementById("bottombar");
 const tabsNav = document.getElementById("tabs");
 let moreButton = null;
 let moreMenu = null;
 
+// Die nächste Sprache in der Reihe – dorthin schaltet der Knopf.
+function otherLanguage() {
+  return LANGUAGES[(LANGUAGES.findIndex((l) => l.code === language()) + 1) % LANGUAGES.length];
+}
+
 function navLink(entry, label, extra = {}) {
-  return el("a", { href: entry.href, dataset: { nav: entry.id }, ...extra },
+  return el("a", { href: entry.href, dataset: { nav: entry.id }, ...extra }, icon(entry.id),
     el("span", { class: "nav-label", text: label }),
     el("span", { class: "nav-badge", hidden: true, dataset: { badge: entry.id } }));
 }
 
 function buildNav() {
-  nav.replaceChildren(...NAV.map((entry) => navLink(entry, t(entry.titleKey))));
+  const links = (list) => list.map((entry) => navLink(entry, t(entry.titleKey)));
+  nav.replaceChildren(...links(NAV.filter((n) => !n.manage)),
+    el("div", { class: "nav-section", role: "group", "aria-labelledby": "nav-manage" },
+      el("div", { class: "nav-head", id: "nav-manage", text: t("nav.manage") }), links(NAV.filter((n) => n.manage))));
   buildBottomBar();
   paintBadges();
 }
@@ -475,20 +487,25 @@ function buildBottomBar() {
   closeMore(false);
   moreButton = el("button", { type: "button", class: "bottom-more", "aria-expanded": "false", "aria-controls": "more-menu",
     onclick: () => (moreMenu.hidden ? openMore() : closeMore(true)) },
-  el("span", { class: "nav-label", text: t("app.more") }),
+  icon("more"), el("span", { class: "nav-label", text: t("app.more") }),
   el("span", { class: "nav-badge", hidden: true, dataset: { badge: "more" } }));
   moreMenu = el("div", { id: "more-menu", class: "more-menu", hidden: true },
     el("p", { class: "more-host", id: "more-host" }),
     el("ul", { "aria-label": t("app.more_label") }, NAV.filter((n) => MORE.includes(n.id)).map((entry) =>
-      el("li", {}, navLink(entry, t(entry.titleKey), { onclick: chooseMore })))));
+      el("li", {}, navLink(entry, t(entry.titleKey), { onclick: chooseMore })))),
+    // Handy: stehen dort nicht in der Kopfzeile (app.css).
+    el("div", { class: "more-extra" },
+      el("a", { href: "/clock", class: "button", text: t("app.clock_link_text") }),
+      el("button", { type: "button", class: "button", text: otherLanguage().label, lang: otherLanguage().code,
+        onclick: () => { chooseMore(); setLanguage(otherLanguage().code); } })));
   bottombar.replaceChildren(
-    ...NAV.filter((n) => n.bottom).map((entry) => navLink(entry, t(entry.shortKey || entry.titleKey))),
+    ...NAV.filter((n) => n.bottom).map((entry) => navLink(entry, t(entry.titleKey))),
     moreButton, moreMenu);
   renderMoreHost();
   markActive(currentPage());
 }
 
-// Rechnername im „Mehr“-Menü (auf dem Handy steht in der Kopfzeile nur „NTP-GUI“).
+// Rechnername im „Mehr“-Menü (schmal gibt es keine Seitenleiste, in der er sonst steht).
 function renderMoreHost() {
   const node = document.getElementById("more-host");
   if (!node) return;
@@ -553,6 +570,14 @@ function markActive(page) {
   moreButton?.classList.toggle("is-active", MORE.includes(page.nav));
 }
 
+// Überschrift der Seite: Name des Navigationseintrags; Seiten ohne eigenen Reiter (Einrichtung) mit eigenem Namen.
+function renderTitle(page) {
+  const group = navOf(page);
+  const text = page.tab && group ? t(group.titleKey) : pageTitle(page);
+  const node = document.getElementById("page-title");
+  if (node && node.textContent !== text) node.textContent = text;
+}
+
 // Reiterleiste einer Gruppe: echte Links (Mittelklick, Lesezeichen), aria-current am aktiven Reiter,
 // Pfeiltasten wechseln den Fokus zwischen den Reitern. Nur neu bauen, wenn sich Gruppe oder Sprache
 // ändern – sonst verlöre ein fokussierter Reiter den Fokus (bei jeder Aktualisierung und beim Wechsel
@@ -573,7 +598,7 @@ function renderTabs(page) {
   if (!tabs.length) { tabsNav.hidden = true; tabsNav.replaceChildren(); return; }
   const group = navOf(page);
   tabsNav.setAttribute("aria-label", t(group.titleKey));
-  tabsNav.replaceChildren(el("h2", { class: "tabs-title", text: t(group.titleKey) }),
+  tabsNav.replaceChildren(
     el("div", { class: "tabs-row" }, tabs.map((tab) => el("a", {
       href: route(tab.id), class: `tab${tab.id === page.id ? " is-active" : ""}`,
       "aria-current": tab.id === page.id ? "page" : null },
@@ -594,30 +619,12 @@ tabsNav?.addEventListener("keydown", (event) => {
   links[next].focus();
 });
 
-// Auf schmalen Bildschirmen scrollt die Navigation seitwärts. Ein weicher Rand
-// zeigt, dass es links bzw. rechts weitergeht; der aktive Eintrag wird sichtbar
-// gehalten, auch wenn er weit rechts steht (z. B. „Einstellungen“).
-function updateNavFade() {
-  const max = nav.scrollWidth - nav.clientWidth;
-  nav.classList.toggle("fade-start", nav.scrollLeft > 2);
-  nav.classList.toggle("fade-end", max > 2 && nav.scrollLeft < max - 2);
-}
-
-function revealActiveNav(smooth) {
-  const active = nav.querySelector("a.is-active");
-  if (!active || nav.scrollWidth <= nav.clientWidth) { updateNavFade(); return; }
-  const left = active.offsetLeft; // .nav ist position: relative (app.css)
-  const right = left + active.offsetWidth;
-  const pad = 32;
-  let target = null;
-  if (left - pad < nav.scrollLeft) target = Math.max(0, left - pad);
-  else if (right + pad > nav.scrollLeft + nav.clientWidth) target = right + pad - nav.clientWidth;
-  if (target !== null) nav.scrollTo({ left: target, behavior: smooth ? "smooth" : "auto" });
-  updateNavFade();
-}
-
-nav.addEventListener("scroll", updateNavFade, { passive: true });
-window.addEventListener("resize", updateNavFade);
+// Karten, die eine Seite nachträglich füllt (ohne render), bekommen dieselbe ⓘ-Regel.
+let infoFrame = 0;
+new MutationObserver((list) => {
+  if (infoFrame || !list.some((m) => m.addedNodes.length)) return;
+  infoFrame = requestAnimationFrame(() => { infoFrame = 0; gatherInfos(main); });
+}).observe(main, { childList: true, subtree: true });
 
 function initTheme() {
   let theme = storageGet("ntp-gui-theme", null);
@@ -678,7 +685,6 @@ window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
   const page = currentPage();
   if (page.history) refresh(); else render();
-  revealActiveNav(true);
 });
 
 // Sprache: je Browser (localStorage), Standard = Deutsch – Englisch (Beta) nur auf ausdrücklichen Wunsch.
@@ -689,20 +695,54 @@ function initLanguage() {
   const show = () => { if (code) code.textContent = language().toUpperCase(); };
   show();
   button?.addEventListener("click", () => {
-    const index = LANGUAGES.findIndex((l) => l.code === language());
-    setLanguage(LANGUAGES[(index + 1) % LANGUAGES.length].code);
+    setLanguage(otherLanguage().code);
   });
   onLanguageChange(() => {
     show();
     buildNav();
     renderHeader();
     render();
-    revealActiveNav(false);
   });
 }
 
 // --- Tastenkürzel ------------------------------------------------------------------------
 let shortcutDialog = null;
+
+// Globale Suche (globalsearch.js): Einstellungen und Geräte erst beim Öffnen holen, jede Quelle für sich – fehlt
+// eine, bleibt der Rest durchsuchbar.
+let searchDialog = null;
+let searchLang = null;
+
+function openSearch() {
+  if (!searchDialog || searchLang !== language()) {
+    searchDialog?.dialog.remove();
+    searchLang = language();
+    searchDialog = createSearch({ load: loadSearch, choose: chooseHit });
+  }
+  closeMore(false);
+  searchDialog.open();
+}
+
+async function loadSearch() {
+  const [settingsData, monitor, own] = await Promise.all(["/api/settings", "/api/clients/offsets", "/api/owndevices"]
+    .map((url) => apiGet(url).catch(() => null)));
+  return { fields: (settingsData?.fields || []).filter((f) => f.type !== "clockprofiles"),
+    devices: { clients: state.status?.clients || [], monitor, own: own?.devices || [] } };
+}
+
+function chooseHit(item) {
+  if (!item.href.startsWith("#")) { window.location.href = item.href; return; }
+  if (item.setting) settings.showEntry(state.uiState, item.setting);
+  state.uiState.helpQuery = "";
+  if (window.location.hash === item.href) render(); else window.location.hash = item.href;
+  if (!item.setting) main.focus({ preventScroll: true });
+}
+
+for (const button of document.querySelectorAll("[data-search]")) {
+  button.prepend(icon("search", 18));
+  button.addEventListener("click", openSearch);
+}
+document.querySelector(".brand")?.prepend(icon("brand", 26));
 
 function showShortcuts() {
   if (!shortcutDialog || shortcutDialog.dataset.lang !== language()) {
@@ -729,14 +769,8 @@ const onShortcut = createShortcuts({
     const entry = NAV.find((n) => n.id === navId);
     if (entry) window.location.hash = entry.href.slice(1);
   },
-  // „/“: Suchfeld der Seite (Hilfe, Clients, Log der Diagnose …), sonst nichts.
-  search: () => {
-    const field = main.querySelector('input[type="search"]');
-    if (!field) return false;
-    field.focus();
-    field.select?.();
-    return true;
-  },
+  // „/“: globale Suche über Seiten, Geräte, Einstellungen und Hilfe.
+  search: () => { openSearch(); return true; },
   help: showShortcuts,
 });
 // Kürzel ruhen auch bei jedem anderen offenen modalen Dialog (Vorschau, „So sah es um … aus“): Die Seite darunter bleibt.
@@ -760,5 +794,4 @@ buildNav();
 initTheme();
 initLanguage();
 render();
-revealActiveNav(false);
 refresh();

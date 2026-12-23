@@ -7,7 +7,7 @@
 //  * 403: Einstellungen speichern, die Anfrage verliert unterwegs den Kopf X-NTP-GUI (wie bei einem fehlerhaften
 //    Proxy) → Meldung mit Code CSRF; Instanzen: Adresse 169.254.169.254 → Meldung NETGUARD_BLOCKED,
 //  * „Details kopieren“: Code, Zeit und Endpunkt in der Zwischenablage, ohne IPv4-/IPv6-Muster und ohne Rechnernamen,
-//  * „Log dieser Minute“: Diagnose → Log mit Filter-Chip „Um … (± 1 Minute)“ und der Zeile
+//  * „Log dieser Minute“: Log auf der Seite „Diagnose“ mit Filter-Chip „Um … (± 1 Minute)“ und der Zeile
 //    „[web] Antwort CSRF (HTTP 403) …“ (4xx neutral, nicht rot) – auch mit einer Browser-Uhr 10 min vor (1440) bzw.
 //    nach (390): Zeit und Link folgen der Serveruhr,
 //  * Netzfehler beim Speichern (Verbindung abgewiesen): Ursache aus i18n statt des Browsertexts „Failed to fetch“,

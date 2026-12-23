@@ -5,7 +5,7 @@
 import { el, apiPost, fmtDuration, fmtNumber, fmtSeconds, fmtTime, fmtLogInterval, fmtPpm, fmtDate, isNum, rich } from "../util.js";
 import { card, statCard, infoButton, badge, kv, emptyState, toast, rangePicker, chartCard, explainLine } from "../ui.js";
 import { lineChart } from "../charts.js";
-import { axisSeconds } from "./overview.js";
+import { axisSeconds } from "../clockhistory.js";
 
 // --- Gemeinsame Helfer (auch für die Client-Liste) -----------------------------
 export const STATE_TONE = { ok: "good", "falsche Uhr": "crit", verschleiert: "muted", "ohne Zeitstempel": "muted" };
@@ -303,11 +303,11 @@ export function renderDetail(ctx, ip) {
   const range = ctx.uiState.clientRange || 86400;
   const url = `/api/clients/detail?ip=${encodeURIComponent(ip)}&range=${range}`;
   const detail = ctx.data(`clientdetail:${ip}`, url, 15);
-  const back = el("p", { class: "client-back" }, el("a", { href: "#/clients", text: "← Alle Clients" }));
+  const back = el("p", { class: "client-back" }, el("a", { href: "#/clients", text: "← Alle Geräte" }));
   const failed = detail === undefined ? ctx.dataError?.(`clientdetail:${ip}`, url) : null;
   if (failed && failed.status === 400) {
     return [back, card(ip, { help: "client_detail" },
-      emptyState("Im Link steht keine gültige IPv4- oder IPv6-Adresse. Wähle das Gerät in der Client-Liste."))];
+      emptyState("Im Link steht keine gültige IPv4- oder IPv6-Adresse. Wähle das Gerät unter **Alle Geräte**."))];
   }
   if (failed && failed.status !== 404) {
     return [back, card(ip, { help: "client_detail" },

@@ -174,18 +174,18 @@ def _check_access(addr: str, cfg: dict) -> dict:
         return _check("access", title, FAIL,
                       "„Ausgenommene Netze“ (DENY_NETWORKS) enthält „all“. Damit bekommt kein Gerät Zeit, "
                       "auch nicht aus „Erlaubte Netze“.",
-                      "Nimm unter System → Einstellungen → LAN-Server „all“ aus „Ausgenommene Netze“ (DENY_NETWORKS). "
+                      "Nimm unter Einstellungen → LAN-Server „all“ aus „Ausgenommene Netze“ (DENY_NETWORKS). "
                       "Trag dort nur Netze ein, die keine Zeit bekommen sollen.", action="settings")
     if result["deny"]:
         return _check("access", title, FAIL,
                       f"{addr} liegt in „Ausgenommene Netze“ ({result['deny']}). chronyd antwortet diesem Gerät nicht.",
-                      "Nimm das Netz unter System → Einstellungen → LAN-Server aus „Ausgenommene Netze“ (DENY_NETWORKS) "
+                      "Nimm das Netz unter Einstellungen → LAN-Server aus „Ausgenommene Netze“ (DENY_NETWORKS) "
                       "oder trag es kleiner ein.", action="settings")
     if not result["allowed"]:
         listed = ", ".join(str(n) for n in cfg.get("allow_networks") or []) or "leer"
         return _check("access", title, FAIL,
                       f"{addr} liegt in keinem erlaubten Netz ({listed}). chronyd antwortet diesem Gerät nicht.",
-                      "Trag das Netz des Geräts unter System → Einstellungen → LAN-Server in „Erlaubte Netze“ (ALLOW_NETWORKS) "
+                      "Trag das Netz des Geräts unter Einstellungen → LAN-Server in „Erlaubte Netze“ (ALLOW_NETWORKS) "
                       "ein.", action="settings")
     text = f"{addr} ist erlaubt (passt zu {result['allow']})."
     if not clientinfo.is_lan(addr):
@@ -348,7 +348,7 @@ def _check_drops(addr: str, cfg: dict, row: dict | None) -> dict:
                "Lockere „Anfragen begrenzen“ (NTP_RATELIMIT) nicht: Der Server ist öffentlich erreichbar, "
                "die Begrenzung schützt ihn vor Missbrauch.")
     else:
-        nxt = ("Lockere unter System → Einstellungen → LAN-Server „Anfragen begrenzen“ (NTP_RATELIMIT), z. B. auf "
+        nxt = ("Lockere unter Einstellungen → LAN-Server „Anfragen begrenzen“ (NTP_RATELIMIT), z. B. auf "
                "„schonend“. Hinter NAT im reinen LAN geht auch „aus“. Ist es nur ein Gerät, stelle dort ein längeres "
                "Abfrageintervall ein.")
     return _check("ratelimit", title, FAIL if share >= DROP_FAIL else WARN, text, nxt, action="settings")

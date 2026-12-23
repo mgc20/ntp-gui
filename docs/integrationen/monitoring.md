@@ -41,7 +41,7 @@ falschem Schlüssel. Reicht dir „bereit oder nicht“, nimm [`/readyz`](bereit
 
 ## Schlüssel anlegen
 
-Lege unter **System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
+Lege unter **Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
 **nur Statusabfrage (Monitoring)** (`check`) an. Er liest nur `/api/v1/check` und ändert nichts. Auch Schlüssel mit
 `read` oder `admin` dürfen die Statusabfrage lesen, Schlüssel mit `summary` nicht. Ohne Dashboard-Passwort geht es
 ohne Schlüssel.
@@ -198,4 +198,4 @@ Monitore ohne Schlüssel und das Lebenszeichen beschreibt [uptime-kuma.md](uptim
 
 Die Statusabfrage beurteilt nur den Zeitserver. Ob andere Rechner ihm folgen, zeigen
 [Prometheus und Grafana](uhren-im-haus.md) oder ntp-gui selbst unter
-[Clients → Eigene Geräte](eigene-geraete.md).
+[Geräte → Eigene Geräte](eigene-geraete.md).

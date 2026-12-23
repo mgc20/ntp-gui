@@ -1,4 +1,4 @@
-// System → Bericht (1.15): Wochen- und Monatsbericht als Druckseite plus CSV-Export des Verlaufs.
+// Diagnose → Bericht (1.15): Wochen- und Monatsbericht als Druckseite plus CSV-Export des Verlaufs.
 //
 // Route #/system/bericht?von=JJJJ-MM-TT&bis=JJJJ-MM-TT (Tage in Ortszeit des Servers; ohne Angabe die letzten
 // 7 ganzen Tage). Daten: GET /api/report (report.py, aus der 5-Minuten-Verdichtung, Recht „read“). Kennzahlen,
@@ -8,7 +8,7 @@
 // Darunter der Jahreskalender (calendar.js, Tageswerte aus GET /api/history/days), auch ohne Bericht.
 // CSV: Link auf /api/v1/history?format=csv mit Stufe und Trennzeichen (Komma/Punkt oder Semikolon/Komma).
 import { el, svgEl, fmtSeconds, fmtNumber, fmtDuration, fmtDate, fmtZoned, serverZone, isNum, apiFailure } from "../util.js";
-import { card, statCard, emptyState, loadingOr, notice, infoButton } from "../ui.js";
+import { card, statCard, emptyState, loadingOr, notice, infoButton, stackTable } from "../ui.js";
 import { calendarView, fmtPct as pct } from "../calendar.js";
 import { bandRuns, legend } from "../timeline.js";
 import { t } from "../i18n.js";
@@ -251,9 +251,11 @@ function bandCard(data) {
 
 // --- Tabellen -------------------------------------------------------------------------------------------------
 function table(head, rows, cls) {
-  return el("div", { class: "table-scroll" }, el("table", { class: `bericht-table ${cls || ""}` },
+  const node = el("table", { class: `bericht-table ${cls || ""}` },
     el("thead", {}, el("tr", {}, head.map(([text, num]) => el("th", { class: num ? "num" : null, text })))),
-    el("tbody", {}, rows)));
+    el("tbody", {}, rows));
+  // Zwei Spalten passen auch am Handy nebeneinander.
+  return el("div", { class: "table-scroll" }, head.length > 2 ? stackTable(node) : node);
 }
 
 function dailyTable(data) {

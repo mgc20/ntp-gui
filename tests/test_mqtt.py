@@ -14,6 +14,7 @@ import http.client
 import io
 import json
 import os
+import random
 import shutil
 import socket
 import subprocess
@@ -33,6 +34,7 @@ from _support import JoiningHTTPServer, stop_http_server  # noqa: E402
 
 import apikeys  # noqa: E402
 import backup  # noqa: E402
+import chrony  # noqa: E402
 import diagnostics  # noqa: E402
 import egress  # noqa: E402
 import mqtt  # noqa: E402
@@ -41,6 +43,7 @@ import server  # noqa: E402
 import settings  # noqa: E402
 import store  # noqa: E402
 import summary  # noqa: E402
+import thermal  # noqa: E402
 
 LOOPBACK = {"OUTBOUND_TARGETS": "loopback"}
 PASSWORD = "Pw-mqtt-7Hq2xZ"
@@ -49,6 +52,10 @@ SUMMARY = summary.build({"synchronised": True, "stratum": 1, "system_time_offset
                          "root_delay": 1e-05, "root_dispersion": 3e-05, "ref_name": "GPS"},
                         [], {"gps_enable": True}, {"enabled": True, "mode": 3}, {"holdover": False},
                         "1.15.0", 1_790_000_000, lambda ref: "GPS")
+
+METRICS = {"clients": 14, "requests_per_min": 22.4, "cpu_temp_c": 47.3, "sources_reachable": 5, "sources_used": 3,
+           "frequency_ppm": -11.482}
+STATE = {**SUMMARY, **METRICS}
 
 
 class NoNetwork:
@@ -84,7 +91,7 @@ class FakeClock:
         return self.now
 
 
-def make_publisher(cfg, *, timeout=2.0, events=None, clock=None, version="1.15.0"):
+def make_publisher(cfg, *, timeout=2.0, events=None, clock=None, version="1.15.0", metrics=None):
     """Publisher mit festem Zustand und ohne Datenbank; Ereignisse aus der Liste events."""
     rows = events if events is not None else []
 
@@ -96,7 +103,7 @@ def make_publisher(cfg, *, timeout=2.0, events=None, clock=None, version="1.15.0
     kwargs = {"clock": clock} if clock else {}
     return mqtt.Publisher(lambda: dict(cfg), lambda: dict(SUMMARY), version, opener=opener,
                           events_after=after, events_max=lambda: max([r["id"] for r in rows] or [0]),
-                          known=lambda: ([], {}), **kwargs)
+                          known=lambda: ([], {}), metrics=metrics or (lambda: dict(METRICS)), **kwargs)
 
 
 def base_cfg(broker, **extra):
@@ -294,6 +301,42 @@ class EgressTest(unittest.TestCase):
         data = json.loads(egress.mqtt_state(dict(SUMMARY, offset_s=12.3456789, error_bound_s=45.1234567)))
         self.assertEqual((data["offset_s"], data["error_bound_s"]), (12.35, 45.12))
 
+    def test_metrics_fixed_list(self):
+        """Neue Messwerte brauchen eine bewusste Entscheidung – nie Satelliten, Position, Adressen oder Namen."""
+        self.assertEqual(tuple(egress.MQTT_METRICS), ("clients", "requests_per_min", "cpu_temp_c",
+                                                      "sources_reachable", "sources_used", "frequency_ppm"))
+        self.assertFalse(set(egress.MQTT_METRICS) & {*summary.FIELDS, *summary.PEER_FIELDS})
+        self.assertEqual(json.loads(egress.mqtt_state(STATE)), STATE)
+        gaps = {**SUMMARY, **dict.fromkeys(METRICS)}
+        self.assertEqual(json.loads(egress.mqtt_state(gaps)), gaps)
+        for bad in ({"satellites": 9}, {"satellites_used": 9}, {"temp_c": 20.0}, {"hdop": 1.0}, {"sources": 3},
+                    {"clients": "192.168.1.20"}, {"clients": ["192.168.1.20"]}, {"clients": 3.5}, {"clients": -1},
+                    {"clients": True}, {"sources_used": "ptbtime1.ptb.de"}, {"cpu_temp_c": "28-0123456789ab"},
+                    {"cpu_temp_c": 900.0}, {"frequency_ppm": float("nan")}, {"requests_per_min": float("inf")}):
+            with self.subTest(bad=bad), self.assertRaises(egress.MqttRejected):
+                egress.mqtt_state({**STATE, **bad})
+
+    def test_docs_name_every_metric_and_no_satellites(self):
+        docs = Path(__file__).resolve().parents[1] / "docs" / "integrationen"
+        text = (docs / "mqtt.md").read_text(encoding="utf-8")
+        for key in egress.MQTT_METRICS:
+            self.assertIn(f"| `{key}` |", text)
+        rest = (docs / "home-assistant.md").read_text(encoding="utf-8")
+        for secret in ("satellites", "ref_name", "value_json.gps.lat", "address"):
+            self.assertNotIn(secret, rest)
+
+    def test_metrics_never_look_like_coordinates(self):
+        """Kein erlaubter Wert darf den Filter auslösen – sonst fiele der Zustand gerade bei Last oder Drift aus."""
+        rng = random.Random(118)
+        for _ in range(400):
+            state = {**SUMMARY, "offset_s": round(rng.uniform(-90, 90) * 10 ** -rng.randint(0, 8), 7),
+                     "error_bound_s": round(rng.uniform(0, 180) * 10 ** -rng.randint(0, 8), 7),
+                     "clients": rng.randint(0, 300), "requests_per_min": rng.uniform(0, 200),
+                     "cpu_temp_c": rng.uniform(-40, 120), "sources_reachable": rng.randint(0, 20),
+                     "sources_used": rng.randint(0, 20), "frequency_ppm": rng.uniform(-180, 180)}
+            with self.subTest(state=state):
+                egress.mqtt_state(state)
+
     def test_state_with_leak_rejected(self):
         with self.assertRaises(egress.MqttRejected) as ctx:
             egress.mqtt_state(dict(SUMMARY, title="52.52001, 13.40495"))
@@ -323,6 +366,88 @@ class EgressTest(unittest.TestCase):
             egress.mqtt_discovery(dict(config, device=dict(config["device"], connections=[["mac", "x"]])))
 
 
+class MetricsTest(unittest.TestCase):
+    """Woher die Messwerte kommen: nur Anzahlen aus chronyd, Lücken statt einer erfundenen 0."""
+
+    CLIENTS = "192.168.1.20,120,0,6,127,4,0,0,127,4294967295\nfd00::7,40,0,6,127,9,0,0,127,4294967295\n"
+    SOURCES = ("#,*,PPS,0,4,377,8,0.000000100,0.000000100,0.000000200\n"
+               "^,+,192.0.2.10,1,6,377,20,0.0001,0.0001,0.002\n"
+               "^,-,192.0.2.11,1,6,17,20,0.0002,0.0002,0.003\n"
+               "^,?,192.0.2.12,0,6,0,4294967295,0,0,0\n")
+    TRACKING = "50505300,PPS,1,1790000000.0,0.0000001,0.0000001,0.0000002,-11.4823,0.001,0.01,0.00001,0.00001,16.0,Normal\n"
+
+    def setUp(self):
+        self.answers = {"tracking": self.TRACKING, "clients": self.CLIENTS, "sources": self.SOURCES,
+                        "serverstats": "NTP packets received       : 1000\n"}
+        self.sensors = [{"id": "w1:28-0123456789ab", "kind": "w1", "name": "DS18B20", "path": "", "celsius": 3.0},
+                        {"id": "thermal:cpu-thermal", "kind": "thermal", "name": "cpu-thermal", "path": "",
+                         "celsius": 47.0}]
+        self.sensor_setting = "auto"
+        self.clock = FakeClock()
+
+        def run(*args, **_kw):
+            text = self.answers.get(args[-1])
+            if text is None:
+                raise chrony.ChronyError("weg", kind="unreachable")
+            return text
+        for patch in (mock.patch.object(chrony, "run", side_effect=run),
+                      mock.patch.object(thermal.MONITOR, "sensors", side_effect=lambda: self.sensors),
+                      mock.patch.object(thermal, "read", side_effect=lambda s: s["celsius"]),
+                      mock.patch.object(settings, "values", side_effect=lambda: {"temp_sensor": self.sensor_setting})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.metrics = mqtt.Metrics(clock=self.clock)
+
+    def test_counts_only(self):
+        self.metrics()
+        self.clock.now += 120
+        self.answers["serverstats"] = "NTP packets received       : 1045\n"
+        out = self.metrics()
+        self.assertEqual(out, {"clients": 2, "requests_per_min": 22.5, "cpu_temp_c": 47.0, "sources_reachable": 3,
+                               "sources_used": 2, "frequency_ppm": -11.4823})
+        text = egress.mqtt_state({**SUMMARY, **out}).decode()
+        for secret in ("192.", "fd00", "28-0123456789ab", "cpu-thermal"):
+            self.assertNotIn(secret, text)
+
+    def test_gaps_instead_of_zero(self):
+        self.assertIsNone(self.metrics()["requests_per_min"])          # erst ab der zweiten Messung
+        for gone, fields in (("clients", ["clients"]), ("serverstats", ["requests_per_min"]),
+                             ("sources", ["sources_reachable", "sources_used"])):
+            with self.subTest(gone=gone):
+                kept, self.answers[gone] = self.answers[gone], None
+                out = self.metrics()
+                self.assertEqual([out[f] for f in fields], [None] * len(fields))
+                self.assertEqual(out["frequency_ppm"], -11.4823)
+                self.answers[gone] = kept
+        self.answers["tracking"] = None
+        self.sensors = []
+        self.assertEqual(self.metrics(), dict.fromkeys(egress.MQTT_METRICS))
+
+    def test_rate(self):
+        self.assertIsNone(self.metrics.requests(100))
+        self.clock.now += 60
+        self.assertEqual(self.metrics.requests(130), 30.0)
+        self.clock.now += 1                                            # zu kurz: letzter Wert gilt weiter
+        self.assertEqual(self.metrics.requests(131), 30.0)
+        self.clock.now += 59
+        self.assertEqual(self.metrics.requests(160), 30.0)
+        self.clock.now += 60
+        self.assertIsNone(self.metrics.requests(5))                    # chronyd neu gestartet
+        self.clock.now += 60
+        self.assertEqual(self.metrics.requests(5), 0.0)                # wirklich keine Anfrage
+        self.clock.now += mqtt.RATE_MAX_AGE + 1
+        self.assertIsNone(self.metrics.requests(500))
+
+    def test_temperature_only_from_cpu(self):
+        self.sensor_setting = "w1:28-0123456789ab"                     # Fühler gewählt: trotzdem nur die CPU
+        self.assertEqual(self.metrics()["cpu_temp_c"], 47.0)
+        self.sensor_setting = "off"
+        self.assertIsNone(self.metrics()["cpu_temp_c"])
+        self.sensor_setting = "auto"
+        self.sensors = self.sensors[:1]
+        self.assertIsNone(self.metrics()["cpu_temp_c"])
+
+
 class BrokerTest(unittest.TestCase):
     def setUp(self):
         patch = mock.patch.dict(os.environ, LOOPBACK)
@@ -350,9 +475,9 @@ class BrokerTest(unittest.TestCase):
             self.assertTrue(state["retain"])
             self.assertEqual(state["qos"], 1)
             payload = json.loads(state["payload"])
-            self.assertEqual(payload, SUMMARY)
-            self.assertEqual(set(payload), set(SUMMARY))
-            self.assertLessEqual(set(payload), set(summary.FIELDS))
+            self.assertEqual(payload, STATE)
+            self.assertEqual(set(payload), set(STATE))
+            self.assertLessEqual(set(payload), {*summary.FIELDS, *egress.MQTT_METRICS})
             # Zweite Instanz mit neuer Client-ID
             pub2 = make_publisher(base_cfg(broker))
             pub2.tick()
@@ -443,6 +568,44 @@ class BrokerTest(unittest.TestCase):
             removed = [p for p in broker.publishes if p["topic"].startswith("homeassistant/") and p["payload"] == b""]
             self.assertEqual(len(removed), len(configs))
             self.assertTrue(all(p["retain"] for p in removed))
+            pub.shutdown()
+
+    def test_metric_sensors_only_when_measured(self):
+        clock, values = FakeClock(), dict.fromkeys(METRICS)
+        values["clients"] = 0                                          # 0 ist ein Messwert
+        with TestBroker() as broker:
+            pub = make_publisher(base_cfg(broker, discovery=True, interval=10), clock=clock,
+                                 metrics=lambda: dict(values))
+
+            def announced():
+                return {t.split("/")[3] for t in broker.topics() if t.startswith("homeassistant/")}
+            self.assertTrue(pub.tick())
+            self.assertEqual(announced() & set(METRICS), {"clients"})
+            self.assertIn("verdict", announced())
+            values["cpu_temp_c"] = 47.3
+            clock.now += 11
+            self.assertTrue(pub.tick())
+            self.assertEqual(announced() & set(METRICS), {"clients", "cpu_temp_c"})
+            configs = [json.loads(p["payload"]) for p in broker.publishes if p["topic"].endswith("/cpu_temp_c/config")]
+            self.assertEqual(len(configs), 1)
+            self.assertEqual((configs[0]["device_class"], configs[0]["unit_of_measurement"]), ("temperature", "°C"))
+            values["cpu_temp_c"] = None                                # Lücke: Sensor bleibt, Wert null
+            clock.now += 11
+            self.assertTrue(pub.tick())
+            state = [json.loads(p["payload"]) for p in broker.publishes if p["topic"] == "ntp-gui/state"][-1]
+            self.assertIsNone(state["cpu_temp_c"])
+            self.assertFalse([p for p in broker.publishes if p["topic"].startswith("homeassistant/")
+                              and p["payload"] == b""])
+            pub.shutdown()
+
+    def test_state_without_metrics(self):
+        def broken():
+            raise RuntimeError("kaputt")
+        with TestBroker() as broker:
+            pub = make_publisher(base_cfg(broker), metrics=broken)
+            self.assertTrue(pub.tick())
+            state = [json.loads(p["payload"]) for p in broker.publishes if p["topic"] == "ntp-gui/state"]
+            self.assertEqual(state, [{**SUMMARY, **dict.fromkeys(METRICS)}])
             pub.shutdown()
 
     def test_new_prefix_removes_old_discovery(self):

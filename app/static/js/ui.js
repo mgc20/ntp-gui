@@ -12,6 +12,7 @@ import { helpHref } from "./helpnav.js";
 
 // --- ⓘ-Popover --------------------------------------------------------------
 let openPopover = null;
+const TERMS = new WeakMap();   // ⓘ-Knopf → seine Erklärung (für gatheredTerms)
 
 function closePopover() {
   if (!openPopover) return;
@@ -66,6 +67,7 @@ export function infoButton(key, label, more) {
       el("strong", { class: "popover-title", text: entry.title }),
       el("p", {}, rich(entry.text)),
       entry.also ? el("p", { class: "popover-also" }, rich(entry.also)) : null,
+      gatheredTerms(button),
       // Tiefer Link auf die Unterseite der Hilfe (#/hilfe/<thema>/<schlüssel>, 1.11).
       found ? el("a", { href: helpHref(key), class: "popover-more", text: tr("help.more"),
         onclick: closePopover }) : null);
@@ -80,7 +82,48 @@ export function infoButton(key, label, more) {
     button.setAttribute("aria-expanded", "true");
     openPopover = { node, button, x: window.scrollX, y: window.scrollY };
   });
+  TERMS.set(button, { title: entry.title, text: entry.text, also: entry.also, href: found ? helpHref(key) : null });
   return button;
+}
+
+// --- Höchstens ein ⓘ je Karte (1.18) ---------------------------------------------
+// Seiten dürfen Begriffe weiter mit infoButton erklären. In einer Karte bleibt davon nur das ⓘ im Titel sichtbar;
+// gatherInfos (app.js nach jedem Zeichnen) versteckt die übrigen, und das Popover im Titel listet sie zum Aufklappen.
+// Ausgenommen: Eingabefelder (.field) und alles unter [data-info-keep] – für wirklich unklare Begriffe.
+const INFO_KEEP = ".field, [data-info-keep]";
+
+function cardInfos(cardNode) {
+  return [...cardNode.querySelectorAll("button.info")].filter((b) => b.closest(".card") === cardNode && !b.closest(INFO_KEEP));
+}
+
+export function gatherInfos(root) {
+  for (const cardNode of root.querySelectorAll(".card")) {
+    const infos = cardInfos(cardNode);
+    if (infos.length < 2) { for (const button of infos) button.hidden = false; continue; }
+    const head = [...cardNode.querySelectorAll(".card-title")].find((n) => n.closest(".card") === cardNode);
+    let lead = head && infos.find((b) => head.contains(b));
+    if (!lead && head) {
+      const title = head.querySelector("h2, h3")?.textContent || "";
+      lead = infoButton(null, title, { title, text: tr("pages.terms_intro") });
+      (head.querySelector("h2, h3") || head.firstChild).after(lead);
+    }
+    lead = lead || infos[0];
+    for (const button of infos) button.hidden = button !== lead;
+    lead.hidden = false;
+  }
+}
+
+/** Die in dieser Karte versteckten Erklärungen als aufklappbare Liste; null, wenn es keine gibt. */
+function gatheredTerms(button) {
+  const cardNode = button.closest?.(".card");
+  if (!cardNode || button.closest(INFO_KEEP)) return null;
+  const seen = new Set([TERMS.get(button)?.title]);
+  const terms = cardInfos(cardNode).filter((b) => b !== button && b.hidden).map((b) => TERMS.get(b))
+    .filter((term) => term && !seen.has(term.title) && seen.add(term.title));
+  if (!terms.length) return null;
+  return el("div", { class: "popover-terms" }, terms.map((term) => el("details", {},
+    el("summary", { text: term.title }), el("p", {}, rich(term.text)), term.also ? el("p", {}, rich(term.also)) : null,
+    term.href ? el("a", { href: term.href, class: "popover-more", text: tr("help.more"), onclick: closePopover }) : null)));
 }
 
 // Früherer Name – derselbe Baustein.
@@ -189,6 +232,25 @@ export function kvRow(key, value, help) {
   return el("div", { class: "kv" },
     el("dt", {}, el("span", { text: key }), help ? infoButton(help, key) : null),
     el("dd", {}, value instanceof Node ? value : String(value ?? "–")));
+}
+
+/** Einleitung einer Seite unter dem Titel: eine Zeile mit ⓘ, ohne Kasten und ohne wiederholte Überschrift. */
+export function pageIntro(text, opts = {}, ...children) {
+  return el("div", { class: "page-intro" }, explainLine(text, { class: "page-intro-text", ...opts }), ...children);
+}
+
+/**
+ * Tabelle, die am Handy zu Karten wird (Klasse stack-table in app.css): Jede Zelle bekommt die Überschrift ihrer Spalte
+ * als data-label, die erste Zelle ist der Kopf der Karte.
+ */
+export function stackTable(table) {
+  const heads = [...table.querySelectorAll("thead th")].map((th) => [...th.childNodes]
+    .filter((node) => !node.classList?.contains("info")).map((node) => node.textContent).join("").trim());
+  table.classList.add("stack-table");
+  for (const row of table.querySelectorAll("tbody tr")) {
+    [...row.children].forEach((cell, i) => { if (i && heads[i] && !cell.hasAttribute("colspan")) cell.setAttribute("data-label", heads[i]); });
+  }
+  return table;
 }
 
 /** Liste von Zeilen [Beschriftung, Wert, Hilfe-Schlüssel]; null-Einträge fallen weg. */
@@ -334,7 +396,7 @@ export function insightLink(item) {
 
 export const ACTION_LABEL = {
   gps: "Zur GPS-Seite →", sources: "Zu den Quellen →", settings: "Zu den Einstellungen →",
-  clients: "Zu den Clients →", ptp: "Zur PTP-Seite →", hardware: "Zur Hardware-Seite →",
+  clients: "Zu den Geräten →", ptp: "Zur PTP-Seite →", hardware: "Zur Hardware-Seite →",
   clockquality: "Zur Uhrqualität →", uhrqualitaet: "Zur Uhrqualität →",
   diagnose: "Zur Diagnose →", notify: "Zu den Benachrichtigungen →",
 };
@@ -544,7 +606,7 @@ export function copyButton(text, target) {
 // --- Meldung (1.14) --------------------------------------------------------------------------------------------
 // Ein Fehler als Meldung: Titel, Ursache in einem Satz (Rest im ⓘ), „Was tun?“ (Anker in der Hilfe, Thema
 // „Fehlermeldungen“), „Details kopieren“ (Code, Zeit, Endpunkt – ohne Adressen und Namen) und „Log dieser
-// Minute“ (Diagnose → Log, gefiltert auf die Minute). error: Fehler aus apiGet/apiPost (code, status, method,
+// Minute“ (Log auf der Seite „Diagnose“, gefiltert auf die Minute). error: Fehler aus apiGet/apiPost (code, status, method,
 // endpoint, time, message) oder ein Objekt mit denselben Feldern, z. B. aus status.chrony_error.
 // Titel und Standard-Ursache stehen in i18n unter notice.codes.<code in Kleinbuchstaben>; der Server-Text (error.message) ist die
 // genauere Ursache und hat Vorrang.
@@ -599,7 +661,7 @@ export function noticeMinute(timeMs) {
   return seconds - (seconds % 60);
 }
 
-/** Link „Log dieser Minute“: Diagnose → Log, gefiltert auf die Minute. */
+/** Link „Log dieser Minute“: Log auf der Seite „Diagnose“, gefiltert auf die Minute. */
 export function noticeLogHref(timeMs) {
   return `#/system/diagnose?minute=${noticeMinute(timeMs)}`;
 }

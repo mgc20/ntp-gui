@@ -91,7 +91,7 @@ export const HELP_NOTIFY = {
   },
   notify_link: {
     title: "Link zum Dashboard",
-    text: "Hängt an jede Nachricht einen Link zur passenden Seite. Dafür trägst du unter **System → "
+    text: "Hängt an jede Nachricht einen Link zur passenden Seite. Dafür trägst du unter **"
       + "Einstellungen → Dashboard & Zugang** die Adresse des Dashboards ein (`NOTIFY_DASHBOARD_URL`). Diese "
       + "Adresse sehen alle Empfänger, sie wird nicht gefiltert.",
   },
@@ -112,7 +112,7 @@ export const HELP_NOTIFY = {
     title: "Lebenszeichen",
     text: "ntp-gui ruft regelmäßig die Adresse deines Wächters auf, etwa **Uptime Kuma** oder **Healthchecks**. "
       + "Bleibt der Aufruf aus, schlägt er Alarm, auch bei Stromausfall. Standard **aus**, einschalten unter "
-      + "**System → Einstellungen → Dashboard & Zugang**. Gesendet werden keine Messwerte und keine Namen. "
+      + "**Einstellungen → Dashboard & Zugang**. Gesendet werden keine Messwerte und keine Namen. "
       + "Ein Wächter im Internet sieht aber deine öffentliche IP-Adresse.",
   },
   heartbeat_mode: {

@@ -18,7 +18,7 @@ antwortet.
   folgt, der selbst keine Quelle hat, zum Beispiel mit dem Schalter „Zwei Server als gegenseitiger Ersatz (Orphan)“.
 - **within_limit**: Der größte mögliche Fehler liegt unter der Grenze.
 
-Die Grenze stellst du unter **System → Einstellungen → Dashboard & Zugang → /readyz: größter erlaubter Fehler**
+Die Grenze stellst du unter **Einstellungen → Dashboard & Zugang → /readyz: größter erlaubter Fehler**
 (Erweitert) oder mit `READY_MAX_ERROR_MS` ein: 0,001 bis 10000 ms, Standard `100`.
 
 | Zeitquelle | sinnvolle Grenze |

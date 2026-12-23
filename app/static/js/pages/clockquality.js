@@ -1,9 +1,10 @@
-// Seite „Uhrqualität“ (1.4): Temperatur ↔ Frequenz, Schaltsekunden, Vollbild-Uhr; ab 1.5 echter Holdover-Test,
+// Seite „Uhrqualität“ (1.4): Kennzahlen, Verlauf und Einzelwerte der Systemuhr (clockhistory.js), Temperatur ↔ Frequenz, Schaltsekunden, Vollbild-Uhr; ab 1.5 echter Holdover-Test,
 // ab 1.5.4 Allan-Abweichung (wie stabil ist der Quarz über 10 s … 1 Tag).
 import { el, isNum, fmtFixed, fmtNumber, fmtSeconds, fmtPpm, fmtDate, rich } from "../util.js";
 import { card, statCard, kv, badge, emptyState, infoButton, loadingNotice, rangePicker, explainLine, notice, chronyFailure } from "../ui.js";
 import { lineChart, logLogChart, scatterChart, stepDecimals } from "../charts.js";
 import { holdoverCard } from "./gnss.js";
+import { clockHistory } from "../clockhistory.js";
 import { route } from "../routes.js";
 import { t as tr } from "../i18n.js";
 
@@ -15,7 +16,7 @@ const READY_DAYS = 3;
 const NO_SENSOR = {
   none: "Dieses System hat keinen Temperatursensor. Das ist normal bei virtuellen Maschinen und Docker Desktop. "
     + "Die Uhr läuft trotzdem.",
-  off: "Die Aufzeichnung ist abgeschaltet (System → Einstellungen → Dashboard & Zugang → Erweitert → Temperatursensor = „off“).",
+  off: "Die Aufzeichnung ist abgeschaltet (Einstellungen → Dashboard & Zugang → Erweitert → Temperatursensor = „off“).",
   missing: "Der eingestellte Sensor fehlt. Ist er abgesteckt oder umbenannt? Der Hardware-Check zeigt, "
     + "welche Sensoren es gibt. „auto“ wählt selbst einen.",
   no_value: "Es gibt Sensoren, aber keiner liefert einen sinnvollen Wert (−40 bis 125 °C). Der Hardware-Check "
@@ -227,7 +228,7 @@ function leapSection(info_, status, loading) {
     return card("Schaltsekunden", { help: "leap_overview", badge: badge("abgeschaltet", "warn") },
       emptyState("chrony kennt keine Schaltsekunden: Die Einstellung „Schaltsekunden-Liste“ ist leer. Nach einer Schaltsekunde "
         + "gehen Server und Clients eine Sekunde falsch, "
-        + "bis sie nachregeln. Trag unter System → Einstellungen → Quellen → „Zeitquellen (NTP)“ → Erweitert den Standard ein: /usr/share/zoneinfo/leap-seconds.list."),
+        + "bis sie nachregeln. Trag unter Einstellungen → Quellen → „Zeitquellen (NTP)“ → Erweitert den Standard ein: /usr/share/zoneinfo/leap-seconds.list."),
       kv([chronyRow, ["Datei", "keine", "leap_source"]]));
   }
   const tz = info_.reason === "tz" ? info_.leapsectz : null;
@@ -322,6 +323,7 @@ export function render(ctx) {
     el("div", { class: "toolbar section-head" },
       el("h2", { class: "section-title" }, "Uhrqualität ", infoButton("uq_page", "Uhrqualität"))),
     down ? notice(down) : null,
+    ...clockHistory(ctx),
     holdoverCard(ctx, { reason: (check) => holdoverReason(check, ctx.status) }),
     ...temperatureSection(ctx, temp, loadingNotice(ctx, "temperature", tempUrl, "Temperaturdaten")),
     adev.node || adev,

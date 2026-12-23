@@ -1,4 +1,4 @@
-// Clients → „Clients einrichten“ (1.16): Konfigurator für Geräte, die ntp-gui als Zeitserver nutzen sollen.
+// Geräte → „Gerät einrichten“ (1.16): Konfigurator für Geräte, die ntp-gui als Zeitserver nutzen sollen.
 // Eingaben: diese Instanz, weitere eigene Instanzen aus dem Verbund, frei eingetragene Server, gemeinsame Adresse,
 // NTS (nur wenn hier aktiv), Poll-Intervall, Notfall-Quelle. Den Text baut der Server (GET /api/clients/config,
 // reine Funktion ohne Netzverbindung); hier nur Anzeige, Kopieren und Herunterladen (Blob im Browser).
@@ -11,6 +11,9 @@ import { t } from "../i18n.js";
 import { clientHref } from "./clientdetail.js";
 
 export const FORMAT_IDS = ["chrony", "timesyncd", "windows", "cloudinit", "ansible", "dhcp"];
+// Unterseite je Format (#/clients/einrichten/<id>, siehe SETUP_PLACES in clients.js).
+const FORMAT_PLACE = { chrony: "linux", timesyncd: "linux", windows: "windows", cloudinit: "viele", ansible: "viele", dhcp: "router" };
+export const configHref = (format) => `#/clients/einrichten${FORMAT_PLACE[format] ? `/${FORMAT_PLACE[format]}` : ""}`;
 const POLLS = [4, 5, 6, 7, 8, 9, 10];
 const NTP_STATES = ["ok", "off", "none"];   // letzte NTP-Messung eines eigenen Servers (clientconf.peer_hosts)
 const NEW_SHOWN = 10;
@@ -138,9 +141,10 @@ function formatView(entry) {
       ? el("ul", { class: "clientconf-notes" }, entry.notes.map((note) => el("li", { text: note }))) : null);
 }
 
-function formatPicker(state, rerender) {
+function formatPicker(state, formats, rerender) {
+  if (formats.length < 2) return null;
   return el("div", { class: "clientconf-formats", role: "group", "aria-label": t("pages.clientconf.formats_label") },
-    FORMAT_IDS.map((fid) => el("button", { type: "button", class: "chip", text: t(`pages.clientconf.format.${fid}`),
+    formats.map((fid) => el("button", { type: "button", class: "chip", text: t(`pages.clientconf.format.${fid}`),
       "aria-pressed": state.format === fid ? "true" : "false", "data-focus-key": `clientconf-format:${fid}`,
       onclick: () => { state.format = fid; rerender(); } })));
 }
@@ -224,10 +228,13 @@ function seenCard(ctx, state) {
         : el("p", { class: "field-help", text: t("pages.clientconf.new_none") })));
 }
 
-/** Seite #/clients/einrichten. knownIp: Adresse dieses Servers aus Sicht der Geräte (oder null);
- * opts.stored: sie stammt aus „Eigene Geräte → Adresse dieser Instanz“. */
+/** Karten des Konfigurators (#/clients/einrichten/<id>). knownIp: Adresse dieses Servers aus Sicht der Geräte (oder
+ * null); opts.stored: sie stammt aus „Eigene Geräte → Adresse dieser Instanz“; opts.formats: nur diese Formate;
+ * opts.title: Überschrift. */
 export function renderConfigurator(ctx, knownIp, opts = {}) {
   const state = configState(ctx, knownIp);
+  const formats = opts.formats?.length ? opts.formats : FORMAT_IDS;
+  if (!formats.includes(state.format)) state.format = formats[0];
   const ui = ctx.uiState;
   const schedule = () => {
     clearTimeout(ui.clientconfTimer);
@@ -247,8 +254,6 @@ export function renderConfigurator(ctx, knownIp, opts = {}) {
   const meta = shown || {};
   const peers = meta.peers || [];
   const nts = meta.nts || {};
-
-  const back = el("p", { class: "client-back" }, el("a", { href: "#/clients", text: t("pages.clientconf.back") }));
 
   const ownInput = textInput(state, "ownAddr", schedule, { "aria-label": t("pages.clientconf.own_addr"),
     placeholder: t("pages.clientconf.own_placeholder") });
@@ -311,9 +316,8 @@ export function renderConfigurator(ctx, knownIp, opts = {}) {
   }
 
   return [
-    back,
-    card(t("pages.clientconf.title"), { help: "client_config", sub: t("pages.clientconf.sub") },
-      inputs, formatPicker(state, () => ctx.rerender()),
+    card(formats.includes("dhcp") && formats.length === 1 ? t("pages.clientconf.dhcp_title") : opts.title || t("pages.clientconf.title"), { help: "client_config", sub: t("pages.clientconf.sub") },
+      inputs, formatPicker(state, formats, () => ctx.rerender()),
       el("div", { class: "clientconf-result", "aria-busy": data === undefined && !error ? "true" : "false" }, output)),
     seenCard(ctx, state),
   ];

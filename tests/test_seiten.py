@@ -193,14 +193,15 @@ class ClientsTest(NodeTest):
     OFFSETS = {"192.0.2.10": {"measurable": True, "ewma": 0.0012, "min": 0.001, "max": 0.0014, "count": 12, "state": "ok"},
                "192.0.2.12": {"measurable": False, "state": "verschleiert", "requests": 4, "last_seen": 1783000000}}
 
-    def render(self, mobile=False, readonly=False, scores=None, offsets=None):
+    def render(self, mobile=False, readonly=False, scores=None, offsets=None, every=True):
         data = {"clientoffsets": {"available": True, "clients": offsets or {}, "names": {"192.0.2.10": "NAS im Keller"}},
                 "clientquality": {"scores": scores or {}, "worst": [], "rated": 0}}
         return self.run_js(f"""
 const clients = await import({mod("pages/clients.js")});
 const D = {json.dumps(data)};
 const status = {json.dumps(self.STATUS)};
-const nodes = clients.render(ctx({{ status, readonly: {json.dumps(readonly)}, data: (k) => D[k] }}));
+const nodes = clients.render(ctx({{ status, readonly: {json.dumps(readonly)}, uiState: {{ clientAll: {json.dumps(every)} }},
+  data: (k) => D[k] }}));
 const heads = withAttr(nodes, "class", "num").filter((n) => n.tagName === "TH").map((n) => n.textContent.trim());
 const allTh = [];
 let nested = 0;
@@ -225,6 +226,13 @@ console.log(JSON.stringify({{ th: allTh, nested, infos, cards: withAttr(nodes, "
             self.assertNotIn(gone, heads)
         out = self.render(scores={"192.0.2.10": {"score": 80, "tone": "good"}})
         self.assertIn("Güte", " ".join(out["th"]))
+
+    def test_kurze_ansicht_zeigt_zustand_abweichung_zuletzt(self):
+        heads = " ".join(self.render(offsets=self.OFFSETS, every=False)["th"])
+        for kept in ("Zustand", "Uhr geht falsch um", "Zuletzt"):
+            self.assertIn(kept, heads)
+        for gone in ("Verworfen", "Intervall", "Güte"):
+            self.assertNotIn(gone, heads)
 
     def test_visible_columns_rein(self):
         out = self.run_js(f"""
