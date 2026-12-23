@@ -63,14 +63,14 @@ class DecideTest(unittest.TestCase):
     def test_min_hours(self):
         d = autocal.decide(cfg(), cal(duration_seconds=5 * H), None, NOW)
         self.assertEqual(d["action"], "none")
-        self.assertIn("Mindest", d["reason"])
+        self.assertIn("von 6 h", d["reason"])
         d = autocal.decide(cfg(gps_autocal_min_hours=4), cal(duration_seconds=5 * H), None, NOW)
         self.assertEqual(d["action"], "apply")
 
     def test_gps_only_source(self):
         d = autocal.decide(cfg(), cal(reference=ref(current_network=0)), None, NOW)
         self.assertEqual(d["action"], "none")
-        self.assertIn("einzige", d["reason"])
+        self.assertIn("keine Netzquelle nutzbar", d["reason"])
         d = autocal.decide(cfg(gps_autocal="suggest"), cal(reference=ref(current_network=0)), None, NOW)
         self.assertEqual(d["action"], "none")
 
@@ -152,7 +152,7 @@ class DecideTest(unittest.TestCase):
         # Gegenrichtung: 1,5 ms < 2 × 1 ms
         d = autocal.decide(cfg(), cal(bias=-0.0015, **day), last, NOW)
         self.assertEqual(d["action"], "none")
-        self.assertIn("doppelte", d["reason"])
+        self.assertIn("verdoppelt", d["reason"])
         # Gleiche Richtung: 1,5 ms ≥ 1 ms
         self.assertEqual(autocal.decide(cfg(), cal(bias=0.0015, **day), last, NOW)["action"], "apply")
         # Nach 7 Tagen keine Hysterese mehr.
@@ -172,7 +172,7 @@ class DecideTest(unittest.TestCase):
     def test_auto_downgrades_on_noise_or_huge_bias(self):
         d = autocal.decide(cfg(), cal(spread=0.03, samples=100000, duration_seconds=1000 * H, bias=0.05), None, NOW)
         self.assertEqual(d["action"], "suggest")
-        self.assertIn("streuen", d["reason"])
+        self.assertIn("schwanken", d["reason"])
         d = autocal.decide(cfg(gps_offset=0.0), cal(bias=0.8, current_offset=0.0), None, NOW)
         self.assertEqual(d["action"], "suggest")
 
@@ -413,7 +413,7 @@ class TickTest(unittest.TestCase):
         self.tick(NOW)
         d = self.tick(NOW + 7 * H)
         self.assertEqual(d["action"], "none")
-        self.assertIn("einzige", d["reason"])
+        self.assertIn("keine Netzquelle nutzbar", d["reason"])
         self.assertEqual(self.h.saved, [])
 
     def test_sources_failure_refuses(self):
@@ -763,10 +763,10 @@ class RestartWaitTest(unittest.TestCase):
         self.wait[0] = {"state": "collecting", "next_try": NOW + 7 * H + 120}
         d = autocal.tick(self.h.cfg, NOW + 7 * H + 30, deps=self.deps(), file=self.file)
         self.assertEqual(d["phase"], "restart_wait")
-        self.assertIn("in Kürze neu gestartet", d["reason"])
+        self.assertIn("startet in Kürze neu", d["reason"])
         self.wait[0] = {"state": "holdover", "next_try": None}
         d = autocal.tick(self.h.cfg, NOW + 8 * H, deps=self.deps(), file=self.file)
-        self.assertIn("Holdover-Test", d["reason"])
+        self.assertIn("Freilauf-Test", d["reason"])
 
     def test_retry_stays_a_warning(self):
         self.applied()
@@ -774,13 +774,13 @@ class RestartWaitTest(unittest.TestCase):
         d = autocal.tick(self.h.cfg, NOW + 8 * H, deps=self.deps(), file=self.file)
         self.assertEqual(d["phase"], "waiting")
         self.assertEqual(autocal.PHASE_TONES["waiting"], "warn")
-        self.assertIn("ließ sich nicht anfordern", d["reason"])
+        self.assertIn("hat nicht geklappt", d["reason"])
 
     def test_without_wait_still_reports_not_active(self):
         self.applied()
         d = autocal.tick(self.h.cfg, NOW + 8 * H, deps=self.deps(), file=self.file)
         self.assertEqual(d["phase"], "waiting")
-        self.assertIn("Neuladen fehlgeschlagen?", d["reason"])
+        self.assertIn("noch nicht aktiv", d["reason"])
 
     def test_status_refreshes_after_restart(self):
         """Der stündliche tick sah „wartet“; inzwischen hat der Koordinator neu gestartet – die GPS-Seite
@@ -1248,7 +1248,7 @@ class SecondReviewTest(ReviewTimelineCase):
         for hours in (17, 18, 19):
             s = autocal.api_status(self.h.cfg, NOW + hours * H, fresh=True, deps=self.h.deps(), file=self.file)
             self.assertEqual(s["phase"]["key"], "calibrated")
-            self.assertIn("kleinen Drifts", s["phase"]["label"])
+            self.assertIn("kleinen Änderungen", s["phase"]["label"])
             self.assertIsNone(s["next_change_at"])
             self.assertNotIn("frühestens", s["plan"])
 

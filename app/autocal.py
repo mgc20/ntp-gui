@@ -113,6 +113,7 @@ from typing import Any, Callable
 
 import numfmt
 import settings
+import sharedtime
 
 STATE_FILE = "autocal.json"
 STATE_VERSION = 1
@@ -146,16 +147,16 @@ SMALL_MIN_SECONDS = DAY - 3600.0  # kleinen Drifts (unter dem deutlichen Versatz
 
 MODE_LABELS = {"off": "aus", "suggest": "vorschlagen", "auto": "automatisch"}
 MODE_TEXTS = {
-    "off": "Es wird nichts vorgeschlagen und nichts geändert. Den Kalibrier-Assistenten oben kannst "
-           "du trotzdem jederzeit von Hand nutzen.",
-    "suggest": "ntp-gui misst laufend und zeigt dir, sobald die Messung belastbar ist, einen "
-               "passenden Offset. Übernehmen musst du ihn selbst – nichts ändert sich von allein.",
-    "auto": "Du musst nichts tun: ntp-gui stellt den Offset selbst nach, immer im selben Ablauf: messen → einen deutlichen "
-            "Versatz einmal korrigieren (ohne PPS in einem Schritt, mit PPS in kleinen Schritten) → danach "
-            "nur kleinen Drifts folgen, jeweils nach einer ganzen 24-h-Messung. Nur mit vertrauenswürdigen "
-            "Netzwerkquellen als Vergleich und nie während einer GNSS-Störung – dann sagt dir die Phase, was zu "
-            "tun ist. Ein anderer Empfänger startet die Messung von selbst neu. Jede Änderung steht unten und "
-            "im Ereignisprotokoll und lässt sich zurücknehmen.",
+    "off": "ntp-gui schlägt nichts vor und ändert nichts. Den Kalibrier-Assistenten kannst "
+           "du trotzdem von Hand nutzen.",
+    "suggest": "ntp-gui misst laufend und schlägt einen Offset vor, sobald genug Werte da "
+               "sind. Übernehmen musst du ihn selbst.",
+    "auto": "Du musst nichts tun: ntp-gui misst und stellt den Offset selbst ein. Einen großen Versatz "
+            "korrigiert es zuerst, ohne PPS in einem Schritt, mit PPS in kleinen. Danach folgt es nur "
+            "kleinen Änderungen, jeweils nach 24 h Messung. Es braucht dafür verlässliche "
+            "Netzquellen zum Vergleich und wartet bei einer GNSS-Störung. "
+            "Jede Änderung steht unten und "
+            "lässt sich zurücknehmen.",
 }
 
 _LOCK = threading.RLock()
@@ -254,13 +255,13 @@ def _is_nts(source: dict) -> bool:
 
 
 def summarize_sources(sources: list[dict] | None, gps_name: str) -> dict:
-    """Aktuelle Lage aus chrony.detailed_sources(): genutzte Netz- und NTS-Quellen."""
+    """Aktuelle Lage aus chrony.detailed_sources(): genutzte Netz- und NTS-Quellen, ohne Partner."""
     network = nts = 0
     gps_used = False
     for source in sources or []:
-        if not isinstance(source, dict):
+        if not isinstance(source, dict) or sharedtime.is_partner(source):
             continue
-        used = source.get("state") in _USED_STATES
+        used = sharedtime.is_used(source)
         if source.get("mode") in _NETWORK_MODES:
             if used:
                 network += 1
@@ -320,7 +321,7 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
     if mode == "off":
         return _result("none", "Die automatische Kalibrierung ist ausgeschaltet.", cfg, phase="off")
     if not cfg.get("gps_enable"):
-        return _result("none", "Das GPS ist nicht eingeschaltet – es gibt nichts zu kalibrieren.", cfg,
+        return _result("none", "Das GPS ist ausgeschaltet, es gibt nichts zu kalibrieren.", cfg,
                        phase="off")
     cal = calibration_result if isinstance(calibration_result, dict) else {}
     status = cal.get("status")
@@ -329,12 +330,12 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
     base = {"duration_seconds": duration, "min_seconds": min_hours * 3600}
 
     if status == "insufficient" or status is None:
-        return _result("none", "Noch zu wenige gemeinsame Messungen von GPS und Netzwerkquellen. "
-                       "Es braucht GPS-Werte und gleichzeitig mindestens eine genutzte Netzwerkquelle.",
+        return _result("none", "Noch zu wenige Messwerte. ntp-gui braucht gleichzeitig "
+                       "GPS-Werte und mindestens eine genutzte Netzquelle.",
                        cfg, phase="measure", **base)
     if status == "preliminary":
-        return _result("none", f"Erst {_hours(duration)} gemessen – für einen belastbaren Wert "
-                       f"wartet ntp-gui mindestens {_hours(min_hours * 3600)}.", cfg, phase="measure", **base)
+        return _result("none", f"Erst {_hours(duration)} gemessen. ntp-gui entscheidet frühestens "
+                       f"nach {_hours(min_hours * 3600)}.", cfg, phase="measure", **base)
 
     bias = _num(cal.get("bias"))
     spread = _num(cal.get("spread"))
@@ -355,15 +356,15 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
         base["spread_ms"] = round(spread * 1000, 3)
 
     if status == "calibrated":
-        return _result("none", "Das GPS ist gut kalibriert – die Abweichung liegt im Rauschen.",
+        return _result("none", "Das GPS ist gut kalibriert. Die Abweichung ist kleiner als die Messunsicherheit.",
                        cfg, phase="calibrated", **base)
     if status != "ready" or bias is None or spread is None:
         return _result("none", "Das Kalibrierergebnis ist unvollständig – es wird nichts geändert.",
                        cfg, phase="waiting", **base)
     if duration < min_hours * 3600:
-        return _result("none", f"Erst {_hours(duration)} von {_hours(min_hours * 3600)} Mindest-"
-                       "Messdauer seit der letzten Änderung – mehrere Stunden glätten Tages"
-                       "schwankungen der Netzlaufzeit.", cfg, phase="measure", **base)
+        return _result("none", f"Erst {_hours(duration)} von {_hours(min_hours * 3600)} seit der letzten "
+                       "Änderung gemessen. Mehrere Stunden gleichen "
+                       "Schwankungen im Netz aus.", cfg, phase="measure", **base)
 
     # --- Vergleichsquellen -------------------------------------------------
     ref = cal.get("reference") if isinstance(cal.get("reference"), dict) else {}
@@ -373,17 +374,17 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
     base["reference"] = {"current_network": current_network, "current_nts": current_nts,
                          "window_median": window_median}
     if current_network is None:
-        return _result("none", "Keine Angaben zu den Netzwerkquellen – ohne geprüften Vergleich "
-                       "wird nichts geändert.", cfg, phase="waiting", **base)
+        return _result("none", "Keine Angaben zu den Netzquellen. Ohne geprüften Vergleich "
+                       "ändert ntp-gui nichts.", cfg, phase="waiting", **base)
     if current_network < 1:
-        return _result("none", "Gerade ist keine Netzwerkquelle nutzbar – das GPS ist die einzige "
-                       "Quelle (Internet weg?). Ohne Vergleich lässt sich die Verspätung nicht "
-                       "messen, darum bleibt alles, wie es ist.", cfg, phase="waiting", **base)
+        return _result("none", "Gerade ist keine Netzquelle nutzbar, vielleicht fehlt das Internet. "
+                       "Ohne Vergleich lässt sich die Verspätung nicht "
+                       "messen. Der Offset bleibt, wie er ist.", cfg, phase="waiting", **base)
     window_count = window_median if window_median is not None else current_network
     if window_count < 2 and current_nts < 1:
-        return _result("none", "Als Vergleich diente nur eine einzige Netzwerkquelle ohne NTS. "
-                       "Geht genau diese falsch, wäre auch die Kalibrierung falsch – nötig sind "
-                       "mindestens zwei genutzte Netzwerkquellen oder eine mit NTS.", cfg, phase="waiting",
+        return _result("none", "Zum Vergleich gab es nur eine Netzquelle ohne NTS. "
+                       "Geht sie falsch, wäre auch die Kalibrierung falsch. Nötig sind "
+                       "zwei genutzte Netzquellen oder eine mit NTS.", cfg, phase="waiting",
                        **base)
 
     # --- Schwelle mit Hysterese ---------------------------------------------
@@ -404,32 +405,32 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
     target = round(current + bias, 4)
     base.update(threshold_ms=round(thr * 1000, 3), target_offset=target)
     if abs(bias) < thr:
-        extra = " (doppelte Schwelle, weil die Korrektur die letzte Änderung umkehren würde)" \
+        extra = " (verdoppelt, weil die Korrektur die letzte Änderung umkehren würde)" \
             if reversal else ""
         return _result("none", f"Die Abweichung von {_signed_ms(bias)} liegt unter der Schwelle von "
-                       f"{_ms(thr)}{extra} – keine Änderung nötig.", cfg, phase="calibrated", **base)
+                       f"{_ms(thr)}{extra}. Keine Änderung nötig.", cfg, phase="calibrated", **base)
     if not (OFFSET_LIMITS[0] <= target <= OFFSET_LIMITS[1]):
-        return _result("none", f"Der rechnerische Offset {_off(target)} s läge außerhalb des erlaubten "
+        return _result("none", f"Der berechnete Offset {_off(target)} s liegt außerhalb des erlaubten "
                        "Bereichs von −2 bis 2 s. Prüfe Gerät und Einstellungen.", cfg, phase="check", **base)
 
     full_step_ms = round((target - current) * 1000, 3)
     suggestion = _result("suggest", "", cfg, new_offset=target, new_delay=round(suggested_delay, 4),
                          step_ms=full_step_ms, phase="suggest", **base)
     if mode == "suggest":
-        suggestion["reason"] = (f"Das GPS liegt {_signed_ms(bias)} neben den Netzwerkquellen. "
-                                f"Vorschlag: Offset {_off(target)} s – übernimm ihn mit „Vorschlag übernehmen“.")
+        suggestion["reason"] = (f"Das GPS liegt {_signed_ms(bias)} neben den Netzquellen. "
+                                f"Vorschlag: Offset {_off(target)} s. Übernimm ihn mit „Vorschlag übernehmen“.")
         return suggestion
 
     # --- Modus „automatisch“ -------------------------------------------------
     if spread > MAX_SPREAD:
         suggestion.update(phase="check", reason=(
-            f"Die Messwerte streuen um {_ms(spread)} – zu unruhig für eine automatische Änderung. "
+            f"Die Messwerte schwanken um {_ms(spread)}. Das ist zu viel für eine automatische Änderung. "
             f"Vorschlag zum Prüfen: Offset {_off(target)} s."))
         return suggestion
     if abs(bias) > MAX_AUTO_BIAS:
         suggestion.update(phase="check", reason=(
-            f"Eine Abweichung von {_signed_ms(bias)} ist für einen USB-Empfänger ungewöhnlich groß "
-            "(falsches Gerät? falsche Zeitzone im Empfänger?). Automatisch wird nichts geändert; "
+            f"Eine Abweichung von {_signed_ms(bias)} ist für einen USB-Empfänger ungewöhnlich groß. "
+            "Prüfe, ob Gerät und Zeitzone des Empfängers stimmen. ntp-gui ändert nichts von selbst. "
             f"Vorschlag zum Prüfen: {_off(target)} s."))
         return suggestion
     shift = _num(cal.get("half_shift"))
@@ -449,10 +450,10 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
     if candidate and duration >= fast_min and (nts_ok or plain_ok):
         refs = (f"jetzt {int(current_nts)} davon mit NTS" if nts_ok
                 else f"jetzt {int(current_network)} genutzt")
-        reason = (f"Ohne PPS ist das GPS die Rückfallebene: Es lag {_signed_ms(bias)} neben "
-                  f"{int(window_count)} Netzwerkquelle(n), {refs} "
-                  f"(Messung über {_hours(duration)}, Schwelle {_ms(thr)}) – deutlich und belastbar. "
-                  f"Darum die ganze Korrektur in einem Schritt: Offset {_off(current)} s → {_off(target)} s.")
+        reason = (f"Das GPS lag {_signed_ms(bias)} neben "
+                  f"{int(window_count)} Netzquelle(n), {refs} "
+                  f"(Messung über {_hours(duration)}, Schwelle {_ms(thr)}). "
+                  f"Der Offset wurde in einem Schritt korrigiert: {_off(current)} s → {_off(target)} s.")
         return _result("apply", reason, cfg, new_offset=target, new_delay=round(suggested_delay, 4),
                        step_ms=full_step_ms, final_step=True, fast=True, phase="correct", **base)
     if candidate and duration < SMALL_MIN_SECONDS:
@@ -460,29 +461,29 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
         # Messung neu startet und einen Neustart von chronyd kostet). Spätestens nach 24 h Messung
         # geht es sonst in kleinen Schritten weiter.
         if relearned and duration < fast_min:
-            why = ("Nach „Neu lernen“ korrigiert die Automatik einen deutlichen Versatz erst nach einer ganzen "
-                   "24-h-Messung ohne GNSS-Störung")
+            why = ("Nach „Neu lernen“ korrigiert ntp-gui einen großen Versatz erst nach "
+                   "24 h Messung ohne GNSS-Störung")
         else:
-            why = (f"Für die Korrektur in einem Schritt fehlen gerade belastbare Netzquellen (jetzt "
-                   f"{int(current_network)} genutzt, davon {int(current_nts)} mit NTS; nötig sind zwei mit NTS "
-                   f"oder drei ohne über {_hours(FAST_PLAIN_SECONDS)})")
+            why = ("Für eine Korrektur in einem Schritt fehlen verlässliche Netzquellen. "
+                   f"Jetzt genutzt: {int(current_network)}, davon {int(current_nts)} mit NTS. "
+                   f"Nötig sind zwei mit NTS oder drei ohne über {_hours(FAST_PLAIN_SECONDS)}")
         next_at = now + (SMALL_MIN_SECONDS - duration)
-        return _result("none", f"Abweichung {_signed_ms(bias)}. {why} – ntp-gui misst weiter; spätestens am "
-                       f"{_when(next_at)} geht es sonst in kleinen Schritten weiter.", cfg, phase="measure",
+        return _result("none", f"Abweichung {_signed_ms(bias)}. {why}. ntp-gui misst weiter. Spätestens am "
+                       f"{_when(next_at)} korrigiert es sonst in kleinen Schritten.", cfg, phase="measure",
                        next_change_at=next_at, **base)
     small_min = max(min_hours * 3600, SMALL_MIN_SECONDS)
     if not clear and duration < small_min:
         # Kleinen Drifts nur über einen ganzen Tag folgen: Die Netzlaufzeit schwankt im Tageslauf um
         # einige ms – ein 6-h-Fenster sähe darin eine „Drift“, und der Offset pendelte hin und her.
         next_at = now + (small_min - duration)
-        return _result("none", f"Kleine Abweichung von {_signed_ms(bias)}. Kleinen Drifts folgt die Automatik "
-                       f"nur nach einer ganzen 24-h-Messung (sie gleicht Tagesschwankungen der Netzlaufzeit aus) "
-                       f"– bisher {_hours(duration)}, Entscheidung frühestens am {_when(next_at)}.",
+        return _result("none", f"Kleine Abweichung von {_signed_ms(bias)}. Solche Werte korrigiert ntp-gui "
+                       f"erst nach 24 h Messung. Bisher sind es {_hours(duration)}. "
+                       f"Entscheidung frühestens am {_when(next_at)}.",
                        cfg, phase="drift_wait", next_change_at=next_at, **base)
     if last_t is not None and now - last_t < AUTO_INTERVAL:
         next_at = last_t + AUTO_INTERVAL
-        return _result("none", f"Abweichung {_signed_ms(bias)}. Die letzte automatische Änderung ist "
-                       f"keine 24 h her – die nächste ist frühestens am {_when(next_at)} möglich.",
+        return _result("none", f"Abweichung {_signed_ms(bias)}. Zwischen zwei automatischen Änderungen "
+                       f"liegen mindestens 24 h. Die nächste ist frühestens am {_when(next_at)} möglich.",
                        cfg, phase="step_wait", next_change_at=next_at, **base)
 
     max_step = max(0.0001, _cfg_float(cfg, "gps_autocal_max_step_ms", 5.0) / 1000)
@@ -498,9 +499,9 @@ def decide(cfg: dict, calibration_result: dict | None, last_change: dict | None,
         reason = (f"Das GPS lag {_signed_ms(bias)} neben {int(window_count)} Netzwerkquelle(n) "
                   f"(Messung über {_hours(duration)}). Offset {_off(current)} s → {_off(new_offset)} s.")
     else:
-        reason = (f"Das GPS lag {_signed_ms(bias)} neben {int(window_count)} Netzwerkquelle(n). "
-                  f"Teilschritt von höchstens {_ms(max_step)}: Offset {_off(current)} s → "
-                  f"{_off(new_offset)} s; der Rest folgt frühestens in 24 h nach neuer Messung.")
+        reason = (f"Das GPS lag {_signed_ms(bias)} neben {int(window_count)} Netzquelle(n). "
+                  f"Schritt von höchstens {_ms(max_step)}: Offset {_off(current)} s → "
+                  f"{_off(new_offset)} s. Der Rest folgt frühestens in 24 h.")
     return _result("apply", reason, cfg, new_offset=new_offset, new_delay=round(new_delay, 4),
                    step_ms=round((new_offset - current) * 1000, 3), final_step=final,
                    phase="correct" if clear else "follow", next_change_at=now + AUTO_INTERVAL, **base)
@@ -713,7 +714,7 @@ def check_active(cfg: dict, change: dict | None) -> dict:
         running = None
     if running is not None and abs(running - want) > OFFSET_EPS:
         return {"active": False, "since": None,
-                "reason": f"In der laufenden chrony-Konfiguration steht noch Offset {_off(running)} s "
+                "reason": f"chrony nutzt noch den Offset {_off(running)} s "
                           f"statt {_off(want)} s."}
     t = _num((change or {}).get("t"))
     if t is None:
@@ -723,7 +724,7 @@ def check_active(cfg: dict, change: dict | None) -> dict:
     fresh = when is not None and when >= t - 1  # Sekundenauflösung im Supervisor
     if fresh and state == "error":
         return {"active": False, "since": None,
-                "reason": "Das Neuladen der Zeitdienste ist fehlgeschlagen (" +
+                "reason": "Der Neustart der Zeitdienste ist fehlgeschlagen (" +
                           str(reload.get("message") or "Konfiguration fehlerhaft") + ")."}
     if fresh and state == "running":
         return {"active": None, "since": None, "reason": "Die Zeitdienste werden gerade neu gestartet."}
@@ -732,8 +733,8 @@ def check_active(cfg: dict, change: dict | None) -> dict:
     if running is not None:
         return {"active": True, "since": None, "reason": ""}
     return {"active": None, "since": None,
-            "reason": "Es ist nicht belegbar, dass die Zeitdienste seit der Änderung neu geladen "
-                      "wurden (kein Supervisor?)."}
+            "reason": "Unklar ist, ob die Zeitdienste seit der Änderung neu gestartet "
+                      "wurden."}
 
 
 # ---------------------------------------------------------------------------
@@ -792,7 +793,7 @@ def make_calibration_getter(history, cfg_getter: Callable[[], dict] | None = Non
             window = MAX_WINDOW
         if not window > 0:
             window = MAX_WINDOW
-        samples = history.snapshot(clock() - min(window, MAX_WINDOW))
+        samples = sharedtime.without_partners(history.snapshot(clock() - min(window, MAX_WINDOW)), cfg)
         result = historymod.calibrate(samples, refid, float(cfg.get("gps_offset") or 0.0),
                                       float(cfg.get("gps_delay") or 0.2))
         result.pop("series", None)
@@ -892,8 +893,8 @@ def _window(cfg: dict, observed: dict, now: float) -> float:
     return max(0.0, min(cap, now - float(observed["since"]) - SETTLE_SECONDS))
 
 
-_NOT_ACTIVE = ("Die letzte Änderung ist noch nicht aktiv (Neuladen fehlgeschlagen?) – es wird "
-               "nichts weiter verstellt.")
+_NOT_ACTIVE = ("Die letzte Änderung ist noch nicht aktiv, vielleicht ist der Neustart gescheitert. "
+               "So lange ändert ntp-gui nichts weiter.")
 
 
 def _restart_waiting(deps: dict) -> dict | None:
@@ -914,23 +915,26 @@ def _waiting_for_restart(cfg: dict, wait: dict, now: float) -> dict:
     at = _num(wait.get("next_try"))
     at = at if at is not None and at > now else None
     offset = _off(_cfg_float(cfg, "gps_offset", 0.0))
-    tail = " Bis dahin gilt in chronyd der bisherige Offset; die Automatik verstellt nichts weiter."
+    tail = " Bis dahin gilt der bisherige Offset, ntp-gui ändert nichts weiter."
     state = wait.get("state")
     if state == "limit":
         reason = ("Neustart von chronyd wartet (Tagesgrenze automatischer Neustarts" +
                   (f", frei ab {_clock(at)}" if at else "") + f") – der neue Offset {offset} s ist gespeichert."
                   + tail)
     elif state == "holdover":
-        reason = (f"Neustart von chronyd wartet, bis der Holdover-Test endet – der neue Offset {offset} s ist "
-                  "gespeichert." + tail)
+        reason = (f"Der neue Offset {offset} s ist gespeichert. chronyd startet neu, sobald der "
+                  "Freilauf-Test endet." + tail)
+    elif state == "peers":
+        reason = (f"Der neue Offset {offset} s ist gespeichert. chronyd startet neu, sobald ein anderer deiner "
+                  "Server bereit ist, spätestens nach 30 Minuten." + tail)
     elif state == "retry":
-        reason = ("Der Neustart von chronyd ließ sich nicht anfordern – neuer Versuch" +
+        reason = ("Der Neustart von chronyd hat nicht geklappt – neuer Versuch" +
                   (f" um {_clock(at)}" if at else " in Kürze") + f". Der neue Offset {offset} s ist gespeichert."
                   + tail)
         return _result("none", reason, cfg, not_active=True, phase="waiting", restart_wait=state, restart_at=at)
     else:
-        reason = (f"Der neue Offset {offset} s ist gespeichert; chronyd wird in Kürze neu gestartet "
-                  f"(automatische Änderungen werden {int(_restart_collect() // 60)} Minuten gesammelt).")
+        reason = (f"Der neue Offset {offset} s ist gespeichert. chronyd startet in Kürze neu "
+                  f"(ntp-gui sammelt automatische Änderungen {int(_restart_collect() // 60)} Minuten lang).")
     return _result("none", reason, cfg, not_active=True, phase="restart_wait", restart_wait=state, restart_at=at)
 
 
@@ -994,17 +998,17 @@ def _evaluate(cfg: dict, now: float, state: dict, deps: dict, cached: bool = Fal
             reason += " " + str(active["reason"])
         decision = _result("none", reason, cfg, not_active=True, phase="waiting")
     elif window < 60 and observed.get("first"):
-        decision = _result("none", "Die automatische Kalibrierung hat gerade zu messen begonnen. "
-                           "Erste Entscheidung nach der Mindest-Messdauer.", cfg, phase="measure")
+        decision = _result("none", "Die Messung hat gerade begonnen. "
+                           "ntp-gui entscheidet nach der Mindest-Messdauer.", cfg, phase="measure")
     elif window < 60 and observed.get("why"):
         what = ("Der Empfänger wurde geändert" if observed.get("why") == "device"
                 else "Die GNSS-Störungserkennung wurde neu gelernt")
         decision = _result("none", f"{what}. Die Messung beginnt {int(SETTLE_SECONDS // 60)} Minuten danach "
-                           "neu; erste Entscheidung nach der Mindest-Messdauer.", cfg, phase="measure")
+                           "neu. ntp-gui entscheidet nach der Mindest-Messdauer.", cfg, phase="measure")
     elif window < 60:
         decision = _result("none", "Der Offset wurde gerade geändert. Die Messung beginnt "
-                           f"{int(SETTLE_SECONDS // 60)} Minuten danach neu, damit chrony und der "
-                           "Medianfilter sich einschwingen.", cfg, phase="measure")
+                           f"{int(SETTLE_SECONDS // 60)} Minuten danach neu, wenn sich chrony "
+                           "eingeregelt hat.", cfg, phase="measure")
     else:
         try:
             getter = deps["get_calibration"]
@@ -1039,8 +1043,8 @@ def _evaluate(cfg: dict, now: float, state: dict, deps: dict, cached: bool = Fal
             hold = f"der Zustand der GNSS-Störungserkennung ist unbekannt ({exc})"
         if hold:
             decision.update(action="suggest", guard_hold=hold, next_change_at=None, phase="hold",
-                            reason=f"Nicht automatisch übernommen: {hold}. Ein Versatz während einer "
-                                   "möglichen Störung wird nie „wegkalibriert“ – prüfe Antenne und Umgebung. "
+                            reason=f"Nicht automatisch übernommen: {hold}. Bei einer möglichen Störung ändert "
+                                   "ntp-gui den Offset nie. Prüfe Antenne und Umgebung. "
                                    + decision["reason"])
     if decision["action"] == "apply" and _readonly():
         decision.update(action="suggest", phase="readonly", next_change_at=None,
@@ -1062,8 +1066,8 @@ def tick(cfg: dict, now: float | None = None, deps: dict | None = None,
             # 1.5.3: Der neue Offset braucht einen Neustart von chronyd – der bräche einen laufenden
             # Holdover-Test ab. Warten; nach dem Test prüft maybe_tick sofort erneut.
             decision.update(action="none", deferred="holdover",
-                            reason="Zurückgestellt bis zum Ende des Holdover-Tests (ein Neustart von chronyd "
-                                   "bräche ihn ab). " + decision["reason"])
+                            reason="Zurückgestellt bis zum Ende des Freilauf-Tests (ein Neustart von chronyd "
+                                   "würde ihn abbrechen). " + decision["reason"])
         if decision["action"] == "apply":
             decision = _apply(cfg, decision, state, deps, now)
         elif decision["action"] == "suggest":
@@ -1126,9 +1130,9 @@ def _apply(cfg: dict, decision: dict, state: dict, deps: dict, now: float) -> di
         except Exception:
             reloaded = False
         if not reloaded:
-            decision["reason"] += (" Achtung: Die Zeitdienste ließen sich nicht neu starten – der neue "
-                                   "Offset ist erst nach einem Neustart aktiv; bis dahin wird nichts "
-                                   "weiter verstellt.")
+            decision["reason"] += (" Achtung: Die Zeitdienste ließen sich nicht neu starten. Der neue "
+                                   "Offset gilt erst nach einem Neustart. Bis dahin ändert ntp-gui "
+                                   "nichts weiter.")
     entry = {
         "id": _next_id(state), "t": now, "kind": "auto",
         "old_offset": old_offset, "new_offset": decision["new_offset"],
@@ -1195,9 +1199,9 @@ def maybe_tick(cfg: dict | None = None, now: float | None = None) -> dict | None
         return None
 
 
-ROLLBACK_NOTE = ("Die Automatik korrigiert danach nie mehr in einem Schritt, nur noch behutsam (höchstens ein "
-                 "kleiner Schritt je 24 h) – bis du den Offset von Hand änderst, einen anderen Empfänger einstellst "
-                 "oder „Neu lernen“ drückst. Soll sie gar nichts mehr ändern, stell sie auf „vorschlagen“.")
+ROLLBACK_NOTE = ("Danach korrigiert ntp-gui nur noch in kleinen Schritten, höchstens einmal in 24 h. Das gilt, bis "
+                 "du den Offset von Hand änderst, einen anderen Empfänger einstellst "
+                 "oder „Neu lernen“ drückst. Soll es nichts mehr ändern, wähl „vorschlagen“.")
 
 
 def rollback(steps: int = 1, cfg: dict | None = None, now: float | None = None,
@@ -1220,20 +1224,20 @@ def rollback(steps: int = 1, cfg: dict | None = None, now: float | None = None,
         state = load(file)
         active = _active_auto(state)
         if not active:
-            raise AutocalError("Es gibt keine automatische Änderung, die sich zurücknehmen lässt.")
+            raise AutocalError("Es gibt keine automatische Änderung zum Zurücknehmen.")
         if steps < 1 or steps > len(active):
             raise AutocalError(f"Es lassen sich 1 bis {len(active)} Änderung(en) zurücknehmen.")
         undo = active[-steps:]
         current = _cfg_float(cfg, "gps_offset", 0.0)
         if abs(current - float(undo[-1]["new_offset"])) > OFFSET_EPS:
-            raise AutocalError(f"Der Offset steht inzwischen auf {_off(current)} s statt auf "
-                               f"{_off(undo[-1]['new_offset'])} s – er wurde seitdem von Hand geändert. "
-                               "Eine Rücknahme würde deine Änderung überschreiben; stelle den Wert "
-                               "bei Bedarf in den Einstellungen ein.")
+            raise AutocalError(f"Der Offset steht auf {_off(current)} s statt auf "
+                               f"{_off(undo[-1]['new_offset'])} s: Du hast ihn seitdem von Hand geändert. "
+                               "Zurücknehmen würde das überschreiben. Ändere den Wert "
+                               "bei Bedarf in den Einstellungen.")
         possible = len(_connected(active))
         if steps > possible:
-            raise AutocalError(f"Zwischen den letzten {steps} automatischen Änderungen wurde der Offset von Hand "
-                               "geändert. Eine Rücknahme würde deine Änderung überschreiben – möglich "
+            raise AutocalError(f"Zwischen den letzten {steps} automatischen Änderungen hast du den Offset von Hand "
+                               "geändert. Zurücknehmen würde das überschreiben. Möglich "
                                f"{'ist 1 Schritt' if possible == 1 else f'sind höchstens {possible} Schritte'}.")
         restore_offset = float(undo[0]["old_offset"])
         restore_delay = _num(undo[0].get("old_delay"))
@@ -1336,12 +1340,11 @@ def _clock(t: float) -> str:
     return time.strftime("%H:%M", time.localtime(t))
 
 
-HOLD_TEXT = ("Gesperrt wegen GNSS-Störung – hier entscheidest du: Hast du Empfänger oder Antenne gewechselt, "
-             "dann GPS-Seite → Karte „GNSS-Störungen“ → „Neu lernen“; die Automatik misst danach neu und "
-             "korrigiert selbst (in einem Schritt erst nach einer ganzen 24-h-Messung ohne Störung). Sonst nichts übernehmen, sondern Antenne und Umgebung prüfen "
-             "(Störsender, Spoofing?) – ein Versatz während einer möglichen Störung wird nie automatisch "
-             "eingerechnet. Die Sperre endet von selbst, sobald der Messzeitraum (höchstens 24 h) keine Warnung "
-             "oder Störung mehr enthält.")
+HOLD_TEXT = ("Gesperrt wegen GNSS-Störung, hier entscheidest du. Hast du Empfänger oder Antenne gewechselt, "
+             "drück auf der GPS-Seite unter „GNSS-Störungen“ auf „Neu lernen“. ntp-gui misst dann neu und "
+             "korrigiert selbst. Sonst übernimm nichts, sondern prüfe Antenne und Umgebung. Die Ursache kann ein "
+             "Störsender oder ein gefälschtes Signal sein (Spoofing). "
+             "Die Sperre endet nach 24 h ohne Warnung und Störung von selbst.")
 
 PHASE_TONES = {"off": "muted", "measure": "info", "correct": "good", "follow": "good", "calibrated": "good",
                "drift_wait": "good", "step_wait": "info", "hold": "crit", "check": "warn", "waiting": "warn",
@@ -1378,7 +1381,7 @@ def _phase(cfg: dict, mode: str, decision: dict, observed: dict, fast: bool, nex
                 at = max(at, pause + AUTO_INTERVAL)   # behutsame Schritte: höchstens einer je 24 h
             what = "nächste mögliche Änderung" if auto else "ein Vorschlag"
             if start > now:
-                text = (f"Die Messung beginnt am {_when(start)} (15 min nach der Offset-Änderung) – {what} "
+                text = (f"Die Messung beginnt am {_when(start)}, 15 min nach der Offset-Änderung – {what} "
                         f"frühestens am {_when(at)}.")
             else:
                 text = f"Misst die Abweichung GPS ↔ Netz seit {_when(start)} – {what} frühestens am {_when(at)}."
@@ -1389,38 +1392,38 @@ def _phase(cfg: dict, mode: str, decision: dict, observed: dict, fast: bool, nex
                 f"{_off(_cfg_float(cfg, 'gps_offset', 0.0))} s auf {_off(decision.get('new_offset'))} s, wenn die Messung "
                 "dann noch dasselbe zeigt.")
     elif key == "calibrated":
-        label = "kalibriert – folgt nur kleinen Drifts"
+        label = "kalibriert – folgt nur kleinen Änderungen"
         text = ("Das GPS stimmt mit dem Netz überein. " + (
-            "Die Automatik prüft stündlich und folgt nur noch kleinen Drifts – jeweils erst nach einer ganzen "
-            "24-h-Messung, damit Tagesschwankungen der Netzlaufzeit den Offset nicht hin- und herschieben."
+            "ntp-gui prüft stündlich und korrigiert nur noch kleine Änderungen, jeweils erst nach "
+            "24 h Messung."
             if auto else "Es gibt nichts vorzuschlagen."))
     elif key == "drift_wait":
         at = _num(decision.get("next_change_at"))
-        label = "kalibriert – misst kleine Drift über 24 h"
-        text = (f"Eine kleine Abweichung ({_signed_ms((decision.get('bias_ms') or 0) / 1000)}) – ob sie bleibt, "
-                "zeigt erst eine ganze 24-h-Messung" + (f": Entscheidung frühestens am {_when(at)}." if at else "."))
+        label = "kalibriert – misst kleine Abweichung über 24 h"
+        text = (f"Kleine Abweichung ({_signed_ms((decision.get('bias_ms') or 0) / 1000)}). Ob sie bleibt, "
+                "zeigen erst 24 h Messung" + (f": Entscheidung frühestens am {_when(at)}." if at else "."))
     elif key == "step_wait":
         at = _num(decision.get("next_change_at"))
         label = "nächster Schritt" + (f" am {_when(at)}" if at else "")
-        text = "Ein Teilschritt ist gemacht; der nächste folgt frühestens 24 h nach dem letzten" + (
+        text = "Ein Schritt ist gemacht. Der nächste folgt frühestens 24 h nach dem letzten" + (
             f" (am {_when(at)})." if at else ".")
     elif key == "hold":
         label = "gesperrt wegen GNSS-Störung"
         text = HOLD_TEXT
     elif key == "check":
         label = "bitte prüfen"
-        text = "Die Messung ist zu ungewöhnlich für eine automatische Änderung – bitte ansehen: " + str(
+        text = "Die Messung ist zu ungewöhnlich für eine automatische Änderung. Bitte ansehen: " + str(
             decision.get("reason") or "")
     elif key == "suggest":
         label = "Vorschlag bereit"
-        text = f"Vorschlag: Offset {_off(decision.get('new_offset'))} s – im Modus „vorschlagen“ übernimmst du ihn selbst."
+        text = f"Vorschlag: Offset {_off(decision.get('new_offset'))} s. Im Modus „vorschlagen“ übernimmst du ihn selbst."
     elif key == "restart_wait":
         at = _num(decision.get("restart_at"))
         label = "wartet auf Neustart von chronyd" + (f" (≈ {_clock(at)})" if at else "")
-        text = str(decision.get("reason") or "Die Änderung ist gespeichert und wird mit dem nächsten Neustart aktiv.")
+        text = str(decision.get("reason") or "Die Änderung ist gespeichert und gilt ab dem nächsten Neustart.")
     elif key == "readonly":
         label = "nur lesen"
-        text = "Die Einstellungen sind gesperrt (WEB_READONLY) – es wird nichts automatisch geändert."
+        text = "Die Einstellungen sind gesperrt (WEB_READONLY). ntp-gui ändert nichts von selbst."
     elif key == "off":
         label, text = "aus", "Die automatische Kalibrierung ist aus."
     else:
@@ -1437,27 +1440,27 @@ def _plan(cfg: dict, mode: str, phase: dict, manual: dict | None, fast: bool,
     head = ""
     why = (state_observed or {}).get("why") if phase["key"] == "measure" else None
     if why == "device":
-        head = "Der Empfänger (Gerät, Name oder PPS) wurde geändert – die Messung hat neu begonnen. "
+        head = "Der Empfänger (Gerät, Name oder PPS) wurde geändert, die Messung hat neu begonnen. "
     elif why == "relearn":
-        head = ("Die GNSS-Störungserkennung wurde neu gelernt – die Messung hat neu begonnen, Werte und Meldungen "
-                "davor zählen nicht mehr. ")
+        head = ("Du hast „Neu lernen“ gedrückt, die Messung hat neu begonnen. Ältere Werte und Meldungen "
+                "zählen nicht mehr. ")
     if manual:
         head = (f"Der Offset wurde am {_when(manual['since'])} von Hand auf {_off(manual['offset'])} s gesetzt. "
                 f"Die Messung beginnt ab {_when(manual['measuring_since'])} neu. ")
     if mode == "suggest":
         return head + phase["text"] + " Im Modus „vorschlagen“ ändert sich nichts von allein."
-    how = (f"So arbeitet sie: messen (mindestens {_hours(max(_cfg_float(cfg, 'gps_autocal_min_hours', 6.0) * 3600, FAST_MIN_SECONDS))}) "
-           "→ einen deutlichen Versatz (ab 10 ms, gegen mindestens zwei NTS-Quellen oder drei Netzquellen über 12 h) "
-           "in einem Schritt ganz korrigieren (nach einer Rücknahme nicht mehr) "
-           f"→ danach nur kleinen Drifts folgen, höchstens {step} je Tag und nur nach einer ganzen 24-h-Messung."
+    how = (f"ntp-gui misst mindestens {_hours(max(_cfg_float(cfg, 'gps_autocal_min_hours', 6.0) * 3600, FAST_MIN_SECONDS))}. "
+           "Einen Versatz ab 10 ms korrigiert es in einem Schritt, außer nach einer Rücknahme. Dafür müssen ihn zwei "
+           "NTS-Quellen oder über 12 h drei Netzquellen bestätigen. "
+           f"Danach ändert es höchstens {step} je Tag, jeweils nach 24 h Messung."
            if fast else
-           f"So arbeitet sie: messen (mindestens {min_h}) → in Schritten von höchstens {step} je 24 h korrigieren "
-           "(mit PPS, als bevorzugte Quelle oder mit Fehlerschranke von Hand bewusst behutsam) → danach nur kleinen "
-           "Drifts folgen, jeweils nach einer ganzen 24-h-Messung.")
+           f"ntp-gui misst mindestens {min_h}. Dann korrigiert es höchstens {step} je 24 h. So vorsichtig ist es nur mit "
+           "PPS, als bevorzugte Quelle oder mit max. Fehler von Hand. Danach folgen nur kleine Änderungen, jeweils "
+           "nach 24 h Messung.")
     tail = ""
     if manual and phase["key"] not in {"hold", "check"}:
-        tail = (" Du musst nichts tun; schneller geht es mit „Vorschlag übernehmen“ beim Kalibrier-Assistenten, "
-                "sobald er genug Messdaten hat.")
+        tail = (" Schneller geht es mit „Vorschlag übernehmen“ im Kalibrier-Assistenten, "
+                "sobald er genug Messwerte hat.")
     return head + phase["text"] + " " + how + tail
 
 
@@ -1529,8 +1532,8 @@ def api_status(cfg: dict | None = None, now: float | None = None, fresh: bool = 
         newest = active[-1]
         if abs(current - float(newest["new_offset"])) > OFFSET_EPS:
             rollback_info = {"possible": False, "change_id": newest.get("id"),
-                             "reason": "Der Offset wurde seit der letzten automatischen Änderung von "
-                                       "Hand geändert – zurücknehmen würde das überschreiben."}
+                             "reason": "Du hast den Offset seit der letzten automatischen Änderung von "
+                                       "Hand geändert. Zurücknehmen würde das überschreiben."}
         else:
             rollback_info = {"possible": True, "change_id": newest.get("id"),
                              "restores_offset": newest.get("old_offset"),

@@ -45,7 +45,7 @@ groups:
           severity: critical
         annotations:
           summary: "Keine nutzbare Zeitquelle ({{ $labels.instance }})"
-          description: "chrony nutzt seit 10 Minuten keine Quelle (alle unerreichbar, Falseticker oder zu unruhig). Seite „Quellen“ zeigt den Grund je Quelle."
+          description: "chrony nutzt seit 10 Minuten keine Quelle (alle unerreichbar, falsch gehend oder zu unruhig). Seite „Quellen“ zeigt den Grund je Quelle."
 
       - alert: NtpGuiOffsetHigh
         # 10 ms: für GPS/PPS oder gute LAN-Quellen schon viel. Nur über Internet-NTP: 0.05 nehmen.
@@ -63,7 +63,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Fehlerschranke über 100 ms ({{ $labels.instance }})"
+          summary: "Größter möglicher Fehler über 100 ms ({{ $labels.instance }})"
           description: "|Offset| + Root Dispersion + Root Delay/2 liegt über 100 ms – die Zeit dieses Servers ist nur noch grob verlässlich."
 
       - alert: NtpGuiGpsFixLost
@@ -150,7 +150,7 @@ groups:
           summary: "GNSS-Störung erkannt ({{ $labels.instance }})"
           description: "GPS-Zeit oder -Position weicht stark ab (Spoofing/Jamming möglich). Befunde auf der GPS-Seite; mit GNSS_GUARD=lock wird das GPS automatisch abgewählt."
 
-      # --- Betrieb (ab 1.11): Clients, Alarmweg, Sicherung, Holdover, GPS-Automatik, Zeitwächter ---
+      # --- Betrieb (ab 1.11): Clients, Alarmweg, Sicherung, Freilauf, GPS-Automatik, Lebenszeichen ---
 
       - alert: NtpGuiClientsOffAlarm
         # Offene Alarme der Client-Schwelle (Einstellungen → Clients) bzw. eigener Regeln je Gerät.
@@ -224,14 +224,14 @@ groups:
           description: "Im Ereignisprotokoll steht ein neuer Eintrag der Stufe „kritisch“. Details auf der Seite „Ereignisse“."
 
       - alert: NtpGuiHoldoverTestFailed
-        # Der letzte Holdover-Test endete an der Grenze oder war ungültig – nur 24 h lang nach dem Testende,
+        # Der letzte Freilauf-Test endete an der Grenze oder war ungültig – nur 24 h lang nach dem Testende,
         # damit ein altes Ergebnis nicht dauerhaft als Alarm stehen bleibt.
         expr: ntpgui_holdover_last_result{outcome=~"limit|invalid"} == 1 and on(instance, job) (time() - ntpgui_holdover_last_end_timestamp_seconds) < 86400
         for: 5m
         labels:
           severity: info
         annotations:
-          summary: "Letzter Holdover-Test: {{ $labels.outcome }} ({{ $labels.instance }})"
+          summary: "Letzter Freilauf-Test: {{ $labels.outcome }} ({{ $labels.instance }})"
           description: "Die Uhr hielt die Grenze ohne Quellen nicht bzw. der Test war ungültig. Ergebnis und Verlauf auf der Seite „Uhrqualität“."
 
       - alert: NtpGuiGpsAutocalNeedsLook
@@ -249,8 +249,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Zeitwächter-Ping erreicht den Wächter nicht ({{ $labels.instance }})"
-          description: "Drei oder mehr Pings in Folge schlugen fehl – der eigene Wächter meldet den Server bald als ausgefallen. Adresse und Erreichbarkeit unter „Benachrichtigungen“ prüfen."
+          summary: "Lebenszeichen kommt nicht an ({{ $labels.instance }})"
+          description: "Drei oder mehr Lebenszeichen in Folge schlugen fehl. Dein Überwachungsdienst meldet den Server bald als ausgefallen. Adresse und Erreichbarkeit unter „Benachrichtigungen“ prüfen."
 
       - alert: NtpGuiOwnInstanceDown
         expr: ntpgui_federation_peer_up == 0
@@ -258,8 +258,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Eigene Instanz {{ $labels.peer }} nicht erreichbar oder antwortet nicht wie erwartet ({{ $labels.instance }})"
-          description: "Die Abfrage der eingetragenen eigenen Instanz (Pseudonym {{ $labels.peer }}) scheitert: nicht erreichbar, Schlüssel abgelehnt oder unerwartete Antwort (etwa HTTP-Fehler eines Proxys). Die Art steht im Ereignisprotokoll und unter System → Instanzen."
+          summary: "Eigener Server {{ $labels.peer }} nicht erreichbar oder antwortet nicht wie erwartet ({{ $labels.instance }})"
+          description: "Die Abfrage des eingetragenen eigenen Servers (Pseudonym {{ $labels.peer }}) scheitert: nicht erreichbar, Schlüssel abgelehnt oder unerwartete Antwort (etwa HTTP-Fehler eines Proxys). Die Art steht im Ereignisprotokoll und unter System → Meine Server."
 
       - alert: NtpGuiOwnInstanceOffset
         expr: abs(ntpgui_federation_peer_offset_seconds) > 0.001
@@ -267,8 +267,8 @@ groups:
         labels:
           severity: info
         annotations:
-          summary: "Eigene Instanz {{ $labels.peer }} weicht mehr als 1 ms ab ({{ $labels.instance }})"
-          description: "Die NTP-Gegenmessung zeigt über 10 min mehr als 1 ms Abweichung zwischen den beiden Instanzen. Verlauf und Toleranz unter System → Instanzen; Schwelle hier bei Bedarf anpassen."
+          summary: "Eigener Server {{ $labels.peer }} weicht mehr als 1 ms ab ({{ $labels.instance }})"
+          description: "Die NTP-Gegenmessung zeigt über 10 min mehr als 1 ms Abweichung zwischen den beiden Servern. Verlauf und Toleranz unter System → Meine Server; Schwelle hier bei Bedarf anpassen."
 
       - alert: NtpGuiOwnInstanceNoCrossCheck
         expr: (ntpgui_federation_peer_up == 1) unless ntpgui_federation_peer_offset_seconds
@@ -276,8 +276,8 @@ groups:
         labels:
           severity: info
         annotations:
-          summary: "Eigene Instanz {{ $labels.peer }} antwortet, aber ohne gültige Gegenmessung ({{ $labels.instance }})"
-          description: "Die Gegenstelle beantwortet die Abfrage, liefert per NTP aber seit 15 min keinen Messwert: keine NTP-Antwort (UDP-Port 123 gesperrt?) oder sie ist selbst nicht synchron (Stratum 0). Der Grund steht unter System → Instanzen."
+          summary: "Eigener Server {{ $labels.peer }} antwortet, aber ohne gültige Gegenmessung ({{ $labels.instance }})"
+          description: "Die Gegenstelle beantwortet die Abfrage, liefert per NTP aber seit 15 min keinen Messwert: keine NTP-Antwort (UDP-Port 123 gesperrt?) oder sie ist selbst nicht synchron (Stratum 0). Der Grund steht unter System → Meine Server."
 
       - alert: NtpGuiAutoRestartLimit
         expr: ntpgui_auto_restart_limited == 1
@@ -286,4 +286,4 @@ groups:
           severity: info
         annotations:
           summary: "Tagesgrenze automatischer Neustarts erreicht ({{ $labels.instance }})"
-          description: "Eine automatische Änderung (GPS-Kalibrierung oder Fehlerschranke) wartet seit über einer Stunde, weil chronyd schon 4-mal in 24 h automatisch neu gestartet wurde – bis dahin gilt die bisherige Einstellung. Meist pendelt etwas: GPS-Seite und Ereignisprotokoll (Art „reload“) prüfen."
+          description: "Eine automatische Änderung (GPS-Kalibrierung oder größter möglicher Fehler) wartet seit über einer Stunde, weil chronyd schon 4-mal in 24 h automatisch neu gestartet wurde – bis dahin gilt die bisherige Einstellung. Meist pendelt etwas: GPS-Seite und Ereignisprotokoll (Art „reload“) prüfen."

@@ -2,6 +2,7 @@
 // Fehlerschranke und Antennen-Test. Daten: GET /api/gps/quality und /api/gps/antenna.
 // Alles landet als Text im DOM (el/textContent) – auch die Namen der Messungen.
 import { el, fmtNumber, fmtDate, isNum, rich, apiPost, holdoverNote } from "../util.js";
+import { aloneNote } from "../restartwarn.js";
 import { card, kv, infoButton, badge, emptyState, loadingOr, toast } from "../ui.js";
 
 const LEVEL = {
@@ -72,11 +73,11 @@ const SOURCE_LABEL = {
 };
 
 async function resetBound(ctx, button) {
-  if (!window.confirm(`Fehlerschranke auf den vorsichtigen Standard (± 100 ms) zurücksetzen? chrony startet dafür kurz neu.${holdoverNote(ctx)}`)) return;
+  if (!window.confirm(`Größten möglichen Fehler auf den vorsichtigen Standard (± 100 ms) zurücksetzen? chrony startet dafür kurz neu.${holdoverNote(ctx)}${aloneNote(ctx)}`)) return;
   button.disabled = true;
   try {
     const result = await apiPost("/api/gps/bound", { action: "reset" });
-    toast(result.reload_triggered ? "Zurückgesetzt – Zeitdienste starten neu" : "Zurückgesetzt");
+    toast(result.reload_triggered ? "Zurückgesetzt, Zeitdienste starten neu" : "Zurückgesetzt");
     ctx.watchReload?.();
     ctx.invalidate("gpsquality");
     ctx.refresh();
@@ -98,7 +99,7 @@ export function roleCard(ctx) {
     ["Rolle", el("span", {}, badge(role.label, tone), role.active === true ? " – gerade genutzt" : role.active === false ? " – gerade nicht genutzt" : ""), "gpsq_role"],
   ];
   if (role.role !== "off" && isNum(role.delay)) {
-    rows.push(["Fehlerschranke", `± ${ms(role.delay / 2)} (Delay ${fmtNumber(role.delay, 3, { group: false })} s, Auflösung ${fmtNumber(role.precision, 3, { group: false })} s)`, "gpsq_bound"]);
+    rows.push(["Max. Fehler", `± ${ms(role.delay / 2)} (Delay ${fmtNumber(role.delay, 3, { group: false })} s, Auflösung ${fmtNumber(role.precision, 3, { group: false })} s)`, "gpsq_bound"]);
     rows.push(["Herkunft", SOURCE_LABEL[role.bound_source] || role.bound_source, "gpsq_bound_mode"]);
   }
   if (measured.status === "measured") {
@@ -106,14 +107,14 @@ export function roleCard(ctx) {
   } else if (bound.managed) {
     rows.push(["Gemessene Streuung", "noch zu wenige gemeinsame Messungen mit den Netzquellen", "gpsq_spread"]);
   }
-  if (bound.decision?.reason && bound.managed) rows.push(["Letzte Prüfung", `${when(bound.decision.t)} – ${bound.decision.reason}`, "gpsq_bound_check"]);
+  if (bound.decision?.reason && bound.managed) rows.push(["Letzte Prüfung", `${when(bound.decision.t)}: ${bound.decision.reason}`, "gpsq_bound_check"]);
   const actions = [];
   if (bound.applied && bound.managed) {
     const button = el("button", { type: "button", class: "button", text: "Auf Standard zurücksetzen", disabled: ctx.readonly ? true : null });
     button.addEventListener("click", () => resetBound(ctx, button));
     actions.push(button);
   }
-  actions.push(el("a", { href: "#/system/einstellungen?s=gps", text: "Rolle und Fehlerschranke in den Einstellungen" }));
+  actions.push(el("a", { href: "#/system/einstellungen?s=gps", text: "Rolle und max. Fehler in den Einstellungen" }));
   return card("Rolle des GPS", head,
     el("div", { class: "verdict", "data-tone": tone },
       el("span", { class: "verdict-label" }, role.label, " ", infoButton("gpsq_role", "Rolle")),
@@ -159,8 +160,8 @@ async function antennaAction(ctx, body, button) {
 function comparisonTable(ctx, data) {
   const results = data.results || [];
   if (results.length < 2) {
-    return emptyState(results.length ? "Eine Messung gespeichert – stell den Empfänger um und miss ein zweites Mal, dann erscheint hier der Vergleich."
-      : "Noch keine Messung. Starte die erste, stell den Empfänger um, miss erneut – hier erscheint der Vergleich.");
+    return emptyState(results.length ? "Eine Messung ist gespeichert. Stell den Empfänger um und miss noch einmal, dann erscheint hier der Vergleich."
+      : "Noch keine Messung. Miss einmal, stell den Empfänger um und miss noch einmal. Dann erscheint hier der Vergleich.");
   }
   const cmp = data.comparison || {};
   const byId = Object.fromEntries(results.map((r) => [r.id, r]));
@@ -199,7 +200,7 @@ export function antennaCard(ctx) {
   if (pickState.b) query.set("b", pickState.b);
   const running = ctx.uiState.antennaRunning;
   const data = ctx.data("antenna", `/api/gps/antenna${query.size ? `?${query}` : ""}`, running ? 3 : 30);
-  const head = { help: "gpsq_antenna", sub: "5 Minuten messen, Empfänger umstellen, erneut messen – der Vergleich zeigt, welcher Platz besser ist. Bleibt auf diesem Gerät, ohne Satellitenwinkel." };
+  const head = { help: "gpsq_antenna", sub: "Zeigt, welcher Platz besser ist: 5 Minuten messen, Empfänger umstellen, noch einmal messen. Die Ergebnisse bleiben auf diesem Server, ohne Satellitenwinkel." };
   if (!data) return card("Antennen-Test", head, loadingOr(ctx, "antenna", `/api/gps/antenna${query.size ? `?${query}` : ""}`, "den Antennen-Test"));
   const test = data.test || {};
   ctx.uiState.antennaRunning = Boolean(test.running);
@@ -246,6 +247,6 @@ export function antennaCard(ctx) {
           el("td", {}, del));
       }))));
   }
-  body.push(el("p", { class: "card-sub" }, rich("**Tipp:** zwischen zwei Messungen nur eine Sache ändern (Platz, Kabel, USB-Port)."), " ", infoButton("gpsq_tips", "Tipps")));
+  body.push(el("p", { class: "card-sub" }, rich("**Tipp:** Ändere zwischen zwei Messungen nur eine Sache (Platz, Kabel oder USB-Port)."), " ", infoButton("gpsq_tips", "Tipps")));
   return card("Antennen-Test", head, body);
 }

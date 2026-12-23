@@ -132,7 +132,7 @@ def effective_mode(cfg: dict) -> str:
 def config_warnings(cfg: dict) -> list[str]:
     mode = cfg.get("dns_mode") or "system"
     if mode in MODES and mode != "system" and not _mode_list(cfg, mode):
-        return [f"WARNUNG: DNS-Modus „{mode}“ ohne eingetragene Server – ntp-gui nutzt weiter den System-DNS."]
+        return [f"WARNUNG: DNS-Modus „{mode}“ ohne eingetragene Server. ntp-gui nutzt weiter den System-DNS."]
     return []
 
 
@@ -358,8 +358,8 @@ class Http2OnlyError(UpstreamError):
     """Der DoH-Server spricht nur HTTP/2 – dieser Weiterleiter fragt per HTTP/1.1 (http.client)."""
 
 
-HTTP2_ONLY = ("spricht nur HTTP/2, ntp-gui fragt per HTTP/1.1 – nimm DNS-over-TLS oder einen "
-              "DoH-Server, der HTTP/1.1 kann")
+HTTP2_ONLY = ("spricht nur HTTP/2, ntp-gui kann nur HTTP/1.1 – nimm DNS-over-TLS oder einen "
+              "anderen DoH-Server")
 ERROR_LIMIT = 160   # so lang darf ein Fehlertext eines Upstreams in Status, Ereignis und Hinweis werden
 
 
@@ -686,8 +686,8 @@ class _NamedUpstream(Upstream):
         ips = self.bootstrap.resolve(self.host, deadline)
         self.bootstrap_failed = not ips
         if not ips:
-            raise BootstrapError(f"Adresse von {self.host} unbekannt (System-DNS liefert sie nicht – "
-                                 "unter „Feste Adressen für DoT/DoH“ eintragen)")
+            raise BootstrapError(f"Adresse von {self.host} unbekannt – trag sie "
+                                 "unter „Feste Adressen für DoT/DoH“ ein")
         return ips[:2]
 
     def public(self) -> dict:
@@ -1047,8 +1047,8 @@ def point_local(resolv: str = RESOLV_CONF, backup: str | None = None) -> dict:
         return {"state": "error", "message": f"{resolv} nicht lesbar"}
     if MARKER in current:
         if _read(backup) is None:
-            return {"state": "local", "message": "Original-resolv.conf unbekannt – Rückfall auf den "
-                                                  "System-DNS nicht möglich"}
+            return {"state": "local", "message": "Ursprüngliche resolv.conf unbekannt – System-DNS "
+                                                  "als Ersatz nicht möglich"}
         return {"state": "local", "message": ""}
     try:
         _write_private(backup, current)
@@ -1548,7 +1548,7 @@ def emit_event(level: str, title: str, data: dict | None = None, run_dir: str | 
 
 
 TRANSITIONS = {
-    "fallback": ("warn", "DNS für ntp-gui: eigene Server nicht erreichbar – Rückfall auf den System-DNS"),
+    "fallback": ("warn", "DNS für ntp-gui: eigene Server nicht erreichbar – System-DNS springt ein"),
     "failing": ("crit", "DNS für ntp-gui: keine Namensauflösung möglich"),
     "ok": ("info", "DNS für ntp-gui: eigene Server antworten wieder"),
 }
@@ -1741,9 +1741,9 @@ def nts_note(cfg: dict, upstream_count: int) -> str | None:
     more = len(nts) - NOTE_SHOW_SOURCES
     listing = ", ".join(nts[:NOTE_SHOW_SOURCES]) + (f" (und {more} weitere)" if more > 0 else "")
     return (f"NTS-Quelle{'n' if len(nts) > 1 else ''} {listing} "
-            f"{'brauchen' if len(nts) > 1 else 'braucht'} ihren Namen: Das Zertifikat wird gegen den Namen "
-            "geprüft, eine zuletzt bekannte IP-Adresse hilft hier nicht. Mit nur einem eigenen DNS-Server "
-            f"hängt NTS an diesem einen – trag einen zweiten, unabhängigen ein ({SECOND_SERVER_EXAMPLE[mode]}).")
+            f"{'brauchen' if len(nts) > 1 else 'braucht'} DNS, weil das Zertifikat für den Namen "
+            "gilt. Mit nur einem eigenen DNS-Server fällt NTS aus, wenn dieser ausfällt. "
+            f"Trag einen zweiten, unabhängigen ein ({SECOND_SERVER_EXAMPLE[mode]}).")
 
 
 NOTE_SHOW_SOURCES = 4
@@ -1887,7 +1887,7 @@ def serve(cfg: dict | None = None, *, port: int | None = None, run_dir: str | No
         if resolv_state["state"] == "local":
             _log(f"{resolv} zeigt jetzt auf 127.0.0.1" + (f" ({resolv_state['message']})" if resolv_state["message"] else ""))
         else:
-            _log(f"WARNUNG: {resolv_state['message']} – chronyd nutzt weiter den System-DNS. "
+            _log(f"WARNUNG: {resolv_state['message']}. chronyd nutzt weiter den System-DNS. "
                  "Abhilfe: in der Compose-Datei „dns: 127.0.0.1“ setzen.")
     try:
         with open(os.path.join(run_dir, READY_NAME), "w", encoding="utf-8") as handle:

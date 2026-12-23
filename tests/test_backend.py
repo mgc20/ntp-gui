@@ -498,9 +498,9 @@ class InsightTests(unittest.TestCase):
         self.assertNotIn("nichts tun", items["gps_falseticker"]["text"])
         status["sources"][1]["select_state"] = "large_distance"
         items = {i["key"]: i for i in insights.build(status, auto)}
-        self.assertNotIn("übernehmen", items["gps_distance"]["text"])
+        self.assertNotIn("übernimm", items["gps_distance"]["text"])
         manual = {i["key"]: i for i in insights.build(status, dict(self.CFG, gps_autocal="suggest"))}
-        self.assertIn("übernehmen", manual["gps_distance"]["text"])
+        self.assertIn("übernimm", manual["gps_distance"]["text"])
 
     def test_unreachable_and_island(self):
         status = {

@@ -63,7 +63,7 @@ async function main() {
     await page.goto(`${BASE}/#/clients`, { waitUntil: "load" });
     await page.waitForSelector("#eigene-geraete", { timeout: 20000 });
     const empty = await page.textContent("#eigene-geraete");
-    if (!empty.includes("Regelmäßig prüfen") || !empty.includes("kein einziges Paket")) found.push("Leerzustand ohne Erklärung");
+    if (!empty.includes("Regelmäßig prüfen") || !empty.includes("Es wird nichts gesendet")) found.push("Leerzustand ohne Erklärung");
     await page.locator("#eigene-geraete").scrollIntoViewIfNeeded();
     if (SHOTS) await page.locator("#eigene-geraete").screenshot({ path: `${SHOTS}/geraete_leer_390.png` });
 

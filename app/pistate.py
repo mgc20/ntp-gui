@@ -66,9 +66,9 @@ FAN_NAMES = ("pwmfan", "cooling_fan", "rpi_fan")
 THROTTLED_PATH = ("devices", "platform", "soc", "soc:firmware", "get_throttled")
 THROTTLED_GLOBS = (("devices", "platform", "*firmware", "get_throttled"),
                    ("devices", "platform", "*", "*firmware", "get_throttled"))
-POWER_HINT = ("Am zuverlässigsten ist das offizielle Netzteil (Pi 5: 27 W USB-C, 5,1 V/5 A; Pi 4: "
-              "15 W USB-C, 5,1 V/3 A) mit kurzem, dickem Kabel – USB-Ladegeräte und dünne Kabel "
-              "liefern unter Last oft zu wenig.")
+POWER_HINT = ("Nimm am besten das offizielle Netzteil (Pi 5: 27 W, 5,1 V/5 A; Pi 4: 15 W, 5,1 V/3 A) mit "
+              "kurzem, dickem Kabel. USB-Ladegeräte und dünne Kabel "
+              "liefern oft zu wenig Strom.")
 COOLING_HINT = "Kühlkörper oder Lüfter helfen; die Temperatur zeigt die Seite Uhrqualität."
 
 EVENTS = {

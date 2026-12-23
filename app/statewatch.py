@@ -521,14 +521,14 @@ class StateWatcher:
             if gps_matters(sample) and lost >= self._matters_lost:
                 upgrade = self._long_level == "info"
                 self._long_level = "warn"
-                text = (f"GPS seit {span} ohne Fix – jetzt gebraucht (die Netzquellen tragen nicht mehr)"
-                        if upgrade else f"GPS seit {span} ohne Fix – und gerade gebraucht "
+                text = (f"GPS seit {span} ohne Fix und jetzt gebraucht (Netzquellen ausgefallen)"
+                        if upgrade else f"GPS seit {span} ohne Fix und gerade gebraucht "
                                         "(keine brauchbare Netzquelle oder GPS/PPS ausgewählt)")
                 self._send("gps", "warn", text, info)
             elif self._long_level is None and lost >= self._long_lost:
                 self._long_level = "info"
-                self._send("gps", "info", f"GPS seit {span} ohne Fix – die Netzquellen tragen die Zeit, "
-                                          "das GPS ist nur Rückfallebene", dict(info, notify=False, resolves=False))
+                self._send("gps", "info", f"GPS seit {span} ohne Fix – die Netzquellen liefern die Zeit, "
+                                          "das GPS ist nur Ersatz", dict(info, notify=False, resolves=False))
             return
         if state and self._lost_since is not None:
             if self._long_level is not None:
@@ -659,7 +659,7 @@ class StateWatcher:
             self._ptp_unstet_changes = len(self._ptp_flaps)
             minutes = max(1, round(PTP_FLAP_WINDOW / 60))
             self._ptp_port_alarm = True
-            self._send("ptp", "warn", f"PTP-Port flattert: {len(self._ptp_flaps)} Wechsel zwischen synchron und "
+            self._send("ptp", "warn", f"PTP-Port unstet: {len(self._ptp_flaps)} Wechsel zwischen synchron und "
                                       f"nicht synchron in {minutes} min (jetzt {port})",
                        dict(data, state="unstet", changes=len(self._ptp_flaps), window_s=PTP_FLAP_WINDOW))
         if self._ptp_unstet:

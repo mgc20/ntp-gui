@@ -65,7 +65,7 @@ export function clientSnippets(ip) {
   return [
     snippet("Windows (als Administrator)", `w32tm /config /manualpeerlist:"${ip},0x8" /syncfromflags:manual /update\nw32tm /resync /force\nw32tm /query /status`),
     snippet("Linux mit systemd-timesyncd", `# /etc/systemd/timesyncd.conf\n[Time]\nNTP=${ip}\n\nsudo systemctl restart systemd-timesyncd\ntimedatectl timesync-status`),
-    snippet("Linux mit chrony", `# /etc/chrony/chrony.conf (bzw. /etc/chrony.conf)\nserver ${ip} iburst\n\nsudo systemctl restart chrony\nchronyc sources`),
+    snippet("Linux mit chrony", `# /etc/chrony/chrony.conf (oder /etc/chrony.conf)\nserver ${ip} iburst\n\nsudo systemctl restart chrony\nchronyc sources`),
     snippet("macOS", `sudo systemsetup -setnetworktimeserver ${ip}\nsudo sntp -sS ${ip}`),
   ];
 }
@@ -101,7 +101,7 @@ function offsetState(entry) {
 function clientmonNote(mon) {
   if (mon === undefined) return null;
   if (!mon || !mon.available) {
-    return el("p", { class: "clientmon-note" }, el("span", { text: "Messung der Uhren nicht verfügbar: " }),
+    return el("p", { class: "clientmon-note" }, el("span", { text: "Messung nicht verfügbar: " }),
       el("span", { text: (mon && mon.reason) || "Endpunkt nicht erreichbar." }), " ", infoButton("clientmon_status"));
   }
   if (mon.reason) {
@@ -143,7 +143,7 @@ function overviewCard(ctx) {
     el("span", { class: "net-bin-count", text: fmtNumber(b.count) }))));
   return card("Netzüberblick", { help: "clients_overview",
     sub: `${fmtNumber(data.measured)} von ${fmtNumber(data.total)} Geräten messbar`
-      + (data.unmeasurable ? ` – ${fmtNumber(data.unmeasurable)} verschleiern ihre Zeit oder senden keine.` : ".") },
+      + (data.unmeasurable ? `. ${fmtNumber(data.unmeasurable)} senden keine echte Uhrzeit.` : ".") },
   el("div", { class: "net-grid" },
     el("div", {},
       el("h3", { class: "mini-head" }, el("span", { text: "Wie weit gehen die Uhren falsch?" }), infoButton("clients_histogram")),
@@ -172,7 +172,7 @@ function worstClocks(ctx) {
     (item) => el("span", { class: "worst-clock" }, qualityBadge(item),
       isNum(item.drift_ppm) || isNum(item.drift_bound_ppm)
         ? el("span", { class: "field-help", text: ` ${fmtDrift(item)}` }) : null),
-    data === undefined ? loadingText(ctx, "clientquality", "/api/clients/quality", "Uhrgüte") : "Noch kein Gerät bewertbar (es braucht mindestens 4 Messungen).");
+    data === undefined ? loadingText(ctx, "clientquality", "/api/clients/quality", "Uhrgüte") : "Noch kein Gerät bewertbar. Nötig sind mindestens 4 Messungen.");
 }
 
 const GROUP_BYS = [["group", "Gruppe"], ["vlan", "VLAN"], ["software", "Software"]];
@@ -257,8 +257,8 @@ function groupRow(ctx, group, by) {
 function emptyGroupsNote(ctx) {
   const known = (ctx.status.clients || []).length;
   if (!known) return emptyState("Noch keine Geräte gesehen.");
-  return explainLine(`Noch leer – chrony kennt ${fmtNumber(known)} ${known === 1 ? "Gerät" : "Geräte"} (Liste oben), die eigene Messung `
-    + "noch keins. Gruppen zählen nur Geräte aus der eigenen Messung; die ist aus oder gerade gestartet.",
+  return explainLine(`Noch leer: chrony kennt ${fmtNumber(known)} ${known === 1 ? "Gerät" : "Geräte"} (Liste oben), die Messung von ntp-gui `
+    + "noch keins. Sie ist aus oder gerade erst gestartet.",
   { class: "empty-note", title: "Gruppen und Netze" });
 }
 
@@ -288,10 +288,10 @@ function groupsCard(ctx, names) {
     el("tbody", {}, data.groups.map((g) => groupRow(ctx, g, by)))))
     : emptyGroupsNote(ctx);
   return card("Gruppen und Netze", { help: "clients_groups", actions: switcher,
-    sub: by === "group" ? "Benenne Netze („IoT = 10.0.30.0/24“) – das spezifischste Netz gewinnt. Die Zahlen "
-      + "zeigen je Gruppe, wie gut die Uhren gehen." : by === "vlan"
-      ? "Nur, wo die VLAN-Kennung im Paket sichtbar ist (Trunk am Host) – sonst alle unter „ohne VLAN-Kennung“."
-      : "Nach erwarteter Software (Regel am Gerät), sonst nach der Vermutung aus den Anfragen." },
+    sub: by === "group" ? "Gib Netzen Namen, z. B. „IoT = 10.0.30.0/24“. Bei Überschneidung gilt das kleinste Netz. Die Zahlen "
+      + "zeigen, wie gut die Uhren je Gruppe gehen." : by === "vlan"
+      ? "Geht nur, wenn die VLAN-Kennung im Paket beim Host ankommt (Trunk). Sonst stehen alle unter „ohne VLAN-Kennung“."
+      : "Nach der Software, die du am Gerät eingetragen hast. Sonst nach der Vermutung aus den Anfragen." },
   table,
   by === "group" && !ctx.readonly ? groupForm(ctx, data) : null);
 }
@@ -306,7 +306,7 @@ async function runCheck(ctx, ip) {
   ctx.rerender();
   try {
     checkResult = await apiGet(`/api/enforce/check${ip ? `?ip=${encodeURIComponent(ip)}` : ""}`);
-    if (checkResult.cached) toast(`Letzte Prüfung ist noch frisch – neu prüfen in ${Math.ceil(checkResult.retry_after || 30)} s`, "warn");
+    if (checkResult.cached) toast(`Letzte Prüfung ist noch frisch. Neu prüfen in ${Math.ceil(checkResult.retry_after || 30)} s`, "warn");
   } catch (error) {
     toast(`Prüfung fehlgeschlagen: ${error.message}`, "crit");
   }
@@ -381,9 +381,9 @@ function selfTest(status, ip) {
   return el("details", { class: "enforce-selftest explain-more" },
     el("summary", {}, "Selbsttest auf einem Gerät ", infoButton("enforce_selftest")),
     el("p", { class: "card-sub" }, rich(`Frage auf einem Gerät einen **öffentlichen** Server ab. Kommt die Antwort mit `
-      + `**Stratum ${stratum}** und **Referenz-ID ${ref}**, hat die Umleitung gegriffen – das sind die Werte `
+      + `**Stratum ${stratum}** und **Referenz-ID ${ref}**, wirkt die Umleitung: Das sind die Werte `
       + `dieses Servers. **Per Name** prüfst du die DNS-Umschreibung, **per IP-Adresse** die Firewall-Umleitung `
-      + `(NAT) – der Name wird ja schon vom DNS umgeschrieben.`)),
+      + `(NAT).`)),
     el("div", { class: "snippets" },
       snippet("DNS-Umschreibung – Windows", `w32tm /stripchart /computer:${target} /samples:1 /packetinfo`),
       snippet("DNS-Umschreibung – macOS/Linux", `sntp -d ${target}`),
@@ -392,9 +392,9 @@ function selfTest(status, ip) {
       snippet("Linux mit chrony", `chronyc tracking\nchronyc ntpdata   # Stratum und Referenz-ID je Quelle`),
       snippet("Gegenprobe: direkt an ntp-gui", ip ? `sntp -d ${ip}` : `sntp -d ${IP_PLACEHOLDER}`)),
     el("p", { class: "card-sub" }, rich("**Zeitüberschreitung beim NAT-Test**, aber das Gerät erscheint oben in der "
-      + "Client-Liste? Dann kommt die Anfrage bei ntp-gui an, die Antwort aber nicht zurück: das "
-      + "**Hairpin-Problem** (Gerät und ntp-gui im selben Netz). Abhilfe: Masquerade-/SNAT-Regel oder ein "
-      + "eigenes VLAN für ntp-gui – siehe Anleitung unten.")));
+      + "Client-Liste? Dann kommt nur die Antwort nicht zurück: das "
+      + "**Hairpin-Problem** (Gerät und ntp-gui im selben Netz). Dagegen hilft eine Masquerade-/SNAT-Regel oder ein "
+      + "eigenes VLAN für ntp-gui, siehe Anleitung unten.")));
 }
 
 function enforceSection(ctx, ip) {
@@ -423,9 +423,9 @@ function enforceSection(ctx, ip) {
     text: checkBusy ? "Prüfe …" : "Prüfen", onclick: () => runCheck(ctx, data.server_ip) });
 
   return card("Zeitserver erzwingen", { help: "enforce", id: "erzwingen",
-    sub: "Für Geräte, die den Zeitserver aus DHCP ignorieren und fest eingebaute Namen wie time.windows.com "
-      + "oder pool.ntp.org fragen. Wähle dein System – die Anleitung ist mit der Adresse dieses Servers ausgefüllt"
-      + (data.server_ip ? ` (**${data.server_ip}**).` : ", sobald sie bekannt ist – bis dahin steht dort **<IP-des-Servers>**."),
+    sub: "Für Geräte, die den Zeitserver aus DHCP ignorieren und feste Namen wie time.windows.com "
+      + "oder pool.ntp.org fragen. Wähle dein System. Die Anleitung enthält schon die Adresse dieses Servers"
+      + (data.server_ip ? ` (**${data.server_ip}**).` : ", sobald sie bekannt ist. Bis dahin steht dort **<IP-des-Servers>**."),
     actions: checkButton },
     // „Nie umschreiben: NTS-Server“ kommt mit der Begründung aus dem Server-Text (enforce.EXPLAIN).
     el("div", { class: "enforce-explain" }, (data.explain || []).map((item) => el("details", {},
@@ -454,8 +454,8 @@ function enforceSection(ctx, ip) {
       el("h3", { class: "mini-head" }, "Prüfung ", infoButton("enforce_check")),
       checkResult ? checkView(checkResult)
         : el("p", { class: "empty-note" }, `${tr("pages.clients.check_line")} `, infoButton(null, "Was „Prüfen“ macht", {
-          title: "Prüfung", text: "„Prüfen“ fragt ein paar bekannte Namen über den DNS-Server dieses Containers ab und schickt je eine "
-          + "NTP-Anfrage an die Antwort und an zwei öffentliche Server. Es werden keine Daten übertragen." }))),
+          title: "Prüfung", text: "„Prüfen“ fragt ein paar bekannte Namen über den DNS-Server dieses Containers ab. Dann schickt "
+          + "es je eine NTP-Anfrage an die Antwort und an zwei öffentliche Server. Sonst werden keine Daten übertragen." }))),
     selfTest(ctx.status, data.server_ip));
 }
 
@@ -466,7 +466,7 @@ export function isMobile() {
   try { return Boolean(window.matchMedia && window.matchMedia(MOBILE_QUERY).matches); } catch (error) { return false; }
 }
 
-const STAR_TITLE = "* aus der eigenen Messung – chrony kennt das Gerät seit seinem letzten Neustart nicht";
+const STAR_TITLE = "* von ntp-gui gemessen: chrony kennt das Gerät seit seinem letzten Neustart nicht";
 
 /**
  * Spalten der Geräteliste (ohne „Gerät“). has(c): hat diese Zeile einen Messwert? cell(c): Inhalt.
@@ -683,8 +683,8 @@ export function render(ctx) {
   // Eine Zeile sichtbar (Adresse), Erklärung und FRITZ!Box-Hinweis im ⓘ; die Anleitungen für Geräte, die
   // Option 42 ignorieren, eingeklappt.
   const setup = card("Clients einrichten", { help: "dhcp42",
-    sub: `Adresse dieses Servers: ${knownIp ? `**${knownIp}**` : "**unbekannt** – setze die IP des Hosts ein"}. Am bequemsten per DHCP Option 42 – dann übernehmen viele Geräte den Server automatisch. `
-      + "Die FRITZ!Box verteilt Option 42 nicht frei – dort Geräte direkt einstellen oder einen anderen DHCP-Server (z. B. Pi-hole) nutzen. "
+    sub: `Adresse dieses Servers: ${knownIp ? `**${knownIp}**` : "**unbekannt**, setze die IP des Hosts ein"}. Am einfachsten geht es per DHCP Option 42: Viele Geräte übernehmen den Server dann selbst. `
+      + "Bei der FRITZ!Box kannst du Option 42 nicht frei setzen. Stell die Geräte dort direkt ein oder nimm einen anderen DHCP-Server, z. B. Pi-hole. "
       + "Für Geräte mit fest eingebautem Server hilft **Zeitserver erzwingen** weiter unten." },
     el("p", { class: "clientconf-open" },
       el("a", { class: "button primary", href: `#/clients/${CONFIGURATOR_PATH}`, text: tr("pages.clientconf.open") }),
@@ -694,7 +694,7 @@ export function render(ctx) {
       snippet("ISC dhcpd", `option ntp-servers ${ip};`),
       snippet("Kea DHCPv4", `"option-data": [ { "name": "ntp-servers", "data": "${ip}" } ]`),
       snippet("MikroTik RouterOS", `/ip dhcp-server network set [find] ntp-server=${ip}`),
-      snippet("OPNsense / pfSense", `Dienste → DHCP-Server → Interface → NTP-Server 1: ${ip}`),
+      snippet("OPNsense / pfSense", `Dienste → DHCP-Server → dein LAN → NTP-Server 1: ${ip}`),
       snippet("UniFi", `Einstellungen → Netzwerke → DHCP → NTP-Server: ${ip}`)),
     el("details", { class: "explain-more" }, el("summary", { text: tr("pages.clients.ignore_42") }),
     el("div", { class: "snippets" }, clientSnippets(ip))));

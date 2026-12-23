@@ -52,6 +52,8 @@ import urllib.parse
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import pingwatch
+
 # Zwecke: wofür etwas die Instanz verlässt. "notify" (Benachrichtigungen, 1.4) hat zusätzlich eine
 # eigene Feldliste (NOTIFY_FIELDS) – nur diese Felder einer Meldung gehen überhaupt hinaus.
 # "update_check" (Update-Hinweis, 1.4) schickt gar keine Daten: eine feste GET-Anfrage mit festen
@@ -61,7 +63,9 @@ from typing import Any
 # "federation" (Verbund eigener Instanzen, 1.14) schickt ebenfalls nichts: GET /api/v1/summary an eine
 # selbst eingetragene eigene Instanz, leere Feldliste (FEDERATION_FIELDS), nur der Schlüssel der
 # Gegenstelle im Authorization-Kopf (federation_request). Dazu im selben Takt die Gegenmessung: genau ein
-# NTP-Paket an Port 123 derselben Gegenstelle, nur im eigenen Netz, ohne Nutzdaten (federation_ntp_target).
+# NTP-Paket an Port 123 derselben Gegenstelle, nur im eigenen Netz, ohne Nutzdaten (federation_ntp_target). Nur auf
+# Klick des Admins: GET /api/v1/settings dort, um Einstellungen zu vergleichen (peercompare). Nur eingeschaltet je Eintrag:
+# höchstens stündlich eine NTS-Prüfung an Port 4460, ebenfalls nur im eigenen Netz (federation_nts_target, ntscheck).
 # "report" (Wochen-/Monatsbericht und CSV-Export des Verlaufs, 1.15): Der Bericht zum Drucken filtert seine Texte
 # (Ereignistitel) wie das Diagnosepaket; der CSV-Export hat eine feste Spaltenliste (REPORT_CSV_COLUMNS) – nur Zahlen,
 # die Zeit und die Kategorie der gewählten Quelle aus einer festen Wortliste (report_csv).
@@ -79,48 +83,39 @@ REMOVED = "<entfernt>"
 
 # Kategorien im Bericht → deutsche Erklärung (MANIFEST, Vorschau im Dashboard).
 CATEGORIES: dict[str, str] = {
-    "position": "Koordinaten, Höhe und Positionsfehler (auch in NMEA-Sätzen und im Freitext) – "
-                "sie verraten direkt, wo das Gerät steht.",
-    "bewegung": "Geschwindigkeit, Kurs und Steigrate des GPS – zusammen mit der Zeit ein Bewegungsprofil.",
-    "satellitenwinkel": "Azimut und Elevation der Satelliten – aus den Winkeln zu einer festen Zeit "
-                        "lässt sich der Standort zurückrechnen.",
-    "seriennummer": "Seriennummern (USB, Mainboard/DMI, /dev/serial/by-id) – eindeutige Kennung deiner Hardware.",
-    "mac": "MAC-Adressen – eindeutige Kennung deiner Netzwerkkarten.",
-    "uhr_id": "PTP-Uhr-IDs – sie werden aus der MAC-Adresse gebildet.",
-    "oeffentliche_ip": "Öffentliche IP-Adressen – sie verraten Anschluss und ungefähren Ort.",
-    "private_ip": "Private IP-Adressen (LAN) – durch stabile Pseudonyme wie client-01 ersetzt, damit "
-                  "Zusammenhänge erkennbar bleiben, aber keine Geräte.",
-    "hostname": "Eigene Host- und Domainnamen – ersetzt durch <hostname-1> usw. Bekannte öffentliche "
+    "position": "Koordinaten, Höhe und Positionsfehler. Sie verraten, wo das Gerät steht.",
+    "bewegung": "Geschwindigkeit, Kurs und Steigrate des GPS. Mit der Zeit ergeben sie ein Bewegungsprofil.",
+    "satellitenwinkel": "Richtung und Höhe der Satelliten am Himmel (Azimut, Elevation). Daraus "
+                        "lässt sich der Standort berechnen.",
+    "seriennummer": "Seriennummern von USB-Geräten und Mainboard. Sie kennzeichnen deine Hardware eindeutig.",
+    "mac": "MAC-Adressen. Sie kennzeichnen deine Netzwerkkarten eindeutig.",
+    "uhr_id": "PTP-Uhr-IDs. Sie enthalten die MAC-Adresse.",
+    "oeffentliche_ip": "Öffentliche IP-Adressen. Sie verraten Anschluss und ungefähren Ort.",
+    "private_ip": "Private IP-Adressen (LAN), ersetzt durch Namen wie client-01. So bleibt erkennbar, was "
+                  "zusammengehört.",
+    "hostname": "Eigene Host- und Domainnamen, ersetzt durch <hostname-1> usw. Bekannte öffentliche "
                 "Zeitserver (PTB, Cloudflare, Netnod, NTP Pool …) bleiben lesbar.",
     "e_mail": "E-Mail-Adressen.",
-    "zertifikat": "Namen im NTS-Zertifikat (Common Name, alternative Namen, Aussteller) – das ist deine Domain.",
-    "zeitzone": "Zeitzonennamen („Kontinent/Stadt“ oder ihre Kürzel) – sie verraten die Region; nur der UTC-Versatz bleibt.",
+    "zertifikat": "Namen im NTS-Zertifikat. Sie verraten deine Domain.",
+    "zeitzone": "Zeitzonennamen und ihre Kürzel. Sie verraten die Region. Nur der Abstand zu UTC bleibt.",
     "zugangsdaten": "Passwörter, Hashes und Schlüssel.",
-    "titel": "Der frei wählbare Titel des Dashboards – er enthält oft einen Ort oder Namen.",
-    "refid": "chrony-Referenz-IDs, die eine IP-Adresse kodieren.",
-    "gpsd_rohdaten": "Rohdaten-Meldungen von gpsd (RTCM, Subframes, Lage …) mit Positions- oder Stationsdaten.",
-    "latenz_gerundet": "Laufzeiten zu Servern auf 10 ms gerundet – viele genaue Laufzeiten erlauben eine grobe Ortung.",
-    "kennung": "Kennungen aus 12 Hex-Zeichen und UUIDs (MAC ohne Trenner, Container-ID, Geräte-UUID).",
-    "schnittstelle": "Selbst vergebene Namen von Netzwerk-Interfaces – sie können Namen oder Orte enthalten.",
+    "titel": "Der Titel des Dashboards. Er enthält oft einen Ort oder Namen.",
+    "refid": "chrony-Referenz-IDs, in denen eine IP-Adresse steckt.",
+    "gpsd_rohdaten": "Rohdaten von gpsd mit Positions- oder Stationsdaten.",
+    "latenz_gerundet": "Laufzeiten zu Servern, auf 10 ms gerundet. Viele genaue Werte verraten grob den Ort.",
+    "kennung": "Kennungen wie UUIDs, Container-IDs und MAC-Adressen ohne Trennzeichen.",
+    "schnittstelle": "Selbst vergebene Namen von Netzwerkkarten. Sie können Namen oder Orte enthalten.",
     "name": "Frei gewählte Namen (z. B. von API-Schlüsseln).",
-    "satellitenliste": "Die Liste der einzelnen Satelliten (PRN) – welche Satelliten zu einer Zeit sichtbar sind, "
-                       "grenzt die Region ein; es bleiben nur Summen je System (empfangen, benutzt, Signalstärke). "
-                       "Satelliten ohne Signal zählen nicht mit: Sie stehen nur aus dem Almanach in der Liste, ihre "
-                       "Zahl folgt allein der Geometrie (Auf- und Untergänge). In der Aufzeichnung (Zeitreihe) "
-                       "fallen auch die Zahlen empfangener und benutzter Satelliten und die mittlere Signalstärke "
-                       "weg – jeder Sprung markierte einen Auf- oder Untergang; je System bleibt die stärkste "
-                       "Signalstärke.",
-    "zeile_entfernt": "Ganze Log-Zeilen, die die Schlussprüfung beanstandet hat – lieber eine Zeile weniger als "
-                      "ein abgebrochener Export.",
-    "kanal": "Kennungen der Benachrichtigungskanäle – ersetzt durch <kanal-1> usw., damit sich zwei Pakete "
-             "nicht über die dauerhaft gleiche Kennung verknüpfen lassen.",
-    "laufzeit_verlauf": "Das Alter des letzten NTS-Schlüsseltauschs in der Aufzeichnung – es wächst gleichmäßig; "
-                        "jeder Rundungssprung verriete den genauen Zeitpunkt (etwa kurz nach dem Start des Geräts). "
-                        "Im Schnappschuss (chrony.txt) bleibt es grob gerundet.",
-    "dop": "DOP-Werte des GPS außer HDOP (x, y, vertikal, Zeit, PDOP, GDOP) – sie hängen von der "
-           "Satellitengeometrie über dem Empfänger ab, und aus PDOP und GDOP ließen sich VDOP und TDOP "
-           "zurückrechnen; es bleibt HDOP, auf eine Stelle gerundet, in der Aufzeichnung nur als Stufe "
-           "(1, 2, 5, 10, 20).",
+    "satellitenliste": "Die Liste der einzelnen Satelliten (PRN). Sie verrät die Region. Es bleiben nur Summen "
+                       "je System, ohne Satelliten ohne Signal. In der Aufzeichnung bleibt je System nur die "
+                       "stärkste Signalstärke.",
+    "zeile_entfernt": "Ganze Log-Zeilen, bei denen die Schlussprüfung etwas gefunden hat.",
+    "kanal": "Kennungen der Benachrichtigungskanäle, ersetzt durch <kanal-1> usw. So lassen sich zwei Pakete "
+             "nicht miteinander verknüpfen.",
+    "laufzeit_verlauf": "Das Alter der NTS-Schlüssel in der Aufzeichnung. Es würde verraten, wann das Gerät "
+                        "gestartet ist. In chrony.txt steht es grob gerundet.",
+    "dop": "DOP-Werte des GPS außer HDOP. Aus ihnen ließe sich auf den Standort schließen. HDOP bleibt "
+           "gerundet, in der Aufzeichnung nur als Stufe (1, 2, 5, 10, 20).",
 }
 
 # ---------------------------------------------------------------------------
@@ -1060,6 +1055,10 @@ class Sanitizer:
 
     def _plain_uncached(self, s: str) -> str:
         s = s.translate(_DOTS)
+        redacted = pingwatch.redact(s)   # geheime Adressen von Lebenszeichen
+        if redacted != s:
+            self.count("zugangsdaten")
+            s = redacted
         s = self._sub(_NMEA_RE, "position", lambda m: m.group(0).split(",", 1)[0] + "," + REMOVED, s)
         if self._tokens_re is not None:  # Titel, Seriennummern, Interface-Namen aus der Konfiguration
             s = self._sub(self._tokens_re, None, self._token, s)
@@ -1839,8 +1838,9 @@ def _refclock_context(d: dict) -> bool:
 
 
 def internal_subject(value: str) -> bool:
-    """data.subject als internes Thema eines Ereignisses (gnssguard, holdover, clients3) – kein Zertifikat."""
-    return bool(value == "heartbeat" or re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
+    """data.subject als internes Thema eines Ereignisses (gnssguard, holdover, clients3, h1 …) – kein Zertifikat."""
+    return bool(value == "heartbeat" or re.fullmatch(r"h(?:[1-9]|1[0-6])", value)
+                or re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
                 or re.fullmatch(r"[^\s#]{1,64}#[a-z]{2,12}", value))
 
 
@@ -2281,6 +2281,10 @@ _BS_XY = re.compile(r"(?i)(?<![^\W_])x\s*[:=]\s*([-+]?\d{1,3}[.,]\d{3,})\s*[,;]?
 _BS_CSV_REFID = re.compile(r"^([0-9A-Fa-f]{8}),[^,\n]*,\d{1,2},\d{9,}\.\d+,")
 _BS_IP_DASHED = re.compile(r"(?<![\w.-])(?:[A-Za-z]{1,12}-)?(\d{1,3}(?:-\d{1,3}){3})(?![\w-])")
 _BS_TOKEN = re.compile(r"(?<![\w])ntpg_[A-Za-z0-9_-]{8,}|(?i:\bbearer\s+(?!<)[A-Za-z0-9._~+/=-]{8,})")
+# Geheime Adresse eines Lebenszeichens: nach /ping/ darf nur „…“ stehen.
+_BS_PING = re.compile(r"(?i)(?:/|%(?:25)*2f)(?:p|%(?:25)*[57]0)(?:i|%(?:25)*[46]9)(?:n|%(?:25)*[46]e)"
+                      r"(?:g|%(?:25)*[46]7)"
+                      r"(?:(?:\\{0,4}/|[?#]|%(?:25)*(?:2f|3f|23))(?!…)[^\s\"'<>]|(?!…)[^\s\"'<>]{0,40}?[0-9a-f]{16}|[^\n]{0,8}?[0-9a-f]{32})")
 _BS_DOTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
 # Platzhalter, die dieser Filter selbst schreibt – nur sie sind als "eigene" Werte erlaubt.
 BACKSTOP_ALLOWED_HEX: set[str] = set(HEX12_HARMLESS)
@@ -2529,6 +2533,7 @@ def backstop(bytes_by_file: dict, known: dict | None = None, memo: "BackstopMemo
       * jede für sich stehende Folge aus 12 Hex-Zeichen und jede MAC mit Trennern;
       * Zahlenpaare im Bereich ±90/±180 mit ≥ 3 Nachkommastellen dicht beieinander,
         NMEA-Koordinaten und ECEF-Tripel;
+      * alles hinter /ping/ (geheime Adressen von Lebenszeichen);
       * Werte hinter lat/lon/Breite/Länge/az/el …, Zonennamen (Europe/…), ungerundete
         chrony-Laufzeiten;
       * von chronyc gekürzte IPv6-Adressen ("2a00:1450:…>");
@@ -2587,7 +2592,8 @@ def _bs_line(line: str, patterns: list[tuple[re.Pattern, str]]) -> list[tuple[st
         hits.append(("kennung", m.group(0)))
     for pattern, kind in ((_BS_DMS, "koordinaten"), (_BS_NMEA_SENTENCE, "koordinaten"),
                           (_BS_SAT_ROW, "satellitenwinkel"), (_BS_SAT_LIST, "satellitenliste"),
-                          (_BS_SERIAL, "seriennummer"), (_BS_TOKEN, "zugangsdaten")):
+                          (_BS_SERIAL, "seriennummer"), (_BS_TOKEN, "zugangsdaten"),
+                          (_BS_PING, "zugangsdaten")):
         for m in pattern.finditer(line):
             hits.append((kind, m.group(0)))
     for hit in _bs_delay(line):
@@ -2861,7 +2867,7 @@ def update_check_request(url: str = UPDATE_CHECK_URL, headers: dict | None = Non
     # damit eine geänderte Konfiguration den Vergleich nicht verschiebt).
     baseline = _update_findings(_render_update_request(UPDATE_CHECK_URL, UPDATE_CHECK_HEADERS))
     if _update_findings(_render_update_request(url, headers)) - baseline:
-        raise UpdateCheckRejected("Update-Hinweis: die Filterprüfung findet Daten der Instanz")
+        raise UpdateCheckRejected("Update-Hinweis: der Datenschutzfilter findet Daten dieses Servers")
     return url, headers
 
 
@@ -2888,7 +2894,7 @@ def heartbeat_flavor(url: str, mode: str = "auto") -> str:
     oder „silent“ (nur bei gutem Zustand pingen). „auto“: Uptime-Kuma-Push-Adressen (/api/push/<token>)
     erkennt der Pfad, alles andere gilt als Healthchecks-Form."""
     if mode not in HEARTBEAT_MODES:
-        raise HeartbeatRejected("Zeitwächter: unbekannte Art")
+        raise HeartbeatRejected("Lebenszeichen: unbekannte Art")
     if mode != "auto":
         return mode
     try:
@@ -2907,19 +2913,19 @@ def heartbeat_request(base_url: str, state: str, mode: str = "auto", fields: dic
     vorgesehen. Gegenüber der eingetragenen Adresse ändert sich nur der Zustand: „/fail“ am Pfad
     (Healthchecks) bzw. status/msg in der Abfrage (Uptime Kuma) mit festen Werten; ein Fragment fällt weg."""
     if fields:
-        raise HeartbeatRejected("Zeitwächter: die Anfrage trägt keine Felder")
+        raise HeartbeatRejected("Lebenszeichen: die Anfrage darf keine Felder enthalten")
     headers = dict(HEARTBEAT_HEADERS if headers is None else headers)
     if headers != HEARTBEAT_HEADERS:
-        raise HeartbeatRejected("Zeitwächter: Kopfzeilen weichen von der festen Form ab")
+        raise HeartbeatRejected("Lebenszeichen: unerwartete Kopfzeilen")
     if state not in HEARTBEAT_STATES:
-        raise HeartbeatRejected("Zeitwächter: Zustand muss up oder down sein")
+        raise HeartbeatRejected("Lebenszeichen: Zustand muss up oder down sein")
     flavor = heartbeat_flavor(base_url, mode)
     try:
         parts = urllib.parse.urlsplit(str(base_url or ""))
     except ValueError:
-        raise HeartbeatRejected("Zeitwächter: Adresse ungültig") from None
+        raise HeartbeatRejected("Lebenszeichen: Adresse ungültig") from None
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
-        raise HeartbeatRejected("Zeitwächter: nur http:// oder https://")
+        raise HeartbeatRejected("Lebenszeichen: nur http:// oder https://")
     path, query = parts.path, parts.query
     if flavor == "silent" and state == "down":
         return None
@@ -2938,6 +2944,7 @@ def heartbeat_request(base_url: str, state: str, mode: str = "auto", fields: dic
 # Gegenstelle (Recht „summary“), den der Admin dort angelegt und hier eingetragen hat.
 FEDERATION_FIELDS: tuple = ()          # Positivliste der Felder: leer – keine Messwerte, keine Namen
 FEDERATION_PATH = "/api/v1/summary"
+FEDERATION_SETTINGS_PATH = "/api/v1/settings"   # nur für peercompare, nie im Takt
 FEDERATION_HEADERS: dict[str, str] = {"User-Agent": "ntp-gui", "Accept": "application/json"}
 _FEDERATION_KEY_RE = re.compile(r"^ntpg_[A-Za-z0-9_-]{32}$")
 
@@ -2947,33 +2954,36 @@ class FederationRejected(ValueError):
 
 
 def federation_request(base_url: str, key: str, fields: dict | None = None,
-                       headers: dict | None = None) -> tuple[str, dict]:
+                       headers: dict | None = None, path: str = FEDERATION_PATH) -> tuple[str, dict]:
     """Die eine Anfrage an eine eigene andere Instanz: (URL, Kopfzeilen).
 
     Leere Feldliste: fields muss leer sein, die Kopfzeilen exakt FEDERATION_HEADERS; dazu kommt nur
     „Authorization: Bearer <Schlüssel>“. Die URL ist die eingetragene Dashboard-Adresse (Schema, Host,
-    Port, optional ein Pfad-Präfix hinter einem Proxy) plus FEDERATION_PATH – ohne Abfrage und Fragment."""
+    Port, optional ein Pfad-Präfix hinter einem Proxy) plus path (FEDERATION_PATH oder FEDERATION_SETTINGS_PATH) –
+    ohne Abfrage und Fragment."""
+    if path not in (FEDERATION_PATH, FEDERATION_SETTINGS_PATH):
+        raise FederationRejected("Meine Server: unbekannte Abfrage")
     if fields:
-        raise FederationRejected("Verbund: die Anfrage trägt keine Felder")
+        raise FederationRejected("Meine Server: die Anfrage darf keine Felder enthalten")
     headers = dict(FEDERATION_HEADERS if headers is None else headers)
     if headers != FEDERATION_HEADERS:
-        raise FederationRejected("Verbund: Kopfzeilen weichen von der festen Form ab")
+        raise FederationRejected("Meine Server: unerwartete Kopfzeilen")
     if not isinstance(key, str) or not _FEDERATION_KEY_RE.match(key):
-        raise FederationRejected("Verbund: Schlüssel hat nicht die Form ntpg_…")
+        raise FederationRejected("Meine Server: Schlüssel hat nicht die Form ntpg_…")
     try:
         parts = urllib.parse.urlsplit(str(base_url or ""))
     except ValueError:
-        raise FederationRejected("Verbund: Adresse ungültig") from None
+        raise FederationRejected("Meine Server: Adresse ungültig") from None
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc or "@" in parts.netloc:
-        raise FederationRejected("Verbund: nur http:// oder https:// ohne Benutzer/Passwort")
+        raise FederationRejected("Meine Server: nur http:// oder https:// ohne Benutzer/Passwort")
     if parts.query or parts.fragment or "?" in str(base_url) or "#" in str(base_url):
-        raise FederationRejected("Verbund: Adresse ohne ?… und #…")
-    path = parts.path.rstrip("/") + FEDERATION_PATH
-    url = urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc, path, "", ""))
+        raise FederationRejected("Meine Server: Adresse ohne ?… und #…")
+    url = urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc, parts.path.rstrip("/") + path, "", ""))
     return url, {**headers, "Authorization": f"Bearer {key}"}
 
 
 FEDERATION_NTP_PORT = 123
+FEDERATION_NTS_PORT = 4460
 
 
 def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str, int]:
@@ -2986,14 +2996,20 @@ def federation_ntp_target(ip: Any, port: int = FEDERATION_NTP_PORT) -> tuple[str
     Port ist 123; ein anderer nur für Tests (peers.NTP_PORT_ENV)."""
     import netguard  # erst hier: egress selbst braucht netguard sonst nicht
     if not isinstance(ip, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
-        raise FederationRejected("Verbund: Gegenmessung nur an eine IP-Adresse")
+        raise FederationRejected("Meine Server: Gegenmessung nur an eine IP-Adresse")
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
-        raise FederationRejected("Verbund: Port der Gegenmessung ungültig")
+        raise FederationRejected("Meine Server: Port der Gegenmessung ungültig")
     if ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip:
-        raise FederationRejected("Verbund: Gegenmessung nicht über 6to4-/NAT64-Adressen")
+        raise FederationRejected("Meine Server: Gegenmessung nicht über 6to4-/NAT64-Adressen")
     if netguard.blocked_always(netguard.unwrap(ip)) or not netguard.local_address(ip):
         raise FederationRejected("Gegenmessung nur im eigenen Netz – die Adresse ist öffentlich oder gesperrt")
     return str(ip), port
+
+
+def federation_nts_target(ip: Any, port: int = FEDERATION_NTS_PORT) -> tuple[str, int]:
+    """Die NTS-Prüfung einer eigenen anderen Instanz (ntscheck): (Adresse, Port) für genau EINE TLS-Verbindung. Ziel wie
+    bei federation_ntp_target. Hinaus geht nur die feste NTS-KE-Anfrage und der erwartete Name im Zertifikat (SNI)."""
+    return federation_ntp_target(ip, port)
 
 
 class DeviceRejected(ValueError):
@@ -3248,7 +3264,7 @@ def report_csv(rows: list, sep: str = "comma") -> str:
     pattern = _report_line_re(delimiter, decimal)
     for number, line in enumerate(lines[1:], 2):
         if not pattern.fullmatch(line):
-            raise ReportRejected(f"CSV-Export: Zeile {number} entspricht nicht der festen Form",
+            raise ReportRejected(f"CSV-Export: Zeile {number} hat eine falsche Form",
                                  [{"kind": "form", "path": f"Zeile {number}", "text": line[:80]}])
     step = max(1, (len(lines) - 1) // REPORT_CHECK_LINES)
     probe = "\n".join([lines[0]] + lines[1::step] + lines[-1:])

@@ -6,8 +6,8 @@
 # Schritt für Schritt (Firewall, Caddy mit Let's Encrypt, Cloudflare Tunnel,
 # NTS, Updates, Sicherung): docs/integrationen/vps.md
 #
-# Was hier anders ist als in docker-compose.yml (Erklärung im README unter
-# „Öffentlich erreichbarer Zeitserver“ und „Anmeldung und Zugang“):
+# Was hier anders ist als in docker-compose.yml (Erklärung in
+# docs/handbuch/einstellungen.md und docs/handbuch/zugang.md):
 #   - Host-Netzwerk: chrony sieht die echten Absender. Im Bridge-Netz sieht es
 #     je nach Docker-Setup (IPv6 ohne ip6tables, userland-proxy) nur das
 #     Gateway des Docker-Netzes – dann greifen „Erlaubte Netze“ und das
@@ -24,8 +24,8 @@
 services:
   ntp-gui:
     build: .
-    # Version festhalten statt „:latest“: „:1.16“ bleibt auf 1.16.x (nur
-    # Fehlerbehebungen), „:1.16.1“ bleibt fest auf genau dieser Version.
+    # Version festhalten statt „:latest“: „:1.17“ bleibt auf 1.17.x (nur
+    # Fehlerbehebungen), „:1.17.0“ bleibt fest auf genau dieser Version.
     # Gilt für das geladene Image – mit „build: .“ (docker compose build bzw.
     # up --build) baust du stattdessen den lokalen Stand unter diesem Namen.
     # Umgezogen: Die frühere Registry-Adresse ist veraltet – dort kommen
@@ -109,8 +109,8 @@ services:
       # Benachrichtigungen und DNS-Weiterleiter nur zu öffentlichen Zielen.
       OUTBOUND_TARGETS: "public"
 
-      # [OPTION NTS-Server] Zertifikat nach /config legen (siehe README
-      # „NTS-Server für das LAN“) und Port 4460/tcp in der Firewall öffnen –
+      # [OPTION NTS-Server] Zertifikat nach /config legen (siehe
+      # docs/handbuch/nts.md) und Port 4460/tcp in der Firewall öffnen –
       # dort auch die gleichzeitigen Verbindungen je Adresse begrenzen.
       # NTS_SERVER: "true"
       # NTS_SERVER_NAME: "zeit.example.com"

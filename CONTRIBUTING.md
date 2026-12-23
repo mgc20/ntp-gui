@@ -1,25 +1,19 @@
 # Mitmachen
 
-Schön, dass du ntp-gui besser machen willst! Jeder Beitrag hilft – auch ohne eine Zeile Code.
+Schön, dass du ntp-gui besser machen willst! Jeder Beitrag hilft, auch ohne Code.
 
 ## Ohne Programmieren
 
-- **Erfahrungsbericht zur Hardware:** Öffne im Dashboard die Seite **Hardware** und teile
-  das Ergebnis über das Issue-Formular „Hardware-Bericht“. Daraus entsteht die
-  Kompatibilitätsliste (welcher GPS-Empfänger, welche Netzwerkkarte, welcher Pi funktioniert
-  wie gut). Bitte keine Koordinaten, Seriennummern oder öffentlichen IP-Adressen einfügen.
-- **Sicherheitslücke gefunden?** Bitte nicht öffentlich, sondern vertraulich melden – wie, steht
-  in [SECURITY.md](SECURITY.md).
-- **Fehler melden:** Formular „Fehlerbericht“. Je genauer, desto besser: Version, Hardware,
-  Compose-Ausschnitt, was du erwartet hast und was passiert ist. Am meisten hilft ein
-  **Diagnosepaket** (Seite **Diagnose** → Vorschau → Herunterladen): Es ist bereits gefiltert –
-  ohne Standort, Seriennummern, MAC- und öffentliche IP-Adressen. Schau dir die Vorschau an,
-  bevor du es anhängst.
-- **Erklärungen verbessern:** Ist ein ⓘ-Text unklar oder falsch? Ein Issue oder ein kleiner
-  Pull Request an `app/static/js/help.js` reicht.
-- **Übersetzen:** Siehe [Übersetzen](#übersetzen) unten – Englisch zuerst, weitere Sprachen
-  gern.
-- **Ideen:** Formular „Idee“. Die geplanten Themen stehen in [ROADMAP.md](ROADMAP.md).
+- **Hardware-Bericht:** Teile das Ergebnis von **Uhr & Hardware → Hardware** über das Issue-Formular
+  „Hardware-Bericht“. So entsteht eine Liste, welche Geräte gut funktionieren. Bitte keine Koordinaten,
+  Seriennummern oder öffentlichen IP-Adressen einfügen.
+- **Fehler melden:** Nimm das Formular „Fehlerbericht“. Schreib Version, Hardware, Compose-Ausschnitt und was
+  passiert ist. Am meisten hilft ein **Diagnosepaket** (**System → Diagnose**). Es enthält keinen Standort, keine
+  Seriennummern und keine öffentlichen IP-Adressen. Sieh dir trotzdem die Vorschau an, bevor du es anhängst.
+- **Sicherheitslücke:** Bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md).
+- **Texte verbessern:** Ist ein ⓘ unklar oder falsch? Ein Issue oder ein kleiner Pull Request reicht.
+- **Übersetzen:** siehe [unten](#übersetzen).
+- **Ideen:** Formular „Idee“. Geplantes steht in der [ROADMAP.md](ROADMAP.md).
 
 ## Mit Code
 
@@ -30,48 +24,40 @@ tests/container-test.sh ntp-gui:test       # Integrationstest gegen das gebaute 
 tests/ui/ci.sh                             # Browser-Rundgang wie in der CI (Node mit Playwright)
 ```
 
-Änderst du etwas, das nur auf einem Raspberry Pi messbar ist (CPU der Studiouhr, Ton, Sicherung,
-Übersicht), trag die Messung in [docs/messblatt-pi.md](docs/messblatt-pi.md) ein.
+Mehr zu Aufbau und lokalem Start: [Entwicklung](docs/handbuch/entwicklung.md). Was nur auf einem Raspberry Pi messbar
+ist, trägst du in [docs/messblatt-pi.md](docs/messblatt-pi.md) ein.
 
-Grundregeln:
+- **Keine neuen Abhängigkeiten.** Das Dashboard nutzt nur die Python-Standardbibliothek und JavaScript ohne
+  Build-Schritt.
+- **Jeder Wert bekommt eine Erklärung:** ein ⓘ mit Eintrag in `help.js` oder einem `help-*.js`-Modul.
+  `tests/test_help_coverage.py` prüft das.
+- **Texte auf Deutsch, in der Du-Form:** kurz, konkret und ohne Fachwörter, die niemand kennt.
+- **Sicherheit:** Prüfe jeden Wert für eine Konfigurationsdatei gegen eine Liste erlaubter Werte. Fremde Daten zeigst
+  du nur mit `textContent` an, nie mit `innerHTML`.
+- **Datenschutz:** Was den Server verlässt, darf keinen Standort verraten. Jeder Export läuft durch `app/egress.py`
+  (`sanitize`, `sanitize_text`) und zuletzt durch `egress.check_no_leaks`. Findet die Prüfung etwas, wird nichts
+  exportiert. Vor jedem Export gibt es eine Vorschau. Hochgeladen wird nie automatisch.
+- **Tests:** Neue Funktionen bringen Tests mit, die CI muss grün sein.
 
-- **Keine neuen Abhängigkeiten.** Das Dashboard nutzt nur die Python-Standardbibliothek
-  und Vanilla-JavaScript ohne Build-Schritt.
-- **Jeder angezeigte Wert bekommt eine Erklärung** (ⓘ mit einem Eintrag in `help.js` oder
-  einem eigenen `help-*.js`-Modul, das `help.js` einbindet). `tests/test_help_coverage.py`
-  prüft das.
-- **Oberfläche auf Deutsch**, in der Du-Form, konkret und mit dem „Warum“.
-- **Sicherheit:** Jeder Wert, der in eine Konfigurationsdatei gelangt, wird gegen eine
-  Positivliste geprüft. Im Frontend nur `textContent`, nie `innerHTML` mit fremden Daten.
-- **Datenschutz:** Was die Instanz verlässt, darf keinen Standort verraten (keine
-  Koordinaten, Satellitenwinkel, Seriennummern, MAC- oder öffentlichen IP-Adressen). Jeder
-  Export läuft durch `app/egress.py` (`sanitize`/`sanitize_text`) und zum Schluss durch
-  `egress.check_no_leaks` – findet die Prüfung etwas, wird nichts exportiert. Vor jedem Export
-  gibt es eine Vorschau, hochgeladen wird nie automatisch.
-- **Tests:** Neue Funktionen bringen Tests mit; die CI muss grün sein.
-- **Nichts Privates ins Repository:** Der CI-Check „Datenschutz-Wächter“
-  (`.github/scripts/datenschutz_waechter.py`) prüft in jedem PR alle Dateien, die neuen Commits
-  und den PR-Text auf private LAN-Adressen und echte Koordinaten. Beispiele
-  bitte nur aus den Beispielnetzen (z. B. `192.168.1.0/24`, `10.0.0.0/16`, `fd00::/16`, oder
-  RFC 5737/3849) und mit Beispielorten (z. B. München Marienplatz); die Liste steht im Skript.
-  Öffentliche Beispieladressen bitte von großen Anbietern (z. B. `8.8.8.8`, `2606:4700::`) oder aus
-  den Doku-Bereichen, nie aus dem eigenen Anschluss. Git-Identität nur mit noreply-Adresse. Lokal prüfen:
-  `python3 .github/scripts/datenschutz_waechter.py --commits origin/main..HEAD`.
+**Nichts Privates ins Repository.** Der CI-Check „Datenschutz-Wächter“ sucht in Dateien, Commits und PR-Text nach
+privaten Adressen und echten Koordinaten.
 
-Pull Requests bitte gegen `main`. Kleine, fokussierte Änderungen lassen sich am schnellsten
-prüfen.
+- Beispieladressen: `192.168.1.0/24`, `10.0.0.0/16`, `fd00::/16` oder RFC 5737/3849. Öffentliche Adressen nur von
+  großen Anbietern (z. B. `8.8.8.8`, `2606:4700::`), nie deine eigene.
+- Beispielorte: z. B. München Marienplatz. Die Liste steht im Skript.
+- Git-Identität: nur mit noreply-Adresse.
+- Lokal prüfen: `python3 .github/scripts/datenschutz_waechter.py --commits origin/main..HEAD`
+
+Pull Requests bitte gegen `main`. Kleine Änderungen lassen sich am schnellsten prüfen.
 
 ## Übersetzen
 
-Seit 1.5.0 gibt es ein Gerüst für mehrere Sprachen. **Deutsch ist die Referenz**, Englisch darf
-hinterherhinken: Fehlt ein englischer Text, zeigt das Dashboard den deutschen – nie einen leeren
-Platz oder einen rohen Schlüssel. Die Sprache wählt jeder Betrachter selbst (Knopf „DE/EN“ oben
-rechts oder **Einstellungen → Dashboard**); gespeichert wird sie nur im Browser. Ohne Wahl gilt die
-Sprache des Browsers.
+**Deutsch ist die Referenz.** Fehlt ein Text in einer anderen Sprache, zeigt das Dashboard den deutschen. Ohne Wahl
+ist es deutsch. Umschalten kannst du oben rechts mit „DE/EN“ oder unter **System → Einstellungen → Dashboard &
+Zugang**. Die Wahl gilt nur für diesen Browser.
 
-**Wo die Texte liegen:** `app/static/i18n/<sprache>.json`, z. B. `de.json` und `en.json`. Das
-Format ist verschachteltes JSON im Stil von **i18next v4** – in Weblate die Dateiformat-Wahl
-„i18next JSON file v4“, Ausgangssprache `de`, Dateimaske `app/static/i18n/*.json`:
+**Dateien:** `app/static/i18n/<sprache>.json`, z. B. `de.json` und `en.json`. Das Format ist verschachteltes JSON wie
+bei **i18next v4** (in Weblate: „i18next JSON file v4“, Ausgangssprache `de`):
 
 ```json
 {
@@ -85,35 +71,24 @@ Format ist verschachteltes JSON im Stil von **i18next v4** – in Weblate die Da
 }
 ```
 
-- **Schlüssel** sind klein, mit Punkt als Pfad (`overview.facts.clients`) und nach Bereichen
-  geordnet (`app`, `nav`, `overview`, `settings`, `help`).
-- **Platzhalter** in geschweiften Klammern (`{n}`, `{title}`) werden beim Anzeigen ersetzt und
-  müssen in jeder Sprache dieselben sein.
-- **Mehrzahl** über die Endungen `_one`/`_other` (weitere Formen wie `_few` nach den Regeln der
-  Sprache, `Intl.PluralRules`). Der Code übergibt die Anzahl als `count`.
-- **Nur Text**, kein HTML: Alles landet per `textContent` im Dashboard.
+- **Schlüssel** übersetzt du nicht, nur die Texte.
+- **Platzhalter** wie `{n}` oder `{title}` müssen in jeder Sprache gleich sein.
+- **Mehrzahl** steht in `_one` und `_other`, je nach Sprache auch `_few` usw. (`Intl.PluralRules`). Der Code übergibt
+  die Anzahl als `count`.
+- **Nur Text**, kein HTML.
 
-**Im Code:** `import { t } from "./i18n.js"` und `t("nav.overview")` bzw.
-`t("overview.facts.clients", { count, n: fmtNumber(count) })`. Feste Texte in `index.html`
-bekommen `data-i18n="schlüssel"` (bzw. `data-i18n-title`, `data-i18n-aria-label`). Neue Seiten
-und neue Texte bitte gleich als Schlüssel anlegen – erst in `de.json`, dann, wenn du kannst, in
-`en.json`.
+**Im Code:** `import { t } from "./i18n.js"`, dann `t("nav.overview")` oder
+`t("overview.facts.clients", { count, n: fmtNumber(count) })`. Feste Texte in `index.html` bekommen
+`data-i18n="schlüssel"` (auch `data-i18n-title`, `data-i18n-aria-label`). Neue Texte legst du zuerst in `de.json` an,
+dann möglichst auch in `en.json`.
 
-**Prüfen:** `tests/test_i18n.py` schlägt fehl, wenn ein benutzter Schlüssel in `de.json` fehlt, wenn
-`en.json` Schlüssel kennt, die es in `de.json` nicht gibt, oder wenn Platzhalter abweichen.
-Fehlende englische Texte sind **kein** Fehler; die Liste zeigt
+**Prüfen:** `tests/test_i18n.py` meldet fehlende Schlüssel und abweichende Platzhalter. Fehlende englische Texte sind
+kein Fehler. Die Liste zeigt:
 
 ```bash
 python3 tests/test_i18n.py --report
 ```
 
-**Stand und Grenzen (1.5.0):** Übersetzt sind Navigation, Kopfzeile, das Statusband der Übersicht
-und die Abschnittstitel der Einstellungen. Die ⓘ-Erklärungen (`help.js`, `help-*.js`) bleiben
-vorerst deutsch – `tests/test_help_coverage.py` prüft weiterhin die deutsche Referenz –, ebenso
-Texte vom Server (Hinweise, Ereignisse, Benachrichtigungen) und das Zahlenformat. Diese Teile
-folgen schrittweise in 1.5.x.
-
 ## Verhalten
 
-Freundlich, sachlich, hilfsbereit. Wir sind hier, um gemeinsam bessere Zeit ins Heimnetz zu
-bringen.
+Freundlich, sachlich, hilfsbereit.

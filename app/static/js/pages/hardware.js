@@ -18,18 +18,18 @@ export const STATUS = {
 };
 
 export const PPS_PATH = {
-  none: { label: "kein PPS möglich", text: "Über USB-CDC (Modem-Gerät) kommt kein Sekundenimpuls beim Rechner an – die Leitung trägt nur NMEA-/UBX-Daten." },
-  dcd_usb: { label: "PPS über DCD (USB-Seriell)", text: "Nur wenn das Board den Impuls auf die DCD-Leitung legt. Begrenzt durch den USB-Takt: etwa ±1 ms." },
-  dcd_uart: { label: "PPS über DCD (UART)", text: "Echte serielle Schnittstelle mit Impuls auf DCD: wenige Mikrosekunden." },
-  gpio: { label: "PPS über GPIO", text: "Der Impuls kommt über einen GPIO-Pin (pps-gpio) direkt in den Kernel: etwa 1 µs." },
-  possible_gpio: { label: "PPS über GPIO möglich", text: "Empfänger am Pi-UART, aber keine PPS-Quelle aktiv. Hat dein HAT einen PPS-Pin (meist GPIO18 oder GPIO4), schaltet `dtoverlay=pps-gpio,gpiopin=18` in `/boot/firmware/config.txt` ihn frei." },
-  unknown: { label: "unklar", text: "Die Schnittstelle ließ sich nicht eindeutig zuordnen." },
+  none: { label: "kein PPS möglich", text: "Über diese USB-Verbindung (USB-CDC) kommt kein Sekundenimpuls beim Rechner an, nur Daten." },
+  dcd_usb: { label: "PPS über DCD (USB-Seriell)", text: "Geht nur, wenn das Board den Impuls auf die DCD-Leitung legt. USB begrenzt die Genauigkeit auf etwa ±1 ms." },
+  dcd_uart: { label: "PPS über DCD (UART)", text: "Echte serielle Schnittstelle mit Impuls auf der DCD-Leitung: auf wenige Mikrosekunden genau." },
+  gpio: { label: "PPS über GPIO", text: "Der Impuls kommt über einen GPIO-Pin direkt in den Kernel: auf etwa 1 µs genau." },
+  possible_gpio: { label: "PPS über GPIO möglich", text: "Empfänger am Pi-UART, aber keine PPS-Quelle aktiv. Hat dein HAT einen PPS-Pin (meist GPIO18 oder GPIO4)? Dann trag `dtoverlay=pps-gpio,gpiopin=18` in `/boot/firmware/config.txt` ein." },
+  unknown: { label: "unklar", text: "ntp-gui konnte die Schnittstelle nicht eindeutig zuordnen." },
 };
 
 const PPS_STATE = {
   live: { label: "live", tone: "good", text: "Impulse kommen regelmäßig an." },
-  stale: { label: "keine Impulse", tone: "warn", text: "Gerät da, aber gerade keine Impulse – noch kein GPS-Fix? Antenne, Kabel oder Pin prüfen." },
-  never: { label: "noch nie", tone: "crit", text: "Seit dem Systemstart kam kein einziger Impuls – Overlay-Pin (gpiopin=) und Verkabelung prüfen." },
+  stale: { label: "keine Impulse", tone: "warn", text: "Das Gerät ist da, liefert aber gerade keine Impulse. Prüfe GPS-Fix, Antenne, Kabel und Pin." },
+  never: { label: "noch nie", tone: "crit", text: "Seit dem Systemstart kam kein einziger Impuls. Prüfe den Pin im Overlay (gpiopin=) und die Kabel." },
   unknown: { label: "unbekannt", tone: "muted", text: "Der Impulszähler ließ sich nicht lesen." },
 };
 
@@ -64,7 +64,7 @@ function snippet(code, title) {
 
 // Eine Zeile der Fähigkeitsmatrix im Stil der PTP-Prüfliste.
 export function matrixList(rows) {
-  if (!rows || !rows.length) return emptyState("Der Server hat keine Ergebnisse geliefert – „Neu prüfen“ versuchen oder das Container-Log ansehen.");
+  if (!rows || !rows.length) return emptyState("Der Server hat keine Ergebnisse geliefert. Klick auf „Neu prüfen“ oder sieh ins Container-Log.");
   return el("ul", { class: "checklist hw-matrix" }, rows.map((row) => {
     const s = STATUS[row.status] || STATUS.unknown;
     return el("li", { "data-state": s.state, "data-active": row.active ? "true" : null },
@@ -123,7 +123,7 @@ export function pickReceiver(report) {
 const yesNo = (value, yes = "ja", no = "nein") => (value === true ? yes : value === false ? no : "unbekannt");
 
 // Fehlt ein Abschnitt im Bericht ganz, wissen wir nichts – dann nicht „nein“/„keine“ behaupten.
-const NO_DATA = "Keine Daten – der Server hat für diesen Teil keine Ergebnisse geliefert. „Neu prüfen“ versuchen oder das Container-Log ansehen.";
+const NO_DATA = "Der Server hat für diesen Teil keine Daten geliefert. Klick auf „Neu prüfen“ oder sieh ins Container-Log.";
 function missing(section) { return section === null || section === undefined; }
 
 function flag(value, good = true) {
@@ -184,12 +184,12 @@ function gpsCard(report) {
   const receivers = report.gps.receivers || [];
   const gpsdPps = report.gps.gpsd_pps || {};
   const body = receivers.length ? receivers.map((r) => receiverBlock(r, report))
-    : [emptyState("Kein serieller GPS-Empfänger gefunden – weder am Host noch im Container. USB-Sticks erscheinen als `/dev/ttyACM0` oder `/dev/ttyUSB0`, GPS-HATs am Pi als `/dev/ttyAMA0` bzw. `/dev/serial0`."),
+    : [emptyState("Kein GPS-Empfänger gefunden, weder am Host noch im Container. USB-Sticks erscheinen als `/dev/ttyACM0` oder `/dev/ttyUSB0`, GPS-HATs am Pi als `/dev/ttyAMA0` oder `/dev/serial0`."),
       accuracyLadder(null, report)];
   if (receivers.length) {
     body.push(kv([
       ["gpsd sieht PPS", gpsdPps.seen === false && (report.pps || []).some((p) => p.kind === "gpio" && p.state === "live")
-        ? "nein – normal, chrony liest /dev/pps direkt" : yesNo(gpsdPps.seen), "hw_gpsd_pps"],
+        ? "nein, das ist normal: chrony liest /dev/pps direkt" : yesNo(gpsdPps.seen), "hw_gpsd_pps"],
       ["NMEA-Verspätung (gpsd)", isNum(gpsdPps.toff_latency_ms) ? `${fmtNumber(gpsdPps.toff_latency_ms, 1, { group: false })} ms` : "–", "hw_toff"],
     ]));
   }
@@ -197,7 +197,7 @@ function gpsCard(report) {
   const role = report.gps.role;
   if (role && role.role !== "off") {
     body.push(kv([
-      ["Rolle des GPS", `${role.label}${isNum(role.bound) ? ` · Fehlerschranke ± ${fmtNumber(role.bound * 1000, 0, { group: false })} ms` : ""}`, "gpsq_role"],
+      ["Rolle des GPS", `${role.label}${isNum(role.bound) ? ` · max. Fehler ± ${fmtNumber(role.bound * 1000, 0, { group: false })} ms` : ""}`, "gpsq_role"],
     ]));
     body.push(explainLine(role.text || "", { class: "hw-note" }));
   }
@@ -209,7 +209,7 @@ function ppsCard(report) {
   const pps = report.pps;
   if (!pps.length) {
     return card("PPS-Quellen", { help: "hw_pps_sources" },
-      emptyState("Keine PPS-Quelle im Kernel. Für PPS über GPIO am Raspberry Pi: `dtoverlay=pps-gpio,gpiopin=18` in `/boot/firmware/config.txt`, neu starten – dann erscheint `/dev/pps0`."));
+      emptyState("Keine PPS-Quelle gefunden. Für PPS über GPIO am Raspberry Pi trag `dtoverlay=pps-gpio,gpiopin=18` in `/boot/firmware/config.txt` ein und starte neu. Dann erscheint `/dev/pps0`."));
   }
   const kindLabel = { gpio: "GPIO", ldisc: "seriell (DCD)", phc: "Netzwerkkarte", unknown: "unbekannt" };
   const head = (text, help) => el("th", {}, text, " ", infoButton(help, text));
@@ -254,9 +254,9 @@ function ptpCard(report) {
       el("td", { class: "num", text: `${c.n_pins ?? "–"} / ${c.n_external_timestamps ?? "–"}` }),
       el("td", { text: yesNo(c.pps_available === 1 ? true : c.pps_available === 0 ? false : c.pps_available) }),
       el("td", { class: "wrap-cell" }, presence({ host_present: true, ...c }), c.error ? el("div", { class: "sub", text: c.error }) : null))))))
-    : emptyState("Keine PTP-Hardwareuhr (`/dev/ptp*`) im System – Hardware-PTP geht mit dieser Hardware nicht.");
+    : emptyState("Keine PTP-Hardwareuhr (`/dev/ptp*`) gefunden. Hardware-PTP geht hier nicht.");
   const nicTable = nics.length ? el("div", { class: "table-scroll" }, el("table", { class: "hw-table" },
-    el("thead", {}, el("tr", {}, head("Interface", "ptp_interface"), head("Treiber", "nic_driver"), head("Zustand", "nic_state"),
+    el("thead", {}, el("tr", {}, head("Netzwerkkarte", "ptp_interface"), head("Treiber", "nic_driver"), head("Zustand", "nic_state"),
       head("HW-Zeitstempel", "nic_hw_timestamps"), head("PTP-Uhr", "phc"), head("Eignung", "hw_nic_class"))),
     el("tbody", {}, nics.map((n) => {
       const [label, tone] = NIC_CLASS[n.nic_class] || NIC_CLASS.unknown;
@@ -274,7 +274,7 @@ function ptpCard(report) {
   return card("PTP-Uhren und Netzwerkkarten", { help: "hw_ptp_clocks" },
     el("h3", { class: "mini-head" }, "PTP-Hardwareuhren ", infoButton("hw_ptp_clocks", "PTP-Hardwareuhren")), clockTable,
     el("h3", { class: "mini-head hw-gap" }, "Netzwerkkarten ", infoButton("hw_nic_class", "Netzwerkkarten")), nicTable,
-    bridge ? explainLine("Der Container läuft im **Bridge-Netz** und sieht nur seine virtuelle Karte. Die echten Karten des Hosts erscheinen erst mit `network_mode: host`.", { class: "hw-note" }) : null);
+    bridge ? explainLine("Der Container läuft im **Bridge-Netz** und sieht nur seine virtuelle Karte. Die echten Karten siehst du erst mit `network_mode: host`.", { class: "hw-note" }) : null);
 }
 
 function permissionsCard(report) {
@@ -304,8 +304,8 @@ function permissionsCard(report) {
       isNum(majors.pps) ? `  - "c ${majors.pps}:* rwm"   # /dev/ppsN – PPS` : null,
       isNum(majors.ptp) ? `  - "c ${majors.ptp}:* rwm"   # /dev/ptpN – PTP-Hardwareuhr` : null].filter(Boolean).join("\n");
     body.push(explainLine(p.dev_mounted
-      ? "`/dev` ist eingehängt – damit der Container PPS- und PTP-Geräte auch **öffnen** darf, braucht er Regeln mit diesen Nummern. Für die All-in-one-Compose in die `.env` schreiben:"
-      : "Wenn du `/dev` einhängst (All-in-one-Compose), braucht der Container Regeln mit diesen Nummern. Für die `.env`:", { class: "hw-note" }),
+      ? "`/dev` ist eingehängt. Um PPS- und PTP-Geräte zu **öffnen**, braucht der Container Regeln mit diesen Nummern. Bei der All-in-one-Compose gehören sie in die `.env`:"
+      : "Hängst du `/dev` ein (All-in-one-Compose), braucht der Container Regeln mit diesen Nummern. Für die `.env`:", { class: "hw-note" }),
     el("div", { class: "snippets" }, snippet(env, ".env"), snippet(rules, "oder direkt in der Compose-Datei")));
   }
   return card("Rechte & Geräte im Container", { help: "hw_caps" }, body);
@@ -319,11 +319,11 @@ function rtcCard(report, ctx) {
   if (unknown) {
     note = NO_DATA;
   } else if (!rtc.present) {
-    note = "Keine Echtzeituhr: Nach einem Stromausfall startet das Gerät mit einer Zeit in der Vergangenheit. Für NTP egal, aber **NTS** scheitert dann an der Zertifikatsprüfung – „Zertifikatszeit beim Start nicht prüfen“ (`NTS_NOCERTTIMECHECK=true`) muss deshalb an bleiben.";
+    note = "Keine Echtzeituhr: Nach einem Stromausfall startet das Gerät mit alter Zeit. NTP stört das nicht, **NTS** scheitert dann an der Zertifikatsprüfung. Lass „Zertifikatszeit beim Start nicht prüfen“ (`NTS_NOCERTTIMECHECK=true`) deshalb an.";
   } else if (isNum(rtc.drift_seconds) && Math.abs(rtc.drift_seconds) > 120) {
-    note = "Die RTC weicht stark ab – wahrscheinlich fehlt die Batterie (Pi 5: Akku an **J5**). Bis dahin „Zertifikatszeit beim Start nicht prüfen“ für NTS eingeschaltet lassen.";
+    note = "Die Echtzeituhr weicht stark ab. Wahrscheinlich fehlt die Batterie (Pi 5: Akku an **J5**). Lass bis dahin „Zertifikatszeit beim Start nicht prüfen“ für NTS an.";
   } else {
-    note = "Die Echtzeituhr hält die Zeit auch ohne Strom. NTS kann damit schon beim Start Zertifikate prüfen.";
+    note = "Die Echtzeituhr hält die Zeit auch ohne Strom. So kann NTS schon beim Start Zertifikate prüfen.";
   }
   return card("Echtzeituhr (RTC)", { help: "hw_rtc" },
     kv([
@@ -362,11 +362,11 @@ export function pistateCard(report) {
     ? `${fmtNumber(pi.freq_mhz, 0)} MHz${isNum(pi.freq_max_mhz) ? ` (höchstens ${fmtNumber(pi.freq_max_mhz, 0)} MHz)` : ""}` : null;
   const fan = isNum(pi.fan_rpm) ? (pi.fan_rpm > 0 ? `${fmtNumber(pi.fan_rpm, 0)} U/min` : "steht (0 U/min)") : null;
   const note = flagSeen(uv)
-    ? "Zu wenig Spannung: Am zuverlässigsten hilft das **offizielle Netzteil** (Pi 5: 27 W, 5,1 V/5 A; Pi 4: 15 W, 5,1 V/3 A) mit kurzem Kabel. "
-      + "Bei Unterspannung senkt der Pi den Takt, Last und Temperatur am Quarz schwanken – das zeigt sich als Sprünge in Frequenz und Offset."
+    ? "Zu wenig Spannung. Nimm das **offizielle Netzteil** (Pi 5: 27 W, 5,1 V/5 A; Pi 4: 15 W, 5,1 V/3 A) mit kurzem Kabel. "
+      + "Sonst senkt der Pi den Takt, und Frequenz und Offset springen."
     : flagSeen(pi.throttled) || flagSeen(pi.soft_temp_limit) || flagSeen(pi.capped)
-      ? "Die Spannung reicht, aber der Pi senkt den Takt – meist wegen Hitze. Kühlkörper oder Lüfter helfen."
-      : "Keine Unterspannung, keine Drosselung – die Stromversorgung stört die Uhr nicht.";
+      ? "Die Spannung reicht, aber der Pi senkt den Takt, meist wegen Hitze. Kühlkörper oder Lüfter helfen."
+      : "Keine Unterspannung, keine Drosselung. Alles in Ordnung.";
   return card("Pi-Zustand", { help: "pi_state" },
     kv([
       hasFlag(uv) ? ["Unterspannung", flagBadge(uv), "pi_undervoltage"] : null,
@@ -387,12 +387,12 @@ function temperatureCard(report) {
   const rows = temp.candidates || [];
   const chosen = temp.sensor?.id;
   const note = !rows.length
-    ? "Keine Temperatursensoren sichtbar – typisch für VMs und Docker Desktop. Die Seite **Uhrqualität** zeigt dann „nicht verfügbar“."
+    ? "Keine Temperatursensoren gefunden. Das ist normal bei VMs und Docker Desktop. Die Seite **Uhrqualität** zeigt dann „nicht verfügbar“."
     : temp.available && temp.reason === "no_value"
-      ? `Eingestellt ist **${temp.sensor.label || temp.sensor.id}**, aber er liefert gerade keinen plausiblen Wert – es wird nichts aufgezeichnet. Ein DS18B20, der dauerhaft 85 °C meldet, bekommt meist zu wenig Strom (4,7-kΩ-Widerstand prüfen); sonst in den Einstellungen „auto“ wählen.`
+      ? `Eingestellt ist **${temp.sensor.label || temp.sensor.id}**, aber er liefert keinen sinnvollen Wert. ntp-gui zeichnet nichts auf. Meldet ein DS18B20 dauernd 85 °C, bekommt er meist zu wenig Strom: Prüfe den 4,7-kΩ-Widerstand. Sonst wähl in den Einstellungen „auto“.`
     : temp.available
-      ? `Aufgezeichnet wird **${temp.sensor.label || temp.sensor.id}** (Einstellung „${temp.setting}“). Die Kennung eines anderen Sensors kannst du in den Einstellungen unter „Temperatursensor“ eintragen.`
-      : "Der eingestellte Sensor liefert keinen Wert – in den Einstellungen „auto“ wählen oder eine Kennung aus der Tabelle eintragen.";
+      ? `Aufgezeichnet wird **${temp.sensor.label || temp.sensor.id}** (Einstellung „${temp.setting}“). Einen anderen Sensor trägst du in den Einstellungen unter „Temperatursensor“ ein.`
+      : "Der eingestellte Sensor liefert keinen Wert. Wähl in den Einstellungen „auto“ oder trag eine Kennung aus der Tabelle ein.";
   const head = (text, help) => el("th", {}, text, " ", infoButton(help, text));
   return card("Temperatursensoren", { help: "temp_candidates" },
     rows.length ? el("div", { class: "table-scroll" }, el("table", {},
@@ -451,14 +451,14 @@ export function render(ctx) {
     const failed = hardwareError(ctx);
     return [card("Hardware-Check", { help: "hw_check", ...(failed ? { class: "card-alert" } : {}) },
       failed ? errorState(failed, "den Hardware-Bericht")
-        : emptyState("Hardware wird geprüft … (beim ersten Mal gut eine Sekunde, um PPS-Impulse zu zählen)"))];
+        : emptyState("Hardware wird geprüft …"))];
   }
   const matrix = report.matrix || [];
   const fixes = matrix.filter((m) => m.status === "change" && m.fix);
   return [
     headCard(report, ctx),
     card("Was diese Hardware kann", { help: "hw_matrix",
-      sub: "Für jede Funktion von ntp-gui: geht, geht mit Änderung, eingeschränkt oder geht nicht – jeweils mit Begründung." },
+      sub: "Welche Funktionen hier gehen, was dafür zu ändern ist und warum." },
     matrixList(matrix),
     fixes.length > 1 ? el("details", { class: "more" }, el("summary", { text: `Alle ${fixes.length} Änderungen auf einen Blick` }),
       snippet(fixes.map((m) => `# ${m.title}\n${m.fix}`).join("\n\n"), "Alle Änderungen")) : null),

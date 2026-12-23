@@ -10,7 +10,7 @@ Melde sie vertraulich über **GitHub Private Vulnerability Reporting**:
 
 Hilfreich sind:
 
-- betroffene Version (z. B. `1.16.1`, steht im Dashboard unten und am Image-Tag),
+- betroffene Version (z. B. `1.17.0`, steht im Dashboard unten und am Image-Tag),
 - was ein Angreifer tun kann und unter welchen Voraussetzungen (z. B. aus dem LAN, mit oder ohne
   Verwaltungspasswort),
 - Schritte zum Nachstellen oder ein kleiner Beweis,
@@ -31,7 +31,7 @@ ntp-gui wird von einer Person in der Freizeit gepflegt. Ziel, aber kein Versprec
 
 ## Unterstützte Versionen
 
-Korrekturen gibt es für die **jeweils neueste Minor-Version** (aktuell 1.16.x). Aktualisiere
+Korrekturen gibt es für die **jeweils neueste Minor-Version** (aktuell 1.17.x). Aktualisiere
 bitte zuerst auf das neueste Image (`ghcr.io/mgc20/ntp-gui:latest`) und prüfe, ob die Lücke
 dort noch besteht.
 
@@ -59,7 +59,7 @@ Container mehr Rechte gibt (z. B. `privileged: true`), betreibt ihn außerhalb d
 - **Das Dashboard gehört ins LAN oder hinter einen Reverse Proxy**, nicht ungeschützt ins Internet.
   Dass es ohne gesetztes Verwaltungspasswort im LAN lesbar und änderbar ist, ist so gewollt und keine
   Lücke. Für Server, die aus dem Internet erreichbar sind, gibt es `WEB_REQUIRE_AUTH=true` (ohne Zugang
-  gesperrt), siehe README → „Anmeldung und Zugang“ und die VPS-Anleitung. Ein Dashboard, das ohne
+  gesperrt), siehe [Zugang](docs/handbuch/zugang.md) und die VPS-Anleitung. Ein Dashboard, das ohne
   Passwort direkt aus dem Internet erreichbar ist, ist kein unterstützter Betrieb.
 - **Überlastung durch viele Absender (verteilte Angriffe)** auf NTP oder das Dashboard ist keine
   meldepflichtige Lücke; Ratelimit und Verbindungsgrenzen bremsen einzelne Absender, gegen verteilte
@@ -69,7 +69,8 @@ Container mehr Rechte gibt (z. B. `privileged: true`), betreibt ihn außerhalb d
   Verwalter im Dashboard einstellen kann** (z. B. eigene Zeitquellen), ist keine Rechteausweitung.
 - **NTP für alle Adressen** (`ALLOW_NETWORKS=all`) ist eine bewusste Entscheidung des Betreibers.
   ntp-gui setzt dann strengere Standards (Ratelimit, kein Inselbetrieb) und weist darauf hin; eine
-  Firewall davor ersetzt das nicht. Siehe README → „Öffentlich erreichbarer Zeitserver“.
+  Firewall davor ersetzt das nicht. Siehe
+  [Öffentlich erreichbarer Zeitserver](docs/handbuch/einstellungen.md#öffentlich-erreichbarer-zeitserver).
 - **PTP hat keine Authentifizierung** (Eigenschaft von IEEE 1588, nicht von ntp-gui). Wer im
   selben Netzsegment Pakete senden kann, kann sich als Grandmaster ausgeben. PTP gehört deshalb in
   ein vertrauenswürdiges Netz; das ist keine meldepflichtige Lücke.

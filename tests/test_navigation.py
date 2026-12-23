@@ -219,7 +219,8 @@ class KeineAltenLinksTest(unittest.TestCase):
             for number, line in code_lines(path):
                 if OLD_LINK.search(line):
                     found.append(f"{path.name}:{number}: {line.strip()[:100]}")
-        for path in [STATIC / "index.html", ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
+        for path in [STATIC / "index.html", ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")),
+                     *sorted((ROOT / "docs" / "handbuch").glob("*.md"))]:
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if OLD_LINK.search(line):
                     found.append(f"{path.name}:{number}: {line.strip()[:100]}")

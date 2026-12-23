@@ -522,7 +522,7 @@ class ForwarderTest(unittest.TestCase):
         self.assertEqual(fwd.state, "fallback")
         self.assertEqual(fwd.stats["fallback"], 1)
         self.assertEqual(self.events[0][0], "warn")
-        self.assertIn("Rückfall", self.events[0][1])
+        self.assertIn("System-DNS springt ein", self.events[0][1])
         # Upstream wieder da → Ereignis „wieder erreichbar“
         fake = FakeDns()
         self.addCleanup(fake.close)

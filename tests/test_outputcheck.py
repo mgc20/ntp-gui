@@ -284,7 +284,7 @@ class AbgleichTest(unittest.TestCase):
 
     def test_hinweis_fuer_fremde_adresse(self):
         result = oc.analyze(fixture("ntpq_pn_foreign.txt"), OWN, NOW)
-        self.assertIn("„Eigene Geräte“ als Adresse dieser Instanz", result["next"])
+        self.assertIn("„Eigene Geräte“ als „Adresse dieses Servers“", result["next"])
 
     def test_timesyncd_ohne_antwort_folgt_nicht(self):
         nores = fixture("timesync_status_ours.txt").replace("Server: 192.0.2.10 (ntp-gui.home.arpa)",
@@ -378,7 +378,7 @@ class FehlerTest(unittest.TestCase):
         self.assertIn("32 KB", str(error))
         # Knapp über der Grenze wird aufgerundet – nie „zu groß (32 KB) – höchstens 32 KB“.
         error = self.assert_code("a" * (oc.MAX_TEXT + 1), "TOO_LARGE", 413)
-        self.assertIn("(33 KB)", str(error))
+        self.assertIn("(33 KB, höchstens 32 KB)", str(error))
         # Genau an der Grenze geht es noch (Umlaute zählen als zwei Bytes).
         ok = fixture("w32tm_status_de.txt")
         pad = oc.MAX_TEXT - len(ok.encode("utf-8"))

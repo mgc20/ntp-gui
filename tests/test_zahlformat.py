@@ -133,7 +133,7 @@ class InsightTextTest(unittest.TestCase):
     def test_gps_used_text_has_comma(self):
         items = insights.build(status_with(), {"gps_refid": "GPS"})
         used = next(i for i in items if i["key"] == "gps_used")
-        self.assertEqual(used["text"], "Das GPS fließt in die Zeit ein (Abweichung 1,4 ms).")
+        self.assertEqual(used["text"], "Das GPS bestimmt die Zeit mit (Abweichung 1,4 ms).")
         synced = next(i for i in items if i["key"] == "synced")
         self.assertIn("Abweichung −1,5 µs", synced["text"])
 

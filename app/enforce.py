@@ -59,11 +59,11 @@ VENDORS: list[tuple[str, str, list[str], str]] = [
     ("google", "Google (Android, ChromeOS, Nest)",
      ["time.google.com", "time1.google.com", "time2.google.com", "time3.google.com", "time4.google.com",
       "time.android.com"],
-     "Android fragt time.android.com; Google verschmiert Schaltsekunden („leap smear“) – "
-     "auch deshalb lohnt es sich, diese Geräte auf deinen Server zu holen."),
+     "Android fragt time.android.com. Google verteilt Schaltsekunden über viele Stunden "
+     "(„leap smear“), die Uhr weicht dann bis zu 0,5 s ab."),
     ("amazon", "Amazon (Echo, Fire TV, Kindle, AWS)",
      ["time.aws.com", "time.amazon.com"] + _n("", "amazon.pool.ntp.org"),
-     "Echo- und Fire-Geräte nutzen die Amazon-Zone im NTP-Pool."),
+     "Echo- und Fire-Geräte fragen eigene Amazon-Namen im NTP-Pool."),
     ("ubuntu", "Ubuntu", ["ntp.ubuntu.com"] + _n("", "ubuntu.pool.ntp.org"),
      "systemd-timesyncd bzw. chrony unter Ubuntu."),
     ("debian", "Debian, Raspberry Pi OS", _n("", "debian.pool.ntp.org"), ""),
@@ -74,16 +74,16 @@ VENDORS: list[tuple[str, str, list[str], str]] = [
      + _n("", "nixos.pool.ntp.org"), ""),
     ("openwrt", "OpenWrt, pfSense, OPNsense",
      _n("", "openwrt.pool.ntp.org") + _n("", "pfsense.pool.ntp.org") + _n("", "opnsense.pool.ntp.org"),
-     "Router und Firewalls – nur relevant, wenn sie nicht selbst die Umleitung machen."),
+     "Router und Firewalls. Nur nötig, wenn sie die Umleitung nicht selbst machen."),
     ("ubiquiti", "Ubiquiti (UniFi, EdgeRouter)", _n("", "ubnt.pool.ntp.org"), ""),
     ("sonos", "Sonos", _n("", "sonostime.pool.ntp.org"),
-     "Aus Mitschnitten der Community; Sonos dokumentiert die Namen nicht offiziell."),
+     "Aus Mitschnitten von Nutzern. Sonos nennt die Namen nicht offiziell."),
     ("fritzbox", "FRITZ!Box (als Client)", ["2.europe.pool.ntp.org", "0.europe.pool.ntp.org"],
-     "Werkseinstellung der FRITZ!Box; ältere FRITZ!OS-Versionen nutzen 0.europe.pool.ntp.org."),
+     "Standard der FRITZ!Box. Ältere FRITZ!OS-Versionen nutzen 0.europe.pool.ntp.org."),
     ("pool", "NTP-Pool (viele IoT-Geräte, Linux, Router)",
      ["pool.ntp.org"] + _n("", "pool.ntp.org") + ["de.pool.ntp.org"] + _n("", "de.pool.ntp.org")
      + ["europe.pool.ntp.org"] + _n("", "europe.pool.ntp.org") + _n("", "android.pool.ntp.org"),
-     "Standard sehr vieler Geräte (ESP-Firmware, Kameras, NAS wie Synology, Linux)."),
+     "Standard sehr vieler Geräte, z. B. ESP-Firmware, Kameras, NAS und Linux."),
     ("vmware", "VMware", _n("", "vmware.pool.ntp.org"), ""),
     ("nist", "NIST (USA)", ["time.nist.gov"], "In vielen Geräten aus den USA fest eingetragen."),
 ]
@@ -97,9 +97,9 @@ for _vid, _label, _hosts, _note in VENDORS:
             KNOWN_TIME_HOSTS.append({"host": _host, "vendor": _vid, "label": _label})
 del _seen
 
-NTS_REASON = ("NTS-Server: Der Client prüft per TLS-Zertifikat, dass er wirklich mit diesem Server spricht. "
-              "Eine Umschreibung auf ntp-gui scheitert an dieser Prüfung – das Gerät hätte dann gar keine "
-              "Zeit mehr. Wer NTS nutzt, hat sich bewusst für einen bestimmten Server entschieden.")
+NTS_REASON = ("NTS-Server: Der Client prüft per Zertifikat, dass er wirklich mit diesem Server spricht. "
+              "Schreibst du den Namen auf ntp-gui um, scheitert die Prüfung und das Gerät bekommt gar keine "
+              "Zeit mehr.")
 
 NEVER_REWRITE: dict[str, str] = {
     "time.cloudflare.com": NTS_REASON + " Cloudflare beantwortet unter diesem Namen außerdem HTTPS.",
@@ -112,20 +112,20 @@ NEVER_REWRITE: dict[str, str] = {
     "ptbtime4.ptb.de": NTS_REASON + " (PTB)",
     "nts.time.nl": NTS_REASON,
     "ntp.zeitgitter.net": NTS_REASON,
-    "fritz.box": "Das ist die FRITZ!Box selbst (Weboberfläche, DNS, Telefonie). Eine Umschreibung legt "
-                 "die Box lahm. Zeigen deine Geräte auf fritz.box, stelle stattdessen die FRITZ!Box auf "
-                 "ntp-gui als Zeitquelle um.",
+    "fritz.box": "Das ist die FRITZ!Box selbst. Eine Umschreibung legt "
+                 "die Box lahm. Fragen deine Geräte fritz.box nach der Zeit, stelle in der FRITZ!Box "
+                 "ntp-gui als Zeitserver ein.",
 }
 
 # Geräte, die ihre Zeit nicht per NTP holen – Umschreiben hilft nicht, sondern schadet.
 NOT_NTP: list[dict] = [
     {"label": "Samsung-Fernseher (Tizen)",
-     "text": "holen die Uhrzeit per HTTPS von time.samsungcloudsolution.com. Das ist kein NTP – eine "
-             "DNS-Umschreibung auf ntp-gui würde die Uhr des Fernsehers nicht stellen, sondern die "
-             "Abfrage scheitern lassen. Bei Samsung-Signage-Displays lässt sich NTP im Menü einstellen."},
+     "text": "holen die Uhrzeit per HTTPS von time.samsungcloudsolution.com, nicht per NTP. Eine "
+             "DNS-Umschreibung auf ntp-gui hilft nicht, die Abfrage würde "
+             "scheitern. Bei Signage-Displays von Samsung kannst du NTP im Menü einstellen."},
     {"label": "LG-Fernseher (webOS)",
-     "text": "beziehen die Zeit über einen Hersteller-Dienst (lgtvsdp.com) per HTTP und ignorieren den "
-             "NTP-Server aus DHCP. Auch hier hilft keine Umschreibung."},
+     "text": "holen die Zeit per HTTP von einem Dienst des Herstellers (lgtvsdp.com) und ignorieren den "
+             "NTP-Server aus DHCP. Eine Umschreibung hilft nicht."},
 ]
 
 
@@ -250,44 +250,44 @@ def snip_adguard(ip: str | None, hosts: list[str], port: int = 123) -> dict:
              + f"\n! … und nur dieser Name hat die Adresse (Filter → DNS-Umschreibungen):\n"
              + f"! {cname_zone}  →  {target}")
     notes = [
-        "Die Regeln mit `||name^` gelten auch für alle Subdomains – `||pool.ntp.org^` erfasst "
-        "0.pool.ntp.org, de.pool.ntp.org und alle Hersteller-Zonen.",
-        "AdGuard beantwortet für umgeschriebene Namen nur passende Anfragen: AAAA-Anfragen (IPv6) "
-        "bekommen eine leere Antwort. So weichen Geräte nicht über IPv6 zum echten Server aus.",
+        "Regeln mit `||name^` gelten auch für alle Subdomains. `||pool.ntp.org^` erfasst "
+        "also auch 0.pool.ntp.org und de.pool.ntp.org.",
+        "Auf IPv6-Anfragen (AAAA) für umgeschriebene Namen antwortet AdGuard leer. "
+        "So erreichen Geräte den echten Server auch nicht über IPv6.",
     ]
     if ip:
-        notes.append(f"`client=~{ip}` nimmt ntp-gui selbst aus. Sonst würde chronyd seine eigenen "
-                     "Zeitquellen (z. B. pool.ntp.org) bei sich selbst suchen.")
+        notes.append(f"`client=~{ip}` nimmt ntp-gui selbst aus. Sonst fragt chronyd statt seiner "
+                     "Zeitquellen sich selbst.")
     else:
-        notes.append("Trage die Adresse von ntp-gui ein und ergänze `,client=~<IP-des-Servers>`, damit "
+        notes.append("Trag die Adresse von ntp-gui ein und ergänze `,client=~<IP-des-Servers>`, damit "
                      "ntp-gui selbst die echten Server erreicht.")
     notes += [
-        "**Ausnahme für ntp-gui, zwei Wege:** (1) die Ausnahmeregeln `@@…$dnsrewrite,client=<IP>` – sie "
-        "heben die `$dnsrewrite`-Regeln für diese eine Adresse auf, auch solche aus anderen Listen; "
-        "(2) „Client-spezifische Regel“: ntp-gui unter Einstellungen → Client-Einstellungen als eigenen "
-        "Client anlegen (Kennung: seine IP) und dort die Filterung für ihn ausschalten – das nimmt ihn je "
-        "nach Version auch von den Einträgen unter „DNS-Umschreibungen“ aus. Ob es greift, zeigt die "
-        "Prüfung unten. Am einfachsten ist DoT/DoH unter „DNS für ntp-gui“: Dann fragt ntp-gui AdGuard gar nicht.",
+        "**Ausnahme für ntp-gui, zwei Wege:** (1) Die Ausnahmeregeln `@@…$dnsrewrite,client=<IP>` "
+        "heben die Umschreibung für diese Adresse auf, auch aus anderen Listen. "
+        "(2) Lege ntp-gui unter Einstellungen → Client-Einstellungen als eigenen "
+        "Client an (Kennung: seine IP) und schalte dort die Filterung aus. Je nach Version gilt das "
+        "auch für „DNS-Umschreibungen“. Die Prüfung unten zeigt, ob es klappt. "
+        "Am einfachsten ist DoT/DoH unter „DNS für ntp-gui“: Dann fragt ntp-gui AdGuard gar nicht.",
         "**Variante „ein Ziel“ (CNAME-Stil):** `||time.amazon.com^$dnsrewrite=time.lan` plus eine "
-        "Umschreibung `time.lan → <IP>`. Vorteil: Ändert sich die Adresse von ntp-gui, passt du nur einen "
-        "Eintrag an. Grenzen: NTS-Namen nie so umschreiben (das Zertifikat passt dann nicht, das Gerät "
-        "bekommt gar keine Zeit); Geräte mit „Privatem DNS“/DNS-over-HTTPS fragen AdGuard nicht und "
-        "umgehen jede Umschreibung; für IPv6 entweder einen AAAA-Eintrag für time.lan anlegen oder "
-        "prüfen, dass AAAA-Anfragen leer bleiben – sonst weichen Geräte über IPv6 zum echten Server aus. "
+        "Umschreibung `time.lan → <IP>`. Ändert sich die Adresse von ntp-gui, passt du nur einen "
+        "Eintrag an. Schreibe NTS-Namen nie so um: Das Zertifikat passt dann nicht und das Gerät "
+        "bekommt keine Zeit. Geräte mit „Privatem DNS“ oder DNS-over-HTTPS "
+        "umgehen jede Umschreibung. Lege für IPv6 einen AAAA-Eintrag für time.lan an oder "
+        "prüfe, dass AAAA-Anfragen leer bleiben. "
         "Die Ausnahme für ntp-gui gilt auch hier.",
-        "**Ob die Ausnahme greift**, zeigt die Prüfung unten: Bei „Eigene Quellen“ darf keine Zeile "
-        "„Schleife“ stehen. Fehlt die Ausnahme, schreibt ntp-gui zusätzlich das Ereignis „… zeigt auf "
-        "dich selbst – vermutlich DNS-Umschreibung ohne Ausnahme für ntp-gui“.",
+        "**Ob die Ausnahme greift**, zeigt die Prüfung unten: Bei „Eigene Quellen“ darf keine "
+        "„Schleife“ stehen. Fehlt die Ausnahme, erscheint auch das Ereignis „… zeigt auf "
+        "ntp-gui selbst – vermutlich schreibt dein DNS-Server den Namen um“.",
     ]
     if port != 123:
-        notes.append(f"Achtung: ntp-gui lauscht auf Port {port}. DNS kann nur die Adresse umbiegen, nicht "
-                     "den Port – Geräte fragen weiter Port 123. Nutze dann die Firewall-Umleitung.")
+        notes.append(f"Achtung: ntp-gui lauscht auf Port {port}, Geräte fragen aber immer Port 123. DNS kann "
+                     "den Port nicht ändern. Nutze die Firewall-Umleitung.")
     return {
         "kind": "dns",
         "intro": "AdGuard Home → Filter → Benutzerdefinierte Filterregeln: Regeln einfügen und "
-                 "„Anwenden“. Die Liste unter Filter → DNS-Umschreibungen ist die Alternative per "
-                 "Klick, kennt aber selbst keine Ausnahme für ntp-gui – dafür gibt es die Ausnahmeregeln "
-                 "(oder einen eigenen Client für ntp-gui).",
+                 "„Anwenden“. Unter Filter → DNS-Umschreibungen geht es auch per "
+                 "Klick, aber ohne Ausnahme für ntp-gui. Dafür brauchst du die Ausnahmeregeln "
+                 "oder einen eigenen Client für ntp-gui.",
         "blocks": [_block("Benutzerdefinierte Filterregeln", rules),
                    _block("Ausnahme für ntp-gui (zusätzlich, für $dnsrewrite-Regeln)", exception),
                    _block("Alternative: DNS-Umschreibungen (je Zeile ein Eintrag)", rewrites),
@@ -311,12 +311,12 @@ def snip_dnsmasq(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     zones = collapse_zones(hosts)
     return {
         "kind": "dns",
-        "intro": "Datei z. B. /etc/dnsmasq.d/ntp-gui.conf anlegen und dnsmasq neu starten "
+        "intro": "Lege z. B. /etc/dnsmasq.d/ntp-gui.conf an und starte dnsmasq neu "
                  "(`sudo systemctl restart dnsmasq`).",
         "blocks": [_block("/etc/dnsmasq.d/ntp-gui.conf", "# ntp-gui: Zeitserver erzwingen\n"
                           + _dnsmasq_lines(target, zones))],
         "notes": _dns_common_notes(ip, port) + [
-            "`address=/name/` gilt auch für alle Subdomains, deshalb reicht pool.ntp.org für alle Pool-Namen.",
+            "`address=/name/` gilt auch für alle Subdomains. pool.ntp.org reicht deshalb für alle Pool-Namen.",
         ],
     }
 
@@ -331,8 +331,8 @@ def snip_pihole(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     return {
         "kind": "dns",
         "intro": "Pi-hole v6: Einstellungen → All settings → Miscellaneous → misc.dnsmasq_lines "
-                 "(Expertenmodus) – oder direkt in /etc/pihole/pihole.toml. Die dnsmasq-Zeilen erfassen "
-                 "auch Subdomains und blockieren den IPv6-Umweg. Pi-hole v5: dieselben Zeilen als "
+                 "(Expertenmodus) oder direkt in /etc/pihole/pihole.toml. Das gilt "
+                 "auch für Subdomains und IPv6. Pi-hole v5: dieselben Zeilen in "
                  "/etc/dnsmasq.d/05-ntp-gui.conf, danach `pihole restartdns`.",
         "blocks": [
             _block("pihole.toml – [misc] dnsmasq_lines (empfohlen)", "[misc]\n  dnsmasq_lines = [\n"
@@ -342,9 +342,9 @@ def snip_pihole(ip: str | None, hosts: list[str], port: int = 123) -> dict:
                    + hosts_lines + "\n  ]", "toml"),
         ],
         "notes": _dns_common_notes(ip, port) + [
-            "Die Variante `dns.hosts` (bzw. „Local DNS Records“ in der Oberfläche) kennt keine "
-            "Subdomains und lässt AAAA-Anfragen durch – Geräte mit IPv6 erreichen dann weiter den echten Server.",
-            "Pi-hole v6 liest /etc/dnsmasq.d nur, wenn misc.etc_dnsmasq_d eingeschaltet ist – "
+            "`dns.hosts` („Local DNS Records“ in der Oberfläche) kennt keine "
+            "Subdomains und lässt AAAA-Anfragen durch. Geräte mit IPv6 erreichen dann den echten Server.",
+            "Pi-hole v6 liest /etc/dnsmasq.d nur, wenn misc.etc_dnsmasq_d eingeschaltet ist. "
             "misc.dnsmasq_lines braucht das nicht. Nach dem Speichern startet der DNS-Dienst neu.",
         ],
     }
@@ -360,51 +360,51 @@ def snip_unbound(ip: str | None, hosts: list[str], port: int = 123) -> dict:
         lines.append(f'    local-data: "{zone}. 300 IN {rr} {target}"')
     return {
         "kind": "dns",
-        "intro": "In unbound.conf (oder /etc/unbound/unbound.conf.d/ntp-gui.conf) einfügen und "
-                 "`sudo unbound-control reload` bzw. Neustart. OPNsense: Dienste → Unbound DNS → "
-                 "Overrides kann nur exakte Namen; die Zeilen gehören dort unter "
+        "intro": "Füge die Zeilen in unbound.conf oder /etc/unbound/unbound.conf.d/ntp-gui.conf ein. Danach "
+                 "`sudo unbound-control reload` oder Neustart. OPNsense: Dienste → Unbound DNS → "
+                 "Overrides kann nur exakte Namen. Die Zeilen gehören dort nach "
                  "/usr/local/etc/unbound.opnsense.d/ntp-gui.conf.",
         "blocks": [_block("unbound.conf", "\n".join(lines))],
         "notes": _dns_common_notes(ip, port) + [
-            "`redirect` gilt für die Zone samt allen Subdomains; Anfragen nach anderen Typen (z. B. AAAA) "
-            "bekommen eine leere Antwort – genau richtig.",
+            "`redirect` gilt für die Zone mit allen Subdomains. IPv6-Anfragen (AAAA) "
+            "bekommen eine leere Antwort, das ist richtig so.",
         ],
     }
 
 
 def _dns_common_notes(ip: str | None, port: int) -> list[str]:
     notes = [
-        "Wichtig: ntp-gui selbst darf diese Umschreibung nicht sehen, sonst sucht chronyd seine Quellen "
-        "(z. B. pool.ntp.org) bei sich selbst. Am einfachsten: unter System → Einstellungen → Quellen → "
+        "Wichtig: Für ntp-gui selbst darf die Umschreibung nicht gelten, sonst fragt chronyd "
+        "sich selbst. Am einfachsten trägst du unter System → Einstellungen → Quellen → "
         "„DNS für ntp-gui“ "
-        "eigene Server eintragen (DoT/DoH). Sonst nimm ntp-gui im DNS-Server aus (Client-Gruppe ohne "
-        "diese Regeln) oder nutze als Quellen Namen, die nicht umgeschrieben werden – etwa die "
-        "NTS-Server ptbtime1.ptb.de oder time.cloudflare.com.",
-        "Geräte mit fester IP-Adresse statt Namen oder mit eigenem DNS (DNS-over-HTTPS, Google-DNS "
-        "fest eingetragen) erreichst du so nicht – dafür ist die Firewall-Umleitung da.",
+        "eigene Server ein (DoT/DoH). Oder nimm ntp-gui im DNS-Server aus. "
+        "Oder nutze Quellen, die nicht umgeschrieben werden, z. B. "
+        "ptbtime1.ptb.de oder time.cloudflare.com.",
+        "Geräte mit fester IP-Adresse oder eigenem DNS (z. B. DNS-over-HTTPS) "
+        "erreichst du so nicht. Dafür ist die Firewall-Umleitung da.",
     ]
     if not ip:
-        notes.insert(0, "Die Adresse von ntp-gui ist unbekannt – ersetze <IP-des-Servers> durch die "
+        notes.insert(0, "Die Adresse von ntp-gui ist unbekannt. Ersetze <IP-des-Servers> durch die "
                         "LAN-Adresse des Hosts.")
     if port != 123:
-        notes.append(f"Achtung: ntp-gui lauscht auf Port {port}. DNS kann nur die Adresse umbiegen, nicht "
-                     "den Port – nutze dann die Firewall-Umleitung.")
+        notes.append(f"Achtung: ntp-gui lauscht auf Port {port}, Geräte fragen aber immer Port 123. DNS kann "
+                     "den Port nicht ändern. Nutze die Firewall-Umleitung.")
     return notes
 
 
 HAIRPIN = (
-    "Hairpin-Problem: Stehen Gerät und ntp-gui im selben Netz, geht die Antwort von ntp-gui direkt "
-    "an das Gerät – am Router vorbei. Das Gerät hat aber den echten Server gefragt und erwartet die "
-    "Antwort von dessen Adresse; die Antwort von ntp-gui verwirft es. Abhilfe: Der Router setzt bei "
-    "umgeleiteten Paketen seine eigene Adresse als Absender (Masquerade/SNAT). Dann läuft auch die "
-    "Antwort über den Router und wird richtig zurückübersetzt. Nachteil: ntp-gui sieht diese Geräte "
-    "dann alle unter der Adresse des Routers. Sauberer ist ein eigenes Netz (VLAN) für ntp-gui – dann "
-    "gibt es kein Hairpin-Problem."
+    "Stehen Gerät und ntp-gui im selben Netz, antwortet ntp-gui dem Gerät direkt, am Router vorbei. "
+    "Das Gerät erwartet die Antwort aber vom echten Server und verwirft sie. Das heißt Hairpin-Problem. "
+    "Abhilfe: Der Router setzt bei "
+    "umgeleiteten Paketen seine eigene Adresse als Absender ein (Masquerade/SNAT). "
+    "Nachteil: ntp-gui sieht diese Geräte "
+    "dann alle unter der Adresse des Routers. Besser ist ein eigenes Netz (VLAN) für ntp-gui, dann "
+    "entfällt das Problem."
 )
 
-EXCLUDE = ("Die Ausnahme für ntp-gui selbst ist Pflicht: Ohne sie würden auch die Anfragen von "
-           "ntp-gui an seine eigenen Zeitquellen zu ntp-gui zurückgeleitet – eine Schleife, die Uhr "
-           "hätte keine echte Quelle mehr.")
+EXCLUDE = ("Die Ausnahme für ntp-gui selbst ist Pflicht. Ohne sie leitet der Router auch die Anfragen von "
+           "ntp-gui an seine Zeitquellen zu ntp-gui zurück. Die Uhr "
+           "hätte dann keine echte Quelle mehr.")
 
 
 def snip_opnsense(ip: str | None, hosts: list[str], port: int = 123) -> dict:
@@ -431,14 +431,14 @@ def snip_opnsense(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     ).format(ip=target, port=port)
     return {
         "kind": "nat",
-        "intro": "Portweiterleitung auf der LAN-Seite: Jedes NTP-Paket, das ins Internet will, landet "
-                 "bei ntp-gui – auch von Geräten mit fest eingetragener Server-IP.",
+        "intro": "Portweiterleitung auf der LAN-Seite: Jedes NTP-Paket ins Internet landet "
+                 "bei ntp-gui, auch von Geräten mit fest eingetragener Server-IP.",
         "blocks": [_block("OPNsense / pfSense – Schritte", steps)],
         "notes": [EXCLUDE, HAIRPIN,
-                  "Firewall-Umleitung betrifft nur IPv4. Hat dein Netz IPv6, sperre ausgehendes UDP 123 über "
-                  "IPv6 für Clients oder leite es ebenfalls um (NPTv6/DNAT mit IPv6-Adresse von ntp-gui).",
-                  "NTS-Anfragen (TCP 4460 für den Schlüsselaustausch) werden nicht umgeleitet – NTS-Clients "
-                  "bemerken eine Umleitung von UDP 123 und verwerfen die Antworten. Das ist gewollt."],
+                  "Die Umleitung gilt nur für IPv4. Hat dein Netz IPv6, sperre dort ausgehendes UDP 123 "
+                  "für Clients oder leite es ebenfalls um (NPTv6/DNAT mit IPv6-Adresse von ntp-gui).",
+                  "NTS-Clients bemerken die Umleitung und verwerfen die Antworten. Das ist "
+                  "gewollt. TCP 4460 für den Schlüsselaustausch wird nicht umgeleitet."],
     }
 
 
@@ -455,12 +455,12 @@ def snip_mikrotik(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     )
     return {
         "kind": "nat",
-        "intro": "RouterOS-Terminal (Winbox → New Terminal). `in-interface-list=LAN` setzt die "
-                 "Standard-Interface-Liste voraus; sonst `in-interface=bridge` angeben.",
+        "intro": "RouterOS-Terminal (Winbox → New Terminal). `in-interface-list=LAN` braucht die "
+                 "Standard-Liste der Schnittstellen. Sonst nimm `in-interface=bridge`.",
         "blocks": [_block("RouterOS 7", code)],
         "notes": [EXCLUDE, HAIRPIN,
-                  "Die Hairpin-Regel greift dank `connection-nat-state=dstnat` nur bei umgeleiteten "
-                  "Paketen – Geräte, die ntp-gui direkt fragen, behalten ihre Adresse.",
+                  "Die Hairpin-Regel gilt wegen `connection-nat-state=dstnat` nur für umgeleitete "
+                  "Pakete. Geräte, die ntp-gui direkt fragen, behalten ihre Adresse.",
                   "Die NAT-Regeln müssen vor einer allgemeinen masquerade-/dst-nat-Regel stehen "
                   "(`place-before=0` oder in Winbox nach oben ziehen)."],
     }
@@ -495,21 +495,21 @@ def snip_openwrt(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     )
     return {
         "kind": "nat",
-        "intro": "Per SSH auf dem OpenWrt-Router (ab 22.03 mit fw4/nftables). In LuCI: Netzwerk → "
-                 "Firewall → Portweiterleitungen bzw. NAT-Regeln.",
+        "intro": "Per SSH auf dem OpenWrt-Router (ab 22.03). In LuCI: Netzwerk → "
+                 "Firewall → Portweiterleitungen und NAT-Regeln.",
         "blocks": [_block("OpenWrt (uci)", code)],
         "notes": [EXCLUDE, HAIRPIN,
-                  "Die Hairpin-Regel maskiert alle NTP-Pakete aus dem LAN an ntp-gui – also auch "
-                  "Geräte, die ntp-gui direkt fragen, sofern ihr Weg über den Router führt. Steht "
-                  "ntp-gui im selben Netz, betrifft das nur umgeleitete Pakete."],
+                  "Die Hairpin-Regel ersetzt bei allen NTP-Paketen an ntp-gui, die über den Router laufen, den "
+                  "Absender. Steht ntp-gui im selben Netz wie die Geräte, betrifft das nur "
+                  "umgeleitete Pakete."],
     }
 
 
 def snip_nftables(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     target = ip or IP_PLACEHOLDER
     code = (
-        "# /etc/nftables.d/ntp-gui.nft – LAN-Interface anpassen\n"
-        "define LAN_IF = \"<LAN-Interface>\"\n"
+        "# /etc/nftables.d/ntp-gui.nft – Netzwerkkarte zum LAN eintragen\n"
+        "define LAN_IF = \"<LAN-Netzwerkkarte>\"\n"
         f"define NTPGUI = {target}\n\n"
         "table ip ntpgui {\n"
         "  chain prerouting {\n"
@@ -526,13 +526,13 @@ def snip_nftables(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     )
     return {
         "kind": "nat",
-        "intro": "Für einen Linux-Router mit nftables. Laden mit `sudo nft -f /etc/nftables.d/ntp-gui.nft`; "
+        "intro": "Für einen Linux-Router mit nftables. Laden mit `sudo nft -f /etc/nftables.d/ntp-gui.nft`, "
                  "dauerhaft per include in /etc/nftables.conf. Läuft ntp-gui auf dem Router selbst, "
                  f"ersetze die dnat-Zeile durch `redirect to :{port}`.",
         "blocks": [_block("nftables", code, "nft")],
         "notes": [EXCLUDE, HAIRPIN,
-                  "Das Forwarding (net.ipv4.ip_forward=1) und eine Filterregel, die das Paket zu "
-                  "ntp-gui durchlässt, setzt das voraus."],
+                  "Voraussetzung: Forwarding ist an (net.ipv4.ip_forward=1) und eine Filterregel lässt die "
+                  "Pakete zu ntp-gui durch."],
     }
 
 
@@ -545,7 +545,7 @@ def snip_unifi(ip: str | None, hosts: list[str], port: int = 123) -> dict:
         "  Einstellungen → Policy Engine → NAT → Create New\n\n"
         "Regel 1 – Destination NAT:\n"
         "  Typ:            Destination NAT\n"
-        "  Interface/Netz: dein Client-Netz (LAN bzw. VLAN)\n"
+        "  Netz:           dein Client-Netz (LAN bzw. VLAN)\n"
         "  Protokoll:      UDP\n"
         "  Quelle:         alle – aber ntp-gui ausnehmen (falls angeboten: „Exclude“ "
         f"bzw. Quelle ≠ {target})\n"
@@ -558,26 +558,26 @@ def snip_unifi(ip: str | None, hosts: list[str], port: int = 123) -> dict:
     )
     return {
         "kind": "nat",
-        "intro": "Eigene NAT-Regeln (DNAT) gibt es in der Oberfläche erst ab UniFi Network 9.3 "
-                 "(Policy Engine), ab 9.4 im Policy Table. Die Feldnamen ändern sich zwischen den "
-                 "Versionen leicht – halte dich an die Bedeutung.",
+        "intro": "Eigene NAT-Regeln (DNAT) gibt es in der Oberfläche ab UniFi Network 9.3 "
+                 "(Policy Engine), ab 9.4 im Policy Table. Die Namen der Felder können je nach "
+                 "Version etwas anders lauten.",
         "blocks": [_block("UniFi Network – Schritte", steps)],
         "notes": [
             EXCLUDE,
             "**Ob die Ausnahme greift**, zeigt die Prüfung unten: „ntp-gui selbst → öffentliche Server“ muss "
             "„erreicht echten Server“ zeigen, und bei „Eigene Quellen“ darf keine Schleife stehen. Fehlt "
-            "die Ausnahme, schreibt ntp-gui außerdem laufend das Ereignis „… zeigt auf dich selbst – "
-            "vermutlich NAT-Umleitung ohne Ausnahme für ntp-gui“.",
-            "Mit AdGuard **und** UniFi-Umleitung (beides zusammen ist üblich) braucht ntp-gui **zwei** "
+            "die Ausnahme, erscheint auch das Ereignis „… zeigt auf ntp-gui selbst – "
+            "vermutlich leitet dein Router NTP um“.",
+            "Mit AdGuard **und** UniFi-Umleitung braucht ntp-gui **zwei** "
             "Ausnahmen: im DNS (oder DoT/DoH unter „DNS für ntp-gui“) und in der NAT-Regel. Fehlt eine, "
             "nennt das Ereignis, welche.",
             "Bietet deine Version keine Ausnahme für die Quelle, lege ntp-gui in ein eigenes Netz (VLAN) "
-            "und wende die Regel nur auf die Client-Netze an – dann kann ntp-gui sich nicht selbst treffen, "
-            "und das Hairpin-Problem entfällt.",
-            "Ältere Versionen (vor 9.3) haben keine DNAT-Regeln in der Oberfläche. Dann bleibt die "
-            "DNS-Umschreibung (AdGuard Home oder Pi-hole als DNS-Server im DHCP eintragen) oder ein "
-            "anderer Router vor/nach dem UniFi-Gateway. Selbst eingespielte iptables-Regeln überleben "
-            "Neustarts und Updates nicht.",
+            "und wende die Regel nur auf die Client-Netze an. Dann entfällt auch "
+            "das Hairpin-Problem.",
+            "Versionen vor 9.3 haben keine DNAT-Regeln in der Oberfläche. Nutze dann die "
+            "DNS-Umschreibung (AdGuard Home oder Pi-hole als DNS-Server im DHCP eintragen) oder einen "
+            "anderen Router. Eigene iptables-Regeln gehen bei "
+            "Neustart und Update verloren.",
             HAIRPIN,
         ],
     }
@@ -591,23 +591,23 @@ DNS_PLACEHOLDER = "<IP-des-DNS-Servers>"
 
 DNS_REDIRECT_NOTES = [
     "**DNS-Umleitung per Firewall** (optional): Manche Geräte fragen fest eingetragene DNS-Server wie "
-    "8.8.8.8 und umgehen so die DNS-Umschreibung. Die Regel oben leitet jede DNS-Anfrage (Port 53) aus "
-    "dem LAN auf deinen AdGuard Home bzw. Pi-hole um.",
-    "Die Ausnahme für ntp-gui ist dabei **Pflicht**: Nutzt ntp-gui unter „DNS für ntp-gui“ eigene "
-    "DNS-Server mit klassischem DNS (Port 53), landete seine Anfrage sonst wieder bei AdGuard/Pi-hole – "
-    "und damit bei der Umschreibung auf sich selbst. Die Modi **DNS-over-TLS** (853/tcp) und "
-    "**DNS-over-HTTPS** (443/tcp) betrifft eine Umleitung von Port 53 nicht.",
-    "Den DNS-Server selbst ebenfalls ausnehmen – sonst kommen seine eigenen Anfragen an die "
-    "Upstream-Server wieder bei ihm an. Steht er im selben Netz wie die Geräte, gilt das Hairpin-Problem "
+    "8.8.8.8 und umgehen so die DNS-Umschreibung. Diese Regel leitet jede DNS-Anfrage (Port 53) aus "
+    "dem LAN auf deinen AdGuard Home oder Pi-hole um.",
+    "Die Ausnahme für ntp-gui ist **Pflicht**, wenn es unter „DNS für ntp-gui“ eigene "
+    "DNS-Server über Port 53 nutzt. Sonst landet seine Anfrage bei AdGuard/Pi-hole "
+    "und ntp-gui fragt sich selbst. **DNS-over-TLS** (853/tcp) und "
+    "**DNS-over-HTTPS** (443/tcp) betrifft die Umleitung nicht.",
+    "Nimm auch den DNS-Server selbst aus, sonst kommen seine eigenen Anfragen "
+    "wieder bei ihm an. Steht er im selben Netz wie die Geräte, gilt das Hairpin-Problem "
     "wie bei NTP (Masquerade/SNAT für umgeleitete Pakete an den DNS-Server).",
-    "Nur IPv4. Geräte mit DNS-over-HTTPS (Browser, Android „Privates DNS“) erreicht keine Port-53-Regel.",
+    "Nur IPv4. Geräte mit DNS-over-HTTPS (Browser, Android „Privates DNS“) erreicht diese Regel nicht.",
 ]
 
 
 def _dns_redirect_unifi(ip: str, dns: str) -> str:
     return (
         "Regel 3 – DNS-Umleitung (optional, Destination NAT):\n"
-        "  Interface/Netz: dein Client-Netz (LAN bzw. VLAN)\n"
+        "  Netz:           dein Client-Netz (LAN bzw. VLAN)\n"
         "  Protokoll:      TCP/UDP\n"
         f"  Quelle:         alle – aber ntp-gui ({ip}) und den DNS-Server ({dns}) ausnehmen\n"
         f"  Ziel:           Port 53, Adresse ≠ {dns}\n"
@@ -668,8 +668,8 @@ def _dns_redirect_openwrt(ip: str, dns: str) -> str:
 
 def _dns_redirect_nftables(ip: str, dns: str) -> str:
     return (
-        "# /etc/nftables.d/ntp-gui-dns.nft – LAN-Interface anpassen\n"
-        "define LAN_IF = \"<LAN-Interface>\"\n"
+        "# /etc/nftables.d/ntp-gui-dns.nft – Netzwerkkarte zum LAN eintragen\n"
+        "define LAN_IF = \"<LAN-Netzwerkkarte>\"\n"
         f"define NTPGUI = {ip}\n"
         f"define DNS_SERVER = {dns}\n\n"
         "table ip ntpgui_dns {\n"
@@ -712,16 +712,16 @@ SYSTEM_IDS = [s[0] for s in SYSTEMS]
 
 EXPLAIN = [
     {"title": "DNS-Umschreibung oder Firewall-Umleitung?",
-     "text": "Die **DNS-Umschreibung** ist einfach und sauber: Der DNS-Server im LAN antwortet auf "
-             "time.windows.com & Co. mit der Adresse von ntp-gui. Sie erreicht aber nur Geräte, die "
-             "einen Namen fragen und deinen DNS-Server nutzen. Die **Firewall-Umleitung** (DNAT) fängt "
-             "jedes NTP-Paket ab, das ins Internet will – auch fest eingetragene IP-Adressen. Beides "
-             "zusammen ist am gründlichsten."},
+     "text": "**DNS-Umschreibung:** Dein DNS-Server antwortet auf "
+             "time.windows.com & Co. mit der Adresse von ntp-gui. Das ist einfach, erreicht aber nur Geräte, die "
+             "einen Namen fragen und deinen DNS-Server nutzen. **Firewall-Umleitung** (DNAT): Der Router fängt "
+             "jedes NTP-Paket ins Internet ab, auch an feste IP-Adressen. Beides "
+             "zusammen erreicht die meisten Geräte."},
     {"title": "Hairpin – wenn Gerät und ntp-gui im selben Netz stehen", "text": HAIRPIN},
     {"title": "Nie umschreiben: NTS-Server", "text": NTS_REASON
      + " Deshalb fehlen time.cloudflare.com, nts.netnod.se, ptbtime1–4.ptb.de, nts.time.nl und "
-       "ntp.zeitgitter.net absichtlich in der Liste – und eignen sich umgekehrt gut als Quellen für "
-       "ntp-gui selbst, weil sie nie zu dir zurückgebogen werden."},
+       "ntp.zeitgitter.net in der Liste. Als Quellen für "
+       "ntp-gui selbst eignen sie sich gut."},
     {"title": "Schleife vermeiden", "text": EXCLUDE},
 ]
 
@@ -1002,8 +1002,8 @@ def _run_check(server_ips, hostnames, port, tracking, source_hosts, resolver, pr
     ours = replies.get(("127.0.0.1", port)) or ours_from_tracking(tracking)
     ours_note = None
     if not ours:
-        ours_note = ("Eigener chronyd liefert keine Vergleichswerte – der Abgleich per NTP-Antwort ist "
-                     "nicht möglich, nur die DNS-Prüfung.")
+        ours_note = ("chronyd liefert gerade keine Vergleichswerte. Geprüft ist nur DNS, "
+                     "nicht die NTP-Antwort.")
 
     rows = []
     for host in tests:
@@ -1027,21 +1027,21 @@ def _run_check(server_ips, hostnames, port, tracking, source_hosts, resolver, pr
                        verdict="DNS-Umschreibung wirkt: Der Name zeigt auf diesen Server.")
         elif to_us:
             row.update(level="warn", state="dns_partial",
-                       verdict="Der Name zeigt teils auf diesen Server, teils woandershin – vermutlich "
+                       verdict="Der Name zeigt teils auf diesen Server, teils woandershin. Vermutlich "
                                "fehlt die IPv6-Sperre (AAAA). Geräte mit IPv6 erreichen dann den echten Server.")
         elif same_server(reply, ours):
             row.update(level="good", state="answered_by_us",
-                       verdict=f"Der Name zeigt auf {first}, dort antwortet aber dieser Server – "
-                               "DNS-Umschreibung auf eine Adresse, die der Container nicht als eigene "
-                               "kennt (z. B. Host-IP im Bridge-Netz). Wirkt.")
+                       verdict=f"DNS-Umschreibung wirkt: Der Name zeigt auf {first}, dort antwortet dieser Server. "
+                               "Der Container kennt die Adresse nicht als eigene, "
+                               "z. B. die Host-IP im Bridge-Netz.")
         elif reply is None:
             row.update(level="info", state="no_reply",
-                       verdict="Nicht umgeschrieben; der echte Server antwortet nicht. Vermutlich sperrt "
-                               "die Firewall NTP nach außen – dann müssen Geräte deinen Server kennen.")
+                       verdict="Nicht umgeschrieben, der echte Server antwortet nicht. Vermutlich sperrt "
+                               "die Firewall NTP nach außen. Trag dann in den Geräten deinen Server ein.")
         else:
             row.update(level="warn", state="not_redirected",
                        verdict="Nicht umgeschrieben: Der Name zeigt auf den echten Server. Prüfe die "
-                               "DNS-Regeln – und ob ntp-gui überhaupt deinen DNS-Server nutzt.")
+                               "DNS-Regeln und ob ntp-gui deinen DNS-Server nutzt.")
         rows.append(row)
 
     public = []
@@ -1050,19 +1050,19 @@ def _run_check(server_ips, hostnames, port, tracking, source_hosts, resolver, pr
         entry: dict[str, Any] = {"ip": ip, "label": label, "reply": _slim(reply)}
         if reply is None:
             entry.update(level="info", state="no_reply",
-                         verdict="Keine Antwort. Entweder sperrt die Firewall NTP nach außen, oder dieser "
-                                 "Host hat kein Internet. Für ntp-gui selbst wäre das ein Problem: Es braucht "
-                                 "Zugriff auf seine Zeitquellen.")
+                         verdict="Keine Antwort. Entweder sperrt die Firewall NTP nach außen, oder der "
+                                 "Host hat kein Internet. ntp-gui erreicht seine Zeitquellen dann "
+                                 "auch nicht.")
         elif same_server(reply, ours):
             entry.update(level="crit", state="loop",
-                         verdict="Schleife! Die Anfrage von ntp-gui an einen öffentlichen Server wurde zu "
-                                 "ntp-gui selbst zurückgeleitet. In der Firewall-Umleitung fehlt die Ausnahme "
-                                 "für ntp-gui – trag die Adresse dieses Hosts als Ausnahme ein.")
+                         verdict="Schleife! Die Firewall leitet die Anfragen von ntp-gui an öffentliche Server zu "
+                                 "ntp-gui selbst zurück. Trag die Adresse dieses Hosts in der "
+                                 "Umleitung als Ausnahme ein.")
         else:
             entry.update(level="good", state="direct",
-                         verdict="ntp-gui erreicht den echten Server – die Ausnahme in der Firewall greift "
-                                 "(oder es gibt keine Umleitung). Ob Geräte umgeleitet werden, kann nur ein "
-                                 "Test auf einem Gerät zeigen (siehe Selbsttest).")
+                         verdict="ntp-gui erreicht den echten Server: Die Ausnahme in der Firewall wirkt, "
+                                 "oder es gibt keine Umleitung. Ob Geräte umgeleitet werden, zeigt nur ein "
+                                 "Test auf einem Gerät (siehe Selbsttest).")
         public.append(entry)
 
     loops = []
@@ -1070,7 +1070,7 @@ def _run_check(server_ips, hostnames, port, tracking, source_hosts, resolver, pr
         addrs = resolved.get(host)
         if isinstance(addrs, list) and any(a in ours_ips for a in addrs):
             loops.append({"host": host, "level": "crit", "cause": "dns",
-                          "verdict": f"Die eigene Zeitquelle {host} zeigt per DNS auf ntp-gui selbst. "
+                          "verdict": f"Die Zeitquelle {host} zeigt per DNS auf ntp-gui selbst. "
                                      "chronyd fragt dann sich selbst. Nimm den ntp-gui-Host von der "
                                      "DNS-Umschreibung aus oder nutze andere Quellen (z. B. ptbtime1.ptb.de)."})
     upstream = [_chain_row(entry, resolved, chain_targets.get(entry["host"]), replies, ours, ours_ips,
@@ -1085,21 +1085,21 @@ def _run_check(server_ips, hostnames, port, tracking, source_hosts, resolver, pr
     levels = ([r["level"] for r in rows] + [p["level"] for p in public] + [l["level"] for l in loops]
               + [u["level"] for u in upstream])
     if "crit" in levels:
-        overall, summary = "crit", "Es gibt eine Schleife – ntp-gui erreicht seine eigenen Quellen nicht."
+        overall, summary = "crit", "Es gibt eine Schleife. ntp-gui erreicht seine eigenen Quellen nicht."
     elif any(r["state"] in ("dns_rewrite", "answered_by_us") for r in rows):
         n = sum(r["state"] in ("dns_rewrite", "answered_by_us") for r in rows)
         overall = "good" if n == len(rows) else "warn"
         summary = f"{n} von {len(rows)} geprüften Namen landen bei diesem Server."
     else:
         overall = "info"
-        summary = ("Keine DNS-Umschreibung erkannt. Mit Firewall-Umleitung ist das normal – ob sie wirkt, "
+        summary = ("Keine DNS-Umschreibung erkannt. Mit Firewall-Umleitung ist das normal. Ob sie wirkt, "
                    "zeigt der Selbsttest auf einem Gerät oder die Client-Liste.")
     return {
         "level": overall, "summary": summary, "hosts": rows, "public": public, "loops": loops,
         "upstream": upstream, "resolver": resolver_info or {"label": "System-DNS des Containers"},
         "ours": _slim(ours), "ours_note": ours_note, "server_ips": sorted(ours_ips),
-        "resolver_note": "Geprüft mit dem DNS-Server, den dieser Container nutzt. Nutzen deine Geräte "
-                         "einen anderen (z. B. Pi-hole per DHCP, ntp-gui aber den Router), kann das "
+        "resolver_note": "Geprüft mit dem DNS-Server dieses Containers. Nutzen deine Geräte "
+                         "einen anderen, kann das "
                          "Ergebnis abweichen.",
         "duration": round(time.monotonic() - started, 2),
     }
@@ -1144,12 +1144,12 @@ def resolver_label(dns: dict | None) -> dict:
     effective = dns.get("effective_mode") or "system"
     if effective == "system":
         return {"mode": "system", "label": "System-DNS des Containers",
-                "note": "Schreibt dieser DNS Zeitserver-Namen um, landet ntp-gui bei sich selbst."}
+                "note": "Schreibt dieser DNS die Namen der Zeitserver um, fragt ntp-gui sich selbst."}
     labels = [str(u.get("label")) for u in dns.get("upstreams") or [] if u.get("label")]
     text = f"{dns.get('effective_label') or effective}" + (f": {', '.join(labels[:4])}" if labels else "")
     note = None
     if dns.get("state") == "fallback":
-        note = "Gerade Rückfall auf den System-DNS – die eigenen Server antworten nicht."
+        note = "Gerade springt der System-DNS ein, die eigenen Server antworten nicht."
     elif dns.get("state") in ("down", "failing"):
         note = "Der Weiterleiter läuft nicht oder bekommt keine Antwort."
     return {"mode": effective, "label": text, "state": dns.get("state"), "note": note}
@@ -1189,7 +1189,7 @@ def _chain_row(entry, resolved, addr, replies, ours, ours_ips, resolver_info) ->
             other = sorted({fam(a) for a in row["addresses"] if not own(a)})
             verdict += (f" Betroffen ist die {'/'.join(hit_fams)}-Antwort des Namens"
                         + (f"; die {'/'.join(other)}-Antwort zeigt auf einen fremden Server" if other else "")
-                        + " – chronyd kann je nach Netz die eigene Adresse nehmen.")
+                        + ". Je nach Netz nimmt chronyd die eigene Adresse.")
         row.update(level="crit", state="self_address", cause=cause, verdict=verdict)
         return row
     if reply is not None and ours and loopguard.fingerprint_match(reply, ours):
@@ -1197,13 +1197,13 @@ def _chain_row(entry, resolved, addr, replies, ours, ours_ips, resolver_info) ->
                  else "nat")
         row.update(level="crit", state="self_reply", cause=cause,
                    verdict=loopguard.sentence(host if entry["by"] == "name" else None, addr, cause)
-                   + (". Die Adresse ist richtig, aber die Antwort kommt von diesem Server." if cause == "nat"
-                      else ". Die Adresse liegt im LAN und wird zu diesem Server weitergeleitet."))
+                   + (". Die Adresse ist richtig, aber es antwortet dieser Server." if cause == "nat"
+                      else ". Die Adresse liegt im LAN und wird zu diesem Server umgeleitet."))
         return row
     if reply is None:
         row.update(level="warn", state="no_reply",
-                   verdict="Keine Antwort von dieser Adresse. Sperrt die Firewall NTP nach außen, oder ist der "
-                           "Server weg? chronyd bekommt von dieser Quelle dann auch nichts.")
+                   verdict="Keine Antwort von dieser Adresse. Entweder sperrt die Firewall NTP nach außen, oder der "
+                           "Server ist weg. chronyd bekommt von dieser Quelle dann auch keine Zeit.")
         return row
     label = reply.get("ref_label") or reply.get("ref_id") or "?"
     row.update(level="good", state="foreign",

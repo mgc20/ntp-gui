@@ -401,13 +401,13 @@ body.is-tile, body.is-tile * { cursor: none; }
 :root[data-shift="1"] { --shift-a: 2px; }
 :root[data-shift="2"] { --shift-a: 1vmin; }
 @supports (container-type: size) { :root[data-shift="2"] .clock-main { --shift-a: 1cqmin; } }
-.clock-main.shift-1 { transform: translate(var(--shift-a), 0px); }
-.clock-main.shift-2 { transform: translate(var(--shift-a), var(--shift-a)); }
-.clock-main.shift-3 { transform: translate(0px, var(--shift-a)); }
-.clock-main.shift-4 { transform: translate(calc(-1 * var(--shift-a)), var(--shift-a)); }
-.clock-main.shift-5 { transform: translate(calc(-1 * var(--shift-a)), 0px); }
-.clock-main.shift-6 { transform: translate(calc(-1 * var(--shift-a)), calc(-1 * var(--shift-a))); }
-.clock-main.shift-7 { transform: translate(0px, calc(-1 * var(--shift-a))); }
+.clock-servers.shift-1, .clock-main.shift-1 { transform: translate(var(--shift-a), 0px); }
+.clock-servers.shift-2, .clock-main.shift-2 { transform: translate(var(--shift-a), var(--shift-a)); }
+.clock-servers.shift-3, .clock-main.shift-3 { transform: translate(0px, var(--shift-a)); }
+.clock-servers.shift-4, .clock-main.shift-4 { transform: translate(calc(-1 * var(--shift-a)), var(--shift-a)); }
+.clock-servers.shift-5, .clock-main.shift-5 { transform: translate(calc(-1 * var(--shift-a)), 0px); }
+.clock-servers.shift-6, .clock-main.shift-6 { transform: translate(calc(-1 * var(--shift-a)), calc(-1 * var(--shift-a))); }
+.clock-servers.shift-7, .clock-main.shift-7 { transform: translate(0px, calc(-1 * var(--shift-a))); }
 
 /* --- Studiouhr A4: 7-Segment-Ziffern, Design studio, Themen ----------------------------------------------------
    #seg7 (clock.html) zeichnet sieben Segmente; die Klasse am <use> setzt je leuchtendem Segment eine Variable auf 1,
@@ -987,3 +987,33 @@ body.is-obs, body.is-obs * { cursor: none; }
 /* Das Spiel braucht die Uhr groß im Blick: In Fenstern bis 320 px Höhe (Streifen, Banner, kleine Kachel) fehlt der Knopf,
    sonst bräche die Leiste dort um und nähme der Zeit die Höhe. */
 @media (max-height: 320px) { #mode-game { display: none; } }
+
+/* --- Meine Server (?servers=1): Zeile je Server zwischen Uhr und Band. Ohne Bewegung. ------------------------- */
+body.has-servers .clock-stage { min-height: 40vh; }
+.clock-servers { display: grid; gap: 0.4em 1em; grid-template-columns: auto 1fr; align-items: baseline;
+  padding: 0.6em clamp(10px, 3vw, 32px); font-size: clamp(14px, 1.1vw + 6px, 30px); border-top: 1px solid var(--border-soft); }
+.clock-servers[hidden], body:is(.is-compact, .is-tile) .clock-servers { display: none; }
+.clock-servers-title, .clock-servers-count { margin: 0; font-size: 1em; font-weight: 600; }
+.clock-servers-count { font-weight: 400; color: var(--ink-2); }
+.clock-servers-count[data-tone="crit"], .clock-servers-count[data-tone="warn"] { color: var(--ink); font-weight: 600; }
+#servers-list { grid-column: 1 / -1; min-width: 0; }
+.clock-servers-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5em;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr)); }
+/* Viele Server: kleiner, Zustand und Abweichung in einer Zeile – 17 passen auf einen Bildschirm mit 1280 × 720. */
+.clock-servers-list[data-many="1"] { font-size: max(12px, 0.7em); gap: 0.4em; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13em), 1fr)); }
+.clock-servers-list[data-many="1"] li { padding: 0.25em 0.6em; }
+.clock-servers-list[data-many="1"] .clock-servers-facts { display: block; }
+.clock-servers-list[data-many="1"] .clock-servers-offset::before { content: "· "; }
+.clock-servers-list li { display: grid; grid-template-columns: 1.2em minmax(0, 1fr); gap: 0 0.4em; align-items: baseline; min-width: 0;
+  padding: 0.45em 0.7em; border: 1px solid var(--border); border-left-width: 4px; border-radius: 9px; background: var(--surface); }
+.clock-servers-list li[data-tone="good"] { border-left-color: var(--good); }
+.clock-servers-list li[data-tone="warn"] { border-left-color: var(--warn); }
+.clock-servers-mark { font-weight: 700; text-align: center; color: var(--ink-muted); }
+li[data-tone="good"] .clock-servers-mark { color: var(--good-ink); }
+li[data-tone="warn"] .clock-servers-mark { color: var(--warn-ink); }
+.clock-servers-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clock-servers-facts { grid-column: 2; display: grid; color: var(--ink-2); min-width: 0; }
+.clock-servers-offset { font-variant-numeric: tabular-nums; }
+.clock-servers-offset[data-over="1"] { color: var(--warn-ink); font-weight: 600; }
+:root[data-night] .clock-servers { opacity: var(--night, 0.4); }
+@media (prefers-contrast: more) { :root[data-night] .clock-servers { opacity: max(var(--night, 0.4), 0.6); } }

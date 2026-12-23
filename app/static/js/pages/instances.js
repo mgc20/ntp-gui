@@ -1,19 +1,27 @@
-// System → Instanzen (1.14): andere EIGENE ntp-gui-Instanzen im Verbund – Kacheln mit Ampel und Kurzzustand,
+// System → Meine Server (1.14): andere EIGENE ntp-gui-Instanzen im Verbund – Kacheln mit Ampel und Kurzzustand,
 // dazu Eintragen, Ändern und Entfernen (Verwaltungsrecht). Alles, was von einer Gegenstelle kommt (Titel,
 // Version, Fehlertext), landet nur per textContent im DOM – nie als HTML. Der Schlüssel der Gegenstelle kommt
 // vom Server nie zurück, nur „gesetzt“ (key_set). Gegenmessung: „Abweichung zu mir“ per NTP mit Verlauf (24 h,
 // nur im Arbeitsspeicher des Servers) und Toleranzband je Gegenstelle; das Pseudonym (p1 …) steht so auch in
 // Ereignissen, Benachrichtigungen und /metrics.
-import { el, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate, serverTime } from "../util.js";
+import { el, STATUS_EVENT, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate, serverTime } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
+import { allServersCard } from "../servermap.js";
+import { createMotion, pulse, stopMotion } from "../servermotion.js";
+import { compareButton, compareCard } from "./comparesettings.js";
+import * as sharedtime from "./sharedtime.js";
 
 export const live = false; // Eingaben im Editor bleiben stehen; der Zustand wird gezielt nachgeladen
 
 const REFRESH_SECONDS = 10;
 const VERDICT_TONE = { good: "good", warn: "warn", crit: "crit" };
-let refreshTimer = null;
+let stopWatch = () => {};
+const motion = createMotion();
+
+// Nicht übernommene Änderung an „Gemeinsame Zeit“: vor dem Verlassen nachfragen.
+export const { leaveMessage, leave } = sharedtime;
 
 function fmtWhen(unix) {
   return fmtDate(unix, { time: "medium", empty: t("pages.instances.never") });
@@ -40,12 +48,13 @@ export function tileState(status) {
 }
 
 function blankDraft() {
-  return { id: null, name: "", url: "", key: "", keySet: false, tolerance: "" };
+  return { id: null, name: "", url: "", key: "", keySet: false, tolerance: "", ntpAddress: "", ntsCheck: false, ntsName: "" };
 }
 
 function draftFrom(peer) {
   return { id: peer.id, name: peer.name, url: peer.url, key: "", keySet: Boolean(peer.key_set),
-    tolerance: peer.tolerance_ms === undefined || peer.tolerance_ms === null ? "" : String(peer.tolerance_ms) };
+    tolerance: peer.tolerance_ms === undefined || peer.tolerance_ms === null ? "" : String(peer.tolerance_ms),
+    ntpAddress: peer.ntp_address || "", ntsCheck: peer.nts_check === true, ntsName: peer.nts_name || "" };
 }
 
 /** Gegenmessung: über Toleranz? null = keine Messung. */
@@ -86,6 +95,22 @@ export function offsetBlock(peer) {
       : t("pages.instances.spark_empty", { tol: fmtTolerance(tol) }) }));
 }
 
+/** Zeile „NTS“ der Kachel: letzte Prüfung von NTS und Zertifikat. */
+export function ntsState(nts) {
+  if (!nts) return { tone: "muted", text: t("pages.instances.nts.pending") };
+  const date = nts.not_after ? fmtDate(nts.not_after, { time: false }) : null;
+  if (!nts.problem) return { tone: "good", text: date ? t("pages.instances.nts.ok_until", { date }) : t("pages.instances.nts.ok") };
+  if (nts.problem === "target") return { tone: "muted", text: t("pages.instances.nts.target") };
+  if (nts.problem === "expiring" && date) return { tone: "warn", text: t("pages.instances.nts.expiring", { date }) };
+  return { tone: "warn", text: t(`pages.instances.nts.${nts.problem}`) };
+}
+
+function ntsValue(nts) {
+  const { tone, text } = ntsState(nts);
+  return el("span", {}, el("span", { class: tone === "warn" ? "peer-error" : null, text }),
+    nts ? el("span", { class: "kv-note", text: t("pages.instances.nts.checked", { time: fmtWhen(nts.t) }) }) : null);
+}
+
 function fieldBlock(label, help, control, note) {
   return el("div", { class: "field" },
     el("div", { class: "field-head" }, el("span", { class: "field-label" }, el("span", { text: label }), " ", infoButton(help, label))),
@@ -107,7 +132,7 @@ function summaryRows(s) {
   ];
 }
 
-export function peerTile(ctx, peer, disabled) {
+export function peerTile(ctx, peer, disabled, data = {}) {
   const ui = ctx.uiState;
   const st = peer.status || {};
   const { tone, text } = tileState(st);
@@ -118,6 +143,7 @@ export function peerTile(ctx, peer, disabled) {
       await apiPost("/api/peers/delete", { id: peer.id });
       toast(t("pages.instances.deleted"));
       if (ui.peerDraft && ui.peerDraft.id === peer.id) ui.peerDraft = null;
+      if (ui.peerCompare?.id === peer.id) ui.peerCompare = null;
       ui.peerNotice = null;
       ctx.invalidate("peers");
       ctx.rerender();
@@ -130,6 +156,7 @@ export function peerTile(ctx, peer, disabled) {
   // Bei einem Fehler keine Werte von früher – nur der letzte Kontakt und der Grund.
   const rows = st.state === "ok" && st.summary ? summaryRows(st.summary) : [];
   rows.push([t("pages.instances.row.contact"), fmtWhen(st.last_ok), "instances_tile"]);
+  if (peer.nts_check) rows.push([t("pages.instances.row.nts"), ntsValue(peer.nts), "instances_nts"]);
   if (st.state === "error" && st.error) rows.push([t("pages.instances.row.error"), el("span", { class: "peer-error", text: st.error }), "instances_tile"]);
   return el("li", { class: "peer-tile", "data-tone": tone, "data-peer": peer.id },
     el("div", { class: "peer-head" },
@@ -142,6 +169,8 @@ export function peerTile(ctx, peer, disabled) {
     st.state === "ok" ? offsetBlock(peer) : null,
     kv(rows),
     el("div", { class: "button-row" },
+      sharedtime.useButton(ctx, peer, data),
+      compareButton(ctx, peer),
       el("button", { type: "button", class: "button", text: t("pages.instances.edit"), disabled,
         onclick: () => { ui.peerDraft = draftFrom(peer); ui.peerErrors = null; ctx.rerender();
           ctx.afterRender(() => document.getElementById("peer-editor")?.scrollIntoView({ behavior: "smooth", block: "start" })); } }),
@@ -163,8 +192,24 @@ export function editorCard(ctx, disabled) {
   const tolerance = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", maxlength: 12, value: d.tolerance, disabled,
     "aria-label": t("pages.instances.editor.tolerance"), placeholder: "1" });
   tolerance.addEventListener("input", () => { d.tolerance = tolerance.value.trim(); });
+  const ntpAddress = el("input", { type: "text", autocomplete: "off", maxlength: 64, value: d.ntpAddress, disabled,
+    "aria-label": t("pages.instances.editor.ntp_address"), placeholder: t("pages.instances.editor.ntp_address_hint") });
+  ntpAddress.addEventListener("input", () => { d.ntpAddress = ntpAddress.value.trim(); });
+  const ntsName = el("input", { type: "text", autocomplete: "off", maxlength: 253, value: d.ntsName, disabled,
+    "aria-label": t("pages.instances.editor.nts_name"), placeholder: t("pages.instances.editor.nts_name_hint") });
+  ntsName.addEventListener("input", () => { d.ntsName = ntsName.value.trim(); });
+  const ntsNameField = fieldBlock(t("pages.instances.editor.nts_name"), "instances_nts", ntsName, t("pages.instances.editor.nts_name_note"));
+  ntsNameField.hidden = !d.ntsCheck;
+  const ntsText = el("span", { class: "switch-text", text: t(d.ntsCheck ? "pages.compare.on" : "pages.compare.off") });
+  const ntsCheck = el("input", { type: "checkbox", role: "switch", checked: d.ntsCheck ? true : null, disabled,
+    "aria-label": t("pages.instances.editor.nts_check") });
+  ntsCheck.addEventListener("change", () => {
+    d.ntsCheck = ntsCheck.checked;
+    ntsText.textContent = t(d.ntsCheck ? "pages.compare.on" : "pages.compare.off");
+    ntsNameField.hidden = !d.ntsCheck;
+  });
   const save = async () => {
-    const body = { name: d.name, url: d.url, tolerance_ms: d.tolerance };
+    const body = { name: d.name, url: d.url, tolerance_ms: d.tolerance, ntp_address: d.ntpAddress, nts_check: d.ntsCheck, nts_name: d.ntsName };
     if (d.id) body.id = d.id;
     if (d.key) body.key = d.key;
     if (ui.peerBusy) return;
@@ -192,7 +237,12 @@ export function editorCard(ctx, disabled) {
       fieldBlock(t("pages.instances.editor.name"), "instances", name, t("pages.instances.editor.name_note")),
       fieldBlock(t("pages.instances.editor.url"), "instances_net", url, t("pages.instances.editor.url_note")),
       fieldBlock(t("pages.instances.editor.key"), "instances_key", key, t("pages.instances.editor.key_note")),
-      fieldBlock(t("pages.instances.editor.tolerance"), "instances_offset", tolerance, t("pages.instances.editor.tolerance_note"))),
+      fieldBlock(t("pages.instances.editor.ntp_address"), "instances_ntp", ntpAddress, t("pages.instances.editor.ntp_address_note")),
+      fieldBlock(t("pages.instances.editor.tolerance"), "instances_offset", tolerance, t("pages.instances.editor.tolerance_note")),
+      fieldBlock(t("pages.instances.editor.nts_check"), "instances_nts",
+        el("label", { class: "switch" }, ntsCheck, el("span", { class: "switch-track", "aria-hidden": "true" }), ntsText),
+        t("pages.instances.editor.nts_check_note")),
+      ntsNameField),
     ui.peerErrors ? notice(ui.peerErrors, { compact: true }) : null,
     el("div", { class: "button-row" },
       saveButton,
@@ -207,15 +257,36 @@ function emptyExplain() {
     el("p", {}, el("a", { href: "#/system/einstellungen?s=api&scope=summary", text: t("pages.instances.empty_link") })));
 }
 
-// Zustand alle 10 s nachladen – nicht, solange jemand im Editor tippt oder eine Erklärung offen ist.
-function watch(ctx, box) {
-  clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => {
-    if (!box.isConnected) { clearInterval(refreshTimer); refreshTimer = null; return; }
-    if (document.hidden || isPopoverOpen() || ctx.uiState.peerDraft) return;
+// Zustand alle 10 s nachladen – nicht, solange jemand im Editor tippt oder eine Erklärung offen ist. Im verborgenen Tab
+// ruht der Takt samt Bewegung; beim Zurückkehren wird gleich gefragt.
+function watch(ctx, box, overview) {
+  stopWatch();
+  let timer = null;
+  const gone = () => { if (!box.isConnected) stopWatch(); return !box.isConnected; };
+  const load = () => {
+    if (gone() || document.hidden || isPopoverOpen() || ctx.uiState.peerDraft) return;
     ctx.expire("peers");   // scheitert die Abfrage, bleibt der letzte Stand stehen
     ctx.data("peers", "/api/peers", 0);
-  }, REFRESH_SECONDS * 1000);
+  };
+  const start = () => {
+    clearInterval(timer);
+    timer = document.hidden ? null : setInterval(load, REFRESH_SECONDS * 1000);
+  };
+  const onVisible = () => {
+    if (gone()) return;
+    start();
+    if (document.hidden) stopMotion(overview); else load();
+  };
+  const onStatus = (event) => { if (!gone()) pulse(overview, motion.own(event.detail), motion.lit); };
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener(STATUS_EVENT, onStatus);
+  stopWatch = () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener(STATUS_EVENT, onStatus);
+    stopWatch = () => {};
+  };
+  start();
 }
 
 export function render(ctx) {
@@ -239,13 +310,21 @@ export function render(ctx) {
   const list = data.peers || [];
   const full = list.length >= ((data.limits || {}).peers || 16);
   const box = list.length
-    ? el("ul", { class: "peer-grid" }, list.map((peer) => peerTile(ctx, peer, disabled)))
+    ? el("ul", { class: "peer-grid" }, list.map((peer) => peerTile(ctx, peer, disabled, data)))
     : emptyExplain();
-  out.push(card(t("nav.instances"), { help: "instances_tile",
+  const fresh = motion.peers(data);
+  const overview = allServersCard(data, motion, fresh);
+  out.push(overview);
+  out.push(card(t("pages.instances.list_title"), { help: "instances_tile",
     actions: ui.peerDraft ? null : el("button", { type: "button", class: "button primary", text: t("pages.instances.add"),
       disabled: disabled || full ? true : null, onclick: () => { ui.peerDraft = blankDraft(); ui.peerErrors = null; ctx.rerender(); } }) }, box));
-  ctx.afterRender(() => watch(ctx, box));
+  ctx.afterRender(() => {
+    watch(ctx, box, overview);
+    pulse(overview, [...motion.own(ctx.status), ...fresh], motion.lit);
+  });
   if (ui.peerDraft) out.push(editorCard(ctx, disabled));
+  if (list.some((peer) => peer.id === ui.peerCompare?.id)) out.push(compareCard(ctx));
+  out.push(sharedtime.sharedTimeCard(ctx, data));
   out.push(el("p", { class: "field-help notify-foot", text: t("pages.instances.foot", {
     time: fmtTime(serverTime()), interval: data.interval_s ?? 60, timeout: data.timeout_s ?? 5, targets: data.outbound_targets || "lan" }) }));
   return out;

@@ -63,6 +63,7 @@ from typing import Any, Callable
 
 import numfmt
 import selectctl
+import sharedtime
 import store
 
 OWNER = "holdover"
@@ -72,7 +73,7 @@ MIN_REFS = 2
 POINT_EVERY = 60.0
 KEEP_RESULTS = 20
 CHART_POINTS = 300
-DEFER_TEXT = "zurückgestellt bis zum Ende des Holdover-Tests"
+DEFER_TEXT = "zurückgestellt bis zum Ende des Freilauf-Tests"
 HOLD_FILE = "reload.hold"       # für den Supervisor: automatische Neustarts zurückstellen bis …
 HOLD_TTL = 120.0                # … jetzt + so viel; der Test verlängert alle ~10 s
 EVENT_GRACE = 900.0             # so lange nach dem Ende zählen Quellenwechsel noch zum Test
@@ -158,10 +159,10 @@ def slope_ppm(points: list[tuple[float, float]]) -> float | None:
 
 
 def references(sources: list[dict] | None, names: list[str] | None = None) -> dict[str, float]:
-    """Erreichbare Netzquellen mit Offset – die Messreferenzen."""
+    """Erreichbare Netzquellen mit Offset – die Messreferenzen. Partner zählen nicht: Sie folgen womöglich uns."""
     out = {}
     for src in sources or []:
-        if not isinstance(src, dict) or src.get("mode") not in {"^", "="}:
+        if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or sharedtime.is_partner(src):
             continue
         # Abgewählte Quellen (noselect) zeigt chrony 4.6 in „sources“ mit Zustand „?“ – gemessen
         # werden sie trotzdem. Erreichbar heißt deshalb: Erreichbarkeitsregister ≠ 0.
@@ -348,11 +349,11 @@ class HoldoverTest:
                 reason = reason.format(n=known)
             out.update(ok=False, cause=cause, reason=reason, sources=known)
         elif len(refs) < MIN_REFS:
-            out.update(ok=False, reason=f"Kein Test ohne mindestens {MIN_REFS} erreichbare Netzquellen als "
-                                        f"Messreferenz – gerade erreichbar: {len(refs)}.")
+            out.update(ok=False, reason=f"Der Test braucht mindestens {MIN_REFS} erreichbare Netzquellen zum "
+                                        f"Vergleich. Gerade erreichbar: {len(refs)}.")
         elif not include_network and not refclocks:
-            out.update(ok=False, reason="Ohne GPS/PPS gibt es nichts abzuschalten – für einen echten Holdover "
-                                        "„auch Netzquellen abschalten“ wählen.")
+            out.update(ok=False, reason="Ohne GPS/PPS gibt es nichts abzuschalten. Wähl für einen echten Freilauf "
+                                        "„auch Netzquellen abschalten“.")
         return out
 
     # --- Start / Ende ------------------------------------------------------------------------------
@@ -378,16 +379,16 @@ class HoldoverTest:
         with self.lock:
             previous = self.state()
             if previous.get("active"):
-                raise HoldoverError("Es läuft schon ein Holdover-Test.", conflict=True)
+                raise HoldoverError("Es läuft schon ein Freilauf-Test.", conflict=True)
             ended = _num(previous.get("last_result"))
             since_end = None if ended is None else self.wall() - ended
             pending = [p for p in previous.get("resume") or [] if isinstance(p, str)]
             if since_end is not None and 0.0 <= since_end < RESTART_PAUSE:
-                raise HoldoverError("Der letzte Holdover-Test ist gerade erst zu Ende – zurückgestellte Neustarts "
-                                    "laufen noch. In ein paar Sekunden erneut versuchen.", conflict=True)
+                raise HoldoverError("Der letzte Freilauf-Test ist gerade erst zu Ende, Neustarts laufen noch. "
+                                    "Versuch es in ein paar Sekunden erneut.", conflict=True)
             if pending and since_end is not None and 0.0 <= since_end < RESUME_WAIT:
-                raise HoldoverError("Zurückgestellte Änderungen aus dem letzten Holdover-Test werden gerade "
-                                    "nachgeholt – in ein paar Minuten erneut versuchen.", conflict=True)
+                raise HoldoverError("Änderungen aus dem letzten Freilauf-Test werden gerade nachgeholt. "
+                                    "Versuch es in ein paar Minuten erneut.", conflict=True)
             # Erst die Sperre für den Supervisor, dann prüfen, ob schon ein Neustart angefordert ist oder
             # läuft – sonst bräche er den Test nach wenigen Sekunden ab.
             self._hold(time.time() + HOLD_TTL)
@@ -398,7 +399,7 @@ class HoldoverTest:
                 busy = ""
             if busy:
                 self._hold(None)
-                raise HoldoverError(f"{busy} – den Holdover-Test bitte in ein paar Sekunden starten.", conflict=True)
+                raise HoldoverError(f"{busy}. Starte den Freilauf-Test in ein paar Sekunden.", conflict=True)
             try:
                 return self._start(hours, include, limit, select, sources, pending)
             except Exception:
@@ -446,8 +447,8 @@ class HoldoverTest:
         self._save()
         self._refresh_hold()
         what = "GPS/PPS und alle Netzquellen" if include else "GPS/PPS"
-        self._emit("info", f"Holdover-Test gestartet: {fmt_span(hours * 3600)} ohne {what} – chrony misst "
-                           "weiter, stellt die Uhr aber nicht. Clients bekommen in der Zeit eine ungenauere Zeit.",
+        self._emit("info", f"Freilauf-Test gestartet: {fmt_span(hours * 3600)} ohne {what}. chrony misst "
+                           "weiter, stellt die Uhr aber nicht. Clients bekommen so lange eine ungenauere Zeit.",
                    {"hours": hours, "include_network": include, "limit_ms": limit, "targets": len(targets),
                     "references": len(refs)})
         return self.status()
@@ -464,7 +465,7 @@ class HoldoverTest:
         if outcome == "done" and not network:
             # Nur GPS/PPS abgewählt: Das Netz hat die Uhr weiter gestellt – kein Freilauf, also auch
             # keine Aussage „die Uhr hält …“.
-            sentence = (f"Ohne GPS/PPS: Abweichung {fmt_ms(dev)} in {fmt_span(duration)} – das Netz hat "
+            sentence = (f"Ohne GPS/PPS: Abweichung {fmt_ms(dev)} in {fmt_span(duration)}. Die Netzquellen haben "
                         "die Uhr weiter geregelt (kein Freilauf)")
         elif outcome == "done":
             sentence = f"Die Uhr hält {fmt_ms(dev)} in {fmt_span(duration)}"
@@ -523,10 +524,10 @@ class HoldoverTest:
             selectctl.register(OWNER, failed, failed)
         self._save()
         level = "info" if outcome in {"done", "aborted"} else "warn"
-        title = {"done": "Holdover-Test beendet", "limit": "Holdover-Test abgebrochen (Grenze)",
-                 "invalid": "Holdover-Test ungültig",
-                 "restart": "Holdover-Test abgebrochen (chronyd neu gestartet)",
-                 "aborted": "Holdover-Test abgebrochen"}[outcome]
+        title = {"done": "Freilauf-Test beendet", "limit": "Freilauf-Test abgebrochen (Grenze)",
+                 "invalid": "Freilauf-Test ungültig",
+                 "restart": "Freilauf-Test abgebrochen (chronyd neu gestartet)",
+                 "aborted": "Freilauf-Test abgebrochen"}[outcome]
         later = (f" Zurückgestellt, wird jetzt erneut geprüft: {'; '.join(str(v) for v in deferred.values())}."
                  if deferred else "")
         if reload_due:
@@ -541,7 +542,7 @@ class HoldoverTest:
     def abort(self, select: dict[str, dict] | None = None) -> dict[str, Any]:
         with self.lock:
             if not self.state().get("active"):
-                raise HoldoverError("Es läuft kein Holdover-Test.", conflict=True)
+                raise HoldoverError("Es läuft kein Freilauf-Test.", conflict=True)
             self._finish("aborted", select, "von Hand")
             return self.status()
 
@@ -573,7 +574,7 @@ class HoldoverTest:
                 # Schreibvorgängen): freigeben, sonst bliebe eine Quelle dauerhaft abgewählt.
                 released, _failed = selectctl.release(OWNER, select)
                 if released:
-                    self._emit("info", f"Holdover-Test: übrig gebliebene Abwahl aufgehoben ({', '.join(released)})",
+                    self._emit("info", f"Freilauf-Test: vergessene Abwahl aufgehoben ({', '.join(released)})",
                                {"released": len(released)})
             return None
         self._refresh_hold()
@@ -649,8 +650,8 @@ class HoldoverTest:
         state["targets"] = targets + new
         state["changed"] = list(state.get("changed") or []) + [n for n in changed if n not in (state.get("changed") or [])]
         self._save()
-        self._emit("info", f"Holdover-Test: neue Quelle {', '.join(new)} mit abgewählt – chrony hat sie während "
-                           "des Tests aufgenommen (z. B. Ersatz für ein Pool-Mitglied)", {"targets": len(new)})
+        self._emit("info", f"Freilauf-Test: neue Quelle {', '.join(new)} auch abgewählt. chrony hat sie während "
+                           "des Tests aufgenommen", {"targets": len(new)})
         return ""
 
     # --- Automatiken warten ------------------------------------------------------------------------
@@ -692,8 +693,8 @@ class HoldoverTest:
                     self.last_error = str(exc)
             if self._confirmed and (first or who not in self._noted):
                 self._noted.add(who)
-                self._emit("info", f"{what} – {DEFER_TEXT}: Ein Neustart von chronyd bräche den Test ab. "
-                                   "Wird danach automatisch erneut geprüft.", {"deferred": who})
+                self._emit("info", f"{what} – {DEFER_TEXT}. Ein Neustart von chronyd würde ihn abbrechen. "
+                                   "Danach prüft ntp-gui erneut.", {"deferred": who})
             return True
 
     def reload_or_defer(self, trigger: Callable[[], Any] | None) -> bool:
@@ -710,8 +711,8 @@ class HoldoverTest:
                     except Exception as exc:
                         self.last_error = str(exc)
                     if self._confirmed:
-                        self._emit("info", f"Neustart der Zeitdienste – {DEFER_TEXT}: Ein Neustart von chronyd "
-                                           "bräche den Test ab.", {"deferred": "reload"})
+                        self._emit("info", f"Neustart der Zeitdienste – {DEFER_TEXT}. Ein Neustart von chronyd "
+                                           "würde ihn abbrechen.", {"deferred": "reload"})
                 return True
             return bool(trigger()) if trigger else False
 
@@ -842,14 +843,14 @@ TEST = HoldoverTest()
 # deutsche Klartext für API und Fehlermeldung beim Start.
 CHECK_REASONS = {
     "unreachable": "chronyd antwortet nicht.",
-    "timeout": "chronyd hat die Abfrage der Quellenauswahl (selectdata) nicht rechtzeitig beantwortet – "
-               "gleich noch einmal versuchen.",
-    "unsupported": "Dieses chronyd kennt die Abfrage der Quellenauswahl (selectdata) nicht – dafür braucht "
-                   "es chrony 4.3 oder neuer.",
+    "timeout": "chronyd hat nicht rechtzeitig geantwortet. "
+               "Versuch es gleich noch einmal.",
+    "unsupported": "Der Freilauf-Test braucht chrony 4.3 "
+                   "oder neuer.",
     "no_sources": "chrony hat gerade keine Zeitquellen.",
-    "empty_select": "Die Quellenauswahl (selectdata) kam leer zurück, obwohl chrony Zeitquellen führt "
-                    "(laut Quellenliste: {n}) – gleich noch einmal versuchen.",
-    "failed": "Die Quellenauswahl ließ sich bei chronyd gerade nicht abfragen – Details im Container-Log.",
+    "empty_select": "chrony kennt Zeitquellen (laut Liste: {n}), meldet aber keine Auswahl. "
+                    "Versuch es gleich noch einmal.",
+    "failed": "Die Quellenauswahl ließ sich nicht abfragen. Details im Container-Log.",
 }
 
 
@@ -932,7 +933,7 @@ def resume(who: str) -> bool:
 
 # Ereignisse, die ein Holdover-Test selbst auslöst (Kennzeichen in data.subject bzw. Art):
 TEST_SUBJECTS = {"gps-sperre-ausgelassen"}
-NOTE = " (Holdover-Test)"
+NOTE = " (Freilauf-Test)"
 
 
 def event_filter(kind: str, level: str, title: str, data: dict | None) -> tuple[str, str, dict | None]:
@@ -987,7 +988,7 @@ def insights(status: dict[str, Any]) -> list[dict[str, Any]]:
     if not run:
         return []
     remaining = fmt_span(float(run.get("remaining_s") or 0))
-    return [{"level": "warn", "key": "holdover_running", "action": "uhrqualitaet", "title": "Holdover-Test läuft",
-             "text": f"chrony stellt die Uhr gerade nicht nach (noch {remaining}, Zeitfehler bisher "
-                     f"{fmt_ms(float(run.get('deviation_ms') or 0) / 1000.0)}). Clients bekommen in der Zeit eine "
-                     "ungenauere Zeit. Abbrechen auf der Seite Uhrqualität."}]
+    return [{"level": "warn", "key": "holdover_running", "action": "uhrqualitaet", "title": "Freilauf-Test läuft",
+             "text": f"chrony stellt die Uhr gerade nicht nach (noch {remaining}, Abweichung bisher "
+                     f"{fmt_ms(float(run.get('deviation_ms') or 0) / 1000.0)}). Clients bekommen so lange eine "
+                     "ungenauere Zeit. Abbrechen kannst du auf der Seite Uhrqualität."}]

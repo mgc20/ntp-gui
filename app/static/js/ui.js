@@ -359,7 +359,7 @@ export const emptyNote = emptyState;
  */
 export function errorText(error, what, retry = true) {
   const reason = error?.message || (error?.status ? `HTTP ${error.status}` : "unbekannter Fehler");
-  return `Konnte ${what} nicht laden (${reason})${retry ? " – neuer Versuch läuft." : "."}`;
+  return `Konnte ${what} nicht laden (${reason}).${retry ? " Neuer Versuch läuft." : ""}`;
 }
 
 export function errorState(error, what, retry = true) {
@@ -536,7 +536,7 @@ export function copyButton(text, target) {
     if (await copyText(value)) { toast("Kopiert"); return; }
     const node = target || button.closest(".snippet, .apikey-token")?.querySelector("pre, code");
     const marked = selectContents(node);
-    toast(marked ? "Kopieren nicht möglich – Text ist markiert, bitte Strg+C drücken" : "Kopieren nicht möglich – bitte markieren", "warn");
+    toast(marked ? "Kopieren nicht möglich. Der Text ist markiert, drück Strg+C" : "Kopieren nicht möglich. Markier den Text selbst", "warn");
   });
   return button;
 }
@@ -553,7 +553,7 @@ export const NOTICE_HELP = {
   CHRONY_UNSUPPORTED: "err_chrony_unsupported", CHRONY_FAILED: "err_chrony_unreachable",
   CSRF: "err_csrf", AUTH: "err_auth", AUTH_SETUP_REQUIRED: "err_auth", FORBIDDEN_SCOPE: "err_forbidden_scope",
   FORBIDDEN: "err_forbidden_scope", HOST_NOT_ALLOWED: "err_host_not_allowed", READONLY: "err_readonly",
-  NETGUARD_BLOCKED: "err_netguard_blocked", PEER_INVALID: "err_peer_invalid", VALIDATION: "err_validation",
+  NETGUARD_BLOCKED: "err_netguard_blocked", PEER_INVALID: "err_peer_invalid", PING_INVALID: "err_ping_invalid", VALIDATION: "err_validation",
   OUTPUT_EMPTY: "err_output", OUTPUT_BINARY: "err_output", OUTPUT_UNKNOWN: "err_output",
   NOT_FOUND: "err_not_found", CONFLICT: "err_conflict", RATE_LIMITED: "err_rate_limited",
   TOO_LARGE: "err_validation", METHOD_NOT_ALLOWED: "err_not_found", INTERNAL: "err_internal",
@@ -561,7 +561,7 @@ export const NOTICE_HELP = {
   TIMEOUT: "err_network", NETWORK: "err_network", UNEXPECTED_RESPONSE: "err_network",
 };
 const CLIENT_CODES = new Set(["NETWORK", "TIMEOUT", "UNEXPECTED_RESPONSE"]);
-const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND",
+const NOTICE_WARN = new Set(["VALIDATION", "PEER_INVALID", "PING_INVALID", "NETGUARD_BLOCKED", "CONFLICT", "RATE_LIMITED", "READONLY", "NOT_FOUND",
   "OUTPUT_EMPTY", "OUTPUT_BINARY", "OUTPUT_UNKNOWN"]);
 
 /** Hilfe-Schlüssel zu einem Code (unbekannt: die Übersicht aller Codes). */

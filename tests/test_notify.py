@@ -845,7 +845,7 @@ class SecretGuardTest(TempData):
                                    "secret": "AppTokenSECRET123"})["id"]
         for change in ({"url": "http://127.0.0.1:9999"}, {"url": "https://gotify.lan"},
                        {"url": "http://gotify.lan:8080"}, {"type": "ntfy", "topic": "zeit"}):
-            with self.subTest(change=change), self.assertRaisesRegex(notify.NotifyError, "Token neu"):
+            with self.subTest(change=change), self.assertRaisesRegex(notify.NotifyError, "neu eingeben"):
                 notify.save_channel(dict({"id": cid}, **change))
         self.assertEqual(notify.get_channel(cid)["url"], "http://gotify.lan")
         notify.save_channel({"id": cid, "url": "http://gotify.lan/"})           # gleiches Ziel: bleibt

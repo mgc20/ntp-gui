@@ -39,11 +39,11 @@ export function renderPass(ctx, ip, serverIp) {
   const back = el("p", { class: "client-back no-print" }, el("a", { href: clientHref(ip), text: "← Zurück zum Gerät" }));
   const failed = data === undefined ? ctx.dataError?.(`clientpass:${ip}`, url) : null;
   if (failed) {
-    return [back, card("Gerätepass", { help: "client_pass" },
-      emptyState(failed.status === 404 ? "Zu diesem Gerät liegen keine Daten vor."
+    return [back, card("Steckbrief", { help: "client_pass" },
+      emptyState(failed.status === 404 ? "Zu diesem Gerät gibt es keine Daten."
         : failed.status === 400 ? "Ungültige Adresse im Link." : `Nicht geladen: ${failed.message}`))];
   }
-  if (data === undefined) return [back, emptyState("Lade Gerätepass …")];
+  if (data === undefined) return [back, emptyState("Lade Steckbrief …")];
   const entry = data.entry || {};
   const q = data.quality || {};
   const nts = data.nts || {};
@@ -60,7 +60,7 @@ export function renderPass(ctx, ip, serverIp) {
     series: [{ id: "offset", label: "Abweichung", color: "var(--accent)", points }],
     format: fmtOffset, axisFormat: axisSeconds, range: 604800, end: data.generated,
     ariaLabel: `Abweichung der Uhr von ${title} über 7 Tage`,
-    emptyText: entry.measurable === false ? "Nicht messbar – das Gerät schickt keine echte Uhrzeit" : "Noch keine Messwerte",
+    emptyText: entry.measurable === false ? "Nicht messbar: Das Gerät schickt keine echte Uhrzeit" : "Noch keine Messwerte",
   }));
 
   const actions = el("div", { class: "button-row no-print" },
@@ -69,7 +69,7 @@ export function renderPass(ctx, ip, serverIp) {
       text: shareBusy ? "Filtere …" : "Gefilterte Kopie", onclick: () => loadShare(ctx, ip) }),
     infoButton("client_pass_share", "Gefilterte Kopie"));
   const softwareText = `${data.software?.label || "unbekannt"} · ${ORIGIN[data.software?.origin] || "unbekannt"}`;
-  const ntsText = !nts.server ? "NTS-Server dieser Instanz aus"
+  const ntsText = !nts.server ? "NTS-Server hier ist aus"
     : nts.uses ? "nutzt NTS" : nts.can === true ? "nein – könnte es" : "nein";
 
   return [
@@ -77,7 +77,7 @@ export function renderPass(ctx, ip, serverIp) {
     el("article", { class: "client-pass" },
       el("header", { class: "client-pass-head" },
         el("div", {},
-          el("p", { class: "client-pass-kind", text: "Gerätepass" }),
+          el("p", { class: "client-pass-kind", text: "Steckbrief" }),
           el("h1", { class: "client-title", text: title }),
           data.name ? el("span", { class: "mono client-sub", text: data.address }) : null),
         el("div", { class: "client-pass-meta" },
@@ -85,7 +85,7 @@ export function renderPass(ctx, ip, serverIp) {
           el("span", { class: "field-help", text: `Stand ${fmtDate(data.generated)}` })),
         actions),
       share ? card("Gefilterte Kopie", { help: "client_pass_share", class: "no-print",
-        sub: "So darf der Pass die Instanz verlassen – Adressen und eigene Namen sind ersetzt, Notiz und MAC fehlen." },
+        sub: "Diese Fassung kannst du weitergeben: Adressen und eigene Namen sind ersetzt, Notiz und MAC fehlen." },
       el("pre", { class: "code", text: share.text }),
       el("div", { class: "button-row" }, copyButton(share.text))) : null,
       el("div", { class: "grid-2" },
@@ -115,11 +115,11 @@ export function renderPass(ctx, ip, serverIp) {
         ]), q.text ? el("p", { class: "field-help", text: q.text }) : null)),
       card("Abweichung – 7 Tage", { help: "client_offset_chart" }, chartHost),
       card("Empfehlung", { help: "client_pass",
-        sub: serverIp ? null : "Die Adresse dieses Servers ist nicht bekannt – setze sie für **<IP-des-Servers>** ein." },
+        sub: serverIp ? null : "Die Adresse dieses Servers ist unbekannt. Setz sie für **<IP-des-Servers>** ein." },
       (data.recommendations || []).length
         ? el("div", { class: "snippets" }, data.recommendations.map((r) => recommendation(r, data.server_placeholder, serverIp)))
-        : emptyState("Keine Empfehlung – das Gerät hält seine Uhr gut.")),
+        : emptyState("Nichts zu tun: Die Uhr des Geräts geht gut.")),
       el("p", { class: "field-help client-pass-foot" },
-        badge("lokal", "muted"), " Dieser Pass bleibt auf dieser Instanz. Drucken oder „Als PDF speichern“ macht der Browser.")),
+        badge("lokal", "muted"), " Dieser Steckbrief bleibt auf diesem Server. Drucken oder als PDF speichern kannst du im Browser.")),
   ];
 }

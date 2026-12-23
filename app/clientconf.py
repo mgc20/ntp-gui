@@ -153,14 +153,14 @@ def parse_params(query: dict, nts_available: bool = False) -> dict:
         servers.remove(shared)
     fb_raw = query.get("fallback")
     if fb_raw is not None and not isinstance(fb_raw, str):
-        raise ConfigError("Notfall-Quelle: Text erwartet.")
-    fallback = clean_host(fb_raw, "Notfall-Quelle") if isinstance(fb_raw, str) and fb_raw.strip() else None
+        raise ConfigError("Ersatzquelle: Text erwartet.")
+    fallback = clean_host(fb_raw, "Ersatzquelle") if isinstance(fb_raw, str) and fb_raw.strip() else None
     if fallback and (fallback in servers or fallback == shared):
-        raise ConfigError("Notfall-Quelle: muss sich von den Servern unterscheiden.")
+        raise ConfigError("Ersatzquelle: muss sich von den Servern unterscheiden.")
     nts = parse_bool(query.get("nts"), "nts")
     if nts and not nts_available:
-        raise ConfigError("NTS ist auf dieser Instanz nicht aktiv – erst unter System → Einstellungen → Quellen (Abschnitt NTS) den "
-                          "NTS-Server einschalten.")
+        raise ConfigError("Der NTS-Server ist hier nicht aktiv. Schalte ihn zuerst ein: System → Einstellungen → Quellen, "
+                          "Abschnitt NTS.")
     return {"servers": servers, "shared": shared, "fallback": fallback, "nts": nts,
             "poll": parse_poll(query.get("poll"))}
 
@@ -224,8 +224,8 @@ def _entry(fid: str, title: str, blocks: list[dict], apply: str | None, check: s
 
 def _nts_ip_note(params: dict) -> list[str]:
     if params.get("nts") and any(is_ip(h) for h in _ours(params)):
-        return ["NTS prüft das Zertifikat gegen den Servernamen – mit einer IP-Adresse klappt das nur, wenn sie im "
-                "Zertifikat steht. Besser den Namen aus dem Zertifikat eintragen."]
+        return ["NTS prüft das Zertifikat gegen den Servernamen. Mit einer IP-Adresse klappt das nur, wenn sie im "
+                "Zertifikat steht. Trag besser den Namen aus dem Zertifikat ein."]
     return []
 
 
@@ -236,15 +236,15 @@ def _nts_ip_note(params: dict) -> list[str]:
 def chrony_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT) -> dict:
     lines = ["# ntp-gui als Zeitquelle (Client-Konfigurator)", *_chrony_lines(params, ntp_port, nts_port)]
     code = "\n".join(lines) + "\n"
-    notes = ["chrony liest das Verzeichnis nur mit „sourcedir /etc/chrony/sources.d“ in chrony.conf (Debian und "
-             "Ubuntu haben das schon). Sonst die Zeile ergänzen und chrony einmal neu starten.",
-             "Andere server-/pool-Zeilen in chrony.conf bleiben aktiv – wer nur ntp-gui will, kommentiert sie aus."]
+    notes = ["In chrony.conf muss die Zeile „sourcedir /etc/chrony/sources.d“ stehen. Bei Debian und "
+             "Ubuntu ist sie schon da. Sonst ergänze sie und starte chrony neu.",
+             "Andere server-/pool-Zeilen in chrony.conf bleiben aktiv. Willst du nur ntp-gui, kommentiere sie aus."]
     if params.get("fallback"):
-        notes.append("Die eigenen Server tragen „prefer“: Die Notfall-Quelle zählt nur, wenn keiner von ihnen "
+        notes.append("Deine Server haben Vorrang („prefer“). Die Ersatzquelle zählt nur, wenn keiner von ihnen "
                      "brauchbar ist.")
     if params.get("nts"):
-        notes.append("Ist das Zertifikat selbst signiert, braucht der Client es als vertrauenswürdige CA: "
-                     "„ntstrustedcerts /etc/chrony/ntp-gui-ca.crt“ in chrony.conf.")
+        notes.append("Bei einem selbst signierten Zertifikat trag beim Client in chrony.conf ein: "
+                     "„ntstrustedcerts /etc/chrony/ntp-gui-ca.crt“.")
     notes += _nts_ip_note(params)
     return _entry("chrony", "Linux mit chrony",
                   [_block("Drop-in für chrony", code, CHRONY_PATH, "ntp-gui.sources")],
@@ -262,15 +262,15 @@ def timesyncd_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
         seconds = 2 ** params["poll"]
         lines += [f"PollIntervalMinSec={seconds}", f"PollIntervalMaxSec={seconds}"]
     code = "\n".join(lines) + "\n"
-    notes = ["Das Verzeichnis gibt es eventuell noch nicht: „sudo mkdir -p /etc/systemd/timesyncd.conf.d“."]
+    notes = ["Fehlt das Verzeichnis, lege es an: „sudo mkdir -p /etc/systemd/timesyncd.conf.d“."]
     if params.get("fallback"):
-        notes.append("Die Notfall-Quelle steht als letzter Eintrag in NTP=: timesyncd fragt die Server der Reihe "
-                     "nach und wechselt zum nächsten, wenn einer nicht antwortet. Einen festen Vorrang kennt "
-                     "timesyncd nicht – FallbackNTP= greift nur, wenn gar kein Server eingetragen ist.")
+        notes.append("Die Ersatzquelle steht als Letztes in NTP=. timesyncd wechselt zum nächsten Server, wenn "
+                     "einer nicht antwortet. Einen festen Vorrang gibt es nicht. "
+                     "FallbackNTP= wirkt nur, wenn gar kein Server eingetragen ist.")
     if params.get("nts"):
-        notes.append("systemd-timesyncd kann kein NTS – die Zeilen gelten ohne NTS. Für NTS chrony nutzen.")
+        notes.append("systemd-timesyncd kann kein NTS. Die Zeilen gelten ohne NTS, sonst nimm chrony.")
     if ntp_port != NTP_DEFAULT_PORT:
-        notes.append(f"systemd-timesyncd fragt immer Port 123 – ntp-gui lauscht auf {ntp_port}.")
+        notes.append(f"systemd-timesyncd fragt immer Port 123, ntp-gui lauscht aber auf {ntp_port}.")
     return _entry("timesyncd", "Linux mit systemd-timesyncd",
                   [_block("Drop-in für systemd-timesyncd", code, TIMESYNCD_PATH, "ntp-gui.conf", "ini")],
                   "sudo systemctl restart systemd-timesyncd", "timedatectl timesync-status", notes)
@@ -302,13 +302,13 @@ def windows_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
         reg += ["", f"[{REG_KEY_CLIENT}]", f'"SpecialPollInterval"=dword:{2 ** params["poll"]:08x}']
     reg_code = "\n".join(reg) + "\n"
     notes = ["Befehle in einer Eingabeaufforderung als Administrator ausführen.",
-             "Die .reg-Datei per Doppelklick oder „reg import ntp-gui.reg“ einspielen, danach "
-             "„w32tm /config /update“ und „w32tm /resync /force“.",
+             "Öffne die .reg-Datei per Doppelklick oder mit „reg import ntp-gui.reg“. Führe danach "
+             "„w32tm /config /update“ und „w32tm /resync /force“ aus.",
              f"Für viele Rechner im Active Directory per Gruppenrichtlinie: {GPO_PATH}.",
-             "Domänenmitglieder holen ihre Zeit sonst vom Domänencontroller (Typ NT5DS) – dort ntp-gui eintragen "
-             "oder die Richtlinie nutzen."]
+             "PCs in einer Domäne holen die Zeit vom Domänencontroller (NT5DS). Trag ntp-gui dort ein "
+             "oder nutze die Richtlinie."]
     if params.get("nts"):
-        notes.append("Windows kann kein NTS – die Einträge gelten ohne NTS.")
+        notes.append("Windows kann kein NTS. Die Einträge gelten ohne NTS.")
     if ntp_port != NTP_DEFAULT_PORT:
         notes.append(f"Windows fragt immer Port 123 – ntp-gui lauscht auf {ntp_port}.")
     return _entry("windows", "Windows (w32time)",
@@ -328,7 +328,7 @@ def cloudinit_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int
     if servers:
         lines.append("  servers:")
         lines += [f"    - {_yaml_str(h)}" for h in servers]
-    notes = ["Der ntp:-Block wirkt beim ersten Start einer neuen Maschine und ersetzt dort die Zeitquellen."]
+    notes = ["Der ntp:-Block wirkt nur beim ersten Start einer neuen Maschine und ersetzt dort die Zeitquellen."]
     if params.get("nts"):
         drop = chrony_conf(params, ntp_port, nts_port)["blocks"][0]["code"]
         lines = [line for line in lines if line != "ntp:" and not line.startswith("  ")]
@@ -336,16 +336,16 @@ def cloudinit_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int
                   "    permissions: \"0644\"", "    content: |"]
         lines += [f"      {line}" for line in drop.rstrip("\n").split("\n")]
         lines += ["runcmd:", "  - [chronyc, reload, sources]"]
-        notes = ["Der ntp:-Block von cloud-init kennt kein NTS – deshalb legt write_files das chrony-Drop-in ab "
-                 "(chrony muss im Image sein)."]
+        notes = ["Der ntp:-Block von cloud-init kann kein NTS. Deshalb legt write_files eine Datei für chrony an. "
+                 "chrony muss im Image sein."]
     if params.get("fallback") and not params.get("nts"):
-        notes.append("Die Notfall-Quelle fehlt hier absichtlich: der ntp:-Block kennt keinen Vorrang. Nach dem "
-                     "Start das chrony-Drop-in nutzen, wenn eine gebraucht wird.")
+        notes.append("Ohne Ersatzquelle: Der ntp:-Block kennt keinen Vorrang. Brauchst du eine, "
+                     "nimm nach dem Start das Format für chrony.")
     if ntp_port != NTP_DEFAULT_PORT and not params.get("nts"):
-        notes.append(f"Der ntp:-Block kennt keinen Port – die Geräte fragen Port 123, ntp-gui lauscht auf "
-                     f"{ntp_port}. Dafür das chrony-Drop-in nutzen.")
+        notes.append(f"Der ntp:-Block kennt keinen Port. Die Geräte fragen Port 123, ntp-gui lauscht aber auf "
+                     f"{ntp_port}. Nimm dafür das Format für chrony.")
     if params.get("poll") is not None and not params.get("nts"):
-        notes.append("Das Poll-Intervall kann der ntp:-Block nicht setzen – dafür das chrony-Drop-in nutzen.")
+        notes.append("Der ntp:-Block kann kein Abfrageintervall setzen. Nimm dafür das Format für chrony.")
     return _entry("cloudinit", "cloud-init",
                   [_block("user-data", "\n".join(lines) + "\n", None, "user-data.yaml", "yaml")],
                   None, "cloud-init status --long && chronyc sources", notes)
@@ -363,8 +363,8 @@ def ansible_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int =
     lines += ["      notify: chrony Quellen neu laden", "  handlers:", "    - name: chrony Quellen neu laden",
               "      ansible.builtin.command: chronyc reload sources",
               "      changed_when: true"]
-    notes = ["Setzt chrony und „sourcedir /etc/chrony/sources.d“ voraus (Debian/Ubuntu); für andere Systeme "
-             "zuerst chrony installieren und die Zeile ergänzen."]
+    notes = ["Auf den Geräten muss chrony installiert sein und in chrony.conf die Zeile "
+             "„sourcedir /etc/chrony/sources.d“ stehen (Standard bei Debian und Ubuntu)."]
     return _entry("ansible", "Ansible",
                   [_block("Playbook", "\n".join(lines) + "\n", None, "ntp-gui.yml", "yaml")],
                   "ansible-playbook ntp-gui.yml", "ansible all -b -m ansible.builtin.command -a \"chronyc sources\"",
@@ -376,17 +376,17 @@ def dhcp_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
     v4 = [h for h in hosts if is_ip(h) and ipaddress.ip_address(h).version == 4]
     v6 = [h for h in hosts if is_ip(h) and ipaddress.ip_address(h).version == 6]
     names = [h for h in hosts if not is_ip(h)]
-    notes = ["DHCP verteilt nur Adressen: Option 42 (IPv4) und DHCPv6 Option 56 bzw. 31. Ob ein Gerät sie "
-             "nutzt, entscheidet das Gerät – viele Linux-Clients, Windows dagegen nicht."]
+    notes = ["DHCP verteilt nur Adressen: Option 42 (IPv4) und DHCPv6-Option 56 oder 31. Viele Linux-Geräte "
+             "nutzen sie, Windows nicht."]
     if names:
         notes.append("Ohne Namen: " + ", ".join(names) + " – DHCP-Optionen für NTP tragen nur IP-Adressen.")
     if params.get("fallback"):
-        notes.append("Die Notfall-Quelle steht nicht im DHCP – die Liste gilt für alle Geräte gleich.")
+        notes.append("Die Ersatzquelle fehlt hier, weil DHCP keinen Vorrang kennt.")
     if ntp_port != NTP_DEFAULT_PORT:
-        notes.append(f"DHCP verteilt keinen Port – die Geräte fragen Port 123, ntp-gui lauscht auf {ntp_port}.")
+        notes.append(f"DHCP verteilt keinen Port. Die Geräte fragen Port 123, ntp-gui lauscht aber auf {ntp_port}.")
     blocks = []
     if not v4 and not v6:
-        notes.insert(0, "Keine IP-Adresse unter den Servern – für DHCP mindestens eine IP eintragen.")
+        notes.insert(0, "Trag mindestens eine IP-Adresse ein. DHCP kann keine Namen verteilen.")
         return _entry("dhcp", "DHCP", blocks, None, "", notes)
     dnsmasq = ["# ntp-gui per DHCP (dnsmasq, Pi-hole)"]
     if v4:
@@ -409,10 +409,10 @@ def dhcp_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
         kea6 = {"Dhcp6": {"option-data": [{"name": "sntp-servers", "data": ", ".join(v6)}]}}
         blocks.append(_block("Kea DHCPv6", json.dumps(kea6, indent=2) + "\n", None, "ntp-gui-kea-dhcp6.json",
                              "json"))
-        notes.append("Kea DHCPv6: sntp-servers ist Option 31. Neuere Kea-Versionen kennen auch Option 56 "
-                     "(ntp-server mit der Unteroption ntp-server-address) – siehe Kea-Handbuch.")
-    notes.append("Kea: die option-data-Liste in den vorhandenen Abschnitt Dhcp4/Dhcp6 (oder ein Subnetz) "
-                 "übernehmen, nicht die Datei ersetzen.")
+        notes.append("Kea DHCPv6: sntp-servers ist Option 31. Neuere Versionen kennen auch Option 56 "
+                     "(ntp-server mit ntp-server-address), siehe Kea-Handbuch.")
+    notes.append("Kea: Übernimm nur die option-data-Liste in den Abschnitt Dhcp4/Dhcp6 oder ein Subnetz. "
+                 "Ersetze nicht die ganze Datei.")
     # Eine Zeile je erzeugtem Block – jede für sich ausführbar; nur die des genutzten DHCP-Servers zählt.
     check_lines = ["dnsmasq --test"]
     if v4:
@@ -424,7 +424,7 @@ def dhcp_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
     if v6:
         check_lines.append("kea-dhcp6 -t /etc/kea/kea-dhcp6.conf")
     check = "\n".join(check_lines)
-    notes.append("Prüfen: nur die Zeile des DHCP-Servers ausführen, der hier läuft.")
+    notes.append("Führe nur die Zeile für deinen DHCP-Server aus.")
     return _entry("dhcp", "DHCP", blocks, None, check, notes)
 
 
@@ -468,17 +468,19 @@ def nts_available(cfg: dict) -> bool:
 
 
 def peer_hosts(peer_list: list[dict]) -> list[dict]:
-    """Weitere eigene Instanzen aus dem Verbund: Name und Rechner aus der Dashboard-Adresse (ohne Schlüssel)."""
+    """Meine anderen Server: Name und Adresse (NTP-Adresse, sonst Rechner aus der Dashboard-Adresse) ohne Schlüssel.
+    ntp: letzte NTP-Messung – ok, off (Uhr weicht stark ab) oder none. Die Oberfläche wählt nur „ok“ vor."""
     out = []
     for peer in peer_list or []:
         try:
-            host = urlsplit(str(peer.get("url") or "")).hostname or ""
+            host = str(peer.get("ntp_address") or "") or urlsplit(str(peer.get("url") or "")).hostname or ""
             host = clean_host(host)
         except (ConfigError, ValueError):
             continue
         name = "".join(ch for ch in str(peer.get("name") or "") if ch.isprintable())[:64]
         if all(item["host"] != host for item in out):
-            out.append({"name": name, "host": host})
+            state = peer.get("ntp")
+            out.append({"name": name, "host": host, "ntp": state if state in ("ok", "off") else "none"})
     return out
 
 

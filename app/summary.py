@@ -24,6 +24,12 @@ Die Antwort ist bewusst inhaltsarm und hat eine feste Allowlist (FIELDS):
                   Titel nichts Ortsbezogenes enthält (title_is_safe: Adressen, Koordinaten, Hostnamen,
                   URLs, Straßen mit Hausnummer) – sonst fehlt das Feld
 
+Nur GET /api/v1/summary nennt zusätzlich (PEER_FIELDS, nicht MQTT und nicht /api/v1/check):
+
+  ready           bereit wie /readyz (true/false)
+  own_source      die Zeit stammt aus einer eigenen Quelle, nicht von einem anderen eigenen Server; null = unbekannt
+  place           Platz bei gemeinsamer Zeit (1–5) oder null
+
 Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen, Namen von Quellen.
 """
 
@@ -38,6 +44,7 @@ import egress
 SCHEMA_VERSION = 1
 FIELDS = ("schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",
           "gps_fix", "holdover", "version", "generated", "title")
+PEER_FIELDS = ("ready", "own_source", "place")   # nur für andere eigene Server (peer_fields)
 VERDICTS = ("good", "warn", "crit")
 STATES = ("good", "warn", "crit", "syncing", "island", "down", "unknown")
 REFERENCES = ("GPS", "PPS", "PTP", "NTP", "DCF77", "REFCLOCK", "LOCAL")
@@ -62,11 +69,13 @@ def _seconds(value: float | None) -> float | None:
     return round(value, 7) + 0.0  # + 0.0: aus -0.0 wird 0.0
 
 
-def overall(tracking: dict, insights: list | None) -> tuple[str, str, int | None]:
+def overall(tracking: dict, insights: list | None, state: str | None = None) -> tuple[str, str, int | None]:
     """(verdict, state, hints) – dieselbe Reihenfolge wie das Gesamturteil der Übersicht (overview.js).
 
     insights=None heißt: Die Hinweise ließen sich nicht ermitteln. Dann ist hints None und das Urteil nie
     good – eine Störung könnte unbemerkt sein (state unknown, verdict warn).
+    state: sharedtime.reference_state – „island“ gilt auch, wenn chronyd sich für synchron hält, weil es einem
+    Server folgt, der selbst frei läuft.
     """
     unknown = insights is None
     items = [i for i in insights or [] if isinstance(i, dict)]
@@ -77,8 +86,10 @@ def overall(tracking: dict, insights: list | None) -> tuple[str, str, int | None
         return "crit", "down", hints
     if crit:
         return "crit", "crit", hints
+    if tracking.get("local_reference") or (state == "island" and tracking.get("synchronised")):
+        return "warn", "island", hints
     if not tracking.get("synchronised"):
-        return "warn", ("island" if tracking.get("local_reference") else "syncing"), hints
+        return "warn", "syncing", hints
     if unknown:
         return "warn", "unknown", hints
     if warn:
@@ -147,12 +158,14 @@ def gps_fix(cfg: dict, gps_state: dict | None) -> bool | None:
 
 
 def build(tracking: dict | None, insights: list | None, cfg: dict | None, gps_state: dict | None,
-          extra: dict | None, version: str, now: float, kind_of: Callable[[Any], str]) -> dict:
+          extra: dict | None, version: str, now: float, kind_of: Callable[[Any], str],
+          reference_state: str | None = None) -> dict:
     """Antwort von GET /api/v1/summary. Nur Felder aus FIELDS; was fehlt, ist null."""
     tracking = tracking if isinstance(tracking, dict) else {}
     cfg = cfg if isinstance(cfg, dict) else {}
     extra = extra if isinstance(extra, dict) else {}
-    verdict, state, hints = overall(tracking, insights if isinstance(insights, list) else None)
+    verdict, state, hints = overall(tracking, insights if isinstance(insights, list) else None,
+                                    reference_state)
     stratum = tracking.get("stratum")
     stratum = stratum if isinstance(stratum, int) and not isinstance(stratum, bool) and 0 < stratum < 16 else None
     offset = _num(tracking.get("system_time_offset")) if tracking else None
@@ -179,3 +192,9 @@ def build(tracking: dict | None, insights: list | None, cfg: dict | None, gps_st
     if title:
         out["title"] = title
     return {key: out[key] for key in FIELDS if key in out}
+
+
+def peer_fields(ready: bool, reference_state: str | None, place: int | None) -> dict:
+    """Zusatzfelder nur für GET /api/v1/summary (PEER_FIELDS)."""
+    own = None if reference_state is None else reference_state == "own"
+    return {"ready": bool(ready), "own_source": own, "place": place}

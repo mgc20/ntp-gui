@@ -310,7 +310,7 @@ check "Clients 3: Uhrgüte antwortet" 200 "$(http http://127.0.0.1:18080/api/v1/
 if grep -q '"measurable_reason"' <<<"$DETAIL"; then
   check "Clients 3: Gerätepass antwortet" 200 "$(http 'http://127.0.0.1:18080/api/v1/clients/pass?ip=127.0.0.1')"
   SHARE=$(curl -s --max-time 20 'http://127.0.0.1:18080/api/clients/pass?ip=127.0.0.1&share=1')
-  contains "Clients 3: gefilterte Kopie des Gerätepasses" "$SHARE" 'pass (ntp-gui)'
+  contains "Clients 3: gefilterte Kopie des Steckbriefs" "$SHARE" 'Steckbrief (ntp-gui)'
   if grep -q 'Container Selbsttest' <<<"$SHARE"; then bad "Clients 3: eigener Name in der gefilterten Kopie"
   else ok "Clients 3: eigener Name nicht in der gefilterten Kopie"; fi
 else
@@ -484,7 +484,7 @@ print(sorted(a) == sorted(b))" "$(curl -s -u 'admin:S3hr geheim' "$B/api/status"
 check "/api/v1/status hat dieselben Schlüssel wie /api/status" True "$SAME"
 contains "GET /api/v1 beschreibt die Endpunkte" "$(curl -s -u 'admin:S3hr geheim' "$B/api/v1")" '"path": "/api/v1/status"'
 contains "Instanz-Kennung abrufbar" "$(curl -s -H "Authorization: Bearer $ADMIN_KEY" "$B/api/v1/instance")" '"instance_id"'
-# 1.15: CSV-Export und Bericht brauchen das Recht „read“; ein Schlüssel „nur Kurzzustand“ bekommt 403.
+# 1.15: CSV-Export und Bericht brauchen das Recht „read“; ein Schlüssel „nur Status für meine Server“ bekommt 403.
 SUM_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"Verbund","scope":"summary"}' "$B/api/apikeys" | token_of)
 CSV_KEY=$(curl -s --max-time 15 "${LOGIN[@]}" -d '{"name":"Tabelle","scope":"read"}' "$B/api/apikeys" | token_of)
 if [[ "$SUM_KEY" == ntpg_* && "$CSV_KEY" == ntpg_* ]]; then ok "Schlüssel summary und read für CSV angelegt"; else bad "Schlüssel für CSV nicht angelegt"; fi
@@ -615,7 +615,7 @@ check "WEB_ALLOWED_HOSTS: *.fritz.box erlaubt" 200 "$(http -H 'Host: pi.fritz.bo
 check "WEB_ALLOWED_HOSTS: anderer Name weiter 403" 403 "$(http -H 'Host: attacker.example' http://127.0.0.1:18082/api/status)"
 LOGS=$(docker logs "${PREFIX}-c" 2>&1)
 contains "Warnung wegen fehlendem GPS-Gerät" "$LOGS" "/dev/ttyACM0 nicht gefunden"
-contains "Warnung wegen fehlendem PTP-Interface" "$LOGS" "kein Interface gewählt"
+contains "Warnung wegen fehlendem PTP-Interface" "$LOGS" "keine Netzwerkkarte gewählt"
 check "Container läuft trotzdem" running "$(docker inspect -f '{{.State.Status}}' "${PREFIX}-c")"
 REFCLOCKS=$(docker exec "${PREFIX}-c" sh -c 'grep -c refclock /etc/chrony/chrony.conf || true')
 check "Keine tote Refclock-Zeile" 0 "$REFCLOCKS"
@@ -1121,7 +1121,7 @@ if (( WAITED <= 40 )); then ok "Erkannt nach ${WAITED} s (≤ 2 Poll-Intervalle 
 # JSON mit Umlauten/Gedankenstrich lesbar machen (der Server schreibt \uXXXX).
 utf() { python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), ensure_ascii=False))' 2>/dev/null; }
 EVENTS=$(curl -s --max-time 10 'http://127.0.0.1:18093/api/v1/events?kinds=source' | utf)
-contains "Ereignis mit dem richtigen Satz" "$EVENTS" "loop.lab.test zeigt auf dich selbst – vermutlich DNS-Umschreibung ohne Ausnahme für ntp-gui"
+contains "Ereignis mit dem richtigen Satz" "$EVENTS" "loop.lab.test zeigt auf ntp-gui selbst – vermutlich schreibt dein DNS-Server den Namen um"
 contains "Hinweis „Schleife durch DNS-Umschreibung“ in der Übersicht" "$(curl -s --max-time 20 http://127.0.0.1:18093/api/status)" '"key": "dns_loop"'
 CHAIN=$(curl -s --max-time 20 http://127.0.0.1:18093/api/v1/enforce/check)
 contains "Upstream-Kette im Selbsttest zeigt die Schleife" "$CHAIN" '"state": "self_address"'

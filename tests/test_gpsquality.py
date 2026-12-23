@@ -497,7 +497,7 @@ class TickTest(StoreCase):
         self.assertEqual(len(self.events), 1)
         kind, level, title, data = self.events[0]
         self.assertEqual((kind, level), ("gps", "info"))
-        self.assertRegex(title, r"^GPS-Fehlerschranke angepasst: ± 100 ms → ± [\d,]+ ms$")
+        self.assertRegex(title, r"^GPS: max. Fehler angepasst: ± 100 ms → ± [\d,]+ ms$")
         self.assertEqual(data["old_delay"], 0.2)
         applied = gpsquality.read_applied()
         self.assertEqual(applied["delay"], data["new_delay"])
@@ -510,7 +510,7 @@ class TickTest(StoreCase):
         text = confgen.render_chrony(full, {}, warn=lambda *a: None)
         line = next(l for l in text.splitlines() if l.startswith("refclock SHM"))
         self.assertIn(f"delay {confgen._num(float(applied['delay']))} ", line)
-        self.assertIn("Rückfallebene", text)
+        self.assertIn("nur Ersatz", text)
         self.assertIn("(gemessen)", text)
 
     def test_old_value_without_bound_is_the_delay_chrony_uses(self):
@@ -521,7 +521,7 @@ class TickTest(StoreCase):
         self.assertIn("kleiner", decision["reason"])
         _kind, _level, title, data = self.events[-1]
         self.assertEqual(data["old_delay"], 0.5)
-        self.assertTrue(title.startswith("GPS-Fehlerschranke angepasst: ± 250 ms → "), title)
+        self.assertTrue(title.startswith("GPS: max. Fehler angepasst: ± 250 ms → "), title)
 
     def test_reset_names_the_delay_chrony_uses_afterwards(self):
         samples = vk162_samples(loops=5)
@@ -616,13 +616,13 @@ class RoleTest(unittest.TestCase):
     def test_fallback_active_when_selected(self):
         role = gpsquality.role(cfg(), [{"name": "GPS", "mode": "#", "state": "*"}], self.STATE)
         self.assertTrue(role["active"])
-        self.assertIn("Gerade nutzt chrony das GPS", role["text"])
+        self.assertIn("Gerade ist das GPS die Hauptquelle", role["text"])
         self.assertIn("vorsichtige Standard", role["text"])
 
     def test_observe_is_explicit_choice(self):
         role = gpsquality.role(cfg(gps_select="noselect"), None, self.STATE)
         self.assertEqual((role["role"], role["label"]), ("observe", "nur beobachten"))
-        self.assertIn("Du hast", role["text"])
+        self.assertIn("So eingestellt", role["text"])
         self.assertIsNone(role["active"])
 
     def test_reference(self):
@@ -643,12 +643,12 @@ class RoleTest(unittest.TestCase):
         role = gpsquality.role(cfg(), None, state)
         self.assertNotIn("nach einigen Stunden", role["text"])
         self.assertEqual(len(role["warnings"]), 1)
-        self.assertIn("größer als die Schranke in chrony", role["warnings"][0])
+        self.assertIn("größer als der Wert in chrony", role["warnings"][0])
         state = {"applied": {"delay": 0.039, "precision": 0.003}, "measured": {"status": "measured", "delay": 0.058}}
         self.assertEqual(len(gpsquality.role(cfg(), None, state)["warnings"]), 1)
         # Gemessen knapp unter dem Standard: bleibt beim Standard, ehrlich gesagt.
         role = gpsquality.role(cfg(), None, {"measured": {"status": "measured", "delay": 0.15}})
-        self.assertIn("bleibt darum beim Standard", role["text"])
+        self.assertIn("Darum bleibt es beim Standard", role["text"])
         self.assertEqual(role["warnings"], [])
 
     def test_annotate_calibration(self):
@@ -746,7 +746,7 @@ class FlapReplayTest(unittest.TestCase):
         long = [e for e in events if "ohne Fix" in e[2] and "seit" in e[2]]
         self.assertEqual(len(long), 1, events)
         self.assertEqual(long[0][1], "warn")
-        self.assertRegex(long[0][2], r"^GPS seit 10 min ohne Fix – und gerade gebraucht")
+        self.assertRegex(long[0][2], r"^GPS seit 10 min ohne Fix und gerade gebraucht")
         self.assertGreaterEqual(long[0][4] - lost_at, statewatch.GPS_MATTERS_LOST)
         self.assertLessEqual(long[0][4] - lost_at, statewatch.GPS_MATTERS_LOST + 60)
         self.assertNotIn("notify", long[0][3])
@@ -772,7 +772,7 @@ class FlapReplayTest(unittest.TestCase):
         events = self.weak_run([(600, 3, alone), (3000, 1, alone), (600, 3, alone)])
         warns = [e for e in events if e[1] == "warn"]
         self.assertEqual(len(warns), 1, events)
-        self.assertRegex(warns[0][2], r"^GPS seit 10 min ohne Fix – und gerade gebraucht")
+        self.assertRegex(warns[0][2], r"^GPS seit 10 min ohne Fix und gerade gebraucht")
         self.assertRegex(events[-1][2], r"^GPS-Fix wieder da nach 50 min ohne Fix$")
         self.assertNotIn("notify", events[-1][3])
 
@@ -797,7 +797,7 @@ class FlapReplayTest(unittest.TestCase):
         self.assertFalse([e for e in events if e[1] in ("warn", "crit")], events)
         long = [e for e in events if e[2].startswith("GPS seit 1 h ohne Fix")]
         self.assertEqual(len(long), 1)
-        self.assertIn("Netzquellen tragen", long[0][2])
+        self.assertIn("Netzquellen liefern", long[0][2])
         self.assertIs(long[0][3]["notify"], False)
         self.assertIs(events[-1][3]["notify"], False)
 
@@ -928,7 +928,7 @@ class AntennaTest(StoreCase):
         test.start("leer", seconds=0.05, interval=0.01)
         test.join(timeout=30)
         self.assertEqual(gpsquality.antenna_results(), [])
-        self.assertIn("zu wenige Werte", test.status()["error"])
+        self.assertIn("Zu wenige Messwerte", test.status()["error"])
 
     def test_keep_and_delete(self):
         for i in range(gpsquality.ANTENNA_KEEP + 3):

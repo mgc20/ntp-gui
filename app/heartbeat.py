@@ -76,15 +76,15 @@ def validate_url(text: Any) -> str:
     if not url:
         return ""
     if not settings.http_url_ok(url, max_len=400):
-        raise ValueError("http:// oder https:// mit Hostname bzw. IP, ohne Leerzeichen und ohne Benutzer/Passwort, "
+        raise ValueError("http:// oder https:// mit Hostname oder IP, ohne Leerzeichen, Benutzer und Passwort, "
                          "z. B. https://hc-ping.com/<uuid> oder http://kuma.lan:3001/api/push/<token>")
     blocked = notify._blocked_literal(url)
     if blocked:
         raise ValueError(blocked)
     scheme, host, _port = notify._origin(url)
     if scheme == "http" and notify.url_hidden(url) and not notify.local_host(host):
-        raise ValueError("Über http:// nur an eine Adresse im eigenen Netz (z. B. http://kuma.lan:3001/…) – in "
-                         "der Adresse steckt der Schlüssel deines Wächters. Sonst bitte https:// verwenden.")
+        raise ValueError("http:// geht nur an eine Adresse im eigenen Netz, z. B. http://kuma.lan:3001/…. In der "
+                         "Adresse steckt der Schlüssel deines Wächters. Sonst bitte https:// verwenden.")
     return url
 
 
@@ -149,8 +149,8 @@ def send(base_url: str, state: str, mode: str = "auto", timeout: float = TIMEOUT
             raise PingError(deadline_text) from None
         text = str(reason)
         if text.startswith("Token über http://"):
-            text = ("Über http:// geht die Wächter-Adresse nur an Adressen im eigenen Netz – dieser Name zeigt "
-                    "nicht ins eigene Netz. Bitte https:// verwenden.")
+            text = ("http:// geht nur an Adressen im eigenen Netz. Dieser Name zeigt ins Internet. "
+                    "Bitte https:// verwenden.")
         raise PingError(text) from None
     except Exception as exc:  # noqa: BLE001 – alles wird zu einer kurzen Meldung
         raise PingError(_timeout_text(timeout) if deadline.fired else _describe(exc)) from None
@@ -278,13 +278,13 @@ class Pinger:
                 self.result.update(failures=max(0, min(10 ** 6, failures)), alarmed=alarmed)
                 return None
         if alarmed:
-            return "Zeitwächter-Ping ausgeschaltet" if cfg is None else "Wächter-Adresse geändert"
+            return "Lebenszeichen ausgeschaltet" if cfg is None else "Wächter-Adresse geändert"
         return ""
 
     def _close_quietly(self, why: str) -> None:
         """Gemeldetes „nicht erreichbar“ ohne Benachrichtigung schließen (Ping aus, anderes Ziel)."""
         if self.emit:
-            self.emit("heartbeat", "info", f"Zeitwächter-Meldung beendet – {why}",
+            self.emit("heartbeat", "info", f"Meldung zum Lebenszeichen beendet – {why}",
                       {"subject": "heartbeat", "resolves": True, "notify": False}, "heartbeat")
 
     def _clear_saved(self) -> None:
@@ -326,7 +326,7 @@ class Pinger:
         with self.lock:
             if cfg is None:
                 if self.target is not None:
-                    close = "Zeitwächter-Ping ausgeschaltet" if self.result["alarmed"] else ""
+                    close = "Lebenszeichen ausgeschaltet" if self.result["alarmed"] else ""
                     self.target, self.last_mono, self.result = None, None, self._blank()
                     self.crit_since = None
             elif not self.busy and (force or self.due(cfg)) and self.target is not None \
@@ -362,7 +362,7 @@ class Pinger:
         except PingError as exc:
             error = textsafe.clean(exc, 200)
         except Exception:  # noqa: BLE001 – nie den Thread verlieren
-            error = "Ping fehlgeschlagen"
+            error = "Lebenszeichen fehlgeschlagen"
         event = None
         with self.lock:
             res = self.result
@@ -372,13 +372,13 @@ class Pinger:
             elif error is None:
                 res["last_ok"] = now
                 if res["alarmed"]:
-                    event = ("info", "Zeitwächter wieder erreichbar", True)
+                    event = ("info", "Lebenszeichen kommt wieder an", True)
                 res.update(failures=0, alarmed=False)
             else:
                 res["failures"] += 1
                 if res["failures"] >= FAIL_EVENT_AFTER and not res["alarmed"]:
                     res["alarmed"] = True
-                    event = ("warn", f"Zeitwächter nicht erreichbar: {error}", False)
+                    event = ("warn", f"Lebenszeichen kommt nicht an: {error}", False)
         self.save()
         if event and self.emit:
             level, title, resolves = event
@@ -456,7 +456,7 @@ def run(ping: Pinger, stop: threading.Event | None = None, interval: float = TIC
         try:
             ping.tick()
         except Exception as exc:  # nie den Thread verlieren
-            print(f"[web] Zeitwächter-Ping: {exc}", flush=True)
+            print(f"[web] Lebenszeichen: {exc}", flush=True)
         stop.wait(interval)
 
 

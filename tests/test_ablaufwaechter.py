@@ -282,7 +282,7 @@ class CertInsightTest(unittest.TestCase):
         self.assertEqual(insights.NTS_CERT_WARN_DAYS, 21)
         self.assertIn("nts_cert_expiring", self.keys(days_left=20.0))
         self.assertNotIn("nts_cert_expiring", self.keys(days_left=22.0))
-        self.assertIn("ACME", self.keys(days_left=20.0)["nts_cert_expiring"]["text"])
+        self.assertIn("certbot", self.keys(days_left=20.0)["nts_cert_expiring"]["text"])
         # kurzlebiges Zertifikat: Schwelle aus dem Status
         self.assertNotIn("nts_cert_expiring", self.keys(days_left=5.0, warn_days=1.0))
 

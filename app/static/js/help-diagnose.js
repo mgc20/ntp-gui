@@ -4,145 +4,129 @@
 export const HELP_DIAGNOSE = {
   diag_page: {
     title: "Diagnose",
-    text: "Alles für die Fehlersuche an einem Ort: das Log des Containers, die wichtigsten Ereignisse und ein "
-      + "**Diagnosepaket**, das du jemandem geben kannst, der dir hilft. Nichts davon verlässt das Gerät von "
-      + "selbst – du lädst das Paket herunter und entscheidest, wem du es gibst.",
+    text: "Log, Ereignisse und **Diagnosepaket** für die Fehlersuche. Das Paket kannst du jemandem geben, der "
+      + "dir hilft. Nichts davon wird von selbst verschickt.",
   },
   diag_log: {
     title: "Log",
-    text: "Die Ausgaben von Supervisor, chronyd, gpsd, phc2sys und Dashboard – dasselbe wie `docker logs`, "
-      + "zusätzlich in `/run/ntp-gui/ntp-gui.log` gespeichert (höchstens 2 MB plus eine ältere Datei). "
-      + "Das Kürzel in eckigen Klammern sagt, wer schreibt: `[chrony]`, `[gps]`, `[ptp]`, `[main]` "
-      + "(Supervisor), `[web]` (Dashboard). Nach einem Neustart des Containers beginnt das Log neu. Kommst du über "
-      + "**Log dieser Minute** aus einer Fehlermeldung hierher, zeigt das Log nur die Zeilen von einer Minute davor bis "
-      + "einer danach (Chip über dem Filter, ✕ hebt ihn auf). Fehlerantworten des Dashboards stehen dort als "
-      + "`[web] Antwort <CODE> …` (Eingabe, Bedienung – neutral) bzw. `[web] Fehler <CODE> …` (Serverfehler, rot).",
+    text: "Die Meldungen aller Dienste, wie bei `docker logs`. Das Kürzel in Klammern nennt den Absender: "
+      + "`[chrony]`, `[gps]`, `[ptp]`, `[main]` (Container) oder `[web]` (Dashboard). Nach einem Neustart des "
+      + "Containers beginnt das Log neu. Kommst du über „Log dieser Minute“, siehst du nur die Zeilen rund um "
+      + "den Fehler; ✕ hebt das auf.",
   },
   diag_log_filter: {
     title: "Log filtern",
-    text: "Zeigt nur Zeilen, die diesen Text enthalten (Groß-/Kleinschreibung egal). Praktisch: `gpsd`, "
-      + "`Neustart`, eine Gerätedatei wie `ttyACM0` oder eine Quelle.",
+    text: "Zeigt nur Zeilen mit diesem Text, zum Beispiel `gpsd`, `Neustart` oder `ttyACM0`. Groß- und "
+      + "Kleinschreibung sind egal.",
   },
   diag_log_problems: {
     title: "Nur Warnungen und Fehler",
-    text: "Blendet normale Meldungen aus. Als **Warnung** gilt z. B. ein fehlendes Gerät oder eine "
-      + "Zeitüberschreitung, als **Fehler** ein abgestürzter Dienst oder eine ungültige Konfiguration. "
-      + "Die Einstufung ist eine grobe Textsuche – im Zweifel lohnt der Blick ins ganze Log.",
+    text: "Blendet normale Meldungen aus. ntp-gui erkennt Warnungen und Fehler nur an Stichwörtern. Schau im "
+      + "Zweifel ins ganze Log.",
   },
   diag_log_auto: {
     title: "Automatisch aktualisieren",
-    text: "Lädt das Log alle 5 Sekunden neu, solange diese Seite offen ist. Zum Lesen älterer Zeilen "
-      + "ausschalten, damit nichts verrutscht.",
+    text: "Lädt das Log alle 5 Sekunden neu. Schalte es aus, wenn du ältere Zeilen in Ruhe lesen willst.",
   },
   diag_log_level: {
-    title: "Einstufung der Zeilen",
-    text: "Rot: Fehler (Dienst ausgefallen, Konfiguration ungültig). Gelb: Warnung (Gerät fehlt, Zeitüberschreitung, "
-      + "Dienst startet neu). Ohne Farbe: normaler Betrieb.",
+    title: "Farben im Log",
+    text: "**Rot**: Fehler, etwa ein ausgefallener Dienst. **Gelb**: Warnung, etwa ein fehlendes Gerät. **Ohne "
+      + "Farbe**: normaler Betrieb.",
   },
   diag_events: {
     title: "Ereignisse",
-    text: "Die wichtigen Momente im Betrieb, ohne das Rauschen des Logs: Dienst-Neustarts, übernommene "
-      + "Einstellungen, Wechsel der Zeitquelle, GPS-Fix verloren oder wieder da, PPS-Impulse weg, "
-      + "Zertifikat erneuert, Kalibrierung. Sie bleiben über Neustarts hinweg gespeichert – so siehst du, "
-      + "**wann** ein Problem anfing.",
+    text: "Die wichtigen Momente im Betrieb: Neustarts, Quellenwechsel, GPS-Ausfälle oder geänderte "
+      + "Einstellungen. So siehst du, **wann** ein Problem anfing. Sie bleiben auch nach einem Neustart "
+      + "gespeichert.",
   },
   diag_event_kind: {
     title: "Art des Ereignisses",
-    text: "**Dienst** (Neustart/Ausfall), **Neuladen** (Einstellungen übernommen, Gerät eingesteckt), "
-      + "**Einstellungen**, **Quelle** (chrony hat eine andere Zeitquelle gewählt), **GPS** (Fix, Gerät), "
-      + "**PPS** (Impulse), **Kalibrierung**, **Zertifikat** (NTS), **Schaltsekunde**, **Start**; seltener "
-      + "**Clients**, **API** und **Sonstiges**. Angelegte oder widerrufene API-Schlüssel stehen unter "
-      + "**Einstellungen**. Die Auswahl zeigt nur Ereignisse dieser Art.",
+    text: "Zeigt nur Ereignisse einer Art. **Dienst**: Neustart oder Ausfall. **Neuladen**: Einstellungen "
+      + "übernommen oder Gerät eingesteckt. **Quelle**: andere Zeitquelle gewählt. **GPS**: Empfang oder "
+      + "Gerät. **Zertifikat**: NTS. Angelegte und widerrufene API-Schlüssel stehen unter **Einstellungen**.",
   },
   diag_event_level: {
     title: "Stufe",
-    text: "Info: normaler Vorgang. Warnung: etwas läuft schlechter als möglich (z. B. GPS-Fix weg, Dienst "
-      + "neu gestartet). Kritisch: der Zeitdienst ist betroffen (Pflichtdienst ausgefallen). Der Filter "
-      + "„ab Warnung“ zeigt Warnungen und kritische Ereignisse, „nur Kritisch“ nur die schweren Fälle.",
+    text: "**Info**: normaler Vorgang. **Warnung**: Etwas läuft schlechter als möglich, etwa ohne GPS-Fix. "
+      + "**Kritisch**: Der Zeitdienst ist betroffen. „ab Warnung“ zeigt die letzten beiden Stufen.",
   },
   diag_bundle: {
     title: "Diagnosepaket",
-    text: "Ein Archiv (`.tar.gz`) mit allem, was für eine Fehlersuche nötig ist: Version und Plattform, die "
-      + "erzeugte chrony- und ptp4l-Konfiguration, chronyc-Ausgaben, GPS- und PTP-Status, Hardware-Check, "
-      + "Dienste, Ereignisse, Log, Einstellungen und Kennzahlen des Verlaufs. Eine Datei `MANIFEST.txt` "
-      + "erklärt, was drin ist und was entfernt wurde. Das Paket wird **nur heruntergeladen**, nicht hochgeladen.",
+    text: "Ein Archiv (`.tar.gz`) mit allem für die Fehlersuche: Version, Konfiguration, Status, Ereignisse, Log "
+      + "und Einstellungen, alles gefiltert. `MANIFEST.txt` erklärt den Inhalt und was entfernt wurde. Das "
+      + "Paket wird **nur heruntergeladen**, nie hochgeladen.",
   },
   diag_privacy: {
     title: "Datenschutzfilter",
-    text: "Bevor etwas das Gerät verlassen kann, läuft es durch einen zentralen Filter. Ziel: Aus dem Paket lässt "
-      + "sich **kein Standort** bestimmen und **kein Gerät** wiedererkennen. Entfernt werden Koordinaten, Höhe, "
-      + "Geschwindigkeit, Satellitenwinkel, Seriennummern, MAC-Adressen, öffentliche IP-Adressen, eigene "
-      + "Domains und Zertifikatsnamen, Zeitzonennamen und Passwörter. Eine Schlussprüfung bricht den Export ab, "
-      + "falls doch noch etwas durchrutscht.",
+    text: "Entfernt alles, was **Standort** oder **Geräte** verrät: Koordinaten, Satellitenwinkel, "
+      + "Seriennummern, MAC-Adressen, öffentliche IP-Adressen, eigene Domains, Zeitzone und Passwörter. Findet "
+      + "die Schlussprüfung noch etwas davon, bricht der Export ab.",
   },
   diag_include_clients: {
     title: "Client-Liste einschließen",
-    text: "Standardmäßig enthält das Paket nur die **Anzahl** der Clients. Eingeschaltet kommt die Liste dazu – "
-      + "mit Pseudonymen wie `client-01` statt Adressen, aber mit Paketzahlen und Abfrageintervallen. Nützlich, "
-      + "wenn einzelne Geräte keine Zeit bekommen.",
+    text: "Nützlich, wenn einzelne Geräte keine Zeit bekommen. Statt Adressen stehen Platzhalter wie `client-01` "
+      + "im Paket, dazu Paketzahlen und Abfrageintervalle. Ohne diesen Schalter enthält es nur die Zahl der "
+      + "Clients.",
   },
   diag_include_recording: {
     title: "Aufzeichnung einschließen",
-    text: "Hängt die zuletzt gemachte Aufzeichnung der Datenquellen an (siehe unten), ebenfalls gefiltert. "
-      + "Damit kann jemand dein Problem auf seinem Rechner nachstellen.",
+    text: "Fügt die letzte Aufzeichnung gefiltert hinzu. Damit lässt sich dein Problem auf einem anderen Rechner "
+      + "nachstellen.",
   },
   diag_preview: {
     title: "Vorschau",
-    text: "Zeigt **genau** das, was im Paket stehen würde – Abschnitt für Abschnitt, schon gefiltert. Schau "
-      + "ruhig hinein, bevor du etwas herunterlädst oder weitergibst.",
+    text: "Zeigt **genau**, was im Paket steht, schon gefiltert. Sieh es dir an, bevor du das Paket weitergibst.",
   },
   diag_removed: {
     title: "Entfernt oder ersetzt",
-    text: "Was der Filter in diesem Paket gefunden und entfernt bzw. ersetzt hat, mit Anzahl und Grund. "
-      + "Ersetzte Werte erkennst du an Platzhaltern wie `<öffentliche-IP>`, `<hostname-1>` oder `<entfernt>`.",
+    text: "Was der Filter in diesem Paket gefunden hat, mit Anzahl und Grund. Ersetzte Werte erkennst du an "
+      + "Platzhaltern wie `<öffentliche-IP>` oder `<hostname-1>`.",
   },
   diag_pseudonyms: {
-    title: "Pseudonyme",
-    text: "Private Adressen und eigene Namen werden durch stabile Platzhalter ersetzt (`client-01`, `<hostname-1>`): "
-      + "Innerhalb eines Pakets steht derselbe Platzhalter immer für dasselbe Gerät, damit Zusammenhänge "
-      + "erkennbar bleiben. Zurückrechnen lässt er sich nicht, und im nächsten Paket ist die Zuordnung neu.",
+    title: "Platzhalter",
+    text: "Ersetzen private Adressen und eigene Namen, zum Beispiel `client-01`. Innerhalb eines Pakets steht "
+      + "derselbe Platzhalter immer für dasselbe Gerät. Zurückrechnen lässt er sich nicht; das nächste Paket "
+      + "vergibt neue.",
   },
   diag_sections: {
     title: "Abschnitte",
-    text: "Jeder Abschnitt wird eine eigene Datei im Paket. Sehr große Abschnitte (z. B. ein langes Log) werden "
-      + "gekürzt – dann bleibt das Ende, weil dort meist das Interessante steht.",
+    text: "Jeder Abschnitt wird eine eigene Datei im Paket. Sehr lange Abschnitte werden vorn gekürzt; das Ende "
+      + "bleibt.",
   },
   diag_download: {
     title: "Herunterladen",
-    text: "Speichert das Paket im Browser – immer **genau das Paket der angezeigten Vorschau**, auch wenn die "
-      + "Aufzeichnung inzwischen weiterläuft. Gibt es keine passende Vorschau (andere Schalter, geänderte "
-      + "Einstellungen oder älter als 10 Minuten), wird sie zuerst erstellt und angezeigt. Es wird nirgendwohin "
-      + "geschickt. Für ein GitHub-Issue kannst du die Datei einfach anhängen.",
+    text: "Speichert genau das Paket aus der Vorschau in deinem Browser. Ist sie älter als 10 Minuten oder passt "
+      + "nicht mehr, erstellt ntp-gui zuerst eine neue. Die Datei wird nirgendwohin geschickt; du kannst sie "
+      + "an ein GitHub-Issue anhängen.",
   },
   diag_recording: {
     title: "Aufzeichnung",
-    text: "Schneidet für einige Minuten mit, was ntp-gui von chronyc, gpsd, pmc und ethtool liest. Wofür? "
-      + "Entwickler können damit dein Problem **genau so** auf ihrem Rechner abspielen, ohne deine Hardware – "
-      + "und neue Funktionen gegen echte Daten testen. Die Aufzeichnung bleibt auf dem Gerät, bis du sie ins "
-      + "Diagnosepaket aufnimmst; dabei läuft sie durch denselben Datenschutzfilter.",
+    text: "Speichert für einige Minuten, was ntp-gui von Zeitdienst, GPS, PTP und Netzwerkkarte liest. "
+      + "Entwickler können dein Problem damit ohne deine Hardware nachstellen. Die Datei bleibt auf dem "
+      + "Server, bis du sie gefiltert ins Diagnosepaket aufnimmst.",
   },
   diag_recording_duration: {
     title: "Dauer",
-    text: "1 bis 60 Minuten. Für die meisten Probleme reichen 5 Minuten; wenn ein Fehler nur ab und zu auftritt, "
-      + "so lange aufzeichnen, dass er mindestens einmal drin ist. Die Aufzeichnung kostet kaum Leistung.",
+    text: "1 bis 60 Minuten; meist reichen 5. Tritt ein Fehler selten auf, zeichne so lange auf, bis er einmal "
+      + "vorkam.",
   },
   diag_recording_status: {
     title: "Zustand der Aufzeichnung",
-    text: "Läuft gerade eine Aufzeichnung, siehst du, bis wann. Danach bleibt die Datei liegen, bis eine neue "
-      + "Aufzeichnung sie ersetzt oder der Container neu startet.",
+    text: "Zeigt, ob und bis wann eine Aufzeichnung läuft. Die Datei bleibt bis zur nächsten Aufzeichnung oder "
+      + "zum Neustart des Containers.",
   },
   diag_recording_entries: {
     title: "Einträge",
-    text: "Wie viele Antworten der Datenquellen (je chronyc-Befehl, gpsd-Meldung …) bisher aufgezeichnet wurden.",
+    text: "Zahl der bisher aufgezeichneten Antworten.",
   },
   diag_recording_size: {
     title: "Größe",
-    text: "Größe der Aufzeichnungsdatei auf dem Gerät, vor dem Filtern.",
+    text: "Größe der Aufzeichnung auf dem Server, vor dem Filtern.",
   },
   diag_no_upload: {
     title: "Nichts wird hochgeladen",
-    text: "ntp-gui schickt weder Log noch Diagnosepaket noch Aufzeichnung irgendwohin. Alles, was die Instanz "
-      + "verlässt, geht über deinen Browser – und nur, wenn du auf „Herunterladen“ klickst.",
+    text: "Log, Diagnosepaket und Aufzeichnung bleiben auf dem Server. Sie verlassen ihn nur, wenn du auf "
+      + "„Herunterladen“ klickst.",
   },
 };
 

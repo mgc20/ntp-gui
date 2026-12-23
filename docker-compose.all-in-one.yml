@@ -42,8 +42,8 @@
 
 services:
   ntp-gui:
-    # Version festhalten statt „:latest“: „:1.16“ bleibt auf 1.16.x (nur
-    # Fehlerbehebungen), „:1.16.1“ bleibt fest auf genau dieser Version.
+    # Version festhalten statt „:latest“: „:1.17“ bleibt auf 1.17.x (nur
+    # Fehlerbehebungen), „:1.17.0“ bleibt fest auf genau dieser Version.
     # Umgezogen: Die frühere Registry-Adresse ist veraltet – dort kommen
     # keine neuen Versionen mehr, bitte auf ghcr.io/mgc20/ntp-gui umstellen.
     image: ghcr.io/mgc20/ntp-gui:latest   # amd64 und arm64 (Raspberry Pi)
@@ -112,8 +112,8 @@ services:
     # rechts /dev/ttyACM0 lassen – GPS_DEVICE bleibt dann unverändert.
     # GPS-HAT am UART des Raspberry Pi. /dev/serial0 zeigt auf den
     # Header-UART (Pi 3/4: ttyS0, mit dtoverlay=disable-bt ttyAMA0; Pi 5:
-    # ttyAMA0). Vorher serielle Konsole abschalten – siehe README „PPS
-    # zusätzlich nutzen“ und docker-compose.pi-gps.yml:
+    # ttyAMA0). Vorher serielle Konsole abschalten – siehe „PPS nutzen“
+    # in docs/handbuch/gps.md und docker-compose.pi-gps.yml:
     #    - /dev/serial0:/dev/serial0
     # PPS-Signal (GPS-HAT/Modul mit PPS-Pin, Overlay pps-gpio aktiv):
     #    - /dev/pps0:/dev/pps0
@@ -216,7 +216,7 @@ services:
       # entschlüsseln), UDP 123 geht direkt an diesen Host. Die Adresse des
       # Proxys muss in ALLOW_NETWORKS liegen: chronyd sieht hinter dem Proxy
       # nur dessen IP und beantwortet den Schlüsselaustausch nur aus erlaubten
-      # Netzen. Ausführlich im README unter „NTS hinter einem Reverse Proxy“.
+      # Netzen. Ausführlich: docs/handbuch/nts.md.
       #  NTS_SERVER: "true"
       # Pfade für Nginx Proxy Manager. Welche Nummer npm-N dein Zertifikat
       # hat, zeigt auf dem Host diese Schleife (Name je Ordner):

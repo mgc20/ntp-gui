@@ -240,7 +240,7 @@ class HwTimestampTest(Case):
     def test_unbekanntes_interface(self):
         written, warnings = self.hw("eth9", ETHTOOL_HW)
         self.assertFalse(written)
-        self.assertIn("Interface eth9 gibt es im Container nicht", warnings)
+        self.assertIn("Die Netzwerkkarte eth9 gibt es im Container nicht", warnings)
         self.assertIn("chrony läuft ohne Hardware-Zeitstempel", warnings)
 
     def test_interface_ohne_zeitstempel(self):

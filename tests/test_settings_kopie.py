@@ -73,7 +73,7 @@ class GoodCopyTest(_TempData):
         self.assertNotIn("(Stand", error)
         self.assertIsNone(re.search(r"\d{4}-\d{2}-\d{2}|\d{8}T\d{6}Z", error), error)
         self.assertIn(kept[0], log.getvalue())
-        self.assertRegex(log.getvalue(), r"settings\.json\.bak daneben \(Stand \d{4}-\d{2}-\d{2} ")
+        self.assertRegex(log.getvalue(), r"settings\.json\.bak, die letzte fehlerfreie Fassung \(Stand \d{4}-\d{2}-\d{2} ")
         info = settings.storage_info()
         self.assertEqual(info["defect_copy"], kept[0])
         self.assertRegex(info["good_copy_stamp"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$")

@@ -7,11 +7,11 @@ import { t, language, REFERENCE } from "../i18n.js";
 export const live = false;
 
 const SETUPS = [
-  ["Nur Internet (NTP)", "ntp", "1–50 ms", "keine", "Standard. Reicht für PCs, Server, Smart-Home, Logs und Zertifikate – wenn die Internetleitung stabil ist (Festnetz/Glasfaser)."],
-  ["+ NTS", "nts", "wie oben", "keine", "Gleiche Genauigkeit, aber gegen gefälschte Zeit abgesichert. Empfehlenswert: PTB, Cloudflare oder Netnod mit NTS eintragen."],
-  ["+ USB-GPS ohne PPS", "gps_value", "1–10 ms", "~15 € (z. B. VK-162)", "Nicht genauer als gutes Festnetz-NTP. Lohnt bei Mobilfunk/Starlink/Satellit, häufigen Ausfällen, Netzen ohne Internet oder als unabhängige Kontrolle. Einmal kalibrieren."],
-  ["+ GPS mit PPS", "pps", "< 1 µs", "~30–60 € (GPS-HAT oder Modul + GPIO)", "Tausendfach genauer. Für Messaufbauten, Audio/Video über IP und als Basis für PTP. Am Raspberry Pi über GPIO."],
-  ["+ PTP", "ptp_vs_ntp", "< 1 µs im LAN", "NIC mit Hardware-Zeitstempeln (z. B. Intel i210, gebraucht ab ~30 €)", "Nur sinnvoll mit GPS+PPS als Referenz und Clients, die PTP können. Für Audio-over-IP – AES67 (Dante nur im AES67-Modus), Ravenna –, Labore, zum Lernen."],
+  ["Nur Internet (NTP)", "ntp", "1–50 ms", "keine", "Reicht für PCs, Server, Smart-Home, Logs und Zertifikate, wenn die Internetleitung stabil ist."],
+  ["+ NTS", "nts", "wie oben", "keine", "Gleich genau, aber gegen gefälschte Zeit gesichert. Trag z. B. PTB, Cloudflare oder Netnod mit NTS ein."],
+  ["+ USB-GPS ohne PPS", "gps_value", "1–10 ms", "~15 € (z. B. VK-162)", "Nicht genauer als NTP über gutes Festnetz. Lohnt sich bei Mobilfunk, Starlink oder Satellit, bei häufigen Ausfällen und in Netzen ohne Internet."],
+  ["+ GPS mit PPS", "pps", "< 1 µs", "~30–60 € (GPS-HAT oder Modul + GPIO)", "Über tausendmal genauer. Für Messaufbauten, Audio und Video über IP und als Basis für PTP."],
+  ["+ PTP", "ptp_vs_ntp", "< 1 µs im LAN", "NIC mit Hardware-Zeitstempeln (z. B. Intel i210, gebraucht ab ~30 €)", "Nur sinnvoll mit GPS und PPS und mit Clients, die PTP können. Für Audio über IP (AES67, Ravenna, Dante nur im AES67-Modus) und Labore."],
 ];
 
 // Hilfe mit Inhaltsverzeichnis und Unterseiten (1.11): #/hilfe ist das Inhaltsverzeichnis, #/hilfe/<thema>
@@ -29,7 +29,7 @@ function apiCard() {
 }
 
 function setupCard() {
-  return card("Welcher Aufbau passt zu mir?", { class: "explain", sub: "Jede Stufe baut auf der vorigen auf. Für die meisten Heimnetze reicht die zweite Zeile." },
+  return card("Welcher Aufbau passt zu mir?", { class: "explain", sub: "Jede Stufe baut auf der vorigen auf. Für die meisten Heimnetze reicht NTS." },
     el("div", { class: "table-scroll" }, el("table", { class: "setup-table" },
       el("thead", {}, el("tr", {}, [["Aufbau", null], ["Genauigkeit", "setup_accuracy"], ["Hardware", "hw_check"],
         ["Wann sinnvoll", null]].map(([h, help]) => el("th", {}, el("span", { text: h }), help ? infoButton(help, h) : null)))),

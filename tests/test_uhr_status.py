@@ -702,17 +702,17 @@ class ParameterTest(unittest.TestCase):
                 self.assertIn(needle, part)
 
     def test_doku_nennt_parameter_und_grenzen(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        handbook = (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8")
         help_text = (JS / "help-uhr.js").read_text(encoding="utf-8")
         guide = (ROOT / "docs" / "integrationen" / "studiouhr.md").read_text(encoding="utf-8")
-        for name, text in (("README", readme), ("help-uhr.js", help_text), ("studiouhr.md", guide)):
+        for name, text in (("uhr.md", handbook), ("help-uhr.js", help_text), ("studiouhr.md", guide)):
             with self.subTest(name=name):
                 self.assertIn("test=sync", text)
                 self.assertIn("lead=", text)
                 self.assertRegex(text, r"nie\s+aus\s+einem\s+Profil|In\s+einem\s+Profil\s+wird\s+der\s+Wert\s+nicht")
                 self.assertRegex(text, r"weniger\s+Bewegung")
                 self.assertRegex(text, r"[Nn]icht\s+ins\s+Sendebild")
-                self.assertIn("Holdover", text)
+                self.assertRegex(text, r"\b(Freilauf|Holdover)\b")
                 self.assertRegex(text, r"`\??show=`")
                 self.assertIn("layout=tile", text)
         for word in ("OBS Studio", "vMix", "CasparCG", "Bitfocus Companion", "Generic: HTTP", "/api/v1/time", "ptp_state",
@@ -721,7 +721,7 @@ class ParameterTest(unittest.TestCase):
                 self.assertIn(word, guide)
         for state in server.PTP_STATES:
             self.assertIn(f"`{state}`", guide)
-            self.assertIn(f"`{state}`", readme)
+            self.assertIn(f"`{state}`", handbook)
         self.assertNotIn("iframe src", guide)
 
 

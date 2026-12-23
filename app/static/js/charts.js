@@ -1,5 +1,5 @@
 // SVG-Diagramme ohne Bibliothek: Linien (mehrere Serien), Himmelskarte, Balken.
-import { el, svgEl, isNum, fmtNumber, storageGet, storageSet } from "./util.js";
+import { el, svgEl, isNum, fmtNumber, storageGet, storageSet, zoneOffset } from "./util.js";
 import { infoButton } from "./ui.js";
 import { t as tr } from "./i18n.js";
 
@@ -348,67 +348,66 @@ export function resetChartState() {
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
-function tzOffset(t) {
-  return -new Date(t * 1000).getTimezoneOffset() * 60;
+// Ortszeit des Servers (Zeitzone aus dem Status, util.js noteServerZone) als Datum, dessen UTC-Felder sie enthalten.
+function wallDate(t) {
+  return new Date((t + zoneOffset(t)) * 1000);
+}
+
+// Zeitpunkt zu einer Ortszeit (Sekunden wie in wallDate). In der doppelten Stunde im Herbst zählt die erste, eine im
+// Frühjahr übersprungene Uhrzeit rückt eine Stunde weiter (02:00 → 03:00).
+function fromWall(wall) {
+  const early = zoneOffset(wall - 86400);
+  const t = wall - early;
+  if (zoneOffset(t) === early) return t;
+  const late = wall - zoneOffset(wall + 86400);
+  return late + zoneOffset(late) === wall ? late : t;
 }
 
 function fmtClock(t, withSeconds = false) {
-  const d = new Date(t * 1000);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}${withSeconds ? `:${pad2(d.getSeconds())}` : ""}`;
+  const d = wallDate(t);
+  return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}${withSeconds ? `:${pad2(d.getUTCSeconds())}` : ""}`;
 }
 
 function fmtDay(t) {
-  const d = new Date(t * 1000);
-  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.`;
+  const d = wallDate(t);
+  return `${pad2(d.getUTCDate())}.${pad2(d.getUTCMonth() + 1)}.`;
 }
 
-/** Zeitpunkt für Tooltips: Uhrzeit, bei anderem Tag oder langem Zeitraum mit Datum. */
+/** Zeitpunkt für Tooltips (Ortszeit des Servers): Uhrzeit, bei anderem Tag oder langem Zeitraum mit Datum. */
 export function fmtStamp(t, span = 0) {
-  const sameDay = new Date(t * 1000).toDateString() === new Date().toDateString();
+  const sameDay = wallDate(t).toISOString().slice(0, 10) === wallDate(Date.now() / 1000).toISOString().slice(0, 10);
   return `${sameDay && span <= 86400 ? "" : `${fmtDay(t)} `}${fmtClock(t, span < 3600)}`;
 }
 
 const TIME_STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 14400, 21600, 28800, 43200, 86400, 172800, 604800];
 
-// Ticks auf „runden“ Ortszeiten (volle 5 min, volle Stunde, Mitternacht …).
-// Ab Stundenschritten wird jeder Tick in Ortszeit gezählt – so bleiben die
-// Ticks auch über eine Sommer-/Winterzeit-Umstellung auf vollen Stunden.
-function timeTicks(t0, t1, maxTicks) {
+/**
+ * Ticks auf „runden“ Ortszeiten des Servers (volle 5 min, volle Stunde, Mitternacht …). Ab Stundenschritten wird
+ * jeder Tick in Ortszeit gezählt – so bleiben die Ticks auch über eine Zeitumstellung auf vollen Stunden.
+ */
+export function timeTicks(t0, t1, maxTicks) {
   const span = t1 - t0;
   const step = TIME_STEPS.find((s) => span / s <= maxTicks) || TIME_STEPS[TIME_STEPS.length - 1];
   const ticks = [];
+  const tz = zoneOffset(t0);
   if (step < 3600) {
-    const tz = tzOffset(t0);
     for (let t = Math.ceil((t0 + tz) / step) * step - tz; t <= t1; t += step) ticks.push(t);
     return { ticks, step };
   }
-  const d = new Date(t0 * 1000);
-  d.setMinutes(0, 0, 0);
-  if (step >= 86400) {
-    const days = step / 86400;
-    d.setHours(0);
-    while (d.getTime() / 1000 < t0) d.setDate(d.getDate() + 1);
-    for (let n = 0; d.getTime() / 1000 <= t1 && n < 200; n += 1) { ticks.push(d.getTime() / 1000); d.setDate(d.getDate() + days); }
-    return { ticks, step };
-  }
-  const hours = step / 3600;
-  d.setHours(Math.ceil(d.getHours() / hours) * hours);
-  while (d.getTime() / 1000 < t0) d.setHours(d.getHours() + hours);
-  for (let n = 0; d.getTime() / 1000 <= t1 && n < 400; n += 1) {
-    ticks.push(d.getTime() / 1000);
-    const before = d.getTime();
-    d.setHours(d.getHours() + hours);
-    // Umstellung: auf das nächste Vielfache der Schrittweite zurückrücken
-    const off = d.getHours() % hours;
-    if (off) d.setHours(d.getHours() - off);
-    if (d.getTime() <= before) d.setTime(before + step * 1000);
+  // Mehrtägige Schritte beginnen mit der ersten Mitternacht im Bild.
+  const base = Math.min(step, 86400);
+  for (let wall = Math.floor((t0 + tz) / base) * base, n = 0; n < 400; n += 1) {
+    const t = fromWall(wall);
+    if (t > t1) break;
+    if (t >= t0 && t !== ticks[ticks.length - 1]) ticks.push(t);
+    wall += ticks.length ? step : base;
   }
   return { ticks, step };
 }
 
 function timeLabel(t, step, span) {
-  const d = new Date(t * 1000);
-  const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+  const d = wallDate(t);
+  const midnight = d.getUTCHours() === 0 && d.getUTCMinutes() === 0;
   if (span > 86400 && (midnight || step >= 86400)) return fmtDay(t);
   return fmtClock(t, step < 60);
 }
@@ -528,7 +527,7 @@ export function statsHeader(stats, format, clip, opts) {
     el("span", { class: "chart-stat-group" },
       item("min", format(stats.min)), item("max", format(stats.max)), item("Ø", format(stats.mean), "Mittelwert im Zeitraum")),
     liveOutside(opts.current, stats, format)
-      ? el("span", { class: "chart-scale-note", title: "Der Verlauf speichert Mittelwerte je Zeitabschnitt, „jetzt“ ist der Rohwert.",
+      ? el("span", { class: "chart-scale-note", title: "Der Verlauf speichert Mittelwerte. „jetzt“ ist der Rohwert.",
         text: "min/max aus Mittelwerten" }) : null,
     clip ? clipChip(clip) : null,
     opts.scale === "log" ? el("span", { class: "chart-scale-note", text: "log. Skala" }) : null,
@@ -547,7 +546,7 @@ function liveOutside(current, stats, format) {
 
 function clipChip(clip) {
   return el("span", { class: "chart-clip-note",
-    title: "Spitzen sind abgeschnitten, damit der normale Verlauf lesbar bleibt. Min, Max und Ø zählen sie nicht mit – der Tooltip zeigt den echten Wert." },
+    title: "Spitzen sind abgeschnitten, damit der normale Verlauf lesbar bleibt. Min, Max und Ø lassen sie weg. Der Tooltip zeigt den echten Wert." },
   el("span", { "aria-hidden": "true", text: `${clip.up ? "⤒" : "⤓"} ` }), clip.text);
 }
 

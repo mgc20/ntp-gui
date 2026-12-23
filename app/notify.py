@@ -106,8 +106,8 @@ KIND_LABELS = {
     "service": "Dienste", "reload": "Neuladen", "settings": "Einstellungen", "source": "Zeitquellen",
     "gps": "GPS", "pps": "PPS", "calibration": "Kalibrierung", "cert": "Zertifikat",
     "leap": "Schaltsekunde", "startup": "Start", "clients": "Clients", "api": "API", "dns": "DNS für ntp-gui",
-    "update": "Update-Hinweis", "pi": "Pi-Zustand", "access": "Zugang", "heartbeat": "Zeitwächter-Ping",
-    "backup": "Sicherung", "peer": "Eigene Instanzen", "ptp": "PTP", "device": "Eigene Geräte", "other": "Sonstiges",
+    "update": "Update-Hinweis", "pi": "Pi-Zustand", "access": "Zugang", "heartbeat": "Lebenszeichen",
+    "backup": "Sicherung", "peer": "Meine Server", "ptp": "PTP", "device": "Eigene Geräte", "other": "Sonstiges",
 }
 # Seite im Dashboard, auf die der Link einer Meldung zeigt – Pfade wie die Routen in
 # app/static/js/routes.js (seit 1.6; alte Pfade leitet das Dashboard weiter).
@@ -492,8 +492,8 @@ def display_url(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}/…"
 
 
-LOOPBACK_HINT = ("Für einen Dienst auf demselben Rechner (z. B. Apprise bei network_mode: host) "
-                 "OUTBOUND_TARGETS=loopback in der Compose-Datei setzen.")
+LOOPBACK_HINT = ("Läuft der Dienst auf demselben Rechner (z. B. Apprise bei network_mode: host), setz "
+                 "OUTBOUND_TARGETS=loopback in der Compose-Datei.")
 
 
 def _blocked_literal(url: str, env: dict | None = None) -> str | None:
@@ -543,8 +543,8 @@ def _http_target(kind: str, data: dict, base: dict) -> tuple[str, str]:
     """Adresse und Thema/Schlüssel der HTTP-Kanäle (Webhook, ntfy, Gotify, Apprise) prüfen."""
     url = str(data.get("url") or "").strip() or str(base.get("url", "")).strip()
     if not settings.http_url_ok(url):
-        raise NotifyError("Adresse: http:// oder https:// mit Hostname bzw. IP, ohne Leerzeichen und ohne "
-                          "Benutzer/Passwort in der Adresse (dafür gibt es das Token-Feld)")
+        raise NotifyError("Adresse: http:// oder https:// mit Hostname oder IP, ohne Leerzeichen. Zugangsdaten "
+                          "gehören ins Token-Feld, nicht in die Adresse.")
     blocked = _blocked_literal(url)
     if blocked:
         raise NotifyError(f"Adresse: {blocked}", code="NETGUARD_BLOCKED")
@@ -603,8 +603,8 @@ def validate(data: dict, existing: dict | None = None) -> dict:
         if secret and (kind != base.get("type") or _origin(url) != _origin(str(base.get("url") or ""))):
             # Sonst könnte jemand mit Schreibrecht das Ziel auf den eigenen Server umbiegen und bekäme
             # das „maskierte“ Token (oder die Apprise-URLs mit Mail-Passwort) zugeschickt.
-            raise NotifyError("Ziel oder Art geändert – das gespeicherte Token geht nicht an ein neues Ziel. "
-                              "Bitte Token neu eingeben (oder „entfernen“ wählen).")
+            raise NotifyError("Das Ziel hat sich geändert. Bitte Token oder Passwort neu eingeben oder „entfernen“ wählen. "
+                              "Das gespeicherte geht nicht an ein neues Ziel.")
     if kind == "email":
         _email_secret_check(secret, topic)
     elif secret:
@@ -614,9 +614,9 @@ def validate(data: dict, existing: dict | None = None) -> dict:
                               if kind != "apprise" else "Apprise-URLs: höchstens 2000 druckbare Zeichen")
         scheme, host, _port = _origin(url)
         if scheme != "https" and not local_host(host):
-            raise NotifyError("Token nur über https:// – oder an eine Adresse im eigenen Netz (z. B. "
-                              "http://ntfy.lan, http://apprise:8000, http://192.168.1.5). Über http:// ginge es "
-                              "im Klartext durchs Internet.")
+            raise NotifyError("Ein Token geht nur über https:// oder an eine Adresse im eigenen Netz, z. B. "
+                              "http://ntfy.lan oder http://192.168.1.5. Sonst wäre es "
+                              "unterwegs mitlesbar.")
     if kind == "gotify" and not secret:
         raise NotifyError("Gotify braucht das App-Token")
     if kind == "apprise" and not topic and not secret:
@@ -1242,7 +1242,7 @@ class _Deadline:
         self.local_only = local_only
         self.plain_text = plain_text
         self.end = time.monotonic() + seconds
-        self.fired = False
+        self._fired = False
         self._lock = threading.Lock()
         self._socks: list[socket.socket] = []
         # Adresse, mit der zuletzt tatsächlich verbunden wurde (nach Auflösung und netguard-Prüfung) – der Verbund
@@ -1255,9 +1255,15 @@ class _Deadline:
     def remaining(self) -> float:
         return self.end - time.monotonic()
 
+    @property
+    def fired(self) -> bool:
+        """Frist abgelaufen? Die Uhr zählt, nicht nur der Timer: Auf einem ausgelasteten Rechner meldet sich das
+        Zeitlimit des Sockets vor ihm, und der Fehler hieße sonst „Verbindung getrennt“ statt „Zeitüberschreitung“."""
+        return self._fired or self.remaining() <= 0
+
     def fire(self) -> None:
         with self._lock:
-            self.fired = True
+            self._fired = True
             socks = list(self._socks)
         for sock in socks:
             try:
@@ -1330,8 +1336,8 @@ class _Deadline:
         if refused_plain and (error is None or isinstance(error, TargetBlocked)):
             if self.plain_text:
                 raise DeliveryError(self.plain_text)
-            raise DeliveryError("Token über http:// geht nur an Adressen im eigenen Netz – dieser Name zeigt "
-                                "nicht ins eigene Netz. Bitte https:// verwenden.")
+            raise DeliveryError("Token über http:// geht nur an Adressen im eigenen Netz. Dieser Name zeigt "
+                                "ins Internet. Bitte https:// verwenden.")
         raise error or OSError("keine Adresse")
 
 
@@ -1534,8 +1540,8 @@ def email_address(text: Any) -> str:
     value = str(text if text is not None else "").strip()
     if not value or len(value) > EMAIL_MAX_ADDRESS or not _EMAIL_ADDR_RE.match(value) \
             or len(value.split("@", 1)[0]) > 64:
-        raise NotifyError(f"E-Mail-Adresse ungültig: „{textsafe.clean(value, 60) or '?'}“ – erwartet wird "
-                          "z. B. zeitserver@example.org (ohne Namen, ohne Leerzeichen)")
+        raise NotifyError(f"E-Mail-Adresse ungültig: „{textsafe.clean(value, 60) or '?'}“. Erwartet wird "
+                          "z. B. zeitserver@example.org, ohne Namen und Leerzeichen.")
     return value
 
 
@@ -1622,8 +1628,8 @@ def email_validate(data: dict, base: dict) -> tuple[str, str]:
     if blocked:
         raise NotifyError(f"Mailserver: {blocked}", code="NETGUARD_BLOCKED")
     if security == "plain" and not local_host(host):
-        raise NotifyError("Unverschlüsselt (Port 25) nur an einen Mailserver im eigenen Netz (private Adresse "
-                          "oder Name wie mail.lan). Für Server im Internet SMTPS oder STARTTLS wählen.")
+        raise NotifyError("Unverschlüsselt (Port 25) geht nur an einen Mailserver im eigenen Netz, z. B. mail.lan. "
+                          "Für Server im Internet wähl SMTPS oder STARTTLS.")
     sender = email_address(raw.get("from"))
     recipients = raw.get("to")
     if isinstance(recipients, str):
@@ -1664,9 +1670,9 @@ def _email_secret_check(secret: str, topic: str) -> None:
     if secret and not _SMTP_PASSWORD_RE.match(secret):
         raise NotifyError("Passwort: höchstens 256 druckbare ASCII-Zeichen")
     if secret and not user:
-        raise NotifyError("Passwort ohne Benutzer – bitte den Benutzer für die Anmeldung am Mailserver eintragen")
+        raise NotifyError("Passwort ohne Benutzer. Trag auch den Benutzer für den Mailserver ein.")
     if user and not secret:
-        raise NotifyError("Benutzer ohne Passwort – bitte das Passwort eintragen (oder den Benutzer leeren)")
+        raise NotifyError("Benutzer ohne Passwort. Trag das Passwort ein oder leere den Benutzer.")
 
 
 def email_public(channel: dict) -> dict:
@@ -1817,8 +1823,8 @@ def deliver_email(channel: dict, clean: dict) -> None:
         raise DeliveryError(f"Mail nicht gebaut: {textsafe.clean(exc, 120)}") from None
     context = _email_context(opts["ca_file"]) if security != "plain" else None
     deadline = _Deadline(TIMEOUT, local_only=security == "plain",
-                         plain_text="Unverschlüsselt nur an Mailserver im eigenen Netz – dieser Name zeigt nicht "
-                                    "ins eigene Netz. Bitte SMTPS oder STARTTLS verwenden.")
+                         plain_text="Unverschlüsselt geht nur an Mailserver im eigenen Netz. Dieser Name zeigt "
+                                    "ins Internet. Bitte SMTPS oder STARTTLS verwenden.")
     client = None
     delivered = False
     refused: dict = {}
@@ -1898,7 +1904,7 @@ def build_digest(channel: dict, day: str, start: float, end: float) -> dict:
 def _digest_text(digest: dict) -> str:
     total = int(digest.get("total") or 0)
     if not total:
-        return "Keine Ereignisse – ein ruhiger Tag."
+        return "Keine Ereignisse."
     counts = digest.get("counts") or {}
     text = (f"{total} Ereignisse · {counts.get('crit', 0)} kritisch · {counts.get('warn', 0)} Warnungen · "
             f"{counts.get('info', 0)} Info")
@@ -2335,7 +2341,7 @@ def _test_allowed(channel_id: str, now: float | None = None) -> None:
             _TEST_TIMES.popleft()
         last = _TEST_LAST.get(channel_id)
         if last is not None and now - last < TEST_CHANNEL_GAP:
-            raise TestRateLimited(f"Bitte {numfmt.number(TEST_CHANNEL_GAP, 0)} s warten, bevor du diesen Kanal "
+            raise TestRateLimited(f"Warte {numfmt.number(TEST_CHANNEL_GAP, 0)} s, bevor du diesen Kanal "
                                   "erneut testest.")
         if len(_TEST_TIMES) >= TEST_PER_MINUTE:
             raise TestRateLimited(f"Höchstens {TEST_PER_MINUTE} Testnachrichten je Minute – bitte kurz warten.")

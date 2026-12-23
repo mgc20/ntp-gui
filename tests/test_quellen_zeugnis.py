@@ -215,7 +215,7 @@ class ComputeTest(unittest.TestCase):
         hints = insights.source_report_insights(report)
         single = [h for h in hints if h["key"] == "report_single_source"]
         self.assertEqual(len(single), 1)
-        self.assertEqual(single[0]["title"], "Nur eine Netzquelle: keine Mehrheitsentscheidung möglich")
+        self.assertEqual(single[0]["title"], "Nur eine Netzquelle: Fehler fallen nicht auf")
         gps = next(s for s in report["sources"] if s["name"] == "GPS")
         self.assertIsNone(gps["offset_median_s"])   # gegen eine einzelne Netzquelle wird nicht verglichen
         self.assertFalse(any(h["key"].endswith(":GPS") for h in hints))  # Hinweise nur für Netzquellen
@@ -619,16 +619,16 @@ class FrontendTest(unittest.TestCase):
         de = json.loads((ROOT / "app/static/i18n/de.json").read_text(encoding="utf-8"))
         en = json.loads((ROOT / "app/static/i18n/en.json").read_text(encoding="utf-8"))
         report = de["pages"]["sources"]["report"]
-        self.assertEqual(report["empty"], "Noch keine Daten, erste Auswertung nach 1 h.")
-        self.assertEqual(report["title"], "Zeugnis")
+        self.assertEqual(report["empty"], "Noch keine Daten. Die erste Bewertung kommt nach einer Stunde.")
+        self.assertEqual(report["title"], "Quellen-Bewertung")
         self.assertEqual(set(report["grade"]), {"1", "2", "3", "4", "5"})
         self.assertEqual(set(report["flag"]), set(en["pages"]["sources"]["report"]["flag"]))
         self.assertEqual(report["grade"], {str(k): v for k, v in sourcereport.GRADE_LABELS.items()})
 
     def test_docs(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("/api/v1/sources/report", readme)
-        self.assertIn("Quellen-Zeugnis", readme)
+        self.assertIn("/api/v1/sources/report", (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8"))
+        self.assertIn("Quellen-Bewertung",
+                      (ROOT / "docs" / "handbuch" / "uhrqualitaet.md").read_text(encoding="utf-8"))
         sheet = (ROOT / "docs/messblatt-pi.md").read_text(encoding="utf-8")
         self.assertIn("sources/report?days=30", sheet)
 

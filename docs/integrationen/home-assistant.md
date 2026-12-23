@@ -1,30 +1,23 @@
 # ntp-gui in Home Assistant
 
-Home Assistant liest den Zustand des Zeitservers über die REST-Schnittstelle `/api/v1/status` –
-ohne Zusatz-Integration, ohne MQTT, ohne dass ntp-gui irgendetwas nach außen schickt. Home
-Assistant fragt, ntp-gui antwortet. Eine einzige Anfrage pro Minute füllt alle Sensoren.
+Home Assistant fragt den Zustand des Zeitservers einmal je Minute über `/api/v1/status` ab. Du brauchst keine
+Zusatz-Integration. Hast du einen MQTT-Broker, geht es auch darüber: [MQTT](mqtt.md).
 
 ## 1. API-Schlüssel anlegen
 
-Im Dashboard unter **Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit Recht **nur lesen**
-anlegen, z. B. „Home Assistant“. Er wird nur einmal angezeigt (`ntpg_…`). Ein Lese-Schlüssel
-kann nichts ändern – geht er verloren, widerrufst du ihn einfach.
-
-In `secrets.yaml` von Home Assistant:
+Lege unter **System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
+**nur lesen** an. Er wird nur einmal angezeigt. Trag ihn in `secrets.yaml` ein:
 
 ```yaml
 ntpgui_auth: "Bearer ntpg_DEIN_SCHLUESSEL"
 ```
 
-> Ohne Dashboard-Passwort geht es auch ohne Schlüssel. Mit Schlüssel bleibt die Konfiguration
-> aber gültig, wenn du später ein Passwort setzt.
+Ohne Dashboard-Passwort geht es auch ohne Schlüssel. Mit Schlüssel klappt es aber auch dann noch, wenn du später
+ein Passwort setzt.
 
-> **Der Schlüssel reist im Klartext.** ntp-gui spricht selbst nur HTTP. Bei `http://` kann jeder
-> im selben Netz den `Authorization`-Header mitlesen – und ein Lese-Schlüssel zeigt in
-> `/api/v1/status` Client-Adressen, Quellennamen und Einstellungen. Darum: entweder per
-> `https://` über einen Reverse-Proxy (Caddy, Traefik, nginx) abfragen oder nur innerhalb
-> eines vertrauenswürdigen Netzsegments. Und für jede Integration einen eigenen Lese-Schlüssel
-> anlegen – dann widerrufst du bei Bedarf genau den einen.
+> **Der Schlüssel ist über `http://` im Netz mitlesbar.** Er zeigt Client-Adressen, Quellennamen und
+> Einstellungen. Nimm darum [HTTPS](https.md) oder ein vertrauenswürdiges Netz, und je Programm einen eigenen
+> Schlüssel.
 
 ## 2. REST-Sensoren (configuration.yaml)
 
@@ -55,7 +48,7 @@ rest:
 
       - name: "Zeitserver max. Fehler"
         unique_id: ntpgui_max_error
-        # |Offset| + Root Dispersion + Root Delay / 2 – die ehrliche Fehlerschranke
+        # |Offset| + Root Dispersion + Root Delay / 2 – der größte mögliche Fehler
         value_template: >-
           {% set t = value_json.tracking %}
           {{ (((t.system_time_offset | float(0)) | abs + (t.root_dispersion | float(0))
@@ -112,13 +105,11 @@ rest:
         device_class: update
 ```
 
-Adresse und Port (`zeitserver.lan:8080`) an deine Installation anpassen. Hast du kein GPS,
-lass die beiden GPS-Sensoren weg.
+Pass Adresse und Port an. Ohne GPS lässt du die beiden GPS-Sensoren weg.
 
 ## 3. Template-Sensoren
 
-Aus den REST-Sensoren lassen sich lesbare Zustände bauen – etwa für eine Karte oder eine
-Sprachansage:
+Sie machen aus den Werten lesbare Zustände, z. B. für eine Karte:
 
 ```yaml
 template:
@@ -151,7 +142,7 @@ template:
         delay_on: "00:10:00"
 ```
 
-## 4. Automation: Bescheid geben, wenn die Zeit wegläuft
+## 4. Automation: Bescheid geben, wenn die Zeit nicht mehr stimmt
 
 ```yaml
 automation:
@@ -168,20 +159,12 @@ automation:
           message: "Seit 10 Minuten nicht synchron – Dashboard → Quellen prüfen."
 ```
 
-ntp-gui kann solche Meldungen auch selbst schicken (Seite **Benachrichtigungen**, z. B. als
-Webhook direkt an eine Home-Assistant-Automation). Die REST-Sensoren lohnen sich trotzdem: Du
-bekommst Verlaufskurven in Home Assistant und kannst Zustände kombinieren.
+ntp-gui kann das auch selbst melden, z. B. per Webhook an Home Assistant
+([Benachrichtigungen](../handbuch/benachrichtigungen.md)).
 
 ## Gut zu wissen
 
-- **Leichter geht's mit `/api/v1/time`:** Für einen einzelnen Sensor (Uhrzeit, `synchronised`,
-  `accuracy` in Sekunden, `stratum`, `source_kind`) reicht dieser kleine Endpunkt. Er ist
-  ohne Anmeldung erreichbar, wenn „Vollbild-Uhr ohne Anmeldung“ eingeschaltet ist.
-- **`/api/v1` bleibt stabil:** Innerhalb von 1.x kommen höchstens Felder hinzu, nichts wird
-  umbenannt. `GET /api/v1` listet alle Endpunkte.
-- **Einheiten:** Alle Zeiten in der API sind Sekunden (`system_time_offset`, `root_delay` …),
-  Frequenzen in ppm.
-- **Kein MQTT nötig:** ntp-gui baut keine Verbindung zu Home Assistant auf. Fällt Home
-  Assistant aus, merkt der Zeitserver davon nichts. Wer ohnehin einen MQTT-Broker betreibt, kann
-  ntp-gui stattdessen dorthin berichten lassen – mit Home-Assistant-Discovery, ohne API-Schlüssel:
-  [MQTT an den eigenen Broker](mqtt.md).
+- **Nur ein Sensor?** Dann reicht `/api/v1/time` mit `synchronised`, `accuracy`, `stratum` und `source_kind`. Mit
+  „Vollbild-Uhr ohne Anmeldung“ geht das ohne Schlüssel.
+- **Einheiten:** Zeiten sind Sekunden, Frequenzen ppm.
+- **Stabil:** In Version 1.x kommen unter `/api/v1` höchstens Felder dazu. Alle Endpunkte listet `GET /api/v1`.

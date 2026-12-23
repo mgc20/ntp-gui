@@ -1,32 +1,32 @@
-# Prüf-Endpunkt fürs Monitoring: Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma
+# Statusabfrage fürs Monitoring: Nagios, Icinga, Checkmk, Zabbix, Uptime Kuma
 
-`GET /api/v1/check` beantwortet die eine Frage, die ein Monitoring stellt: **Ist mit dem Zeitserver alles in
-Ordnung?** Die Antwort sieht aus wie die eines Nagios-Plugins, darum versteht sie jedes übliche Werkzeug
-direkt – ohne Agent, ohne Plugin und ohne zusätzliche Software auf dem Zeitserver.
+`GET /api/v1/check` sagt deinem Monitoring, ob mit dem Zeitserver alles in Ordnung ist. Die Antwort sieht aus wie
+die eines Nagios-Plugins. Auf dem Zeitserver musst du nichts installieren.
 
 ```text
 OK – synchron, Stratum 1, Referenz PPS | offset=-0.00000023s;-0.1:0.1;-1:1 error_bound=0.0000045s;0.1;1 stratum=1;;;0;16 hints=0;;;0
 ```
 
-## Was der Endpunkt meldet
+## Was gemeldet wird
 
 | Status | Wert | Wann |
 |---|---|---|
 | `OK` | 0 | Die Ampel der Übersicht ist grün. |
-| `WARNING` | 1 | Gelb: Hinweise in der Übersicht, noch nicht synchron oder Inselbetrieb. |
-| `CRITICAL` | 2 | Rot: Störung in der Übersicht oder chronyd antwortet nicht. |
-| `UNKNOWN` | 3 | Die Hinweise ließen sich nicht ermitteln (dann wäre eine Störung unbemerkt) oder der Zustand ist gar nicht ermittelbar. |
+| `WARNING` | 1 | Gelb: Hinweise, noch nicht synchron oder Inselbetrieb. |
+| `CRITICAL` | 2 | Rot: Störung oder chronyd antwortet nicht. |
+| `UNKNOWN` | 3 | Hinweise oder Zustand lassen sich nicht ermitteln. |
 
-Das Urteil ist **dasselbe** wie die Ampel der Übersicht und wie `verdict` in `GET /api/v1/summary` – nur
-„Hinweise nicht ermittelbar“ (`state` `unknown`) wird hier zu `UNKNOWN`. Der Kurztext nennt nur Zustand,
-Stratum, die **Art** der Referenz (GPS, PPS, PTP, NTP, DCF77, REFCLOCK, LOCAL) und die Zahl der Hinweise – nie
-Namen oder Adressen von Quellen oder Clients, keine Position und nicht den Titel des Dashboards.
+Der Text nennt Zustand, Stratum, Art der Quelle und Zahl der Hinweise. Namen, Adressen, Position und Titel stehen
+nie darin.
 
-Hinter `|` stehen Leistungsdaten für Diagramme: `offset` (Abweichung der Systemuhr), `error_bound`
-(Fehlerschranke `|Offset| + Root-Dispersion + Root-Delay/2`), beide in Sekunden, `stratum` und `hints`. Ein
-fehlender Wert steht als `U`. Die Schwellen darin folgen der vorhandenen Einstellung **Bereitschaft (/readyz):
-Fehlergrenze** (Standard 100 ms, siehe [bereitschaft.md](bereitschaft.md)): Warnung ab der Grenze, kritisch ab
-dem Zehnfachen. Sie dienen Diagrammen und eigenen Regeln; den Status selbst bestimmt allein das Gesamturteil.
+Hinter `|` stehen Werte für Diagramme:
+
+- `offset`: Abweichung der Systemuhr in Sekunden
+- `error_bound`: größter möglicher Fehler in Sekunden
+- `stratum` und `hints`: Stratum und Zahl der Hinweise. Fehlt ein Wert, steht dort `U`.
+
+Die Schwellen darin folgen **/readyz: größter erlaubter Fehler** (Standard 100 ms): Warnung ab der Grenze, kritisch
+ab dem Zehnfachen. Sie sind nur für Diagramme gedacht. Den Status bestimmt allein die Ampel.
 
 Mit `?format=json` kommt dasselbe als JSON:
 
@@ -36,30 +36,24 @@ Mit `?format=json` kommt dasselbe als JSON:
  "thresholds": {"warn_s": 0.1, "crit_s": 1.0}, "generated": 1790000000}
 ```
 
-Der HTTP-Status ist immer `200` – das Ergebnis steht im Inhalt. Nur eine falsche Anfrage (`format` weder `text`
-noch `json`) bekommt `400`, ein fehlender oder falscher Schlüssel `401` bzw. `403`. Wer ohne Schlüssel nur
-„bereit oder nicht“ braucht, nimmt `/readyz` (siehe [bereitschaft.md](bereitschaft.md)).
+Der HTTP-Status ist immer `200`. Ausnahmen: `400` bei falschem `format`, `401` oder `403` bei fehlendem oder
+falschem Schlüssel. Reicht dir „bereit oder nicht“, nimm [`/readyz`](bereitschaft.md). Das geht ohne Schlüssel.
 
-## Schlüssel mit Recht „check“
+## Schlüssel anlegen
 
-Unter **System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit Recht
-**nur Prüf-Endpunkt (Monitoring)** (`check`) anlegen. Er darf ausschließlich `GET /api/v1/check` lesen; jede
-andere Seite – auch `/metrics` und `/api/v1/summary` – antwortet mit `403`, und ändern kann er nichts.
-Umgekehrt darf ein Kurzzustand-Schlüssel (`summary`) den Prüf-Endpunkt nicht. Lese- und Verwaltungsschlüssel
-und die Anmeldung mit Benutzer und Passwort dürfen ihn auch. Ist kein Passwort gesetzt, ist der Endpunkt wie
-das ganze Dashboard im LAN offen.
+Lege unter **System → Einstellungen → Dashboard & Zugang → API-Schlüssel** einen Schlüssel mit dem Recht
+**nur Statusabfrage (Monitoring)** (`check`) an. Er liest nur `/api/v1/check` und ändert nichts. Auch Schlüssel mit
+`read` oder `admin` dürfen die Statusabfrage lesen, Schlüssel mit `summary` nicht. Ohne Dashboard-Passwort geht es
+ohne Schlüssel.
 
-Der Schlüssel geht bei jeder Prüfung mit – über `http://` im Klartext, für jeden im selben Netz lesbar. Darum:
-einen eigenen Schlüssel je Monitoring (einzeln widerrufbar) und am besten über `https://` (Reverse-Proxy, siehe
-[https.md](https.md)) oder nur im vertrauenswürdigen Netz abfragen. Ein entwendeter `check`-Schlüssel verrät
-nicht mehr als die Ampel und vier Zahlen.
+Über `http://` ist der Schlüssel im Netz mitlesbar. Nimm darum je Monitoring einen eigenen Schlüssel und möglichst
+[HTTPS](https.md).
 
-In den Beispielen steht `ntpg_DEIN_SCHLUESSEL` für den Schlüssel und `zeitserver.lan:8080` für die Adresse des
-Dashboards.
+In den Beispielen steht `ntpg_DEIN_SCHLUESSEL` für den Schlüssel und `zeitserver.lan:8080` für das Dashboard.
 
 ## Zabbix: HTTP-Agent-Item
 
-Ein Item vom Typ **HTTP agent** am Host des Zeitservers – kein Zabbix-Agent auf dem Zeitserver nötig:
+Lege am Host des Zeitservers ein Item vom Typ **HTTP agent** an:
 
 | Feld | Wert |
 |---|---|
@@ -71,7 +65,7 @@ Ein Item vom Typ **HTTP agent** am Host des Zeitservers – kein Zabbix-Agent au
 | Typ der Information | Text |
 | Intervall | `1m` |
 
-Den Schlüssel als **geheimes Makro** `{$NTPGUI_KEY}` (Typ „Secret text“) am Host hinterlegen. Davon abhängige
+Hinterleg den Schlüssel am Host als **geheimes Makro** `{$NTPGUI_KEY}` (Typ „Secret text“). Dazu kommen abhängige
 Items (Typ **Dependent item**, Master-Item `ntpgui.check`) mit Vorverarbeitung **JSONPath**:
 
 | Abhängiges Item | JSONPath | Typ |
@@ -81,8 +75,8 @@ Items (Typ **Dependent item**, Master-Item `ntpgui.check`) mit Vorverarbeitung *
 | `ntpgui.error_bound` | `$.error_bound_s` | Numerisch (Gleitkomma), Einheit `s` |
 | `ntpgui.text` | `$.text` | Text |
 
-Für `offset` und `error_bound` zusätzlich „Bei Fehler: Wert verwerfen“ einstellen – ohne Synchronisierung sind
-sie `null`. Auslöser, z. B.:
+Stell für `offset` und `error_bound` „Bei Fehler: Wert verwerfen“ ein. Ohne Synchronisierung sind sie `null`.
+Beispiele für Auslöser:
 
 ```text
 last(/Zeitserver/ntpgui.status)=1    Warnung: ntp-gui meldet WARNING
@@ -92,10 +86,7 @@ nodata(/Zeitserver/ntpgui.check,5m)=1  Durchschnitt: ntp-gui antwortet nicht
 
 ## Checkmk: aktiver Check
 
-Checkmk braucht dafür weder einen Agenten auf dem Zeitserver noch einen Spezial-Agenten (einen eigenen
-Spezial-Agenten für ntp-gui gibt es nicht – der Prüf-Endpunkt macht ihn überflüssig).
-
-**Einfach – „Check HTTP web service“** (Setup → Services → HTTP, TCP, Email, … → Check HTTP web service):
+**Einfach: „Check HTTP web service“** (Setup → Services → HTTP, TCP, Email, … → Check HTTP web service):
 
 | Feld | Wert |
 |---|---|
@@ -103,27 +94,23 @@ Spezial-Agenten für ntp-gui gibt es nicht – der Prüf-Endpunkt macht ihn übe
 | Zusätzliche Header | `Authorization: Bearer ntpg_DEIN_SCHLUESSEL` |
 | Erwarteter Inhalt (String) | `OK –` |
 
-Das ergibt nur OK oder CRIT. Wer WARNING und UNKNOWN getrennt und die Leistungsdaten als Diagramm möchte,
-nimmt **„Integrate Nagios plugins“** (Setup → Services → Other services → Integrate Nagios plugins) mit dem
-kleinen Prüfskript aus dem nächsten Abschnitt als Kommandozeile:
+Das ergibt nur OK oder CRIT. Für alle Zustände und Diagramme nimm **„Integrate Nagios plugins“** (Setup →
+Services → Other services) mit dem Prüfskript aus dem nächsten Abschnitt:
 
 ```text
 $USER2$/check_ntp_gui http://zeitserver.lan:8080 /etc/check_mk/ntp-gui.key
 ```
 
-Checkmk übernimmt Status, Text und Leistungsdaten so, wie das Skript sie liefert.
-
 ## Icinga 2 und Nagios
 
-**Mit `check_curl`/`check_http`** (Monitoring-Plugins) – nur OK oder CRITICAL, je nachdem, ob die Antwort mit
-„OK –“ beginnt:
+**Mit `check_curl` oder `check_http`:** nur OK oder CRITICAL. Der Schlüssel steht dabei in der Befehlszeile und ist
+für andere Benutzer dieses Rechners sichtbar.
 
 ```text
 check_curl -H zeitserver.lan -p 8080 -u /api/v1/check -k "Authorization: Bearer ntpg_DEIN_SCHLUESSEL" -r "^OK "
 ```
 
-**Mit allen vier Zuständen und Leistungsdaten** – ein Prüfskript auf dem Monitoring-Server (nicht auf dem
-Zeitserver), das die erste Zeile weiterreicht und den Status als Rückgabewert setzt:
+**Mit Prüfskript:** alle vier Zustände und Werte für Diagramme. Das Skript liegt auf dem Monitoring-Server.
 
 ```sh
 #!/bin/sh
@@ -150,11 +137,8 @@ case "$out" in
 esac
 ```
 
-Die Schlüsseldatei enthält nur `ntpg_…` und ist nur für den Benutzer des Monitorings lesbar (`chmod 600`).
-Das Skript reicht den Schlüssel über die Standardeingabe an curl weiter (`-K -`); so steht er nicht in der
-Kommandozeile, die andere lokale Benutzer mit `ps` sehen könnten. Beim `check_curl`-Beispiel oben steht der
-Schlüssel dagegen in der Befehlszeile – setze es nur auf einem Monitoring-Server ein, auf dem keine anderen
-Benutzer arbeiten.
+Die Schlüsseldatei enthält nur `ntpg_…`. Nur der Benutzer des Monitorings darf sie lesen (`chmod 600`). Das Skript
+übergibt den Schlüssel so, dass er nicht in der Prozessliste steht.
 
 Icinga 2:
 
@@ -199,7 +183,7 @@ define service {
 | Header | `{"Authorization": "Bearer ntpg_DEIN_SCHLUESSEL"}` |
 | Intervall | 60 s, Wiederholungen 3 |
 
-**HTTP(s) – Json Query** (unterscheidet nicht zwischen Warnung und Störung, zeigt aber den Text):
+**HTTP(s) – Json Query:**
 
 | Feld | Wert |
 |---|---|
@@ -208,11 +192,10 @@ define service {
 | Erwarteter Wert | `0` |
 | Header | `{"Authorization": "Bearer ntpg_DEIN_SCHLUESSEL"}` |
 
-Weitere Monitore für Uptime Kuma (ohne Schlüssel über `/healthz` und `/readyz`, NTP-Monitor, Push vom
-Zeitwächter) stehen in [uptime-kuma.md](uptime-kuma.md).
+Monitore ohne Schlüssel und das Lebenszeichen beschreibt [uptime-kuma.md](uptime-kuma.md).
 
 ## Und die Rechner im Haus?
 
-Der Prüf-Endpunkt beurteilt den Zeitserver. Ob deine anderen Rechner ihm folgen, zeigen node_exporter und
-windows_exporter in Prometheus und Grafana – Vorlagen in [uhren-im-haus.md](uhren-im-haus.md) – oder ntp-gui
-selbst unter **Clients → Eigene Geräte** (siehe [eigene-geraete.md](eigene-geraete.md)).
+Die Statusabfrage beurteilt nur den Zeitserver. Ob andere Rechner ihm folgen, zeigen
+[Prometheus und Grafana](uhren-im-haus.md) oder ntp-gui selbst unter
+[Clients → Eigene Geräte](eigene-geraete.md).

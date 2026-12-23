@@ -15,7 +15,7 @@ const LOG_LINES = 500;
 const EVENT_KINDS = {
   service: "Dienst", reload: "Neuladen", settings: "Einstellungen", source: "Quelle", gps: "GPS",
   pps: "PPS", calibration: "Kalibrierung", cert: "Zertifikat", leap: "Schaltsekunde", startup: "Start",
-  clients: "Clients", api: "API", notify: "Benachrichtigung", dns: "DNS", update: "Update-Hinweis", pi: "Pi-Zustand", access: "Zugang", heartbeat: "Zeitwächter-Ping", backup: "Sicherung", peer: "Eigene Instanzen", ptp: "PTP", device: "Eigene Geräte", other: "Sonstiges",
+  clients: "Clients", api: "API", notify: "Benachrichtigung", dns: "DNS", update: "Update-Hinweis", pi: "Pi-Zustand", access: "Zugang", heartbeat: "Lebenszeichen", backup: "Sicherung", peer: "Meine Server", ptp: "PTP", device: "Eigene Geräte", other: "Sonstiges",
 };
 // Filter „Stufe“: die API liefert ab der gewählten Stufe aufwärts (warn → warn + crit).
 const LEVEL_FILTERS = [["", "alle Stufen"], ["warn", "ab Warnung"], ["crit", "nur Kritisch"]];
@@ -141,7 +141,7 @@ function logCard(state, system) {
       const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
       if (!lines.length) {
         list.replaceChildren(emptyState(data.available === false
-          ? "Noch kein Log vorhanden. Es entsteht, sobald der Container mit dem Supervisor läuft (`ntp-gui.log`)."
+          ? "Noch kein Log. Es entsteht, sobald der Container läuft (`ntp-gui.log`)."
           : state.logMinute ? tr("pages.diagnose.minute_empty") : "Keine passenden Zeilen."));
       } else {
         list.replaceChildren(...lines.map((line) => el("div", { class: "diag-log-line", dataset: { level: line.level || "info" } },
@@ -156,7 +156,7 @@ function logCard(state, system) {
     } catch (error) {
       if (again) return;
       list.replaceChildren(emptyState(error.status === 404
-        ? "Die Log-Schnittstelle ist in diesem Build noch nicht verfügbar."
+        ? "Diese Version kann das Log noch nicht anzeigen."
         : `Log nicht abrufbar: ${error.message}`));
       meta.textContent = "";
     } finally {
@@ -196,7 +196,7 @@ function logCard(state, system) {
   every(LOG_REFRESH_MS, list, () => { if (state.auto && !loading) load(); });
 
   return card("Log", { help: "diag_log", id: "diag-log",
-    sub: "Ausgaben aller Dienste, neueste unten. Farbig: gelb = Warnung, rot = Fehler." },
+    sub: "Meldungen aller Dienste, neueste unten. Gelb = Warnung, Rot = Fehler." },
   toolbar,
   el("div", { class: "diag-legend" },
     el("span", { class: "diag-legend-item", dataset: { level: "warn" }, text: "Warnung" }),
@@ -259,7 +259,7 @@ function eventsCard(state, system = () => null) {
     } catch (error) {
       if (seq !== latest) return;
       body.replaceChildren(emptyState(error.status === 404
-        ? "Das Ereignisprotokoll ist in diesem Build noch nicht verfügbar."
+        ? "Diese Version hat noch kein Ereignisprotokoll."
         : `Ereignisse nicht abrufbar: ${error.message}`));
     }
   };
@@ -279,7 +279,7 @@ function eventsCard(state, system = () => null) {
   every(30000, body, load);
   return card("Ereignisse", { help: "diag_events",
     actions: ranges,
-    sub: "Neustarts, Quellenwechsel, GPS-Fix, Zertifikate – neueste oben." },
+    sub: "Neustarts, Quellenwechsel, GPS-Fix und Zertifikate, neueste oben." },
   el("div", { class: "toolbar diag-toolbar diag-event-filters" },
     el("label", { class: "diag-field" }, el("span", { class: "toolbar-label", text: "Art" }), kindSelect),
     infoButton("diag_event_kind", "Art des Ereignisses"),
@@ -338,7 +338,7 @@ function previewView(data) {
     entries.length
       ? el("ul", { class: "diag-removed" }, entries.map(([key, count]) => el("li", {},
         el("strong", { text: `${fmtNumber(count)} ×` }), " ", el("span", { text: labels[key] || key }))))
-      : emptyState("Der Filter musste nichts entfernen."),
+      : emptyState("Es gab nichts zu entfernen."),
     el("h3", { class: "diag-subhead" }, el("span", { text: "So sieht das Paket aus" }), infoButton("diag_preview")),
     el("div", { class: "diag-sections" }, sections.map((s) => sectionDetails(s, (data.content || {})[s.name]))));
 }
@@ -370,10 +370,10 @@ function bundleCard(state) {
   // liefert der Download genau dieses Paket; sonst baut der Server neu.
   let shown = null;
 
-  const busyNote = (seconds) => emptyState("Paket wird zusammengestellt und gefiltert … "
+  const busyNote = (seconds) => emptyState("Paket wird erstellt und gefiltert … "
     + (isNum(seconds) && seconds > 0 ? `(seit ${seconds} s) ` : "")
-    + (state.recording ? "Mit Aufzeichnung kann das auf einem Raspberry Pi eine bis mehrere Minuten dauern. " : "")
-    + "Das Dashboard bleibt währenddessen bedienbar.");
+    + (state.recording ? "Mit Aufzeichnung dauert das auf einem Raspberry Pi oft mehrere Minuten. " : "")
+    + "Du kannst das Dashboard weiter benutzen.");
 
   // Der Server baut im Hintergrund und antwortet spätestens nach etwa 10 s – fertig oder „läuft noch“
   // (202). Keine Anfrage bleibt lange offen, sonst bricht ein Reverse Proxy sie ab (oft nach 60 s).
@@ -463,7 +463,7 @@ function bundleCard(state) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      toast("Diagnosepaket gespeichert – nichts wurde hochgeladen");
+      toast("Diagnosepaket gespeichert, nichts wurde hochgeladen");
     } catch (error) {
       toast(`Herunterladen fehlgeschlagen: ${error.message}`, "crit");
     } finally {
@@ -472,12 +472,12 @@ function bundleCard(state) {
   });
 
   return card("Diagnosepaket", { help: "diag_bundle",
-    sub: "Für ein GitHub-Issue oder für jemanden, der dir hilft. Vor dem Herunterladen kannst du dir "
-      + "**genau** ansehen, was drinsteht." },
+    sub: "Für ein GitHub-Issue oder für jemanden, der dir hilft. Die Vorschau zeigt vorher "
+      + "**genau**, was drinsteht." },
   el("p", { class: "diag-privacy" },
     el("span", { text: `${tr("pages.diagnose.privacy")} ` }), infoButton("diag_privacy", "Datenschutzfilter", { title: "Datenschutzfilter",
-      text: "Datenschutzfilter: keine Koordinaten, Satellitenwinkel, Seriennummern, MAC- oder öffentlichen "
-      + "IP-Adressen, eigenen Domains oder Zeitzonennamen.", withHelp: true })),
+      text: "Diese Daten stehen nie im Paket: Koordinaten, Satellitenwinkel, Seriennummern, MAC-Adressen, öffentliche "
+      + "IP-Adressen, eigene Domains und Zeitzonennamen.", withHelp: true })),
   el("div", { class: "diag-options" }, clientSwitch, recordingSwitch),
   el("div", { class: "button-row" },
     previewButton, infoButton("diag_preview", "Vorschau"),
@@ -516,7 +516,7 @@ function recordingCard(state, readonly, system = () => null) {
     } catch (error) {
       if (error.status === 404) start.disabled = true;   // sonst nur eine Störung: Der Knopf bleibt nutzbar
       status.replaceChildren(emptyState(error.status === 404
-        ? "Aufzeichnen ist in diesem Build noch nicht verfügbar."
+        ? "Diese Version kann noch nicht aufzeichnen."
         : `Zustand nicht abrufbar: ${error.message}`));
     }
   };
@@ -548,14 +548,14 @@ function recordingCard(state, readonly, system = () => null) {
   every(RECORDING_REFRESH_MS, status, load);
 
   return card("Aufzeichnung", { help: "diag_recording",
-    sub: "Schneidet mit, was ntp-gui von chronyc, gpsd, pmc und ethtool liest – damit Entwickler dein Problem "
-      + "auf ihrem Rechner **genau so** abspielen können. Die Datei bleibt auf dem Gerät; ins Diagnosepaket kommt "
-      + "sie nur, wenn du „Aufzeichnung einschließen“ wählst – gefiltert wie alles andere." },
+    sub: "Speichert, was ntp-gui von chronyc, gpsd, pmc und ethtool liest. So können Entwickler dein Problem "
+      + "**genau** nachstellen. Die Datei bleibt auf diesem Server. Ins Diagnosepaket kommt "
+      + "sie nur mit „Aufzeichnung einschließen“, gefiltert wie alles andere." },
   el("div", { class: "button-row" },
     el("label", { class: "diag-field" }, el("span", { class: "toolbar-label", text: "Dauer (Minuten)" }), minutes),
     infoButton("diag_recording_duration", "Dauer"),
     start, stop),
-  readonly ? emptyState("Das Dashboard ist schreibgeschützt (`WEB_READONLY`) – Aufzeichnen ist gesperrt.") : null,
+  readonly ? emptyState("Das Dashboard ist schreibgeschützt (`WEB_READONLY`). Aufzeichnen ist gesperrt.") : null,
   status);
 }
 
@@ -573,7 +573,7 @@ export function render(ctx) {
     el("p", { class: "diag-privacy" },
       el("span", { text: `${tr("pages.diagnose.intro")} ` }),
       infoButton("diag_no_upload", "Nichts wird hochgeladen", { title: "Nichts wird hochgeladen", withHelp: true,
-        text: "Was das Gerät verlässt, lädst du selbst herunter – vorher siehst du in der Vorschau genau, was drinsteht." })),
+        text: "Nichts wird hochgeladen: Du lädst das Paket selbst herunter. Die Vorschau zeigt vorher genau, was drinsteht." })),
     el("p", { class: "card-sub" }, `${tr("pages.diagnose.troubleshoot_hint")} `,
       el("a", { href: "#/clients?s=fehlersuche", text: tr("pages.diagnose.troubleshoot_link") }), " · ",
       // Statt eines ⓘ direkt am Link (dessen Tippfläche überdeckte den Link): Verweis auf den Hilfe-Eintrag.

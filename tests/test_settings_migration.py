@@ -66,7 +66,7 @@ class MigrationTest(_Base):
         notes = settings.migration_notes()
         self.assertEqual(len(notes), 1)
         self.assertEqual(notes[0]["keys"], ["nts_server_cert"])
-        self.assertIn("1.2.0", notes[0]["text"])
+        self.assertIn("nur noch diese Ordner erlaubt: /config, /certs, /etc/letsencrypt", notes[0]["text"])
         self.assertIn("/certs", notes[0]["text"])
         # Kein Fehler mehr „Gespeicherter Wert ungültig“.
         self.assertIsNone(settings.effective()["nts_server_cert"]["error"])

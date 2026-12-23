@@ -6,6 +6,91 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.17.0] – 2026-12-22
+
+Schwerpunkt: Meine Server – mehrere eigene Zeitserver zusammen betreiben. Dazu kürzere Texte.
+
+### Achtung beim Update
+
+- **Sicherungen aus 1.17** lassen sich in 1.16 und älter nicht einspielen. Für den Weg zurück gibt es den Ordner
+  `vor-update-1.16…`, den ntp-gui beim Update selbst anlegt.
+- **Skripte, die Titel von Ereignissen oder Meldungen auswerten,** müssen auf die neuen Namen angepasst werden. Kennungen
+  wie `kind` und `code` bleiben gleich.
+
+### Hinzugefügt
+
+- **Status für meine Server:** `GET /api/v1/summary` nennt zusätzlich `ready` (bereit), `own_source` (eigene Quelle)
+  und `place` (Platz bei gemeinsamer Zeit). Ältere Versionen ignorieren die Felder.
+- **Gemeinsame Zeit:** Fallen Internet und GPS überall aus, behalten zwei bis fünf eigene Server dieselbe Zeit. Jeder
+  bekommt einen festen Platz, der mit dem kleinsten führt. Neue Einstellungen: „Platz bei gemeinsamer Zeit“ und „Server
+  mit kleinerem Platz“, ab Werk aus. Starten alle Server ohne Internet und GPS neu, liefert keiner Zeit.
+  Läuft nur ein Server frei, folgen die anderen weiter ihren eigenen Quellen. Dafür nutzt chrony ab Platz 2 nur die
+  beste Quelle und mittelt nicht mehr.
+- **Meine Server, Karte „Alle Server“:** zeigt, wie viele Server bereit sind, woher ihre Zeit kommt, wie weit die Uhren
+  auseinanderliegen und wer bei einem Ausfall übernimmt. Server mit älterer Version stehen als „unbekannt“ da. Die
+  Übersicht nennt die Zahl in einer Zeile. Ohne eingetragenen Server ändert sich nichts.
+- **Meine Server, lebende Skizze und Pendel:** Trifft eine neue Messung ein, leuchtet die Linie des Servers einmal auf. Ein
+  Pendel je Server zeigt den Abstand der Uhren stark vergrößert, mit Maßstab. Ohne neue Messung, bei „weniger Bewegung“
+  und im verborgenen Tab steht alles still.
+- **Vollbild „Meine Server“:** `/clock?servers=1` zeigt unter der Uhr jeden Server mit Zustand und Abweichung, etwa für den
+  Wandmonitor. Nur für Angemeldete: Die Uhr ohne Anmeldung nennt weder Namen noch Anzahl oder Zustand.
+- **Meine Server, Karte „Gemeinsame Zeit“:** Platz und Server direkt dort einstellen, mit Vorschau und „Rückgängig“.
+  „Als Zeitquelle nutzen“ übernimmt die Adresse eines Servers.
+- **Meine Server, Einstellungen vergleichen:** Auf Klick liest ntp-gui Schwellen, Anzeige und Quellenauswahl eines
+  eigenen Servers und zeigt die Unterschiede. Übernommen wird nur hier und einzeln, mit Vorschau und „Rückgängig“. Der
+  hinterlegte Schlüssel braucht das Recht „nur lesen“. Neuer Endpunkt `POST /api/v1/peers/compare`.
+- **Meine Server, NTS prüfen:** je Eintrag einschaltbar, ab Werk aus. ntp-gui prüft höchstens stündlich NTS und
+  Zertifikat des anderen Servers (Ablauf, Name, Kette), nur im eigenen Netz oder VPN, und meldet Probleme als Ereignis. Neue
+  Felder `nts_check`, `nts_name` und `nts` in `/api/v1/peers`.
+- **Rücksicht beim Neustart:** Ist kein anderer eigener Server bereit, fragt das Dashboard vor einem Neustart der
+  Zeitdienste nach. Automatische Neustarts der GPS-Automatik warten dann höchstens 30 Minuten. Ohne eingetragenen
+  Server bleibt alles wie bisher. `GET /api/v1/status` nennt den Zustand als `restart_alone`.
+- **API:** `GET /api/v1/peers` liefert `group` mit dem Gesamtbild und je Eintrag `time_address`.
+- **Meine Server:** neues Feld „NTP-Adresse“ (`ntp_address`) für Server hinter einem Reverse Proxy.
+- **Lebenszeichen empfangen:** ntp-gui warnt, wenn sich ein eigener Server oder eine Aufgabe nicht mehr meldet, etwa ein
+  Backup. Unter System → Benachrichtigungen bekommt jeder Eintrag eine geheime Adresse `/ping/<token>`; mit `/fail` am
+  Ende meldet sie sofort einen Fehler. Ab Werk aus, höchstens 16 Einträge. Neue Endpunkte `/api/v1/pings`,
+  `/pings/token` und `/pings/delete`, neuer Fehlercode `PING_INVALID`. Die Sicherung enthält die Einträge nicht.
+- **Jahreskalender** unter System → Bericht: ein Feld je Tag zeigt, wie gut die Zeit dieses Servers war. Er behält
+  400 Tage, auch wenn der Verlauf nur 30 Tage reicht. Vorhandene Tage trägt ntp-gui nach. Ein Klick öffnet den Bericht
+  des Tages, solange es ihn gibt. Neuer Endpunkt `/api/v1/history/days`.
+- **Hinweis „Reihenfolge der Server prüfen“**, wenn Plätze doppelt sind oder nicht mehr zusammenpassen.
+
+### Geändert
+
+- **Konfigurator:** Deine anderen Server sind vorgewählt, wenn ihre letzte NTP-Messung gelang. Er nutzt die
+  „NTP-Adresse“, wenn du eine eingetragen hast. Entfernte Server bleiben nicht mehr in der Ausgabe.
+- **Zwei Server als gegenseitiger Ersatz (Orphan)** ist nur noch für genau zwei Server gedacht. Für mehr gibt es
+  „Gemeinsame Zeit“. Beides zugleich lässt sich nicht speichern.
+- **Sicherung:** enthält jetzt den Jahreskalender. **1.16 und älter können eine Sicherung aus 1.17 deshalb nicht
+  einspielen.** Ältere Sicherungen gehen weiter; der vorhandene Jahreskalender bleibt dabei stehen.
+- **Vorlagen für Grafana und Prometheus** nutzen die neuen Namen. Das Board „ntp-gui Verbund“ heißt „ntp-gui: Meine
+  Server“. Kennungen, Dateinamen, Metriken und Regelnamen bleiben.
+- **Texte:** Hilfe, Einstellungen und README sind deutlich kürzer. Einzelheiten stehen jetzt im
+  [Handbuch](docs/handbuch/README.md).
+- **Namen:** „Instanzen“ heißt „Meine Server“, „Zeitwächter-Ping“ heißt „Lebenszeichen“, „Quellen-Zeugnis“ heißt
+  „Quellen-Bewertung“, „Gerätepass“ heißt „Steckbrief“. API-Felder, Schlüssel und Adressen bleiben.
+
+### Behoben
+
+- **Diagramme:** Achsen und Werte unter dem Mauszeiger stehen in der Zeitzone des Servers, nicht mehr in der des Browsers.
+- **Verbindungen:** Kommen viele auf einmal, wartet keine mehr eine Sekunde oder länger auf das Dashboard.
+- **Zeitüberschreitung:** Benachrichtigungen, Lebenszeichen und die Abfrage deiner Server nennen sie auch bei hoher Last
+  richtig, statt „Verbindung getrennt“ oder „nicht erreichbar“.
+- **Bearbeiten und Fehler beim Speichern:** Die Seite rollt jetzt zum Formular oder zur Meldung.
+- **Zwei Server als gegenseitiger Ersatz (Orphan):** Folgt ein Server dem anderen ohne echte Quelle, galt er als
+  synchron. Jetzt zeigt er Inselbetrieb, `/readyz` antwortet mit `503`, der Verlauf zeigt Freilauf und PTP gibt die
+  Zeit nicht mehr als rückführbar aus. Auch die Fehlersuche für Geräte warnt dann.
+
+### Sicherheit
+
+- **Meine Server:** Namen und Hostnamen deiner anderen Server werden im Diagnosepaket und in Benachrichtigungen
+  ersetzt. Bisher konnte ein Hostname wie `ferienhaus` im Diagnosepaket stehen bleiben.
+- **Datenschutzfilter:** Adressen von Lebenszeichen (`/ping/…`) werden überall geschwärzt: im Log, in Ereignissen, im
+  Diagnosepaket und in Meldungen.
+- **Webserver:** Anfragen mit einer kaputten Kopfzeile, etwa `Content-Length : 5`, bekommen `400`. Bisher galt ihr
+  Inhalt als nächste Anfrage.
+
 ## [1.16.1] – 2026-12-22
 
 Schwerpunkt: Fehlerbehebungen, Datenschutz und Stabilität.
@@ -2833,6 +2918,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.17.0]: https://github.com/mgc20/ntp-gui/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/mgc20/ntp-gui/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/mgc20/ntp-gui/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/mgc20/ntp-gui/compare/v1.14.0...v1.15.0

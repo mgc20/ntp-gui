@@ -4,7 +4,7 @@
 //  * Clients-Seite verlinkt den Konfigurator; #/clients/einrichten zeigt Eingaben, Formate und die chrony-Ausgabe,
 //  * weitere Server und Poll-Intervall landen in der Ausgabe (minpoll 6), jedes Format hat eine Prüfzeile,
 //  * NTS wird ohne aktiven NTS-Server nicht angeboten,
-//  * „Diese Instanz“ ist mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt; das Feld
+//  * „Dieser Server“ ist mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt; das Feld
 //    endet nicht rechts von den übrigen Eingabefeldern,
 //  * Windows: Download der .reg-Datei mit Kopfzeile und CRLF,
 //  * eingeschleuste Zeichen (Anführungszeichen, Semikolon) werden mit Klartextfehler abgelehnt,
@@ -58,25 +58,25 @@ async function main() {
       await page.waitForSelector(".clientconf-inputs", { timeout: 20000 });
       const all = await page.textContent("main");
       if (!all.includes("Hat es geklappt?")) found.push(`${tag}: Bereich „Hat es geklappt?“ fehlt`);
-      if (!all.includes("NTS ist auf dieser Instanz nicht aktiv")) found.push(`${tag}: NTS-Hinweis fehlt`);
+      if (!all.includes("NTS ist auf diesem Server aus")) found.push(`${tag}: NTS-Hinweis fehlt`);
       if (await page.$("text=Mit NTS")) found.push(`${tag}: NTS angeboten, obwohl nicht aktiv`);
 
-      await page.waitForFunction(() => document.querySelector("input[aria-label='Adresse dieser Instanz']")?.value, null,
+      await page.waitForFunction(() => document.querySelector("input[aria-label='Adresse dieses Servers']")?.value, null,
         { timeout: 10000 }).catch(() => {});
       const own = await page.evaluate(() => {
         const box = document.querySelector(".clientconf-own input[type='checkbox']");
-        const input = document.querySelector("input[aria-label='Adresse dieser Instanz']");
+        const input = document.querySelector("input[aria-label='Adresse dieses Servers']");
         const other = document.querySelector(".clientconf-servers .clientconf-field input");
         return { value: input.value, checked: box.checked, right: input.getBoundingClientRect().right,
           otherRight: other.getBoundingClientRect().right, source: document.querySelector(".clientconf-own-source")?.textContent || "" };
       });
       if (own.value !== "192.168.1.10" || !own.checked) found.push(`${tag}: gespeicherte Adresse nicht übernommen ${JSON.stringify(own)}`);
       if (!own.source.includes("Eigene Geräte")) found.push(`${tag}: Herkunft der Adresse fehlt`);
-      if (own.right > own.otherRight + 1) found.push(`${tag}: Feld „Diese Instanz“ breiter als die übrigen (${own.right} > ${own.otherRight})`);
-      await page.fill("input[aria-label='Adresse dieser Instanz']", "192.168.1.10");
+      if (own.right > own.otherRight + 1) found.push(`${tag}: Feld „Dieser Server“ breiter als die übrigen (${own.right} > ${own.otherRight})`);
+      await page.fill("input[aria-label='Adresse dieses Servers']", "192.168.1.10");
       await page.check(".clientconf-own input[type='checkbox']");
       await page.fill("input[placeholder^='z. B. zeit2']", "zeit2.heim.lan, 192.168.1.11");
-      await page.selectOption("select[aria-label='Poll-Intervall']", "6");
+      await page.selectOption("select[aria-label='Abfrageintervall']", "6");
       await page.fill("input[placeholder='z. B. pool.ntp.org']", "pool.ntp.org");
       let text = await output(page);
       for (const want of ["server 192.168.1.10 iburst minpoll 6 maxpoll 6 prefer", "server zeit2.heim.lan",

@@ -2,13 +2,17 @@
 
 Stand: 01.11.2026 · Grundlage: [README](../../README.md), [ROADMAP](../../ROADMAP.md), Stand von 1.3 im Arbeitsbaum
 
+> **Historische Dokumente.** Sie zeigen den Stand ihres Datums und nutzen alte Namen, z. B. „Zeitwächter-Ping“
+> (heute Lebenszeichen), „Verbund“ (heute Meine Server) oder „Holdover“ (heute Freilauf). Was heute gilt, steht im
+> [Handbuch](../handbuch/README.md).
+
 Dieser Ordner hält fest, **wie** ntp-gui weiterentwickelt wird und **warum** etwas so entschieden
 wurde. Die [ROADMAP](../../ROADMAP.md) sagt kurz, *was* kommt. Diese Dokumente liefern die
 Begründung, die Abwägungen, die geprüften Fremdprojekte und die Abnahmekriterien.
 
 ## Kurzfassung
 
-ntp-gui ist ein Ein-Personen-Projekt mit KI-Hilfe. Darum gilt für jede neue Funktion: **größter
+ntp-gui ist ein Ein-Personen-Projekt. Darum gilt für jede neue Funktion: **größter
 Nutzen für die Community bei überschaubarem Aufwand, Sicherheit durch Einfachheit und so viel
 bewährte Open-Source-Software wie möglich.** Neue Fähigkeiten kommen bevorzugt aus Debian-Paketen,
 die schon im Image sind (chrony, gpsd, linuxptp), aus der Python-Standardbibliothek oder aus
@@ -66,7 +70,7 @@ dort stehen die Entscheidungen, die nur der Maintainer treffen kann.
   schnell. Was nicht neu geprüft wurde, ist als solches markiert.
 - **Die ROADMAP bleibt die kurze Fassung.** Ändert sich hier die Staffelung, wird die ROADMAP
   beim nächsten Release nachgezogen.
-- **Kein Versprechen.** Aufwandsangaben sind Schätzungen für einen Maintainer mit KI-Hilfe. Die
+- **Kein Versprechen.** Aufwandsangaben sind Schätzungen für einen Maintainer. Die
   Reihenfolge darf sich ändern, wenn die Community etwas anderes dringender braucht.
 
 ## Legende (in allen Dokumenten gleich)

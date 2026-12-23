@@ -70,8 +70,8 @@ function metaCard(ctx, ip, detail) {
     }
   };
   return card("Eigener Name und Notiz", { help: "client_meta",
-    sub: "Nur für dich: Name und Notiz bleiben auf dieser Instanz. Im Diagnosepaket ersetzt ntp-gui den Namen "
-      + "durch einen Platzhalter; Benachrichtigungen über dieses Gerät nennen ihn – statt der Adresse." },
+    sub: "Nur für dich: Name und Notiz bleiben auf diesem Server. Im Diagnosepaket ersetzt ntp-gui den Namen "
+      + "durch einen Platzhalter. Benachrichtigungen nennen ihn statt der Adresse." },
   el("div", { class: "fields" },
     el("label", { class: "field" }, el("span", { class: "field-label", text: "Name" }), name),
     el("label", { class: "field" }, el("span", { class: "field-label", text: "Notiz" }), note)),
@@ -103,8 +103,8 @@ function probeCard(ctx, ip, detail) {
   let body;
   if (!result) {
     body = explainLine(detail.probe_allowed
-      ? "Schickt **eine** NTP-Anfrage an das Gerät (Port 123, 2 s Zeitlimit). Router, NAS und manche Kameras "
-        + "laufen selbst als Zeitserver und antworten – dann siehst du ihre Uhr auch, wenn sie ihre Sendezeit verschleiern."
+      ? "Schickt **eine** NTP-Anfrage an das Gerät (Port 123, 2 s Zeitlimit). Antwortet es, siehst du seine Uhr auch dann, "
+        + "wenn es in Anfragen keine echte Uhrzeit sendet. Das klappt bei Routern, NAS und manchen Kameras."
       : detail.probe_blocked || "Nachmessen geht nur bei Geräten mit privater Adresse, die diesen Server schon gefragt haben.",
     { class: "empty-note", title: "Aktiv nachmessen" });
   } else if (!result.answered || !isNum(result.offset)) {
@@ -126,7 +126,7 @@ function softwareCard(detail) {
   const sw = detail.software || {};
   const list = sw.candidates || [];
   return card("Vermutete Client-Software", { help: "client_software",
-    badge: badge("Vermutung", "warn", "Aus Indizien geschätzt – kein Beweis") },
+    badge: badge("Vermutung", "warn", "Aus Hinweisen geschätzt, kein Beweis") },
   detail.expect_mismatch ? el("p", { class: "client-mismatch", text: detail.expect_mismatch }) : null,
   list.length ? el("ul", { class: "client-guess" }, list.map((c) => el("li", {},
     el("div", { class: "client-guess-head" }, el("strong", { text: c.label }),
@@ -231,20 +231,20 @@ function rulesCard(ctx, ip, detail) {
     rule.offset_alarm ? "„weicht ab“ ist gemeldet" : null].filter(Boolean);
   return card("Regeln für dieses Gerät", { help: "client_rules",
     badge: open.length ? badge("Alarm offen", "warn", open.join(", ")) : null,
-    sub: "Eigene Meldungen nur für dieses Gerät – entprellt wie alle Ereignisse. Benachrichtigungen nennen den "
+    sub: "Eigene Meldungen nur für dieses Gerät. Benachrichtigungen nennen den "
       + "**eigenen Namen** des Geräts" + (detail.lan_addresses_in_messages ? " und seine LAN-Adresse." : ", nie seine Adresse.") },
   el("div", { class: "fields" },
     field("Melden, wenn es so lange nicht fragt (Stunden)", "client_rule_silent", silent,
-      "Für Geräte, die immer fragen sollten (Kamera, SPS, NAS). Leer = aus. Gezählt wird nur, solange ntp-gui mithört."),
+      "Für Geräte, die immer fragen sollten (Kamera, SPS, NAS). Leer = aus. Zählt nur, solange ntp-gui misst."),
     field("Eigene Alarm-Schwelle (ms)", "client_rule_offset", offset,
-      "Ersetzt für dieses Gerät die allgemeine Schwelle aus den Einstellungen. Leer = allgemeine Schwelle."),
+      "Leer = allgemeine Schwelle aus den Einstellungen."),
     field("… für mindestens (Minuten)", "client_rule_offset", minutes,
-      "0 = sobald zwei Messungen hintereinander darüber liegen."),
+      "0 = schon bei zwei Messungen hintereinander über der Schwelle."),
     field("Stumm", "client_rule_mute", el("label", { class: "switch" }, mute,
       el("span", { class: "switch-track", "aria-hidden": "true" }), muteText),
-    "Ereignisse bleiben im Protokoll, gehen aber nicht als Benachrichtigung hinaus."),
+    "Ereignisse stehen nur im Protokoll, du bekommst keine Benachrichtigung."),
     field("Erwartete Client-Software", "client_rule_expect", expect,
-      "Was auf dem Gerät läuft, wenn du es weißt – zählt in der Ansicht „nach Software“ und im Gerätepass vor der Vermutung.")),
+      "Was auf dem Gerät läuft, wenn du es weißt. Ersetzt die Vermutung in „nach Software“ und im Steckbrief.")),
   readonly ? emptyState("Änderungen sind gesperrt (WEB_READONLY).")
     : el("div", { class: "button-row" }, el("button", { type: "button", class: "button primary", text: "Regeln speichern", onclick: save })));
 }
@@ -257,7 +257,7 @@ function ntsCard(detail) {
   return card("NTS für dieses Gerät", { help: "client_nts",
     badge: badge(nts.uses ? "nutzt NTS" : nts.server ? "kein NTS" : "NTS-Server aus", tone) },
   kv([
-    ["NTS-Server dieser Instanz", nts.server ? "an" : "aus", "client_nts"],
+    ["NTS-Server hier", nts.server ? "an" : "aus", "client_nts"],
     ["Nutzt NTS", nts.uses === null ? "–" : nts.uses ? `ja (${fmtNumber(nts.nts_ke || 0)} Schlüsselaustausche)` : "nein", "client_nts"],
     ["Software kann NTS", can, "client_nts"],
   ]),
@@ -294,8 +294,8 @@ export function chronyCard(detail) {
       ["Intervall", fmtLogInterval(c.ntp_interval), "client_interval"],
       ["Zuletzt", isNum(c.ntp_last_rx) ? `vor ${fmtDuration(c.ntp_last_rx)}` : "–", "client_last"],
     ]),
-    known ? null : explainLine("Die eigene Messung kennt das Gerät noch nicht (aus oder gerade gestartet). Deshalb bleiben "
-      + "Abweichung, Verlauf und Software leer. Die Zähler oben kommen direkt von chronyd.", { class: "field-help", title: "Laut chrony", max: 90 }));
+    known ? null : explainLine("ntp-gui hat das Gerät noch nicht gemessen. Die Messung ist aus oder gerade gestartet. Deshalb bleiben "
+      + "Abweichung, Verlauf und Software leer. Die Zähler oben kommen von chronyd.", { class: "field-help", title: "Laut chrony", max: 90 }));
 }
 
 // --- Seite --------------------------------------------------------------------------
@@ -307,16 +307,16 @@ export function renderDetail(ctx, ip) {
   const failed = detail === undefined ? ctx.dataError?.(`clientdetail:${ip}`, url) : null;
   if (failed && failed.status === 400) {
     return [back, card(ip, { help: "client_detail" },
-      emptyState("Ungültige Adresse – im Link steht keine IPv4- oder IPv6-Adresse. Wähle das Gerät in der Client-Liste aus."))];
+      emptyState("Im Link steht keine gültige IPv4- oder IPv6-Adresse. Wähle das Gerät in der Client-Liste."))];
   }
   if (failed && failed.status !== 404) {
     return [back, card(ip, { help: "client_detail" },
-      emptyState(`Die Daten des Geräts ließen sich nicht laden (${failed.message}). Ich versuche es gleich noch einmal.`))];
+      emptyState(`Konnte die Daten des Geräts nicht laden (${failed.message}). Neuer Versuch läuft.`))];
   }
   if (detail === undefined && !failed) return [back, emptyState("Lade Daten des Geräts …")];
   if (!detail || !detail.address) {
     return [back, card(ip, { help: "client_detail" },
-      emptyState("Zu diesem Gerät liegen keine Daten vor – es hat diesen Server nicht gefragt, seit die Messung läuft, "
+      emptyState("Zu diesem Gerät gibt es keine Daten. Es hat diesen Server nicht gefragt, seit die Messung läuft, "
         + "oder seine Daten sind älter als 30 Tage."))];
   }
   const entry = detail.entry || {};
@@ -335,7 +335,7 @@ export function renderDetail(ctx, ip) {
     { id: "interval", label: "Abstand der Anfragen", points: intervals },
     { id: "poll", label: "Poll-Feld (2^poll)", points: polls },
   ];
-  const offsetEmpty = entry.measurable === false ? "Nicht messbar – das Gerät schickt keine echte Uhrzeit" : "Noch zu wenige Messwerte";
+  const offsetEmpty = entry.measurable === false ? "Nicht messbar: Das Gerät schickt keine echte Uhrzeit" : "Noch zu wenige Messwerte";
   const setRange = (seconds) => { ctx.uiState.clientRange = seconds; ctx.rerender(); };
   const mac = detail.mac;
   const macText = mac ? `${mac.mac}${mac.random ? " (zufällig gewählt)" : ""}` : "–";
@@ -349,12 +349,12 @@ export function renderDetail(ctx, ip) {
       el("h1", { class: "client-title", text: title }),
       detail.name ? el("span", { class: "mono client-sub", text: detail.address }) : null,
       detail.rdns ? el("span", { class: "mono client-sub", text: detail.rdns }) : null,
-      el("a", { class: "button client-pass-link", href: `${clientHref(detail.address)}/pass`, text: "Gerätepass" }),
-      infoButton("client_pass", "Gerätepass")),
+      el("a", { class: "button client-pass-link", href: `${clientHref(detail.address)}/pass`, text: "Steckbrief" }),
+      infoButton("client_pass", "Steckbrief")),
     el("div", { class: "stat-row" },
       statCard({ label: "Uhr geht falsch um", help: "client_offset", value: entry.measurable ? fmtOffset(entry.ewma) : "–",
         tone: entry.measurable ? offsetTone(entry.ewma) : "muted",
-        note: entry.measurable && isNum(entry.min) ? `${fmtOffset(entry.min)} … ${fmtOffset(entry.max)}` : (entry.state_text || (viaChrony ? "eigene Messung: noch keine" : "noch keine Anfrage")) }),
+        note: entry.measurable && isNum(entry.min) ? `${fmtOffset(entry.min)} … ${fmtOffset(entry.max)}` : (entry.state_text || (viaChrony ? "noch nicht gemessen" : "noch keine Anfrage")) }),
       statCard({ label: "Zuletzt", help: "client_seen", value: isNum(age) ? `vor ${fmtDuration(age)}` : "–",
         tone: detail.silent ? "warn" : "muted", note: detail.silent || seen.lastText }),
       statCard({ label: "Typischer Abstand", help: "client_typical_interval", value: fmtInterval(entry.interval),
@@ -370,8 +370,8 @@ export function renderDetail(ctx, ip) {
     // chartCard: ohne Messwerte eine Zeile statt einer leeren Fläche; gleichbleibend → „stabil um …“.
     chartCard(ctx, { title: "Abweichung über die Zeit", help: "client_offset_chart", key: `client-offset:${ip}`,
       actions: rangeGroup(range, setRange), series: offsetSeries, format: fmtOffset, flatAbs: 0.0005,
-      sub: `Jede gespeicherte Anfrage ein Punkt (höchstens alle 2 min einer), ${fmtNumber(detail.retention_days || 7)} Tage lang.`,
-      emptyText: entry.measurable === false ? "nicht messbar – das Gerät schickt keine echte Uhrzeit" : undefined,
+      sub: `Jeder Punkt ist eine Anfrage, höchstens eine alle 2 min. ntp-gui speichert sie ${fmtNumber(detail.retention_days || 7)} Tage.`,
+      emptyText: entry.measurable === false ? "nicht messbar: Das Gerät schickt keine echte Uhrzeit" : undefined,
       draw: (host) => lineChart(host, {
         key: `client-offset:${ip}`, series: offsetSeries,
         format: fmtOffset, axisFormat: axisSeconds, range, end, ariaLabel: `Abweichung der Uhr von ${title} über die Zeit`,

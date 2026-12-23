@@ -224,7 +224,7 @@ async function main() {
 
       // Instanzen: gesperrtes Ziel
       const inst = await openPage(browser, "#/system/instanzen", width, found, `Instanzen ${width}`);
-      await inst.page.click("text=+ Instanz");
+      await inst.page.click("text=+ Server");
       await inst.page.fill('#peer-editor input[type="text"] >> nth=0', "Metadaten");
       await inst.page.fill('#peer-editor input[inputmode="url"]', "http://169.254.169.254");
       await inst.page.fill('#peer-editor input[type="password"]', `ntpg_${"a".repeat(32)}`);

@@ -1,4 +1,4 @@
-"""Monitoring-Vorlagen: „Uhren im Haus“ (node_exporter, windows_exporter), Board „ntp-gui Verbund“, file_sd.
+"""Monitoring-Vorlagen: „Uhren im Haus“ (node_exporter, windows_exporter), Board „ntp-gui: Meine Server“, file_sd.
 
 * Grafana-JSON lädt (json.loads), Panels mit eindeutigen Kennungen, Beschreibung und Datenquelle als Variable.
 * Jede ntpgui_*-Metrik der Boards steht wirklich in /metrics (wie tests/test_integrations.py für ntp-gui.json);
@@ -6,7 +6,7 @@
 * Alarmregeln: Struktur ohne PyYAML (Regex) und – falls installiert – mit PyYAML; promtool, falls vorhanden.
 * Ereignis-Anmerkung: nur /api/v1/events, standardmäßig aus, ohne Client-Ereignisse.
 * Doku nennt nur vorhandene Endpunkte und keine echten Schlüssel.
-* Board „ntp-gui Verbund“ zeigt nicht abfragbare Instanzen (up{job}); Regeln und Board sagen, dass die
+* Board „ntp-gui: Meine Server“ zeigt nicht abfragbare Server (up{job}); Regeln und Board sagen, dass die
   Kernel-Abweichung bei chrony 0 bleibt, und prüfen dort den geschätzten Fehler.
 * Prüfskript aus monitoring.md: Schlüssel über stdin an curl, Zustände 0–3, abgelehnter Schlüssel → UNKNOWN.
 """
@@ -246,11 +246,11 @@ class ChronyAndReachabilityTest(unittest.TestCase):
         self.assertEqual(variables["job"]["query"], "ntp-gui")
         self.assertIn('up{job=~"$job"}', variables["instance"]["query"]["query"])
         panels = {p["title"]: p for p in self.verbund["panels"]}
-        self.assertNotIn("Instanzen erreichbar", panels)
+        self.assertNotIn("Server erreichbar", panels)
         down = panels["Nicht abfragbar"]["targets"][0]["expr"]
         self.assertIn('up{job=~"$job", instance=~"$instance"} == 0', down)
         self.assertIn("ntpgui_up", panels["chronyd antwortet"]["targets"][0]["expr"])
-        table = [t["expr"] for t in panels["Instanzen"]["targets"]]
+        table = [t["expr"] for t in panels["Server"]["targets"]]
         self.assertTrue(any(e.startswith("up{") for e in table))
         stats = [p for p in self.verbund["panels"] if p["type"] == "stat"]
         self.assertEqual(sum(p["gridPos"]["w"] for p in stats), 24)

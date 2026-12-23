@@ -332,7 +332,7 @@ class InsightTest(unittest.TestCase):
     def test_no_name(self):
         items = self.base(name="", name_matches_cert=None)
         self.assertEqual(items["nts_no_name"]["level"], "info")
-        self.assertIn("ntsntpserver", items["nts_no_name"]["text"])
+        self.assertIn("öffentlichen Namen", items["nts_no_name"]["text"])
         # Fehlt das Zertifikat, ist das wichtiger als der Namenshinweis.
         self.assertNotIn("nts_no_name", self.base(name="", cert_exists=False))
 

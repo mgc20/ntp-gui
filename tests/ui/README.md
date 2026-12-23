@@ -83,8 +83,8 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   Finger ergibt genau eine Wertung, ein Klick ohne Zeiger wie vom Screenreader genau eine), Zeitzeichen-Knöpfe im Panel
   Ton; dazu ein
   Lauf in Echtzeit ohne Long Tasks und ohne Bildschleife, Konfetti danach wieder weg,
-- die „Heute“-Zeitleiste der Übersicht mit einem erfundenen Tag (Holdover 03:00–04:30, drei Ereignisse) bei 390 und
-  1440 px: genau drei Marker an der richtigen Stelle, Holdover-Abschnitt im Band, Marker im Diagramm, Tagesbericht-Satz,
+- die „Heute“-Zeitleiste der Übersicht mit einem erfundenen Tag (Freilauf 03:00–04:30, drei Ereignisse) bei 390 und
+  1440 px: genau drei Marker an der richtigen Stelle, Freilauf-Abschnitt im Band, Marker im Diagramm, Tagesbericht-Satz,
   Tippflächen ≥ 24 px; per Tastatur Band → Pos1 → Enter öffnet „So sah es um … aus“ (ohne Satellitenwinkel), Esc gibt den
   Fokus ans Band zurück, Tab erreicht den ersten Marker, Enter öffnet den Dialog; der Filter blendet eine Art aus,
 - das Statusband der Übersicht (1.6.1) mit erfundenen Hinweisen (2 Warnungen, 3 Infos, 1 Erfolg) bei 390, 1440,
@@ -97,7 +97,7 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   „Offset je Quelle“ endet ihre Linie mit dem Ausfall (erfundener Verlauf, ab der Hälfte „?“ mit Offset 0), ihre
   Endbeschriftung ist als veraltet markiert („bis hh:mm“) und der Tooltip nennt sie danach mit „–“; die
   Statuspille zeigt mit zwei erfundenen Warnungen kurz „2 Hinweise“ und lang „Synchron · 2 Hinweise“ (kein Stratum
-  im Text, aria-label mit Hinweiszahl, bei beiden Breiten gleich); die Holdover-Vorprüfung mit Zeitüberschreitung
+  im Text, aria-label mit Hinweiszahl, bei beiden Breiten gleich); die Freilauf-Vorprüfung mit Zeitüberschreitung
   bei laufendem chronyd sagt nicht „chronyd antwortet nicht“. Mit `TOUR_SHOTS` Fotos von Zeitquellen,
   Uhrqualität und Kopfzeile,
 - mehr Kontrast und Kontrastmodus (1.13, `contrastChecks`, einzeln mit `TOUR_CONTRAST_ONLY=1`, in der CI Variante
@@ -105,7 +105,7 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   `forced-colors: active`: acht Routen ohne Überbreite, Bedienelemente mit mindestens 24 px Tippfläche (ⓘ über
   `infoHitCheck`), unter „mehr Kontrast“ jede sichtbare Schrift mindestens 7:1 auf ihrer tatsächlichen Fläche
   (ausgenommen gesperrte Bedienelemente und Text auf Mustern). Auf der Übersicht ein erfundenes Band mit allen
-  Zuständen: im Band und in der Legende synchron flach, Warnung, Fehler und Holdover mit drei verschiedenen Mustern;
+  Zuständen: im Band und in der Legende synchron flach, Warnung, Fehler und Freilauf mit drei verschiedenen Mustern;
   in Graustufen (Filter am `body`, Bildpunkte der Abschnitte ausgewertet) ist synchron flach und jedes Muster von den
   anderen unterscheidbar, „keine Daten“ bleibt gestreift (auch im Kontrastmodus); der Tooltip zeigt Muster und
   Zustand als Wort und liegt an 51 Stellen des Bands ganz im Bildschirm, ohne Überbreite. Die Zustandschips
@@ -191,7 +191,7 @@ TOUR_CLOCK_BASIC_ONLY=1 tests/ui/rundgang.sh  # nur die Designs der Uhr-Werkstat
 TOUR_FIXES_ONLY=1 tests/ui/rundgang.sh        # nur die Korrekturen aus 1.9 (Umbruch und Tab-Fokus bei 390 px, kv-Zeilen bei 2000/2560 px)
 TOUR_WORDS_ONLY=1 tests/ui/rundgang.sh        # nur die Wortzahl je Seite messen
 TOUR_PAGES_ONLY=1 tests/ui/rundgang.sh        # nur Clients mit Messwert, Rohdaten der Ereignisse, ehrlicher Zustand und Zustand im Tab
-TOUR_HONEST_ONLY=1 tests/ui/rundgang.sh       # nur ehrlicher Zustand: Quelle ohne Messung, Statuspille, Holdover-Grund
+TOUR_HONEST_ONLY=1 tests/ui/rundgang.sh       # nur ehrlicher Zustand: Quelle ohne Messung, Statuspille, Freilauf-Grund
 TOUR_TABSTATE_ONLY=1 tests/ui/rundgang.sh     # nur Zustand im Browser-Tab: Favicon-Ampel, Titelzähler, Entprellung, Schalter, /clock
 TOUR_TIMER_ONLY=1 tests/ui/rundgang.sh        # nur Studiouhr C1: Eieruhr, Pomodoro, eigene Countdowns, Nachtmodus, keine Knöpfe in Studio/Kachel/Kiosk/OBS
 TOUR_EXTRAS_ONLY=1 tests/ui/rundgang.sh       # nur Studiouhr C2: Binäruhr, Mondphase, Nerd-Zeile, Fortschrittsbalken
@@ -211,16 +211,23 @@ node tests/ui/tour.js http://127.0.0.1:18300
 Ausgabe ist JSON: `problems` listet die Routen mit Befund (leer = alles in Ordnung), `summary` eine
 Zeile je Route. Rückgabecode 0 ohne Befund, 1 mit Befund, 2 bei einem Fehler im Rundgang selbst.
 
-## Eigene Instanzen (verbund.sh)
+## Meine Server (verbund.sh)
 
-`tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle]` (Standard 19800 19801 19802) startet zwei
+`tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle] [NTP-Port] [Port C]` (Standard 19800 bis 19804) startet zwei
 Testserver mit erfundenem chronyc und `OUTBOUND_TARGETS=loopback`, legt auf beiden einen Schlüssel mit Recht `summary`
-an und trägt sie gegenseitig unter **System → Instanzen** ein. `verbund.js` stellt dazu eine bösartige Gegenstelle
+an und trägt sie gegenseitig unter **System → Meine Server** ein. `verbund.js` stellt dazu eine bösartige Gegenstelle
 bereit (1 MB Antwort, HTML im Titel, falsches Schema) und prüft bei 390 und 1440 px: Kacheln mit Urteil binnen 60 s,
 `169.254.169.254` und Link-local beim Speichern mit Klartextfehler abgelehnt, „Gegenstelle liefert ungültige Daten“,
 Titel nur als Text (kein eingefügtes Element, kein Skript), Leerzustand mit Link auf „Schlüssel mit Recht summary
 anlegen“, keine Konsolenfehler, CSP-Verletzungen oder Überbreite, kein Schlüssel in `/api/peers` und
-`/api/settings`. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+`/api/settings`. Dazu „Alle Server“ mit echten Antworten, die Zeile in der Übersicht und die Vorwahl im Konfigurator. Mit drei
+gestellten Servern bei 390 und 1440 px, hell und dunkel: Skizze, Skala, Sätze zum Ausfall und „Gemeinsame Zeit“ mit Vorschau,
+Übernehmen und „Rückgängig“ nur per Tastatur. `verbund.bewegung.js` zählt jede Animation der Seite: genau eine je neuer
+Messung und Server, keine beim ersten Laden, mit gleichen Daten, bei „weniger Bewegung“ und im verborgenen Tab; dort laufen
+auch Abfrage und Zeitgeber nicht. Dazu das Vollbild `/clock?servers=1` in hell, dunkel, schmal und Englisch und die offene Uhr
+eines dritten Servers mit Passwort. `TOUR_MOTION_ONLY=1` führt nur diesen Teil aus. `verbund.vergleich.js` vergleicht die
+Einstellungen beider Server, übernimmt einen Wert, nimmt ihn zurück und prüft die Rückfrage ohne bereiten anderen Server und den
+Schalter „NTS prüfen“ (allein mit `TOUR_COMPARE_ONLY=1`). `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
 ## Varianten von 1.16: hell und dunkel (dunkel.js)
 
@@ -245,7 +252,7 @@ Bildschirmfotos ab.
 
 `tests/ui/konfigurator.sh [Port]` (Standard 20310) startet einen Testserver mit erfundenem chronyc (Clients
 192.0.2.10 und 192.0.2.20). `konfigurator.js` öffnet **Clients → Konfigurator öffnen** (`#/clients/einrichten`),
-prüft, dass „Diese Instanz“ mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt ist
+prüft, dass „Dieser Server“ mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt ist
 und nicht breiter als die übrigen Felder wird, füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeile, lädt die `.reg`-Datei herunter
 (Kopfzeile, CRLF), prüft die Ablehnung eingeschleuster Zeichen, die passive Erkennung „fragt diesen Server“, dass
 NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
@@ -260,6 +267,14 @@ die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die T
 dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
 `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
 
+## Lebenszeichen empfangen (lebenszeichen.sh)
+
+`tests/ui/lebenszeichen.sh [Port]` (Standard 20345) startet einen Testserver. `lebenszeichen.js` legt auf **System →
+Benachrichtigungen** einen Eintrag an, prüft die Ablehnung ungültiger Werte, ruft die einmal gezeigte Adresse auf
+(„gut“, mit `/fail` „meldet Fehler“), bearbeitet, erneuert und löscht den Eintrag und prüft, dass alte Adressen nicht
+mehr gelten. Dazu Fokus, Überbreite, Dunkelmodus und Konsole bei 390 und 1440 px. `TOUR_SHOTS=<Ordner>` legt die
+Bildschirmfotos ab.
+
 ## Sicherung abholen lassen (abholen.sh)
 
 `tests/ui/abholen.sh [Port]` (Standard 20350) startet einen Testserver mit erfundenem chronyc. `abholen.js` öffnet
@@ -273,13 +288,13 @@ Liste `200`, Status, Einstellungen und `/metrics` `403` – ohne Konsolenfehler 
 ## Ausgabe vom Gerät prüfen (ausgabe.sh)
 
 `tests/ui/ausgabe.sh [Port]` (Standard 20320) startet einen Testserver mit erfundenem chronyc und trägt
-192.168.1.10 als Adresse dieser Instanz ein. `ausgabe.js` folgt dem Verweis aus der Fehlersuche
+192.168.1.10 als Adresse dieses Servers ein. `ausgabe.js` folgt dem Verweis aus der Fehlersuche
 (`#/clients?s=ausgabe`, Fokus im Feld), fügt Ausgaben aus `tests/fixtures/ausgaben` ein (w32tm englisch und
 deutsch, `chronyc -n sources`) und prüft den Befund, die Klartext-Fehlermeldung bei Unsinn (eingefügtes HTML
 bleibt Text), den Sprung in den Konfigurator mit dem Format Windows sowie Konsolenfehler und Überbreite bei 390 und
 1440 px. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
-## Quellen-Zeugnis (zeugnis.sh)
+## Quellen-Bewertung (zeugnis.sh)
 
 `tests/ui/zeugnis.sh [Port mit Verlauf] [Port ohne Verlauf]` (Standard 19930 19931) legt mit `seed_zeugnis.py` sieben
 Tage erfundenen Verlauf an (eine Quelle um +5 ms verstellt, eine nachts unerreichbar, zwei Pool-Mitglieder; das
@@ -292,10 +307,11 @@ Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen
 ## Wochen-/Monatsbericht (bericht.sh)
 
 `tests/ui/bericht.sh [Port]` (Standard 19950) legt mit `seed_bericht.py` 35 Tage erfundenen Verlauf samt Ereignissen
-an (Holdover jeden fünften Tag, GPS ohne Fix jeden siebten, eine Netzquelle nachts aus). `bericht.js` prüft
+an (Freilauf jeden fünften Tag, GPS ohne Fix jeden siebten, eine Netzquelle nachts aus). `bericht.js` prüft
 `/api/v1/report`, den CSV-Export mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je Zeile), `403` für einen
 Schlüssel mit Recht `summary`, die Seite System → Bericht bei 1440 und 390 px, hell und dunkel (Vorgabe „30 Tage“,
-Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite)
+Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite),
+den Jahreskalender (`/api/v1/history/days`, ein Feld je Tag, Pfeiltaste und Enter öffnen den Bericht des Tages, Tabelle)
 und den Druck aus dem dunklen Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
 A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht.pdf` (A4) ab.
 
@@ -317,7 +333,7 @@ das Fadenkreuz und es verschwindet von selbst, Wischen über einem Diagramm scro
 `tests/ui/meldung.sh [Port]` (Standard 19940) startet einen Testserver mit erfundenem chronyc und Zustandsdatei; seine
 Ausgabe läuft wie im Container durch `logtee.py` (gestempelte Zeilen in `ntp-gui.log`). `meldung.js` prüft bei 1440 und
 390 px: chronyd-Ausfall (Zustand „crit“) → Meldung `CHRONY_UNREACHABLE` auf Uhrqualität und Zeitquellen; Einstellungen
-speichern, wobei die Anfrage unterwegs den Kopf `X-NTP-GUI` verliert → `403` mit Meldung `CSRF`; Instanzen mit
+speichern, wobei die Anfrage unterwegs den Kopf `X-NTP-GUI` verliert → `403` mit Meldung `CSRF`; Meine Server mit
 `169.254.169.254` → `NETGUARD_BLOCKED`. Je Meldung: Titel und Ursache, „Was tun?“ führt auf einen existierenden
 Eintrag der Hilfe, „Details kopieren“ legt Code, Zeit und Endpunkt ohne IPv4-/IPv6-Muster und Namen in die
 Zwischenablage, „Log dieser Minute“ zeigt den Filter-Chip „Um … (± 1 Minute)“ und die neutrale Zeile

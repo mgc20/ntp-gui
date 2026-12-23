@@ -31,7 +31,7 @@ export const CORE_DE = {
     "tab_offline": "Keine Verbindung",
     "render_error": "Darstellungsfehler: {message}",
     "footer": "ntp-gui {version} · aktualisiert {time} · alle {seconds} s",
-    "clock_link_title": "Vollbild-Uhr (Wandmonitor, Tablet)",
+    "clock_link_title": "Vollbild-Uhr, z. B. für Wandmonitor oder Tablet",
     "clock_link_label": "Vollbild-Uhr öffnen",
     "theme_title": "Hell / Dunkel",
     "theme_label": "Hell oder dunkel umschalten",
@@ -47,11 +47,11 @@ export const CORE_DE = {
     "shortcuts": {
       "hint": "Tastenkürzel (?)",
       "title": "Tastenkürzel",
-      "search": "Suche der Seite (falls vorhanden)",
+      "search": "Suche auf dieser Seite",
       "help": "Diese Übersicht",
       "then": "dann",
       "close": "Schließen",
-      "note": "Die Kürzel wirken nicht, solange du in einem Eingabefeld tippst."
+      "note": "Beim Tippen in ein Eingabefeld sind die Kürzel aus."
     }
   },
   "nav": {
@@ -65,7 +65,7 @@ export const CORE_DE = {
     "clients": "Clients",
     "diagnose": "Diagnose",
     "notify": "Benachrichtigungen",
-    "instances": "Instanzen",
+    "instances": "Meine Server",
     "report": "Bericht",
     "settings": "Einstellungen",
     "setup": "Einrichtung",
@@ -92,7 +92,7 @@ export const CORE_DE = {
       "no_hints": "keine Hinweise",
       "pill_aria": "Zustand: {state}",
       "down_title": "Zeitdienst antwortet nicht",
-      "down_text": "chronyd läuft nicht – Geräte im LAN bekommen gerade keine Zeit.",
+      "down_text": "chronyd läuft nicht. Geräte im LAN bekommen gerade keine Zeit.",
       "down_pill": "chronyd offline",
       "down_pill_short": "offline",
       "crit_title_one": "{count} Störung",
@@ -100,7 +100,7 @@ export const CORE_DE = {
       "crit_pill": "Störung",
       "crit_pill_short": "Störung",
       "island_title": "Inselbetrieb",
-      "island_text": "Keine Zeitquelle erreichbar – die Uhr läuft frei weiter",
+      "island_text": "Keine Zeitquelle erreichbar, die Uhr läuft frei weiter",
       "island_pill_short": "Insel",
       "syncing_title": "Synchronisiert …",
       "syncing_text": "chrony sucht noch eine verlässliche Quelle",
@@ -108,7 +108,7 @@ export const CORE_DE = {
       "warn_title": "Synchron – mit Hinweisen",
       "synced": "Synchron",
       "good_title": "Alles in Ordnung",
-      "good_text": "Die Uhr ist synchron, alle Teile laufen."
+      "good_text": "Die Uhr ist synchron, alle Dienste laufen."
     },
     "facts": {
       "via": "über {source}",
@@ -120,7 +120,7 @@ export const CORE_DE = {
     "kpi": {
       "offset": "Abweichung",
       "max_error": "Max. Fehler",
-      "max_error_note": "Fehlerschranke zu UTC",
+      "max_error_note": "größte mögliche Abweichung von UTC",
       "frequency": "Frequenz",
       "requests": "Anfragen",
       "requests_note_one": "{n} Client im LAN",
@@ -138,7 +138,7 @@ export const CORE_DE = {
     },
     "hints": {
       "serious_label": "Warnungen und Störungen",
-      "rest_label": "Informationen und Erfolgsmeldungen",
+      "rest_label": "Informationen und Bestätigungen",
       "info_count_one": "{count} Information",
       "info_count_other": "{count} Informationen",
       "ok_count_one": "{count} in Ordnung",
@@ -154,14 +154,15 @@ export const CORE_DE = {
     "auto_restarts": {
       "label": "Automatische Neustarts",
       "value": "{count} von {limit} in 24 h",
-      "collecting": "wird gesammelt",
+      "collecting": "startet in Kürze neu",
       "limit": "wartet bis {time}",
       "retry": "neuer Versuch {time}",
       "title": "Wartet: {names}",
-      "holdover": "wartet auf Holdover-Test",
+      "holdover": "wartet auf Freilauf-Test",
+      "peers": "wartet auf anderen Server",
       "who": {
         "autocal": "GPS-Kalibrierung (Offset)",
-        "gps_bound": "GPS-Fehlerschranke"
+        "gps_bound": "GPS: max. Fehler"
       }
     }
   },
@@ -169,12 +170,13 @@ export const CORE_DE = {
   "pages": {
     "gps": {
       "bound_badge": "wartet auf Neustart",
-      "bound_pending": "gespeichert: {delay} – wird mit dem nächsten Neustart von chronyd aktiv ({when})",
+      "bound_pending": "gespeichert: {delay}, gilt ab dem nächsten Neustart von chronyd ({when})",
       "bound_when": {
         "collecting": "in Kürze",
-        "limit": "Tagesgrenze automatischer Neustarts, frei ab {time}",
-        "holdover": "nach dem Holdover-Test",
-        "retry": "neuer Versuch {time}"
+        "limit": "Tagesgrenze automatischer Neustarts erreicht, frei ab {time}",
+        "holdover": "nach dem Freilauf-Test",
+        "retry": "neuer Versuch {time}",
+        "peers": "sobald ein anderer Server bereit ist, spätestens nach 30 min"
       }
     },
     "clients": {
@@ -191,11 +193,11 @@ export const CORE_DE = {
       "check_line": "„Prüfen“ testet die Umleitung von hier aus."
     },
     "sources": {
-      "steps": "Die vier Schritte im Einzelnen",
+      "steps": "So wählt chrony die Zeit",
       "steps_line": "Messen → Mehrheit finden → beste wählen → kombinieren."
     },
     "diagnose": {
-      "intro": "Log, Ereignisse und Diagnosepaket für die Fehlersuche – nichts davon wird automatisch hochgeladen.",
+      "intro": "Log, Ereignisse und Diagnosepaket für die Fehlersuche. Nichts wird automatisch hochgeladen.",
       "privacy": "Mit Datenschutzfilter."
     },
     "more": "Mehr dazu"
@@ -219,7 +221,7 @@ export const CORE_DE = {
     "theme_light": "Hell",
     "theme_dark": "Dunkel",
     "red": "Rotlicht",
-    "red_title": "Rotlicht: schont die Dunkeladaption der Augen (Sternwarte, Schlafzimmer, Serverraum bei Nacht)",
+    "red_title": "Rotlicht: schont die Augen im Dunkeln",
     "tone": "Ton",
     "device": "Mein Gerät",
     "full": "Vollbild",
@@ -229,36 +231,36 @@ export const CORE_DE = {
     "week": "KW {week}",
     "face_label": "{time} Uhr",
     "tone_title": "Ton auf der Sekunde",
-    "tone_line": "Zum Stellen von Uhren ohne Funk oder Netz: Piep auf jeder vollen Sekunde, langer Ton zur Minute.",
+    "tone_line": "Zum Stellen anderer Uhren: kurzer Piep jede Sekunde, langer Ton zur vollen Minute.",
     "tone_seconds": "Sekundenpiep",
     "tone_countdown": "Uhr stellen",
     "tone_off": "Aus",
-    "tone_running": "Läuft · erwartete Genauigkeit {acc} (Ziel ± 5 ms), ohne Laufzeit im Lautsprecher.",
-    "tone_unsynced": "Läuft · noch kein Abgleich mit dem Server – die Töne folgen vorerst der Uhr dieses Geräts.",
-    "tone_blocked": "Der Browser hält den Ton noch an – tippe noch einmal auf „Sekundenpiep“ oder „Uhr stellen“.",
+    "tone_running": "Läuft · Genauigkeit etwa {acc}, ohne die Verzögerung im Lautsprecher.",
+    "tone_unsynced": "Läuft · noch nicht mit dem Server abgeglichen, die Töne folgen vorerst der Uhr dieses Geräts.",
+    "tone_blocked": "Der Browser blockiert den Ton noch. Tippe noch einmal auf „Sekundenpiep“ oder „Uhr stellen“.",
     "tone_unsupported": "Dein Browser kann hier keinen Ton erzeugen.",
     "tone_stopped": "Ton aus.",
     "countdown_wait": "Drücke bei 0 · Countdown in {seconds} s",
     "countdown_now": "0",
     "tone_info_title": "Ton auf der Sekunde",
-    "tone_info": "Der Ton startet erst nach deinem Klick (Browser spielen sonst nichts ab). „Sekundenpiep“: kurzer Piep auf jeder vollen Sekunde der Serverzeit, ein langer Ton zur vollen Minute. „Uhr stellen“: Countdown der letzten 10 Sekunden vor der vollen Minute, der lange Ton ist die 0 – dann drückst du am Backofen, im Auto oder an der Armbanduhr. Geplant wird mit der Audiouhr des Browsers und dem gemessenen Versatz zum Server; die erwartete Genauigkeit ist der Abgleich (± halbe Laufzeit) plus das Raster der Audiouhr, Ziel ± 5 ms. Nicht enthalten ist die Laufzeit im Lautsprecher: Bluetooth-Kopfhörer und -Boxen hängen 100 bis 300 ms hinterher, eingebaute Lautsprecher kaum.",
+    "tone_info": "„Sekundenpiep“ piept jede Sekunde, mit langem Ton zur vollen Minute. „Uhr stellen“ zählt die letzten 10 Sekunden herunter; beim langen Ton drückst du an deiner Uhr. Achtung: Bluetooth-Lautsprecher hängen 100 bis 300 ms hinterher.",
     "device_title": "Wie falsch geht dein Gerät?",
     "device_measuring": "misst …",
     "device_behind": "Dein Gerät geht {value} nach",
     "device_ahead": "Dein Gerät geht {value} vor",
     "device_exact": "Dein Gerät geht richtig",
-    "device_line_unknown": "Gleich fertig: Die Seite vergleicht die Uhr dieses Geräts mit dem Zeitserver.",
-    "device_line_good": "Passt – weniger als 0,1 s daneben, gemessen auf {acc} genau.",
-    "device_line_warn": "Merkbar daneben, im Alltag egal: Handys holen die Zeit meist vom Mobilfunknetz, PCs aus dem Internet.",
-    "device_line_crit": "Deutlich daneben: Schalte in den Einstellungen deines Geräts „Uhrzeit automatisch einstellen“ ein.",
+    "device_line_unknown": "Die Seite vergleicht gerade die Uhr dieses Geräts mit dem Zeitserver.",
+    "device_line_good": "Passt: weniger als 0,1 s daneben, gemessen auf {acc} genau.",
+    "device_line_warn": "Weniger als eine Sekunde daneben, im Alltag kein Problem.",
+    "device_line_crit": "Deutlich daneben. Schalte auf deinem Gerät „Uhrzeit automatisch einstellen“ ein.",
     "device_uncertain": "Messung zu ungenau",
-    "device_line_uncertain": "Gemessen auf nur {acc} genau – das reicht nicht, um sicher zu sagen, ob dein Gerät weniger als 0,1 s daneben liegt. Probier es in einem schnelleren Netz.",
+    "device_line_uncertain": "Gemessen nur auf {acc} genau, das reicht für ein Urteil nicht. Probier es in einem schnelleren Netz.",
     "device_info_title": "Wie falsch geht dein Gerät?",
-    "device_info": "Die Seite misst wie NTP mit vier Zeitstempeln, wie weit die Uhr dieses Geräts von der Serveruhr abweicht (± halbe Laufzeit). Das Ergebnis bleibt in diesem Browser: Es wird weder gespeichert noch an den Server oder sonst wohin gesendet. Ampel: grün unter 0,1 s (samt Messgenauigkeit), gelb unter 1 s, rot ab 1 s; grau, wenn die Messung zu ungenau für ein Urteil ist. Handys stellen ihre Uhr meist über das Mobilfunknetz oder NTP, Computer über einen Zeitserver im Internet – je nach Gerät und letztem Abgleich liegen sie Millisekunden bis Sekunden daneben. Manche Browser runden ihre Uhr absichtlich (Schutz vor Fingerprinting, z. B. auf 1 ms oder 100 ms); kleine Werte sind dann ungenauer.",
+    "device_info": "Vergleicht die Uhr dieses Geräts mit dem Zeitserver. Grün: unter 0,1 s daneben, gelb: unter 1 s, rot: ab 1 s, grau: zu ungenau gemessen. Das Ergebnis bleibt in diesem Browser und wird nicht gespeichert. Manche Browser runden ihre Uhr, dann sind kleine Werte ungenauer.",
     "info_label": "Erklärung: {title}",
-    "egg_possible": "23:59:60 wäre heute möglich: Am 30. Juni und 31. Dezember darf die letzte Minute (UTC) eine Schaltsekunde bekommen – diesmal ist keine angekündigt.",
-    "egg_insert": "Heute Nacht gibt es eine Schaltsekunde: Auf 23:59:59 UTC folgt 23:59:60.",
-    "egg_delete": "Heute fällt eine Sekunde aus: Auf 23:59:58 UTC folgt gleich der neue Tag (negative Schaltsekunde).",
+    "egg_possible": "Heute wäre eine Schaltsekunde (23:59:60 UTC) möglich, es ist aber keine angekündigt.",
+    "egg_insert": "Heute gibt es eine Schaltsekunde: Auf 23:59:59 UTC folgt 23:59:60.",
+    "egg_delete": "Heute fällt eine Sekunde aus: Nach 23:59:58 UTC beginnt gleich der neue Tag.",
     "state": {
       "good": "synchron",
       "warn": "eingeschränkt",
@@ -267,7 +269,7 @@ export const CORE_DE = {
     "connecting": "verbinde …",
     "no_connection": "keine Verbindung ({error})",
     "no_connection_since": "keine Verbindung seit {seconds} s",
-    "stale_detail": "die Uhr läuft mit dem letzten Abgleich weiter",
+    "stale_detail": "die Uhr läuft trotzdem weiter",
     "chrony_down": "chronyd antwortet nicht",
     "unsynced": "nicht synchron",
     "unsynced_kind": "nicht synchron · {kind}",
@@ -280,13 +282,13 @@ export const CORE_DE = {
     "sync_free": "frei laufend seit {since} · {acc}",
     "sync_degraded": "unsicher · Anzeige {acc}",
     "sync_degraded_unknown": "unsicher · Genauigkeit des Servers unbekannt",
-    "sync_jump": "unsicher · Geräteuhr gesprungen oder Standby, warte auf neuen Abgleich",
+    "sync_jump": "unsicher · Geräteuhr ist gesprungen, warte auf neuen Abgleich",
     "sync_none": "Gerätezeit, nicht abgeglichen",
     "sync_lead": "Vorlauf {ms} ms",
-    "band_title": "Server: Genauigkeit der Serveruhr laut chrony. Abgleich: Messung dieser Seite gegen den Server (± halbe Laufzeit der besten von fünf Messungen). Die Fehlerschranke der Anzeige (Zeile unter der Uhr) enthält zusätzlich Server, Gangabweichung und Bildauffrischung.",
+    "band_title": "Server: Genauigkeit der Serveruhr. Abgleich: Genauigkeit der Messung zwischen Server und diesem Gerät. Der Wert unter der Uhr enthält beides.",
     "band_unsure": "Anzeige unsicher · Server {server}",
     "wake_on": "Bildschirm bleibt an",
-    "wake_https": "Bildschirm-Sperre: nur über HTTPS abschaltbar",
+    "wake_https": "Bildschirm kann ausgehen, wach halten geht nur über HTTPS",
     "err_login": "Anmeldung nötig",
     "err_timeout": "Zeitüberschreitung",
     "cd_start": "Start",
@@ -300,8 +302,8 @@ export const CORE_DE = {
     "cd_below": "unter {limit}",
     "cd_over": "Überzeit",
     "cd_done": "Zeit abgelaufen",
-    "cd_idle": "bereit – Leertaste oder Start",
-    "cd_locked": "bereit – Bedienung gesperrt (lock=1)",
+    "cd_idle": "bereit, starten mit Leertaste oder Start",
+    "cd_locked": "bereit, Bedienung gesperrt (lock=1)",
     "cd_paused": "angehalten",
     "cd_day": "T",
     "keys_title": "Tastenkürzel",
@@ -310,26 +312,30 @@ export const CORE_DE = {
       "d": "nächstes Design",
       "l": "nächstes Layout",
       "u": "UTC groß oder Ortszeit groß",
-      "t": "Zehntel bei Stoppuhr und Timer; im Design Timecode Zehntel oder Frames",
-      "o": "On Air an oder aus – nur auf diesem Gerät",
+      "t": "Zehntel bei Stoppuhr und Timer (Timecode: Zehntel oder Frames)",
+      "o": "On Air an oder aus, nur auf diesem Gerät",
       "space": "Timer oder Stoppuhr starten und anhalten",
       "r": "Timer oder Stoppuhr zurücksetzen",
       "size": "größer oder kleiner",
       "a": "Uhrzeit für den Screenreader ansagen",
       "help": "diese Übersicht"
     },
-    "keys_note": "Mit lock=1 in der Adresse sind die Kürzel aus. Esc schließt.",
+    "keys_note": "Mit lock=1 in der Adresse sind die Kürzel aus.",
     "keys_close": "Schließen",
     "signal": {
       "on_air": "ON AIR",
       "rec": "REC"
     },
     "signal_local": "nur dieses Gerät",
-    "signal_stale": "Stand ungewiss – Server antwortet nicht",
-    "signal_stale_short": "ungewiss",
+    "signal_stale": "Stand unklar, Server antwortet nicht",
+    "signal_stale_short": "unklar",
+    "servers": {
+      "title": "Meine Server",
+      "login": "Nur für Angemeldete. Öffne in diesem Browser zuerst das Dashboard."
+    },
     "test_title": "Prüfbild: Sekundenblitz",
     "test_group": "Prüfbild",
-    "test_warn": "Achtung: Die Fläche wechselt jede Sekunde zwischen hell und dunkel. Nicht ins Sendebild und nicht vor Publikum zeigen. Esc beendet.",
+    "test_warn": "Achtung: Die Fläche blitzt jede Sekunde hell und dunkel. Nicht auf Sendung und nicht vor Publikum zeigen. Esc beendet.",
     "test_tone": "Ton-Klick",
     "test_less": "Vorlauf − 10 ms",
     "test_more": "Vorlauf + 10 ms",
@@ -344,7 +350,7 @@ export const CORE_DE = {
     "hint_tenths_off": "Zehntel aus",
     "hint_utc": "UTC groß",
     "hint_local": "Ortszeit groß",
-    "hint_no_timer": "Das Ziel kommt aus der Adresse (until) und läuft auf allen Bildschirmen gleich – anhalten geht nicht.",
+    "hint_no_timer": "Dieser Countdown hat ein festes Ziel und lässt sich nicht anhalten.",
     "layout_name": {
       "auto": "automatisch",
       "normal": "normal",
@@ -359,7 +365,7 @@ export const CORE_DE = {
     "world_days": "Tage",
     "world_daytime": "Tag",
     "world_night": "Nacht",
-    "world_delta_title": "Abweichung zur großen Zeit ({ref})",
+    "world_delta_title": "Unterschied zur großen Zeit ({ref})",
     "world_more_one": "{count} weitere Zeitzone passt hier nicht",
     "world_more_other": "{count} weitere Zeitzonen passen hier nicht"
   }

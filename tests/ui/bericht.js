@@ -10,6 +10,8 @@
 //    PDF auf A4 (TOUR_SHOTS/bericht.pdf),
 //  * Datumsfelder im Thema gestaltet (wie die Auswahllisten), „CSV herunterladen“ speichert eine .csv-Datei, eine
 //    Fehlerantwort erscheint als Meldung unter dem Knopf statt als Datei.
+//  * Jahreskalender: ein Tabstopp, Pfeiltaste und Enter öffnen den Bericht des Tages, die Tabelle zeigt alle Tage, im
+//    Druck ohne Bedienelemente und innerhalb der Seite; ein Schlüssel mit Recht „summary“ bekommt auch hier 403.
 // Aufruf: node tests/ui/bericht.js <Basis>
 const { chromium } = require("playwright");
 
@@ -60,6 +62,34 @@ function checkCsv(text, delimiter, label, found, lines) {
   lines.push(`${label}: ${rows.length - 1} Zeilen, z. B. ${rows[Math.min(5, rows.length - 1)]}`);
 }
 
+async function calendar(page, label, year, found, lines) {
+  const grid = await page.evaluate(() => {
+    const cells = [...document.querySelectorAll(".kalender-cell")];
+    const svg = document.querySelector(".kalender-grid");
+    const box = svg?.getBoundingClientRect();
+    return { cells: cells.length, stops: cells.filter((c) => c.getAttribute("tabindex") === "0").map((c) => c.dataset.day),
+      range: svg?.dataset.range, right: box?.right, width: document.documentElement.clientWidth, height: box?.height,
+      levels: [...new Set(cells.map((c) => c.dataset.level))],
+      fills: [...document.querySelectorAll(".kalender-swatch .kalender-field")].map((n) => getComputedStyle(n).fill) };
+  });
+  if (grid.cells !== year.days.length || grid.stops.length !== 1 || grid.right > grid.width || !(grid.height > 40)
+    || new Set(grid.fills).size !== 4 || !grid.levels.includes("good")) found.push(`${label}: Kalender ${JSON.stringify(grid)}`);
+  await page.focus(`.kalender-cell[data-day="${grid.stops[0]}"]`);
+  await page.keyboard.press("ArrowUp");
+  const day = await page.evaluate(() => document.activeElement?.dataset?.day);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((d) => location.hash.endsWith(`von=${d}&bis=${d}`)
+    && document.querySelector(".kalender-cell[aria-current]")?.dataset.day === d
+    && document.querySelectorAll(".bericht-band-row").length === 1, day, { timeout: 30000 })
+    .catch(() => found.push(`${label}: Enter öffnet den Bericht vom ${day} nicht`));
+  await page.click(".kalender-details > summary");
+  await page.waitForSelector(".kalender-table tbody tr", { timeout: 10000 }).catch(() => {});
+  const rows = await page.locator(".kalender-table tbody tr").count();
+  if (rows !== year.days.length) found.push(`${label}: Tabelle mit ${rows} Zeilen`);
+  if (SHOTS) await page.locator(".kalender-card").screenshot({ path: `${SHOTS}/kalender_${label.replace(" ", "_")}.png` });
+  lines.push(`${label}: Kalender ${grid.cells} Felder (${grid.range}), Bericht vom ${day} per Tastatur, Tabelle ${rows} Zeilen`);
+}
+
 async function main() {
   const found = [];
   const lines = [];
@@ -73,11 +103,19 @@ async function main() {
   const semi = await api("/api/v1/history?format=csv&step=3600&range=172800&sep=semicolon");
   checkCsv(semi.text, ";", "CSV Semikolon", found, lines);
   const key = (await api("/api/apikeys", { name: "Verbund", scope: "summary" })).data?.token;
-  for (const path of ["/api/v1/report", "/api/v1/history?format=csv"]) {
+  for (const path of ["/api/v1/report", "/api/v1/history?format=csv", "/api/v1/history/days"]) {
     const denied = await api(path, undefined, { Authorization: `Bearer ${key}` });
     if (denied.status !== 403) found.push(`summary-Schlüssel ${path}: ${denied.status} statt 403`);
   }
-  lines.push("summary-Schlüssel: 403 auf Bericht und CSV");
+  lines.push("summary-Schlüssel: 403 auf Bericht, CSV und Tageswerte");
+  // Die Tageswerte entstehen nach dem Start im Hintergrund, so weit der Verlauf reicht (30 Tage).
+  let year = null;
+  for (let i = 0; i < 60 && !year?.days?.length; i += 1) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, 500));
+    year = (await api("/api/v1/history/days")).data;
+  }
+  if (!(year?.days?.length >= 29)) found.push(`Tageswerte: nur ${year?.days?.length}`);
+  else lines.push(`Tageswerte: ${year.days.length} Tage ab ${year.first_day}, Bericht ab ${year.report_from}`);
 
   const browser = await chromium.launch();
   try {
@@ -115,6 +153,7 @@ async function main() {
           else lines.push(`${label}: CSV-Knopf speichert ${name}`);
         }
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/bericht_${width}_${theme}.png`, fullPage: true });
+        await calendar(page, label, year, found, lines);
         await view.done();
       }
     }
@@ -154,11 +193,14 @@ async function main() {
         return { left: r.left, right: r.right, height: r.height };
       });
       const visible = (sel) => [...document.querySelectorAll(sel)].some((n) => n.getClientRects().length > 0);
-      return { width, charts, body: getComputedStyle(document.body).backgroundColor,
+      const cal = document.querySelector(".kalender-grid")?.getBoundingClientRect();
+      if (cal) charts.push({ left: cal.left, right: cal.right, height: cal.height });
+      return { width, calendar: Boolean(cal), charts, body: getComputedStyle(document.body).backgroundColor,
         surface: getComputedStyle(document.querySelector(".bericht .card")).backgroundColor,
         controls: visible(".no-print"), nav: visible(".topbar") || visible(".tabs") };
     });
     if (print.body !== "rgb(255, 255, 255)" || print.surface !== "rgb(255, 255, 255)") found.push(`Druck: nicht hell (${print.body}, ${print.surface})`);
+    if (!print.calendar) found.push("Druck: Jahreskalender fehlt");
     if (print.controls || print.nav) found.push("Druck: Bedienelemente oder Navigation sichtbar");
     for (const c of print.charts) if (c.left < 0 || c.right > print.width + 0.5 || c.height < 80) found.push(`Druck: Diagramm abgeschnitten ${JSON.stringify(c)}`);
     lines.push(`Druck: ${JSON.stringify(print)}`);

@@ -40,7 +40,7 @@ DISPLAY_DEFAULTS = {"layout": "auto", "safe": None, "bg": None, "scale": 100, "s
                     "until": None, "timer": None, "after": "up", "warn": [300, 60, 10], "beep": 0, "label": None,
                     "cd": "below", "lock": False,
                     # On-Air/REC-Signal (B4): zentrales Signal zeigen, Abfrage im Sekundentakt
-                    "signal": False,
+                    "signal": False, "servers": False,
                     # Spielereien (C1): Bedienung an, eingebaute Countdowns, Pomodoro, Nachtmodus
                     "fun": True, "eggs": True, "goal": None, "pomo": None, "pause": None, "dim": None, "dimlevel": 40, "dimred": False,
                     # Fortschrittsbalken (C2, mit show=progress)
@@ -462,7 +462,7 @@ class ParameterSchemaTest(unittest.TestCase):
                                  "seconds": "enum", "h12": "flag", "face": "enum", "colon": "enum", "lz": "flag",
                                  "date": "enum", "fps": "enum", "look": "enum", "accent": "color", "until": "time",
                                  "timer": "duration", "after": "enum", "warn": "intlist", "beep": "int", "label": "label",
-                                 "cd": "enum", "lock": "flag", "signal": "flag", "fun": "flag", "eggs": "flag", "goal": "enum",
+                                 "cd": "enum", "lock": "flag", "signal": "flag", "servers": "flag", "fun": "flag", "eggs": "flag", "goal": "enum",
                                  "pomo": "duration", "pause": "duration", "dim": "hours", "dimlevel": "int",
                                  "dimred": "flag", "test": "enum", "bin": "enum", "bars": "list"})
         lead = next(e for e in out["schema"] if e["name"] == "lead")
@@ -1453,9 +1453,9 @@ class CountdownSeitenTest(unittest.TestCase):
         self.assertIn('if (params.lock) $("mode-full").title = t("clock.full_title_locked")', body)
 
     def test_doku_beschreibt_lock(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        handbook = (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8")
         help_text = (ROOT / "app" / "static" / "js" / "help-uhr.js").read_text(encoding="utf-8")
-        for name, text in (("README", readme), ("help-uhr.js", help_text)):
+        for name, text in (("uhr.md", handbook), ("help-uhr.js", help_text)):
             with self.subTest(name=name):
                 self.assertNotIn("`?lock=1` schaltet die Tasten ab.", text)
                 self.assertIn("Rotlicht", text[text.index("?lock=1"):text.index("?lock=1") + 300])

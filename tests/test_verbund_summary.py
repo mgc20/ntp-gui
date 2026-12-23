@@ -33,6 +33,7 @@ import summary  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = set(summary.FIELDS)
+PEER_FIELDS = FIELDS | {"ready", "own_source", "place"}   # nur GET /api/v1/summary
 
 TRACKING = {"synchronised": True, "stratum": 1, "ref_name": "PPS", "system_time_offset": -2.345678e-07,
             "root_delay": 1e-06, "root_dispersion": 3.2e-06, "leap_status": "Normal", "local_reference": False,
@@ -226,7 +227,7 @@ class SummaryScopeTest(unittest.TestCase):
     def test_described_in_index(self):
         entry = next(e for e in apiv1.describe()["endpoints"] if e["path"] == "/api/v1/summary")
         self.assertEqual(entry["scope"], "summary")
-        self.assertEqual(set(entry["response_keys"]), FIELDS)
+        self.assertEqual(set(entry["response_keys"]), PEER_FIELDS)
         text = json.dumps(entry, ensure_ascii=False)
         for state in summary.STATES:
             with self.subTest(state=state):
@@ -240,13 +241,13 @@ class SummaryScopeTest(unittest.TestCase):
         self.assertIn("federation_title", backup.SECURITY_SETTINGS)
 
     def test_docs(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("/api/v1/summary", readme)
-        self.assertIn("FEDERATION_TITLE", readme)
+        handbook = (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8")
+        self.assertIn("/api/v1/summary", handbook)
+        self.assertIn("FEDERATION_TITLE", handbook)
         helptext = (ROOT / "app/static/js/help-api.js").read_text(encoding="utf-8")
         self.assertIn("federation_summary", helptext)
         self.assertIn("/api/v1/summary", helptext)
-        self.assertIn("`unknown`", readme)
+        self.assertIn("`unknown`", handbook)
         self.assertIn("unknown", helptext)
         labels = {}
         for lang in ("de", "en"):
@@ -258,8 +259,8 @@ class SummaryScopeTest(unittest.TestCase):
         self.assertEqual(labels["de"], [apikeys.SCOPE_LABELS[scope] for scope in apikeys.SCOPES])
         self.assertFalse(set(labels["de"]) & set(labels["en"]))
         de = json.loads((ROOT / "app/static/i18n/de.json").read_text(encoding="utf-8"))
-        self.assertIn("eigene Instanzen", de["settings"]["apikey"]["scope_summary"])
-        self.assertTrue(de["settings"]["apikey"]["scope_summary_note"].startswith("Für eigene andere Instanzen"))
+        self.assertIn("meine Server", de["settings"]["apikey"]["scope_summary"])
+        self.assertTrue(de["settings"]["apikey"]["scope_summary_note"].startswith("Damit fragt ein anderer deiner Server"))
         page = (ROOT / "app/static/js/pages/settings.js").read_text(encoding="utf-8")
         self.assertIn('const API_KEY_SCOPES = ["read", "admin", "clock", "summary", "check", "backup"];', page)
         self.assertEqual(list(apikeys.SCOPES), ["read", "admin", "clock", "summary", "check", "backup"])
@@ -329,8 +330,7 @@ class SummaryHttpTest(unittest.TestCase):
     def test_summary_key_reads_summary(self):
         status, payload = self.request("GET", "/api/v1/summary", headers=self.bearer(self.summary_key))
         self.assertEqual(status, 200)
-        self.assertLessEqual(set(payload), FIELDS)
-        self.assertEqual(set(payload), FIELDS - {"title"}, "Titel fehlt bei ausgeschaltetem Schalter")
+        self.assertEqual(set(payload), PEER_FIELDS - {"title"}, "Titel fehlt bei ausgeschaltetem Schalter")
         self.assertEqual(payload["reference"], "PPS")
         self.assertEqual(egress.check_no_leaks(payload), [])
 
@@ -363,7 +363,7 @@ class SummaryHttpTest(unittest.TestCase):
         status, payload = self.request("POST", "/api/apikeys", {"name": "Zweitinstanz", "scope": "summary"}, basic)
         self.assertEqual(status, 200)
         self.assertEqual(payload["scope"], "summary")
-        self.assertIn("eigene Instanzen", payload["scope_label"])
+        self.assertIn("meine Server", payload["scope_label"])
         self.assertTrue(apikeys.revoke(payload["id"]))
 
 

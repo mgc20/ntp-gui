@@ -152,7 +152,7 @@ class LauschenTest(unittest.TestCase):
         r = run(cfg={"ntp_port": 1123}, chrony_row=dict(ROW, ntp_packets=500),
                 entry=dict(ENTRY, requests=500, ewma=0.001))
         self.assertEqual(check(r, "listen")["status"], "ok")
-        self.assertIn("fragt bereits Port 1123", check(r, "listen")["text"])
+        self.assertIn("fragt schon Port 1123", check(r, "listen")["text"])
         self.assertEqual(r["verdict"]["key"], "ok")
         self.assertEqual([c["status"] for c in r["checks"]], ["ok"] * 7)
 
@@ -176,6 +176,13 @@ class ServerTest(unittest.TestCase):
         r = run(tracking={"synchronised": False, "local_reference": True, "stratum": 10})
         self.assertEqual(r["verdict"]["key"], "server")
         self.assertEqual(r["verdict"]["level"], "warn")
+
+    def test_folgt_server_ohne_quelle(self):
+        for state in ("island", "partner_lost"):
+            r = run(tracking=dict(SYNCED, stratum=11, reference_state=state))
+            self.assertEqual((r["verdict"]["key"], r["verdict"]["level"]), ("server", "warn"))
+        for state in (None, "own", "partner", "partner_unknown"):
+            self.assertEqual(run(tracking=dict(SYNCED, reference_state=state))["verdict"]["key"], "ok")
 
     def test_noch_nicht_synchron_mit_inselbetrieb(self):
         r = run(tracking={"synchronised": False, "stratum": 0})
@@ -235,7 +242,7 @@ class AnfragenTest(unittest.TestCase):
         r = run(chrony_row=None, entry=entry)
         self.assertEqual(r["verdict"]["key"], "seen")
         self.assertEqual(r["verdict"]["level"], "warn")
-        self.assertIn("verstummt", r["verdict"]["text"])
+        self.assertIn("jetzt nicht mehr", r["verdict"]["text"])
 
 
 class BegrenzungTest(unittest.TestCase):
@@ -262,7 +269,7 @@ class BegrenzungTest(unittest.TestCase):
                 self.assertEqual(r["verdict"]["key"], "ratelimit")
                 nxt = r["verdict"]["next"]
                 self.assertIn("Abfrageintervall", nxt)
-                self.assertIn("nicht lockern", nxt)
+                self.assertIn("Lockere „Anfragen begrenzen“ (NTP_RATELIMIT) nicht", nxt)
                 self.assertNotIn("schonend", nxt)
                 self.assertNotIn("„aus“", nxt)
 

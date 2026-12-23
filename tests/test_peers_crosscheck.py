@@ -113,7 +113,7 @@ class MeasureTest(unittest.TestCase):
         with self.assertRaises(peers.MeasureError) as ctx:
             peers.measure("http://192.168.1.20", query=lambda ip, port: {"kod": "RATE", "stratum": 0})
         self.assertIsInstance(ctx.exception, peers.UnsyncedError)
-        self.assertIn("nicht synchron", str(ctx.exception))
+        self.assertIn("selbst keine gültige Zeit", str(ctx.exception))
         with self.assertRaises(peers.UnsyncedError):    # leap=3: antwortet, ist aber selbst nicht synchron
             peers.measure("http://192.168.1.20", query=lambda ip, port: {"stratum": 3, "leap": 3, "offset": 0.0})
         for bad in (float("nan"), float("inf"), 2.0 ** 31, True, "1"):
@@ -164,9 +164,17 @@ class MeasureTest(unittest.TestCase):
 
     def test_real_query_against_fake_server_with_five_ms(self):
         with FakeNtp(offset=0.005) as ntp, mock.patch.dict(os.environ, {**LOOPBACK, peers.NTP_PORT_ENV: str(ntp.port)}):
-            result = peers.measure("http://127.0.0.1:8080")
+            # Bei Last kommt die Antwort spät. Der Fehler einer NTP-Messung ist höchstens die halbe Umlaufzeit,
+            # darum zählt für die 2 ms eine Messung, deren Umlaufzeit das hergibt.
+            count, end = 0, time.monotonic() + 30
+            while True:
+                result = peers.measure("http://127.0.0.1:8080")
+                count += 1
+                self.assertEqual(ntp.hits, count)
+                self.assertAlmostEqual(result["offset_s"], 0.005, delta=result["rtt_s"] / 2 + 0.0005)
+                if result["rtt_s"] < 0.003 or time.monotonic() > end:
+                    break
         self.assertAlmostEqual(result["offset_s"], 0.005, delta=0.002)
-        self.assertEqual(ntp.hits, 1)
 
 
 class ToleranceAndAliasTest(unittest.TestCase):
@@ -262,7 +270,7 @@ class PollerEventsTest(unittest.TestCase):
         self.assertEqual(self.measured, [])
         st = self.poller.status_of(self.list[0]["id"])
         self.assertEqual(st["state"], "ok")
-        self.assertIn("keine Gegenmessung", st["ntp"]["error"])
+        self.assertIn("keine Messung", st["ntp"]["error"])
 
     def test_measure_error_is_shown_not_fatal(self):
         self.poller.measurer = mock.Mock(side_effect=peers.MeasureError("keine NTP-Antwort (UDP-Port 123)"))
@@ -272,7 +280,7 @@ class PollerEventsTest(unittest.TestCase):
         self.assertEqual(st["ntp"]["error"], "keine NTP-Antwort (UDP-Port 123)")
         self.poller.measurer = mock.Mock(side_effect=RuntimeError("kaputt"))
         self.step()
-        self.assertEqual(self.poller.status_of(self.list[0]["id"])["ntp"]["error"], "Gegenmessung fehlgeschlagen")
+        self.assertEqual(self.poller.status_of(self.list[0]["id"])["ntp"]["error"], "Messung fehlgeschlagen")
         self.assertEqual(self.events, [])
 
     def test_unreachable_after_confirm_once_and_resolved_once(self):
@@ -285,20 +293,20 @@ class PollerEventsTest(unittest.TestCase):
         self.assertEqual(len(self.events), 1)
         kind, level, title, data, source = self.events[0]
         self.assertEqual((kind, level, source), ("peer", "warn", "federation"))
-        self.assertEqual(title, "Eigene Instanz p1 nicht erreichbar")
+        self.assertEqual(title, "Mein Server p1 nicht erreichbar")
         self.assertEqual(data, {"subject": f"{pid}:down", "peer": pid, "resolves": False})
         self.assertTrue(self.poller.alarm_state(pid)["down"])
         self.failing[0] = False
         self.step(3)
         self.assertEqual(len(self.events), 2)
-        self.assertEqual(self.events[1][1:3], ("info", "Eigene Instanz p1 wieder erreichbar"))
+        self.assertEqual(self.events[1][1:3], ("info", "Mein Server p1 wieder erreichbar"))
         self.assertTrue(self.events[1][3]["resolves"])
         for event in self.events:
             self.assertNotIn("Ferienhaus", json.dumps(event, ensure_ascii=False))
             self.assertNotIn("192.168", json.dumps(event))
 
     def titles(self):
-        return [e[2].replace("Eigene Instanz ", "") for e in self.events]
+        return [e[2].replace("Mein Server ", "") for e in self.events]
 
     def test_key_or_data_errors_have_their_own_title(self):
         pid = self.list[0]["id"]
@@ -393,7 +401,7 @@ class PollerEventsTest(unittest.TestCase):
         self.step()
         self.assertEqual(self.events, [])
         self.step()
-        self.assertEqual(self.titles(), ["p1: Gegenmessung ohne gültige Zeit (Gegenstelle nicht synchron)"])
+        self.assertEqual(self.titles(), ["p1 hat keine gültige Zeit"])
         self.assertEqual(self.events[0][3]["subject"], f"{self.list[0]['id']}:offset")
 
     def test_offset_over_tolerance_and_back(self):
@@ -405,14 +413,14 @@ class PollerEventsTest(unittest.TestCase):
         self.assertEqual(len(self.events), 1)
         kind, level, title, data, _source = self.events[0]
         self.assertEqual((kind, level), ("peer", "warn"))
-        self.assertEqual(title, "Eigene Instanz p1: Abweichung über Toleranz (+5 ms, Toleranz 1 ms)")
+        self.assertEqual(title, "Mein Server p1: Abweichung über Toleranz (+5 ms, Toleranz 1 ms)")
         self.assertEqual(data["subject"], f"{pid}:offset")
         self.offset[0] = -0.0002
         self.step()
         self.assertEqual(len(self.events), 1)
         self.step(3)
         self.assertEqual(len(self.events), 2)
-        self.assertEqual(self.events[1][1:3], ("info", "Eigene Instanz p1: Abweichung wieder innerhalb der Toleranz (1 ms)"))
+        self.assertEqual(self.events[1][1:3], ("info", "Mein Server p1: Abweichung wieder innerhalb der Toleranz (1 ms)"))
 
     def test_flapping_single_values_do_not_alarm(self):
         for value in (0.005, 0.0, 0.005, 0.0, 0.005, 0.0):
@@ -431,7 +439,7 @@ class PollerEventsTest(unittest.TestCase):
         self.step(2)
         self.failing[0] = True
         self.step(2)
-        self.assertEqual([e[2].replace("Eigene Instanz ", "") for e in self.events],
+        self.assertEqual([e[2].replace("Mein Server ", "") for e in self.events],
                          ["p1: Abweichung über Toleranz (+5 ms, Toleranz 1 ms)", "p1 nicht erreichbar"])
         self.assertTrue(self.poller.alarm_state(self.list[0]["id"])["off"])
 
@@ -551,16 +559,16 @@ class NotificationTest(unittest.TestCase):
             step(6)
             down = [e for e in events.query() if e["data"].get("subject") == f"{entry['id']}:down"]
             self.assertEqual(len(down), 1)
-            self.assertEqual(down[0]["title"], "Eigene Instanz p1 nicht erreichbar")
+            self.assertEqual(down[0]["title"], "Mein Server p1 nicht erreichbar")
             self.assertEqual([m["title"] for m in messages if m["title"].endswith("nicht erreichbar")],
-                             ["Eigene Instanz p1 nicht erreichbar"])
+                             ["Mein Server p1 nicht erreichbar"])
             with FakePeer(port=port):                  # B wieder starten (gleicher Port)
                 step()
         down = [e for e in events.query() if e["data"].get("subject") == f"{entry['id']}:down"]
         self.assertEqual([e["level"] for e in sorted(down, key=lambda e: e["id"])], ["warn", "info"])
         resolved = [m for m in messages if m.get("resolved")]
         self.assertEqual(len(resolved), 1)
-        self.assertTrue(resolved[0]["title"].startswith("Eigene Instanz p1 wieder erreichbar – Dauer"))
+        self.assertTrue(resolved[0]["title"].startswith("Mein Server p1 wieder erreichbar – Dauer"))
         # Was hinausginge: nur Pseudonym, kein Name, keine Adresse
         for message in messages:
             out = egress.notify_message(message)
@@ -572,7 +580,7 @@ class NotificationTest(unittest.TestCase):
     def test_kinds_registered(self):
         self.assertIn("peer", events.KINDS)
         self.assertIn("peer", notify.RESOLVING_KINDS)
-        self.assertEqual(notify.KIND_LABELS["peer"], "Eigene Instanzen")
+        self.assertEqual(notify.KIND_LABELS["peer"], "Meine Server")
         self.assertEqual(notify.KIND_PAGES["peer"], "system/instanzen")
 
 
@@ -659,15 +667,15 @@ class StoreSlotsTest(unittest.TestCase):
 
 class NotifyFilterTest(unittest.TestCase):
     def test_titles_pass_the_notification_filter_unchanged(self):
-        for title in ("Eigene Instanz p1 nicht erreichbar",
-                      "Eigene Instanz p1 lehnt den Schlüssel ab",
-                      "Eigene Instanz p1 antwortet nicht wie erwartet",
-                      "Eigene Instanz p1 wieder erreichbar, lehnt aber den Schlüssel ab",
-                      "Eigene Instanz p1: Meldung Schlüssel abgelehnt beendet – jetzt nicht erreichbar",
-                      "Eigene Instanz p1: Gegenmessung ohne gültige Zeit (Gegenstelle nicht synchron)",
-                      "Eigene Instanz p1: Abweichung über Toleranz (+30 Tage, Toleranz 1 ms)",
-                      "Eigene Instanz p12: Abweichung über Toleranz (+5,02 ms, Toleranz 1 ms)",
-                      "Eigene Instanz p3: Abweichung wieder innerhalb der Toleranz (0,25 ms)"):
+        for title in ("Mein Server p1 nicht erreichbar",
+                      "Mein Server p1 lehnt den Schlüssel ab",
+                      "Mein Server p1 antwortet nicht wie erwartet",
+                      "Mein Server p1 wieder erreichbar, lehnt aber den Schlüssel ab",
+                      "Mein Server p1: Meldung Schlüssel abgelehnt beendet – jetzt nicht erreichbar",
+                      "Mein Server p1 hat keine gültige Zeit",
+                      "Mein Server p1: Abweichung über Toleranz (+30 Tage, Toleranz 1 ms)",
+                      "Mein Server p12: Abweichung über Toleranz (+5,02 ms, Toleranz 1 ms)",
+                      "Mein Server p3: Abweichung wieder innerhalb der Toleranz (0,25 ms)"):
             out = egress.notify_message({"title": title, "kind": "peer", "level": "warn"})
             self.assertEqual(out["title"], title)
             self.assertEqual(out["kind"], "peer")

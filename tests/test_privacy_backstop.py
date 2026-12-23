@@ -380,7 +380,7 @@ class DiagnosticsBackstopTest(unittest.TestCase):
         kinds = {f["kind"] for f in ctx.exception.findings}
         for kind in ("bekannter_name", "bekannter_wert", "hex12", "koordinaten", "name_mit_punkt"):
             self.assertIn(kind, kinds)
-        self.assertIn("nichts exportiert", str(ctx.exception))
+        self.assertIn("Nichts exportiert", str(ctx.exception))
 
     def test_known_values_from_config_and_system(self):
         names = diagnostics._known_names(self.cfg)

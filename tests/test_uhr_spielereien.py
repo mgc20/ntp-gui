@@ -139,7 +139,7 @@ class PomodoroTest(unittest.TestCase):
             text = json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))["clock"]["timer_info"]
             with self.subTest(lang=lang):
                 self.assertRegex(text, r"nie kürzer als die normale Pause|never shorter than the normal break")
-        self.assertIn("nie kürzer als die normale Pause", (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("nie kürzer als die normale Pause", (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8"))
 
     def test_naechste_phase_genau_am_ende(self):
         out = run_fx("""
@@ -570,7 +570,7 @@ class SeitenregelnTest(unittest.TestCase):
             self.assertAlmostEqual(ink2_40, 2.1, delta=0.15)
             self.assertGreaterEqual(at60, 4.5, "prefers-contrast: more – mindestens 60 % reichen für 4,5:1")
             self.assertIn("etwa 2,6:1", self.css)
-            self.assertIn("etwa 2,6:1", (ROOT / "README.md").read_text(encoding="utf-8"))
+            self.assertIn("etwa 2,6:1", (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8"))
         body = self.body("function applyModes()")
         self.assertLess(body.index('if (params.eink) root.dataset.mode = "eink";'), body.index("else if (night.on)"))
         self.assertLess(body.index("else if (night.on)"), body.index('else if (red) root.dataset.mode = "red";'))
@@ -600,9 +600,9 @@ class SeitenregelnTest(unittest.TestCase):
                 self.assertRegex(data["timer_info"], r"(offen|open)")
 
     def test_doku(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        handbook = (ROOT / "docs" / "handbuch" / "uhr.md").read_text(encoding="utf-8")
         help_text = (JS / "help-uhr.js").read_text(encoding="utf-8")
-        for name, text in (("README", readme), ("help-uhr.js", help_text)):
+        for name, text in (("uhr.md", handbook), ("help-uhr.js", help_text)):
             with self.subTest(name=name):
                 for needle in ("Eieruhr", "Pomodoro", "?pomo=", "?goal=", "?dim=22-6", "dimlevel", "dimred", "fun=0", "OBS"):
                     self.assertIn(needle, text)

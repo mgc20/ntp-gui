@@ -6,7 +6,7 @@
 //  * der angelegte Schlüssel steht mit Warn-Badge in der Liste,
 //  * mit dem Schlüssel: Sicherung 200 (gzip), zweite Abholung 429 mit Retry-After, Liste 200, Status und
 //    Einstellungen 403,
-//  * ?scope=check wählt „nur Prüf-Endpunkt (Monitoring)“ vor und zeigt dessen Erklärung,
+//  * ?scope=check wählt „nur Statusabfrage (Monitoring)“ vor und zeigt dessen Erklärung,
 //  * kein Konsolen-/Seitenfehler, keine waagerechte Überbreite – bei 390 und 1440 px, hell und dunkel,
 //  * im Dunkelmodus keine hellen Flächen im Schlüssel-Dialog und auf der Seite (dunkel.js).
 // Aufruf: node tests/ui/abholen.js <Basis>
@@ -51,7 +51,7 @@ async function main() {
       await cp.goto(`${BASE}/#/system/einstellungen?s=zugang&scope=check`, { waitUntil: "load" });
       await cp.waitForSelector("select[aria-label='Recht']", { timeout: 20000 });
       const checkPick = await cp.$eval("select[aria-label='Recht']", (s) => ({ value: s.value, text: s.selectedOptions[0].textContent }));
-      if (checkPick.value !== "check" || checkPick.text !== "nur Prüf-Endpunkt (Monitoring)") found.push(`${tag}: Vorwahl check ${JSON.stringify(checkPick)}`);
+      if (checkPick.value !== "check" || checkPick.text !== "nur Statusabfrage (Monitoring)") found.push(`${tag}: Vorwahl check ${JSON.stringify(checkPick)}`);
       const checkNote = await cp.$eval("#apikey-scope-note", (n) => ({ hidden: n.hidden, text: n.textContent }));
       if (checkNote.hidden || !checkNote.text.includes("GET /api/v1/check")) found.push(`${tag}: Erklärung zu check ${JSON.stringify(checkNote)}`);
       await darkFindings(cp, mode, `${tag} check`, found, ".card:has(#apikey-scope-note)");

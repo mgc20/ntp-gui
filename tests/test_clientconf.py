@@ -146,7 +146,7 @@ class GoldenTest(unittest.TestCase):
         # Notfall-Quelle zuletzt in NTP= – FallbackNTP= griffe neben NTP= nie.
         self.assertEqual(parser["Time"]["NTP"].split(), ["192.168.1.10", "zeit2.heim.lan", "pool.ntp.org"])
         self.assertNotIn("FallbackNTP", parser["Time"])
-        self.assertTrue(any("letzter Eintrag in NTP=" in n for n in out["notes"]))
+        self.assertTrue(any("als Letztes in NTP=" in n for n in out["notes"]))
         self.assertEqual(out["blocks"][0]["path"], "/etc/systemd/timesyncd.conf.d/ntp-gui.conf")
         self.assertEqual(out["check"], "timedatectl timesync-status")
 
@@ -365,8 +365,8 @@ class ApiPayloadTest(unittest.TestCase):
                  {"name": "Kaputt", "url": "nicht-url"}]
         cfg = {"ntp_port": 123, "nts_server_enable": False, "nts_server_port": 4460}
         data = clientconf.api_payload({"servers": "192.168.1.10"}, cfg, peers)
-        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan"},
-                                         {"name": "Bad", "host": "fd00::20"}])
+        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan", "ntp": "none"},
+                                         {"name": "Bad", "host": "fd00::20", "ntp": "none"}])
         self.assertNotIn("key", json.dumps(data["peers"]))
         self.assertFalse(data["nts"]["available"])
         self.assertEqual(len(data["formats"]), len(clientconf.FORMATS))
@@ -465,7 +465,7 @@ class RouteTest(unittest.TestCase):
                 mock.patch.object(clientconf, "api_payload", wraps=clientconf.api_payload) as spy:
             status, data = self.get("/api/v1/clients/config?" + urlencode({"servers": "192.168.1.10"}), self.auth())
         self.assertEqual(status, 200)
-        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan"}])
+        self.assertEqual(data["peers"], [{"name": "Keller", "host": "zeit2.heim.lan", "ntp": "none"}])
         self.assertNotIn(secret, json.dumps(data))
         # Der Schlüssel erreicht den Konfigurator gar nicht erst.
         self.assertNotIn(secret, json.dumps(spy.call_args.args[2]))
@@ -562,7 +562,7 @@ console.log(JSON.stringify({{ ok: text(ok), win: text(win), bad: text(bad),
         self.assertIn("chronyc sources", out["ok"])
         self.assertIn("Herunterladen", out["ok"])
         self.assertIn("zeit2.heim.lan", out["ok"])
-        self.assertIn("NTS ist auf dieser Instanz nicht aktiv", out["ok"])
+        self.assertIn("NTS ist auf diesem Server aus", out["ok"])
         self.assertNotIn("Mit NTS", out["ok"])
         self.assertEqual(out["pressed"], ["chrony"])
         self.assertIn("alle 64 s (2^6)", out["ok"].replace("\u00a0", " "))
@@ -632,14 +632,14 @@ console.log(JSON.stringify({{ a: a.clientconf, first: text(first), lateBefore, l
 """)
         self.assertEqual((out["a"]["ownAddr"], out["a"]["own"]), ("192.168.1.10", True))
         self.assertIn("server 192.168.1.10 iburst", out["first"])
-        self.assertIn("Vorausgefüllt mit der Adresse dieser Instanz aus „Eigene Geräte“", out["first"])
-        self.assertIn("dauerhaft dort ändern", out["first"])
+        self.assertIn("Die Adresse stammt aus „Eigene Geräte“", out["first"])
+        self.assertIn("Dauerhaft dort ändern", out["first"])
         self.assertEqual(out["asked"], [["owndevices:86400", "/api/owndevices?range=86400"]])
         self.assertEqual((out["lateBefore"]["ownAddr"], out["lateBefore"]["own"]), ("", False))
         self.assertEqual((out["late"]["ownAddr"], out["late"]["own"]), ("192.168.1.20", True))
         self.assertEqual((out["touched"]["ownAddr"], out["touched"]["own"]), ("192.168.1.20", False))
         self.assertEqual((out["none"]["ownAddr"], out["none"]["own"]), ("", False))
-        self.assertIn("Füllt sich von selbst", out["noneText"])
+        self.assertIn("Speichere die Adresse unter „Eigene Geräte“", out["noneText"])
         # Die Schnipsel der Clients-Seite nutzen dieselbe Adresse.
         self.assertIn("Adresse dieses Servers: 192.168.1.10", out["main"])
         self.assertIn("server 192.168.1.10 iburst", out["main"])

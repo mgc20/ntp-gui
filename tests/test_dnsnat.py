@@ -70,9 +70,9 @@ class ChainTest(unittest.TestCase):
         rows = {r["host"]: r for r in result["upstream"]}
         self.assertEqual((rows["de.pool.ntp.org"]["state"], rows["de.pool.ntp.org"]["cause"]),
                          ("self_address", "dns"))
-        self.assertIn("DNS-Umschreibung ohne Ausnahme", rows["de.pool.ntp.org"]["verdict"])
+        self.assertIn("schreibt dein DNS-Server den Namen um", rows["de.pool.ntp.org"]["verdict"])
         self.assertEqual((rows["ptbtime3.ptb.de"]["state"], rows["ptbtime3.ptb.de"]["cause"]), ("self_reply", "nat"))
-        self.assertIn("NAT-Umleitung ohne Ausnahme", rows["ptbtime3.ptb.de"]["verdict"])
+        self.assertIn("leitet dein Router NTP um", rows["ptbtime3.ptb.de"]["verdict"])
         self.assertEqual(rows["192.53.103.104"]["cause"], "nat")
         self.assertEqual(result["level"], "crit")
         self.assertEqual({l["host"] for l in result["loops"]}, {"de.pool.ntp.org", "ptbtime3.ptb.de", "192.53.103.104"})
@@ -122,7 +122,7 @@ class ChainTest(unittest.TestCase):
                                         "state": "fallback", "upstreams": [{"label": "dns.quad9.net"},
                                                                            {"label": "one.one.one.one"}]})
         self.assertEqual(label["label"], "DNS-over-TLS: dns.quad9.net, one.one.one.one")
-        self.assertIn("Rückfall", label["note"])
+        self.assertIn("System-DNS", label["note"])
 
 
 class SnippetTest(unittest.TestCase):
@@ -135,7 +135,7 @@ class SnippetTest(unittest.TestCase):
         self.assertIn("||time.amazon.com^$dnsrewrite=time.lan", cname)
         self.assertIn(f"time.lan  →  {IP}", cname)
         notes = " ".join(snip["notes"])
-        for word in ("Client-spezifische Regel", "NTS-Namen nie", "Privatem DNS", "IPv6"):
+        for word in ("als eigenen Client", "NTS-Namen nie", "Privatem DNS", "IPv6"):
             self.assertIn(word, notes)
         # NTS-Namen stehen nie in den Umschreib-Regeln
         self.assertNotIn("time.cloudflare.com", cname + exception)
@@ -143,7 +143,7 @@ class SnippetTest(unittest.TestCase):
     def test_unifi_mentions_detection(self):
         snip = enforce.snippets("unifi", IP, [])["snippets"][0]
         notes = " ".join(snip["notes"])
-        self.assertIn("NAT-Umleitung ohne Ausnahme", notes)
+        self.assertIn("leitet dein Router NTP um", notes)
         self.assertIn(f"Quelle ≠ {IP}", snip["blocks"][0]["code"])
 
 
@@ -285,7 +285,7 @@ class ResolverStateTest(unittest.TestCase):
     def test_nts_note(self):
         cfg = {"dns_mode": "dot", "dns_dot": ["dns.quad9.net"],
                "ntp_sources": [{"host": "ptbtime1.ptb.de", "nts": True}, {"host": "pool.ntp.org"}]}
-        self.assertIn("ptbtime1.ptb.de braucht ihren Namen", dnsfwd.nts_note(cfg, 1))
+        self.assertIn("ptbtime1.ptb.de braucht DNS", dnsfwd.nts_note(cfg, 1))
         self.assertIsNone(dnsfwd.nts_note(cfg, 2))
         self.assertIsNone(dnsfwd.nts_note(dict(cfg, dns_mode="system"), 0))
         self.assertIsNone(dnsfwd.nts_note(dict(cfg, ntp_sources=[{"host": "pool.ntp.org"}]), 1))

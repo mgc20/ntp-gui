@@ -84,7 +84,7 @@ ERRORS = {
     "protocol": "Broker antwortet nicht nach MQTT 3.1.1",
     "too_large": "Broker schickt ein zu großes Paket",
     "closed": "Broker hat die Verbindung beendet",
-    "leak": "Filter hat eine Nachricht zurückgehalten",
+    "leak": "Datenschutzfilter hat eine Nachricht zurückgehalten",
 }
 
 
@@ -118,7 +118,7 @@ def parse_url(text: Any) -> tuple[str, str, int]:
     if scheme not in DEFAULT_PORTS:
         raise ValueError("Nur mqtt:// (eigenes Netz) oder mqtts:// (TLS) – z. B. mqtts://broker.lan:8883")
     if "@" in parts.netloc:
-        raise ValueError("Benutzer und Passwort gehören in die eigenen Felder, nicht in die Adresse")
+        raise ValueError("Benutzer und Passwort gehören in ihre eigenen Felder, nicht in die Adresse")
     if parts.path not in ("", "/") or parts.query or parts.fragment or url.endswith("?") or "#" in url:
         raise ValueError("Nur Schema, Host und Port – ohne Pfad und Abfrage")
     host = (parts.hostname or "").rstrip(".")
@@ -144,7 +144,7 @@ def validate_url(text: Any) -> str:
         if why:
             raise ValueError(f"Ziel nicht erlaubt: {why}")
         if scheme == "mqtt" and not netguard.local_address(ip):
-            raise ValueError("mqtt:// (unverschlüsselt) nur zu Adressen im eigenen Netz – sonst mqtts:// verwenden")
+            raise ValueError("mqtt:// (unverschlüsselt) geht nur im eigenen Netz. Sonst mqtts:// verwenden.")
     return url
 
 
@@ -507,12 +507,12 @@ DISCOVERY_SENSORS = (
     ("sensor", "verdict", "Gesamturteil", None, None, None),
     ("sensor", "state", "Zustand", None, None, None),
     ("sensor", "offset_s", "Abweichung", "s", None, "measurement"),
-    ("sensor", "error_bound_s", "Fehlerschranke", "s", None, "measurement"),
+    ("sensor", "error_bound_s", "Max. Fehler", "s", None, "measurement"),
     ("sensor", "stratum", "Stratum", None, None, "measurement"),
     ("sensor", "reference", "Referenz", None, None, None),
     ("sensor", "hints", "Hinweise", None, None, "measurement"),
     ("binary_sensor", "gps_fix", "GPS-Fix", None, None, None),
-    ("binary_sensor", "holdover", "Holdover", None, "problem", None),
+    ("binary_sensor", "holdover", "Freilauf", None, "problem", None),
 )
 
 

@@ -233,20 +233,18 @@ def insights(info: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     if reason == "hash":
         title = "Schaltsekunden-Liste: Prüfsumme stimmt nicht"
-        text = (f"Die Prüfsumme in {info.get('path')} passt nicht zum Inhalt – die Datei ist beschädigt oder "
-                "von Hand verändert. chrony liest sie trotzdem; verlass dich aber nicht auf die Angaben. Ein "
-                "aktuelles Image (oder das Paket tzdata) bringt eine saubere Datei mit.")
+        text = (f"Die Prüfsumme in {info.get('path')} passt nicht zum Inhalt. Die Datei ist beschädigt oder "
+                "von Hand geändert. chrony liest sie trotzdem, die Angaben können aber falsch sein. "
+                "Ein aktuelles Image bringt eine gültige Datei mit.")
     elif reason == "expired":
         title = "Schaltsekunden-Liste abgelaufen – Image zu alt"
-        text = (f"Die Liste galt nur bis {info.get('expires_date')}. Danach weiß chrony nicht, ob eine "
-                "Schaltsekunde angekündigt ist, und gibt sie nicht an die Clients weiter. Spiel ein "
-                "aktuelles Image ein (docker compose pull && docker compose up -d) – es bringt eine neue "
-                "Liste aus dem Paket tzdata mit.")
+        text = (f"Die Liste galt nur bis {info.get('expires_date')}. chrony kann Schaltsekunden deshalb "
+                "nicht mehr ankündigen. Ein aktuelles Image bringt eine neue Liste mit: "
+                "docker compose pull && docker compose up -d.")
     else:
         title = f"Schaltsekunden-Liste läuft in {info.get('days_left')} Tagen ab – Image zu alt"
-        text = (f"Die Liste gilt bis {info.get('expires_date')}. Das IERS verlängert sie jedes halbe Jahr "
-                "(Bulletin C); ein aktuelles Image bringt die neue Fassung mit. Update einspielen: "
-                "docker compose pull && docker compose up -d. ntp-gui lädt die Datei bewusst nicht selbst "
+        text = (f"Die Liste gilt bis {info.get('expires_date')}. Ein aktuelles Image bringt eine neue mit: "
+                "docker compose pull && docker compose up -d. ntp-gui lädt die Liste nicht selbst "
                 "aus dem Internet.")
     return [{"level": "warn", "key": "leap_list", "title": title, "text": text, "action": "uhrqualitaet"}]
 

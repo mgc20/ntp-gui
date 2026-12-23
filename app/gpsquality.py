@@ -64,6 +64,7 @@ import time
 from typing import Any, Callable
 
 import numfmt
+import sharedtime
 import store
 
 # --- Empfangsbewertung -------------------------------------------------------------------
@@ -86,6 +87,7 @@ BOUND_FLOOR_SAMPLES = 24      # … aber nie weniger als so viele
 BOUND_MIN_SECONDS = 1800.0
 DEFAULT_DELAY = 0.2           # unbekannte Streuung: vorsichtig (± 100 ms)
 DELAY_MIN = 0.02              # NMEA ohne PPS: nie enger als ± 10 ms ansetzen
+SHARED_DELAY_MIN = 0.12       # neben Partnern zählt chrony 10 ms je Stratum: ± 60 ms, damit gute Netzquellen vorn bleiben
 DELAY_MAX = 1.0               # Obergrenze wie die Einstellung gps_delay
 PRECISION_MIN, PRECISION_MAX = 0.001, 0.1
 SHRINK_RATIO = 0.6            # 1.5.4: kleiner nur, wenn die neue Schranke ≤ 0,6 × die jetzige ist …
@@ -275,8 +277,8 @@ def assess(samples: list[dict], now: float | None = None, hours: float = ASSESS_
     fixes = [(t, _has_fix(g), _num(g.get("mode"))) for t, g in points]
     fixes = [(t, f, m) for t, f, m in fixes if f is not None]
     if not fixes:
-        result["sentence"] = ("Keine GPS-Messwerte im Verlauf – gpsd lief nicht oder der Empfänger "
-                              "fehlt. Ohne Messwerte gibt es keine Bewertung.")
+        result["sentence"] = ("Keine GPS-Messwerte im Verlauf, darum keine Bewertung. gpsd lief nicht oder "
+                              "der Empfänger fehlt.")
         return result
     steps = [b[0] - a[0] for a, b in zip(fixes, fixes[1:]) if b[0] > a[0]]
     gap = max(GAP_SECONDS, GAP_FACTOR * min(MAX_INTERVAL, _median(steps))) if steps else GAP_SECONDS
@@ -304,8 +306,8 @@ def assess(samples: list[dict], now: float | None = None, hours: float = ASSESS_
     if used:
         result["used_median"] = _median(used)
     if covered < MIN_ASSESS_SECONDS:
-        result["sentence"] = (f"Noch zu wenig Messdaten ({fmt_duration(covered)}) – die Bewertung "
-                              "braucht mindestens 30 Minuten, aussagekräftig sind 24 Stunden.")
+        result["sentence"] = (f"Noch zu wenig Messdaten ({fmt_duration(covered)}). Die Bewertung "
+                              "braucht mindestens 30 Minuten, besser 24 Stunden.")
         return result
 
     share = fix_s / covered
@@ -322,7 +324,7 @@ def assess(samples: list[dict], now: float | None = None, hours: float = ASSESS_
     elif share < FIX_YELLOW:
         add("yellow", "fix", f"Fix {_fmt_pct(share)} der Zeit – immer wieder Lücken ohne Zeit vom GPS.")
     if rate > CHANGES_RED:
-        add("red", "changes", f"{_fmt_rate(rate)} Fix-Wechsel je Stunde – der Fix kommt und geht, chrony "
+        add("red", "changes", f"{_fmt_rate(rate)} Fix-Wechsel je Stunde – der Fix kommt und geht. chrony "
                               "verwirft das GPS dann oft.")
     elif rate > CHANGES_YELLOW:
         add("yellow", "changes", f"{_fmt_rate(rate)} Fix-Wechsel je Stunde – der Empfang reißt gelegentlich ab.")
@@ -330,8 +332,8 @@ def assess(samples: list[dict], now: float | None = None, hours: float = ASSESS_
     if cn is not None:
         what = "der vier stärksten Satelliten" if result["cn0_source"] == "top4" else "der genutzten Satelliten"
         if cn < CN0_RED:
-            add("red", "cn0", f"Signal {what} im Median nur {_fmt_value(cn)} dB-Hz – zu schwach für stabilen "
-                              "Empfang (gut: ab 30 dB-Hz).")
+            add("red", "cn0", f"Signal {what} im Median nur {_fmt_value(cn)} dB-Hz – zu schwach "
+                              "(gut: ab 30 dB-Hz).")
         elif cn < CN0_YELLOW:
             add("yellow", "cn0", f"Signal {what} im Median {_fmt_value(cn)} dB-Hz – knapp (gut: ab 30 dB-Hz).")
     um = result["used_median"]
@@ -348,7 +350,7 @@ def assess(samples: list[dict], now: float | None = None, hours: float = ASSESS_
     head = f"Fix {_fmt_pct(share)} der Zeit, {change_text}"
     tail = {
         "red": "Empfang zu schwach für eine stabile Zeitquelle",
-        "yellow": "Empfang mäßig – als Rückfallebene brauchbar, mit Lücken",
+        "yellow": "Empfang mäßig, als Ersatz mit Lücken brauchbar",
         "green": "Empfang gut",
     }[level]
     result["sentence"] = f"{head} – {tail}"
@@ -620,6 +622,8 @@ def refclock_values(cfg: dict, applied: dict | None | bool = False, pps: bool | 
     Einstellungen gelten), "manual" (Modus von Hand), "measured" (gemessene Schranke),
     "default" (noch nicht gemessen: mindestens DEFAULT_DELAY – ein von früher zu klein
     gespeicherter gps_delay wird nicht übernommen).
+    Mit Partnern („Gemeinsame Zeit“) gilt für die gemessene Schranke mindestens SHARED_DELAY_MIN. Das Stratum wiegt dort
+    schwerer (sharedtime.SELECTION_LINES), ein GPS ohne PPS (Stratum 0) gewönne sonst gegen genauere Netzquellen.
     applied=False: aus der Datenbank lesen (confgen); None/dict: vorgegeben (Tests, Web).
     pps: schon entschieden (confgen beim Erzeugen), None: has_pps(cfg).
     """
@@ -633,6 +637,8 @@ def refclock_values(cfg: dict, applied: dict | None | bool = False, pps: bool | 
         applied = read_applied()
     applied = _valid_applied(applied)
     if applied:
+        if sharedtime.servers(cfg) and cfg.get("gps_select") != "prefer":
+            applied = dict(applied, delay=max(applied["delay"], SHARED_DELAY_MIN))
         return {"delay": applied["delay"], "precision": applied["precision"], "source": "measured"}
     return {"delay": unmeasured_delay(cfg), "precision": precision, "source": "default"}
 
@@ -797,7 +803,9 @@ def nts_distance(sources: Any) -> float | None:
     Wie chrony sie rechnet: halbe Root- plus Peer-Laufzeit und die Dispersionen. None = unbekannt."""
     best = None
     for src in sources or []:
-        if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or src.get("state") not in {"*", "+"}:
+        if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or not sharedtime.is_used(src):
+            continue
+        if sharedtime.is_partner(src):
             continue
         auth = src.get("auth")
         if not (src.get("authenticated") is True
@@ -850,20 +858,20 @@ def decide(measured: dict, applied: dict | None, now: float, reset_at: float | N
         since = math.inf
     if new > current + 1e-9:
         if since is not None and since < GROW_INTERVAL:
-            return {"apply": False, "reason": "Die Streuung ist größer als die eingestellte Schranke – die nächste "
-                                              "Anpassung ist frühestens eine Stunde nach der letzten möglich."}
+            return {"apply": False, "reason": "Das GPS streut stärker als eingestellt. Der Wert wird höchstens einmal "
+                                              "je Stunde angepasst."}
         covered = _num(measured.get("duration_seconds"))
         if covered is not None and covered < GROW_FULL_SECONDS and new < GROW_SHORT_FACTOR * current - 1e-9:
-            return {"apply": False, "reason": "Die Streuung ist etwas größer als die Schranke, gemessen aber erst "
-                                              "über kurze Zeit (z. B. kurz nach einem Neustart) – größer wird sie "
-                                              "dann nur bei deutlichem Anstieg; sonst nach mehr Messzeit."}
+            return {"apply": False, "reason": "Das GPS streut etwas stärker als eingestellt, aber erst seit kurzer "
+                                              "Zeit (z. B. nach einem Neustart). ntp-gui misst erst länger, bevor es "
+                                              "den Wert erhöht."}
         target = _target(new)
         return {"apply": True, "delay": target,
-                "reason": "Das GPS streut stärker als angenommen – die Schranke wird größer."}
+                "reason": "Das GPS streut stärker als angenommen. Der größte mögliche Fehler wird größer."}
     if new <= SHRINK_RATIO * current + 1e-9:
         if defer_shrink:
-            return {"apply": False, "reason": "Die automatische Kalibrierung korrigiert zuerst den Versatz des GPS "
-                                              "und setzt die Schranke dabei mit – im selben Neustart von chronyd."}
+            return {"apply": False, "reason": "Die automatische Kalibrierung korrigiert zuerst den Offset und passt "
+                                              "den Wert dabei mit an. So startet chronyd nur einmal neu."}
         if callable(floor):        # erst hier abfragen: kostet einen Aufruf von chronyc
             try:
                 floor = floor()
@@ -871,9 +879,9 @@ def decide(measured: dict, applied: dict | None, now: float, reset_at: float | N
                 floor = None
         target = _target(new, _num(floor))
         if target >= current - 1e-9:
-            return {"apply": False, "reason": "Die Streuung ist kleiner geworden, aber enger als jetzt wird die "
-                                              "Schranke nicht: Sonst wäre das GPS ohne PPS „besser“ als die "
-                                              "Netzquellen und stellte die Uhr."}
+            return {"apply": False, "reason": "Das GPS streut weniger, der Wert bleibt aber. Mit einem kleineren "
+                                              "hielte chrony das GPS ohne PPS für besser als die Netzquellen "
+                                              "und würde die Uhr danach stellen."}
         if callable(long):         # erst hier: liest 48 h Verlauf
             try:
                 long = long()
@@ -881,22 +889,22 @@ def decide(measured: dict, applied: dict | None, now: float, reset_at: float | N
                 long = None
         if (isinstance(long, dict) and long.get("status") == "measured" and _num(long.get("delay")) is not None
                 and float(long["delay"]) * SHRINK_CHECK_HEADROOM > target + 1e-9):
-            return {"apply": False, "reason": "Die Streuung der letzten Stunden ist kleiner, aber über 48 Stunden "
-                                              "passt die engere Schranke nicht mit Reserve – sie bleibt, damit "
-                                              "sie nicht hin und her springt (jedes Mal ein Neustart von chronyd)."}
+            return {"apply": False, "reason": "Das GPS streut seit einigen Stunden weniger, über 48 Stunden "
+                                              "aber nicht deutlich genug. Der Wert bleibt, "
+                                              "denn jede Änderung startet chronyd neu."}
         last_change = max(_num((applied or {}).get("t")) or -math.inf, reset_at if reset_at is not None else -math.inf)
         after_offset = (since is not None and offset_changed_at is not None and offset_changed_at <= now
                         and offset_changed_at > last_change
                         and (_num(measured.get("duration_seconds")) or 0.0) >= OFFSET_SHRINK_MIN)
         if after_offset:
             return {"apply": True, "delay": target,
-                    "reason": "Der GPS-Offset wurde geändert und die Messung seitdem zeigt weniger Streuung – "
-                              "die Schranke wird kleiner."}
+                    "reason": "Seit der Offset geändert ist, streut das GPS weniger. "
+                              "Der größte mögliche Fehler wird kleiner."}
         if since is None or since < SHRINK_INTERVAL:
-            return {"apply": False, "reason": "Die Streuung ist kleiner geworden – kleiner wird die "
-                                              "Schranke höchstens alle 12 Stunden (auch nach einem Zurücksetzen)."}
+            return {"apply": False, "reason": "Das GPS streut weniger. Gesenkt wird der Wert "
+                                              "höchstens alle 12 Stunden, auch nach dem Zurücksetzen."}
         return {"apply": True, "delay": target,
-                "reason": "Das GPS streut weniger als angenommen – die Schranke wird kleiner."}
+                "reason": "Das GPS streut weniger als angenommen. Der größte mögliche Fehler wird kleiner."}
     return {"apply": False, "reason": "Die gemessene Streuung passt zur eingestellten Schranke."}
 
 
@@ -907,8 +915,8 @@ def tick(cfg: dict, now: float | None = None, samples: list[dict] | None = None)
         try:
             state = load_state()
             if not managed(cfg):
-                return {"apply": False, "reason": "Die Fehlerschranke wird nicht gemessen (PPS, GPS aus "
-                                                  "oder Modus „von Hand“)."}
+                return {"apply": False, "reason": "Der größte mögliche Fehler wird nicht gemessen: PPS ist an, GPS ist "
+                                                  "aus oder der Modus steht auf „von Hand“."}
             hist = _DEPS.get("history")
             given = samples
             if samples is None:
@@ -928,6 +936,7 @@ def tick(cfg: dict, now: float | None = None, samples: list[dict] | None = None)
                 started = None
             if started is not None and started <= now:
                 starts.append(started + RESTART_SETTLE)
+            samples = sharedtime.without_partners(samples, cfg)
             measured = measure(samples, str(cfg.get("gps_refid") or "GPS"), now,
                                not_before=max(starts) if starts else None)
             state = load_state()             # note_offset kann gerade geschrieben haben
@@ -945,8 +954,8 @@ def tick(cfg: dict, now: float | None = None, samples: list[dict] | None = None)
             def long() -> dict:   # nur beim Verkleinern: 48 h Verlauf lesen
                 rows = given if given is not None else (
                     hist.snapshot(now - SHRINK_CHECK_HOURS * 3600.0) if hist is not None else [])
-                return measure_worst_window(rows, str(cfg.get("gps_refid") or "GPS"), now,
-                                            not_before=not_before)
+                return measure_worst_window(sharedtime.without_partners(rows, cfg), str(cfg.get("gps_refid") or "GPS"),
+                                            now, not_before=not_before)
 
             decision = decide(measured, applied, now, reset_at, offset_since, _floor,
                               defer_shrink=_autocal_corrects_first(cfg, measured), long=long,
@@ -955,10 +964,10 @@ def tick(cfg: dict, now: float | None = None, samples: list[dict] | None = None)
                 old = applied["delay"] if applied else unmeasured_delay(cfg)
                 new_delay = float(decision.get("delay", measured["delay"]))
                 # 1.5.3: Ein Neustart von chronyd bräche einen laufenden Holdover-Test ab – warten.
-                if _holdover_defers(f"GPS-Fehlerschranke ± {fmt_ms(old / 2)} → ± {fmt_ms(new_delay / 2)}"):
+                if _holdover_defers(f"GPS: max. Fehler ± {fmt_ms(old / 2)} → ± {fmt_ms(new_delay / 2)}"):
                     decision = {"apply": False, "deferred": "holdover", "delay": new_delay,
-                                "reason": f"{decision['reason']} Zurückgestellt bis zum Ende des Holdover-Tests "
-                                          "(ein Neustart von chronyd bräche ihn ab)."}
+                                "reason": f"{decision['reason']} Zurückgestellt bis zum Ende des Freilauf-Tests: "
+                                          "Ein Neustart von chronyd würde ihn abbrechen."}
             state["measured"] = measured
             state["decision"] = dict(decision, t=now)
             if decision["apply"]:
@@ -972,7 +981,7 @@ def tick(cfg: dict, now: float | None = None, samples: list[dict] | None = None)
                 reloaded = _automatic_reload(auto or _DEPS.get("trigger_reload"))
                 decision["reload_triggered"] = reloaded
                 _emit("gps", "info",
-                      f"GPS-Fehlerschranke angepasst: ± {fmt_ms(old / 2)} → ± {fmt_ms(new_delay / 2)}",
+                      f"GPS: max. Fehler angepasst: ± {fmt_ms(old / 2)} → ± {fmt_ms(new_delay / 2)}",
                       {"old_delay": old, "new_delay": new_delay, "measured_delay": measured["delay"],
                        "new_precision": measured["precision"], "spread_ms": round(measured["bound"] * 1000, 1),
                        "samples": measured["samples"], "hours": measured["hours"],
@@ -1080,10 +1089,10 @@ def adopt_calibration(cfg: dict, delay: Any, precision: Any, distance: float | N
         state["applied"] = {"delay": target, "precision": precision, "bound": delay / 2.0, "t": now,
                             "source": "autocal"}
         state["decision"] = {"apply": True, "t": now, "delay": target,
-                             "reason": "Mit der Offset-Korrektur der automatischen Kalibrierung gesetzt (Streuung "
-                                       "um den neuen Offset) – im selben Neustart von chronyd."}
+                             "reason": "Zusammen mit dem Offset von der automatischen Kalibrierung gesetzt. "
+                                       "So startet chronyd nur einmal neu."}
         save_state(state)
-    _emit("gps", "info", f"GPS-Fehlerschranke mit der Kalibrierung angepasst: ± {fmt_ms(current / 2)} → "
+    _emit("gps", "info", f"GPS: max. Fehler mit der Kalibrierung angepasst: ± {fmt_ms(current / 2)} → "
                          f"± {fmt_ms(target / 2)}",
           {"old_delay": current, "new_delay": target, "reason": "automatische Kalibrierung", "reload_triggered": False})
     return state["applied"]
@@ -1105,10 +1114,10 @@ def forget_bound(cfg: dict, now: float | None = None) -> bool:
         state["applied"] = None
         fallback = unmeasured_delay(cfg)
         state["decision"] = {"apply": True, "t": now, "delay": fallback,
-                             "reason": "Die automatische Kalibrierung wurde zurückgenommen – die Schranke gilt wieder "
-                                       "vorsichtig (Standard), bis neu gemessen ist."}
+                             "reason": "Die automatische Kalibrierung wurde zurückgenommen. Bis zur nächsten Messung gilt "
+                                       "der vorsichtige Standard."}
         save_state(state)
-    _emit("gps", "info", f"GPS-Fehlerschranke mit der Rücknahme zurückgesetzt: ± {fmt_ms(applied['delay'] / 2)} → "
+    _emit("gps", "info", f"GPS: max. Fehler mit der Rücknahme zurückgesetzt: ± {fmt_ms(applied['delay'] / 2)} → "
                          f"± {fmt_ms(fallback / 2)}",
           {"old_delay": applied["delay"], "new_delay": fallback, "reason": "Rücknahme der Kalibrierung",
            "reload_triggered": False})
@@ -1137,20 +1146,20 @@ def reset(cfg: dict, now: float | None = None) -> dict[str, Any]:
         state = load_state()
         applied = _valid_applied(state.get("applied"))
         if not applied:
-            raise QualityError("Es ist keine gemessene Fehlerschranke aktiv.", conflict=True)
+            raise QualityError("Gerade gilt kein gemessener Wert, der sich zurücksetzen ließe.", conflict=True)
         state["applied"] = None
         # Ohne Sperre würde die nächste stündliche Prüfung dieselbe kleine Schranke sofort wieder
         # setzen: Verkleinern erst wieder 12 h nach dem Zurücksetzen (Vergrößern jederzeit).
         state["reset_at"] = now
         state["decision"] = {"apply": False, "t": now,
-                             "reason": "Von Hand auf den Standard zurückgesetzt – kleiner wird die Schranke "
+                             "reason": "Von Hand auf den Standard zurückgesetzt. Gesenkt wird der Wert "
                                        "frühestens in 12 Stunden wieder."}
         save_state(state)
         trigger = _DEPS.get("trigger_reload")
         reloaded = bool(trigger()) if trigger else False
         fallback = unmeasured_delay(cfg)
         _emit("gps", "info",
-              f"GPS-Fehlerschranke zurückgesetzt: ± {fmt_ms(applied['delay'] / 2)} → ± {fmt_ms(fallback / 2)}",
+              f"GPS: max. Fehler zurückgesetzt: ± {fmt_ms(applied['delay'] / 2)} → ± {fmt_ms(fallback / 2)}",
               {"old_delay": applied["delay"], "new_delay": fallback, "reload_triggered": reloaded,
                "reason": "von Hand"})
         return {"ok": True, "reload_triggered": reloaded, "delay": fallback}
@@ -1188,42 +1197,42 @@ def role(cfg: dict, sources: Any = None, state: dict | None = None) -> dict[str,
     select = cfg.get("gps_select") or "auto"
     if select == "noselect":
         result.update(role="observe", label="nur beobachten", tone="info",
-                      text="Du hast „nur beobachten“ gewählt: chrony misst das GPS und vergleicht es mit dem Netz, "
-                           "stellt die Uhr aber nie danach – auch nicht, wenn das Internet ausfällt.")
+                      text="So eingestellt: chrony misst das GPS und vergleicht es mit dem Netz. Die Uhr stellt es nie danach, "
+                           "auch nicht ohne Internet.")
         return result
     if has_pps(cfg):
         result.update(role="reference", label="Referenz", tone="good",
-                      text="Mit PPS ist das GPS genauer als jede Internetquelle: chrony nimmt es als Referenz, "
-                           "die NMEA-Zeit nummeriert nur die Sekunden.")
+                      text="Mit PPS ist das GPS genauer als jede Internetquelle. chrony richtet sich danach. "
+                           "Die NMEA-Zeit zählt nur die Sekunden.")
         return result
     bound = fmt_ms(values["delay"] / 2)
     if select == "prefer":
         result.update(role="reference", label="Referenz (bevorzugt, ohne PPS)", tone="warn",
-                      text=f"Du hast „bevorzugen“ gewählt: chrony nimmt das GPS (± {bound}) als erste Wahl, solange "
-                           "es plausibel ist. Ohne PPS sind gute Netzquellen meist genauer – bei Mobilfunk, "
-                           "Starlink oder ohne Internet ist das trotzdem richtig. Mit „automatisch“ wird das GPS "
-                           "zur Rückfallebene.")
+                      text=f"So eingestellt: chrony nimmt das GPS (± {bound}) als erste Wahl, solange "
+                           "es plausibel ist. Ohne PPS sind gute Netzquellen meist genauer. Sinnvoll ist das bei Mobilfunk, "
+                           "Starlink oder ohne Internet. Mit „automatisch“ dient das GPS nur "
+                           "als Ersatz.")
         return result
     result.update(role="fallback", label="Rückfallebene", tone="good" if values["source"] == "measured" else "info",
-                  text=f"chrony nimmt die Netzquellen, solange sie besser sind. Wird das Internet schlecht oder "
-                       f"fällt es aus, übernimmt das GPS von selbst – mit ehrlicher Fehlerschranke ± {bound}.")
+                  text=f"chrony nimmt die Netzquellen, solange sie besser sind. Werden sie schlecht oder "
+                       f"fallen aus, übernimmt das GPS von selbst. Größter möglicher Fehler: ± {bound}.")
     honest = measured.get("delay") if measured and measured.get("status") == "measured" else None
     if values["source"] == "default" and honest is None:
-        result["text"] += (" Die Schranke ist noch der vorsichtige Standard; nach einigen Stunden gemeinsamer "
-                           "Messung mit den Netzquellen setzt ntp-gui sie auf die gemessene Streuung.")
+        result["text"] += (" Noch gilt der vorsichtige Standard. Nach einigen Stunden Vergleich mit den "
+                           "Netzquellen übernimmt ntp-gui den gemessenen Wert.")
     elif values["source"] == "default" and honest <= values["delay"]:
-        result["text"] += (f" Die gemessene Streuung (± {fmt_ms(honest / 2)}) liegt nah am vorsichtigen Standard – "
-                           "die Schranke bleibt darum beim Standard.")
+        result["text"] += (f" Gemessen sind ± {fmt_ms(honest / 2)}, nah am vorsichtigen Standard. "
+                           "Darum bleibt es beim Standard.")
     if honest is not None and values["delay"] < honest:
         if values["source"] == "manual":
             result["warnings"].append(
-                f"Deine Schranke (Delay {numfmt.number(values['delay'], 6, group=False)} s = ± {bound}) ist kleiner als die gemessene Streuung "
-                f"(± {fmt_ms(honest / 2)}). chrony könnte das GPS dann guten Netzquellen vorziehen. Modus "
-                "„gemessen“ oder ein größerer Delay behebt das.")
+                f"Dein Wert (Delay {numfmt.number(values['delay'], 6, group=False)} s = ± {bound}) ist kleiner als die gemessene Streuung "
+                f"(± {fmt_ms(honest / 2)}). chrony könnte das GPS dann guten Netzquellen vorziehen. Wähle "
+                "„gemessen“ oder einen größeren Delay.")
         else:
             result["warnings"].append(
-                f"Die gemessene Streuung (± {fmt_ms(honest / 2)}) ist größer als die Schranke in chrony "
-                f"(± {bound}). ntp-gui vergrößert sie bei der nächsten stündlichen Prüfung – höchstens "
+                f"Die gemessene Streuung (± {fmt_ms(honest / 2)}) ist größer als der Wert in chrony "
+                f"(± {bound}). ntp-gui erhöht ihn bei der nächsten Prüfung, höchstens "
                 "einmal je Stunde.")
     try:
         minsources = int(cfg.get("ntp_minsources") or 1)
@@ -1231,16 +1240,16 @@ def role(cfg: dict, sources: Any = None, state: dict | None = None) -> dict[str,
         minsources = 1
     if minsources > 1:
         result["warnings"].append(
-            f"„Mindestzahl Quellen“ steht auf {minsources}: Fällt das Internet ganz aus, ist das GPS allein "
-            "und chrony stellt die Uhr nicht danach. Für eine echte Rückfallebene 1 einstellen.")
+            f"„Mindestzahl Quellen“ steht auf {minsources}. Ohne Internet ist das GPS allein, "
+            "und chrony stellt die Uhr nicht danach. Stelle 1 ein, damit das GPS als Ersatz einspringt.")
     if active and src.get("state") == "*":
-        result["text"] += " Gerade nutzt chrony das GPS als Hauptquelle – die Netzquellen sind schlechter oder fehlen."
+        result["text"] += " Gerade ist das GPS die Hauptquelle, weil die Netzquellen schlechter sind oder fehlen."
     elif active:
         # „+“ heißt nicht „Netz schlecht“: chrony mittelt jede Quelle ein, deren Distanz unter combinelimit (3) ×
         # der Distanz der gewählten liegt – das GPS dann mit kleinem Gewicht neben guten Netzquellen.
         result["combined"] = True
-        result["text"] += (" Gerade rechnet chrony das GPS mit kleinem Gewicht neben den Netzquellen mit ein "
-                           "(Zustand „+“) – die Netzquellen tragen die Zeit weiter.")
+        result["text"] += (" Gerade rechnet chrony das GPS mit kleinem Gewicht mit (Zustand „+“). "
+                           "Maßgeblich bleiben die Netzquellen.")
     return result
 
 
@@ -1382,7 +1391,7 @@ class AntennaTest:
             except Exception as exc:
                 self.last_error = f"Messung nicht gespeichert: {exc}"
         else:
-            self.last_error = ("Die Messung hatte zu wenige Werte von gpsd – läuft gpsd, und ist der "
+            self.last_error = ("Zu wenige Messwerte von gpsd. Läuft gpsd, und ist der "
                                "Empfänger eingesteckt?")
         run["result"] = result
 
@@ -1477,7 +1486,7 @@ def antenna_action(data: dict) -> dict[str, Any]:
             raise QualityError(f"seconds: {ANTENNA_MIN_SECONDS}–{ANTENNA_MAX_SECONDS}")
         import settings
         if not settings.values().get("gps_enable"):
-            raise QualityError("GPS ist ausgeschaltet – ohne Empfänger gibt es nichts zu messen.", conflict=True)
+            raise QualityError("GPS ist ausgeschaltet. Ohne Empfänger gibt es nichts zu messen.", conflict=True)
         test.start(label, float(seconds))
     elif action == "stop":
         test.stop()
@@ -1563,13 +1572,13 @@ def insights(summary: dict | None) -> list[dict[str, Any]]:
         n = summary.get("unstet_changes")
         count = f" ({n} Fix-Wechsel bisher)" if isinstance(n, int) and n > 0 else ""
         out.append({"level": "info", "key": "gps_unstet", "action": "gps", "title": "GPS-Empfang unstet" + count,
-                    "text": "Der Fix kommt und geht. Ohne PPS bleibt das GPS trotzdem die Rückfallebene – chrony "
-                            "nimmt es nur, solange es plausibel ist. Besserer Platz für die Antenne: GPS-Seite → "
-                            "Antennen-Test."})
+                    "text": "Der Fix kommt und geht. Als Ersatz bleibt das GPS trotzdem brauchbar: chrony "
+                            "nimmt es nur, solange es plausibel ist. Einen besseren Platz für die Antenne "
+                            "findest du mit dem Antennen-Test auf der GPS-Seite."})
     elif summary.get("level") == "red":
         out.append({"level": "info", "key": "gps_reception", "action": "gps", "title": "GPS-Empfang schwach (24 h)",
                     "text": (summary.get("sentence") or "Der Empfang reicht nicht für eine stabile Zeitquelle.")
-                            + ". Tipps und Antennen-Test findest du auf der GPS-Seite."})
+                            + ". Tipps und den Antennen-Test findest du auf der GPS-Seite."})
     return out
 
 

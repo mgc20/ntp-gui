@@ -1,26 +1,22 @@
-# Messblatt: Abnahmen auf dem Raspberry Pi 4
+# Messblatt: Messungen auf dem Raspberry Pi 4
 
-Einige Zusagen lassen sich nur auf echter Hardware prüfen. Die CI misst sie nicht, der Rundgang
-(`tests/ui/`) auch nicht: Er läuft auf einem schnellen Rechner mit erfundenem `chronyc`. Dieses
-Blatt beschreibt, wie du die fünf Werte auf einem Pi 4 misst und wo du sie einträgst.
+Manche Zusagen lassen sich nur auf echter Hardware prüfen. Dieses Blatt zeigt, wie du sie auf einem Pi 4 misst.
 
-Trag nur Werte ein, die du selbst gemessen hast. Ein leeres Feld heißt „noch nicht gemessen“. Bei
-„bestanden?“ schreibst du **ja** oder **nein**. Eine Schätzung oder ein Wert von einem anderen Gerät
-gehört nicht in die Tabelle.
+Trag nur Werte ein, die du selbst gemessen hast, keine Schätzungen. Ein leeres Feld heißt „noch nicht gemessen“.
 
 | Zusage | Grenze | Abschnitt |
 |---|---|---|
 | Studiouhr im Chromium-Kiosk, Design Studio | < 10 % CPU | [1](#1-studiouhr-im-chromium-kiosk-cpu) |
 | Studiouhr im Chromium-Kiosk, Design Digital | < 3 % CPU | [1](#1-studiouhr-im-chromium-kiosk-cpu) |
-| Ton auf der Sekunde im Chromium-Kiosk | ±5 ms um die volle Sekunde (ohne Laufzeit des Lautsprechers) | [2](#2-ton-auf-der-sekunde) |
+| Ton auf der Sekunde im Chromium-Kiosk | ±5 ms (ohne Laufzeit des Lautsprechers) | [2](#2-ton-auf-der-sekunde) |
 | Sicherung mit 30 Tagen Verlauf | < 10 s, andere Anfragen laufen weiter | [3](#3-sicherung-mit-30-tagen-verlauf) |
 | Übersicht | < 500 ms Serverzeit | [4](#4-übersicht-serverzeit) |
 | Sicherung vor einem Update, 30 Tage Verlauf | < 2 s zusätzlich beim Start | [5](#5-startverzögerung-durch-die-sicherung-vor-einem-update) |
-| Quellen-Zeugnis über 30 Tage | < 300 ms ohne, < 20 ms mit Zwischenspeicher | [6](#6-quellen-zeugnis-über-30-tage) |
+| Quellen-Bewertung über 30 Tage | < 300 ms ohne, < 20 ms mit Zwischenspeicher | [6](#6-quellen-bewertung-über-30-tage) |
 
 ## Angaben zum Aufbau
 
-Einmal je Messreihe ausfüllen. Alle Befehle laufen auf dem Pi, wenn nicht anders angegeben.
+Einmal je Messreihe ausfüllen. Die Befehle laufen auf dem Pi.
 
 | Feld | Befehl | Eintrag |
 |---|---|---|
@@ -34,17 +30,14 @@ Einmal je Messreihe ausfüllen. Alle Befehle laufen auf dem Pi, wenn nicht ander
 | Grafik (Wayland/X11) | `echo "$XDG_SESSION_TYPE"` | |
 | Auflösung des Bildschirms | `wlr-randr \|\| xrandr --current \| head -3` | |
 | Kühlung / Gehäuse | – | |
-| Temperatur vor der Messung | `cat /sys/class/thermal/thermal_zone0/temp` (Milligrad) | |
+| Temperatur vor der Messung | `cat /sys/class/thermal/thermal_zone0/temp` (Tausendstel Grad) | |
 | Drosselung | `vcgencmd get_throttled` (0x0 = keine) | |
 | Läuft ntp-gui auf demselben Pi? | – | |
 
 ### Schlüssel bereitlegen
 
-Ist ein Passwort gesetzt, brauchen die Abrufe in den Abschnitten 3 und 4 und die Versionsabfrage einen
-API-Schlüssel. Leg ihn in den Einstellungen unter **API-Schlüssel** an – für Abschnitt 3 mit dem Recht
-„nur Sicherung abholen“, sonst genügt „nur lesen“ – und widerruf ihn nach der Messung. Den Schlüssel nur
-in die Shell geben, nicht in dieses Blatt. Er landet in einer Datei, die nur du lesen kannst, und nicht
-in der Befehlszeile von `curl` (die sehen andere Konten mit `ps`):
+Mit Passwort brauchst du einen API-Schlüssel: für Abschnitt 3 mit dem Recht „nur Sicherung abholen“, sonst „nur
+lesen“. Er landet in einer Datei, die nur du lesen kannst:
 
 ```sh
 read -rs KEY   # Schlüssel ntpg_… einfügen, Enter (ohne Passwort: einfach Enter)
@@ -55,18 +48,18 @@ AUTH=(-K "$H")
 BASE=http://127.0.0.1:8080
 ```
 
-Nach der Messung: `rm -f "$H"; unset H AUTH` und den Schlüssel widerrufen.
+Danach: `rm -f "$H"; unset H AUTH`. Widerruf den Schlüssel im Dashboard.
 
-Vor jeder CPU-Messung: Pi mindestens 10 min laufen lassen, keine anderen Fenster offen, kein
-Update im Hintergrund (`pgrep -a apt; pgrep -a unattended`).
+Lass den Pi vor jeder CPU-Messung 10 min laufen, ohne andere Fenster und ohne laufendes Update
+(`pgrep -a apt; pgrep -a unattended`).
 
 ## 1. Studiouhr im Chromium-Kiosk (CPU)
 
-**Grenze:** Design Studio < 10 %, Design Digital < 3 %. Gemeint ist die Summe aller
-Chromium-Prozesse in Prozent **eines** Kerns (wie `top` sie zeigt), gemittelt über 60 s,
-1080p-Bildschirm, Ruhebetrieb (keine Bedienung, kein Countdown, kein Prüfbild).
+**Grenze:** Design Studio < 10 %, Design Digital < 3 %. Gemeint sind alle Chromium-Prozesse zusammen, in Prozent
+**eines** Kerns, im Mittel über 60 s auf einem 1080p-Bildschirm.
 
-Kiosk starten (je Design einmal, vorher alle Chromium-Fenster schließen):
+Schließ alle Chromium-Fenster und starte je Design einmal den Kiosk. Ersetze `zeitserver.lan:8080` durch deine
+Adresse. Manchmal heißt das Programm `chromium-browser`.
 
 ```sh
 # Design Studio (Profil studio: kiosk=1, fun=0)
@@ -78,10 +71,7 @@ chromium --kiosk --noerrdialogs --disable-session-crashed-bubble --disable-infob
   --check-for-update-interval=31536000 "http://zeitserver.lan:8080/clock?design=digital&kiosk=1" &
 ```
 
-Heißt das Programm bei dir `chromium-browser`, nimm diesen Namen. Ersetze `zeitserver.lan:8080`
-durch die Adresse deines Servers.
-
-Nach dem Start 2 min warten, dann per SSH auf dem Pi messen (der Kiosk bleibt ungestört):
+Warte 2 min. Miss dann per SSH auf dem Pi:
 
 ```sh
 # CPU-Zeit aller Chromium-Prozesse über 60 s, in Prozent eines Kerns
@@ -96,10 +86,8 @@ awk -v hz="$(getconf CLK_TCK)" '
         else printf "%.1f %% (%d Prozesse)\n", d * 100 / (60 * hz), n }' cpu-a.txt cpu-b.txt
 ```
 
-Jeder Prozess wird einzeln gelesen; endet oder startet einer während der 60 s, ist der Lauf
-**ungültig** und wird wiederholt (kein Wert eintragen). Läuft gar kein Chromium, ebenfalls.
-
-Dreimal hintereinander messen. Zur Gegenprobe: `top -b -d 60 -n 2 | grep -i chrom` (zweiter Block).
+Steht dort **ungültig**, haben sich die Prozesse geändert. Wiederhole den Lauf und trag nichts ein. Miss dreimal.
+Gegenprobe: `top -b -d 60 -n 2 | grep -i chrom` (zweiter Block).
 
 | Design | Lauf 1 | Lauf 2 | Lauf 3 | Mittel | Grenze | bestanden? |
 |---|---|---|---|---|---|---|
@@ -110,33 +98,24 @@ Bemerkungen (z. B. Bildschirm, Hardwarebeschleunigung laut `chrome://gpu`):
 
 ## 2. Ton auf der Sekunde
 
-**Grenze:** Der Klick beginnt innerhalb von ±5 ms um die volle Sekunde. Die Laufzeit des
-Lautsprechers (Bluetooth, HDMI-Fernseher) zählt nicht mit; miss deshalb über Kopfhörer- bzw.
-Analogausgang oder zieh eine bekannte Laufzeit ab.
+**Grenze:** Der Klick beginnt höchstens 5 ms vor oder nach der vollen Sekunde. Die Laufzeit des Lautsprechers zählt
+nicht. Nimm darum den Kopfhörerausgang.
 
-Du brauchst eine Bezugssekunde, die nicht vom Browser kommt. Am einfachsten ist die PPS-LED des
-GPS-Empfängers am Zeitserver (sie blinkt zur vollen Sekunde) oder ein Funkuhr-/GPS-Sekundenton.
+Zum Vergleich brauchst du eine Sekunde, die nicht vom Browser kommt, z. B. die PPS-LED des GPS-Empfängers.
 
-1. Chromium wie in Abschnitt 1 mit `--kiosk` starten, aber mit
-   `http://zeitserver.lan:8080/clock?design=studio&look=studio&fun=0` – also **ohne** `kiosk=1` bzw.
-   das Profil `studio`. Mit `kiosk=1` blendet die Uhr Kopfzeile und Panels aus, und für den Ton gibt
-   es kein Tastenkürzel; dort lässt sich der Sekundenton nicht einschalten. Einmal tippen bzw.
-   klicken, in der Kopfzeile **Ton** öffnen und **Sekundenpiep** einschalten (Browser spielen Ton erst
-   nach einer Bedienung). Maus bzw. Finger danach wegnehmen, bis die Kopfzeile verschwindet.
+1. Starte Chromium wie in Abschnitt 1, aber mit
+   `http://zeitserver.lan:8080/clock?design=studio&look=studio&fun=0`. Mit `kiosk=1` fehlt der Ton-Knopf. Tippe
+   einmal, öffne in der Kopfzeile **Ton** und schalte **Sekundenpiep** ein.
 
-   Soll die Uhr dabei genau wie im Betrieb mit `kiosk=1` laufen, nimm das Prüfbild:
-   `http://zeitserver.lan:8080/clock?p=studio&test=sync` und dort **Ton-Klick** (siehe
-   [Studiouhr](integrationen/studiouhr.md)). Der Klick wird gleich geplant wie der Sekundenton und
-   fällt auf die wahre Sekunde, unabhängig vom Vorlauf der Fläche. Notier, welchen Weg du genommen hast.
-2. Prüfen, dass die Uhr synchron ist: Zustandszeile ohne „frei“ bzw. „ungewiss“.
-3. Mit einem Handy oder einer Kamera bei mindestens 120 Bildern/s (Zeitlupe) die PPS-LED aufnehmen
-   und den Ton gleichzeitig aufzeichnen. Lautsprecher dicht an das Mikrofon, damit die Schalllaufzeit
-   (≈ 3 ms je Meter) klein bleibt; den Abstand notieren.
-4. Am Rechner Tonspur und Bild Bild für Bild ansehen (z. B. Audacity für den Ton, ein Videoprogramm
-   mit Einzelbildschritt für die LED) und je Sekunde den Abstand zwischen Aufleuchten der LED und
-   Beginn des Klicks bestimmen. Bei 120 Bildern/s ist die Auflösung etwa 8 ms; für die Grenze von
-   ±5 ms also 240 Bilder/s nehmen oder über viele Sekunden mitteln.
-5. Mindestens 20 Sekunden auswerten.
+   Soll die Uhr mit `kiosk=1` laufen, nimm das Prüfbild:
+   `http://zeitserver.lan:8080/clock?p=studio&test=sync`, dort **Ton-Klick**
+   (siehe [Studiouhr](integrationen/studiouhr.md)). Der Klick kommt gleich genau.
+2. Prüfe, dass die Uhr synchron ist.
+3. Filme die LED mit mindestens 120 Bildern/s und nimm dabei den Ton auf. Halte den Lautsprecher dicht ans Mikrofon
+   (Schall braucht etwa 3 ms je Meter).
+4. Bestimme am Rechner je Sekunde den Abstand zwischen LED und Klick, z. B. mit Audacity und einem Videoprogramm. Bei
+   120 Bildern/s sind nur etwa 8 ms genau ablesbar. Nimm 240 Bilder/s oder mittle über viele Sekunden.
+5. Werte mindestens 20 Sekunden aus.
 
 | Feld | Eintrag |
 |---|---|
@@ -153,19 +132,16 @@ GPS-Empfängers am Zeitserver (sie blinkt zur vollen Sekunde) oder ein Funkuhr-/
 
 ## 3. Sicherung mit 30 Tagen Verlauf
 
-**Grenze:** Eine neue Sicherung mit 30 Tagen Verlauf ist nach weniger als 10 s fertig
-heruntergeladen. Andere Anfragen laufen währenddessen weiter.
+**Grenze:** Die Sicherung ist in weniger als 10 s heruntergeladen. Andere Anfragen laufen dabei weiter.
 
-Voraussetzung: Der Server läuft seit mindestens 30 Tagen mit `HISTORY_DAYS` ≥ 30 (Standard 30), und
-im Dashboard zeigt **Verlauf → 30 Tage** Daten über den ganzen Zeitraum. Größe der Datenbank:
+Der Server muss seit 30 Tagen laufen (`HISTORY_DAYS` ≥ 30, Standard 30). Größe der Datenbank:
 
 ```sh
 docker exec ntp-gui ls -l /var/lib/chrony/ntp-gui/ntp-gui.db
 ```
 
-Ist ein Passwort gesetzt, braucht die Sicherung einen API-Schlüssel mit dem Recht „nur Sicherung
-abholen“ ([Schlüssel bereitlegen](#schlüssel-bereitlegen)); „lesen und verwalten“ geht auch, ist aber mehr als
-nötig.
+Mit Passwort brauchst du einen Schlüssel mit dem Recht „nur Sicherung abholen“
+([Schlüssel bereitlegen](#schlüssel-bereitlegen)).
 
 ```sh
 # Gegenprobe im Hintergrund: jede Sekunde /healthz, Status und Antwortzeit in Sekunden
@@ -180,13 +156,11 @@ grep -vc '^200 ' healthz.txt               # muss 0 sein: jede /healthz-Antwort 
 sort -k2 -n healthz.txt | tail -1          # langsamste /healthz-Antwort währenddessen
 ```
 
-Zählt nur, wenn die Sicherung mit **HTTP 200** und mehr als 0 Bytes endet. Eine Absage (401/403:
-Schlüssel fehlt oder hat zu wenig Rechte, 429: eine andere Sicherung läuft noch oder mit diesem Schlüssel
-wurde in der letzten Minute schon abgeholt) kommt sofort und ist kein Messwert – Ursache beheben, die in
-`Retry-After` genannte Zeit abwarten (sie steht auch im Text der Absage) und den Lauf wiederholen.
+Gültig ist nur eine Antwort mit **HTTP 200** und mehr als 0 Bytes. Bei 401 oder 403 fehlt dem Schlüssel das Recht.
+Bei 429 warte die Zeit aus `Retry-After` ab und wiederhole den Lauf.
 
-Dreimal messen, zwischen den Läufen mindestens 1 min Pause: Je Schlüssel geht höchstens eine Abholung pro
-Minute, auch mit Recht „lesen und verwalten“; eine frühere Anfrage bekommt `429`.
+Miss dreimal, mit mindestens 1 min Pause: Je Schlüssel geht höchstens eine Abholung pro
+Minute.
 
 | Feld | Lauf 1 | Lauf 2 | Lauf 3 |
 |---|---|---|---|
@@ -202,15 +176,11 @@ Minute, auch mit Recht „lesen und verwalten“; eine frühere Anfrage bekommt 
 
 ## 4. Übersicht (Serverzeit)
 
-**Grenze:** Die Anfragen, die die Übersicht beim Öffnen stellt, beantwortet der Server zusammen in
-weniger als 500 ms. Gemessen wird die Zeit bis zum ersten Byte (`time_starttransfer`) direkt auf dem
-Pi über 127.0.0.1, also ohne Netz und ohne Browser. Bedingung wie in Abschnitt 3: 30 Tage Verlauf
-vorhanden.
+**Grenze:** Alle Anfragen, die die Übersicht beim Öffnen stellt, dauern zusammen weniger als 500 ms. Gemessen wird
+auf dem Pi selbst bis zum ersten Byte, mit 30 Tagen Verlauf.
 
-Ist ein Passwort gesetzt, brauchst du einen API-Schlüssel mit dem Recht „nur lesen“
-([Schlüssel bereitlegen](#schlüssel-bereitlegen)). Jeder Abruf muss mit HTTP 200 antworten; sonst
-bricht die Schleife ab und die Messung ist **ungültig** (eine Absage mit 401/403 kommt sofort und sähe
-sonst wie eine sehr schnelle Antwort aus).
+Mit Passwort brauchst du einen Schlüssel „nur lesen“ ([Schlüssel bereitlegen](#schlüssel-bereitlegen)). Antwortet
+ein Abruf nicht mit HTTP 200, bricht die Messung ab und ist **ungültig**.
 
 ```sh
 PATHS="status history?range=3600&points=600 timeline timeline/markers?range=2678400 clients/offsets events?limit=5 setup"
@@ -228,9 +198,8 @@ for run in 1 2 3 4 5 6 7 8 9 10; do
 done
 ```
 
-Die Liste entspricht den Abrufen der Übersicht in `app/static/js/app.js`, `pages/overview.js` und
-`timeline.js` (Verlauf mit dem Standardzeitraum 1 h). Ändert sich das Frontend, die Liste anpassen.
-Die Summe ist strenger als die Wirklichkeit, weil der Browser die Abrufe gleichzeitig stellt.
+Die Liste entspricht den Abrufen in `app/static/js/app.js`, `pages/overview.js` und `timeline.js`. Ändert sich die
+Oberfläche, pass sie an.
 
 | Feld | Eintrag |
 |---|---|
@@ -242,14 +211,11 @@ Die Summe ist strenger als die Wirklichkeit, weil der Browser die Abrufe gleichz
 
 ## 5. Startverzögerung durch die Sicherung vor einem Update
 
-**Grenze:** Beim ersten Start einer anderen Version kopiert ntp-gui `settings.json` und `ntp-gui.db`
-nach `sicherungen/vor-update-…` (seit 1.13). Mit 30 Tagen Verlauf verzögert das den Start um weniger
-als 2 s. Bedingung wie in Abschnitt 3: 30 Tage Verlauf vorhanden.
+**Grenze:** Beim ersten Start einer neuen Version sichert ntp-gui Einstellungen und Datenbank nach
+`sicherungen/vor-update-…`. Mit 30 Tagen Verlauf dauert das weniger als 2 s.
 
-Die Dauer der Kopie steht im Container-Log. Einen Versionswechsel stellst du nach, indem du die zuletzt
-gelaufene Version in `versionswechsel.json` zurücksetzt und den Container neu startest. Das legt eine
-weitere Sicherung und ein Ereignis „Update von 1.12.1 auf …“ an; den Hinweis in der Übersicht schließt du
-danach mit ✕.
+So stellst du einen Versionswechsel nach. Dabei entstehen eine weitere Sicherung und ein Ereignis. Den Hinweis in
+der Übersicht schließt du danach mit ✕.
 
 ```sh
 docker exec ntp-gui ls -l /var/lib/chrony/ntp-gui/ntp-gui.db
@@ -260,7 +226,7 @@ sleep 30
 docker logs ntp-gui 2>&1 | grep 'Versionswechsel' | tail -1   # „… gesichert in … (0.8 s)“
 ```
 
-Dreimal messen. Zwischen den Läufen jeweils `sed` und `docker restart` wiederholen.
+Miss dreimal. Wiederhole dazwischen `sed` und `docker restart`.
 
 | Feld | Lauf 1 | Lauf 2 | Lauf 3 |
 |---|---|---|---|
@@ -271,23 +237,17 @@ Dreimal messen. Zwischen den Läufen jeweils `sed` und `docker restart` wiederho
 |---|---|
 | jede Kopie < 2 s | |
 
-Zum Vergleich (kein Pi-Wert, gehört nicht in die Tabelle): `tests/test_versionswechsel.py` misst mit
-`NTPGUI_STARTZEIT_MESSEN=1` den Start von `server.py` mit einer erzeugten Datenbank (30 Tage Verlauf im
-10-s-Takt, 259 200 Messpunkte, 73 MiB). Auf dem Entwicklungsrechner (4 Kerne, SSD) war der Start mit
-Versionswechsel 0,13 s langsamer als ohne (0,43 s statt 0,30 s), die Kopie selbst dauerte 0,2 s. Eine
-Datenbank mit 396 MiB kopierte er in rund 1 s.
+Zum Vergleich, kein Pi-Wert: Auf einem Rechner mit 4 Kernen und SSD dauerte die Kopie von 73 MiB (30 Tage) 0,2 s
+und von 396 MiB rund 1 s (`tests/test_versionswechsel.py` mit `NTPGUI_STARTZEIT_MESSEN=1`).
 
-## 6. Quellen-Zeugnis über 30 Tage
+## 6. Quellen-Bewertung über 30 Tage
 
-**Grenze:** `GET /api/v1/sources/report?days=30` antwortet ohne Zwischenspeicher in weniger als 300 ms und
-mit Zwischenspeicher in weniger als 20 ms. Gemessen wird die Zeit bis zum ersten Byte (`time_starttransfer`)
-direkt auf dem Pi über 127.0.0.1. Bedingung wie in Abschnitt 3: 30 Tage Verlauf vorhanden. Schlüssel mit dem
-Recht „nur lesen“ ([Schlüssel bereitlegen](#schlüssel-bereitlegen)).
+**Grenze:** `GET /api/v1/sources/report?days=30` antwortet in weniger als 300 ms, aus dem Zwischenspeicher in
+weniger als 20 ms. Gemessen wird auf dem Pi selbst bis zum ersten Byte, mit 30 Tagen Verlauf und einem Schlüssel
+„nur lesen“ ([Schlüssel bereitlegen](#schlüssel-bereitlegen)).
 
-Das Zeugnis wird je Zeitraum eine Stunde zwischengespeichert; nach dem Start rechnet ntp-gui nur das
-7-Tage-Zeugnis im Hintergrund vor. Der erste Abruf mit `days=30` nach einem Neustart läuft deshalb ohne
-Zwischenspeicher, der zweite mit. Das Feld `cached` in der Antwort zeigt, welcher Fall vorlag – ein Lauf, bei
-dem der erste Abruf `"cached": true` meldet, ist **ungültig**.
+ntp-gui merkt sich das Ergebnis eine Stunde. Der erste Abruf nach einem Neustart rechnet neu, der zweite nicht. Das
+Feld `cached` zeigt es. Meldet schon der erste Abruf `"cached": true`, ist der Lauf **ungültig**.
 
 ```sh
 docker restart ntp-gui; sleep 60   # Dashboard und Verlauf sind wieder da
@@ -299,7 +259,7 @@ done
 rm -f report.json
 ```
 
-Dreimal messen, vor jedem Lauf neu starten.
+Miss dreimal, jeweils mit Neustart davor.
 
 | Feld | Lauf 1 | Lauf 2 | Lauf 3 |
 |---|---|---|---|
@@ -310,13 +270,10 @@ Dreimal messen, vor jedem Lauf neu starten.
 |---|---|
 | ohne < 300 ms, mit < 20 ms, jeweils HTTP 200 | |
 
-Zum Vergleich (kein Pi-Wert, gehört nicht in die Tabelle): Auf dem Entwicklungsrechner (4 Kerne, SSD) brauchte
-`sourcereport.build` für 30 Tage Verlauf im 10-s-Takt mit sechs Quellen (8640 Fenster in der 5-Minuten-
-Verdichtung) 0,18–0,27 s ohne und unter 1 ms mit Zwischenspeicher; `tests/test_quellen_zeugnis.py`
-(`PerformanceTest`) misst denselben Aufbau mit großzügiger Grenze.
+Zum Vergleich, kein Pi-Wert: Auf einem Rechner mit 4 Kernen und SSD waren es 0,18–0,27 s und unter 1 ms
+(`PerformanceTest` in `tests/test_quellen_zeugnis.py`).
 
 ## Ablage
 
-Ein ausgefülltes Blatt gehört zu genau einem Release. Halte darin keine Adressen, Gerätenamen,
-Seriennummern oder Standorte fest, und keine Schlüssel. Fotos und Videos aus Abschnitt 2 bleiben
-bei dir.
+Ein ausgefülltes Blatt gehört zu genau einem Release. Schreib keine Adressen, Gerätenamen, Seriennummern, Standorte
+oder Schlüssel hinein. Fotos und Videos aus Abschnitt 2 bleiben bei dir.

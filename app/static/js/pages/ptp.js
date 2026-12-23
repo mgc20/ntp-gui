@@ -28,7 +28,7 @@ function checklist(checks, report) {
       const missing = [perms.net_admin ? null : "NET_ADMIN", perms.net_raw === false ? "NET_RAW" : null].filter(Boolean);
       c = { ...c, ok, title: "Rechte: NET_ADMIN / NET_RAW", detail: ok
         ? "Der Container darf Hardware-Zeitstempel einschalten und PTP-Pakete senden."
-        : `Es fehlt ${missing.join(" und ")}. In der Compose-Datei „cap_add: [${missing.join(", ")}]“ ergänzen und den Container neu erzeugen (docker compose up -d) – sonst meldet ptp4l „ioctl SIOCSHWTSTAMP failed“.` };
+        : `Es fehlt ${missing.join(" und ")}. In der Compose-Datei „cap_add: [${missing.join(", ")}]“ ergänzen und den Container neu erstellen (docker compose up -d). Sonst meldet ptp4l „ioctl SIOCSHWTSTAMP failed“.` };
     }
     const state = c.ok === true ? "ok" : c.ok === false ? (c.warn ? "warn" : "fail") : "note";
     const icon = { ok: "✓", fail: "✕", warn: "!", note: "i" }[state];
@@ -47,7 +47,7 @@ function nicTable(nics, report) {
   const hw = new Map((report?.ptp?.interfaces || []).map((n) => [n.name, n]));
   const head = (text, help) => el("th", {}, text, " ", infoButton(help, text));
   return el("div", { class: "table-scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, head("Interface", "ptp_interface"), head("Treiber", "nic_driver"), head("Zustand", "nic_state"),
+    el("thead", {}, el("tr", {}, head("Netzwerkkarte", "ptp_interface"), head("Treiber", "nic_driver"), head("Zustand", "nic_state"),
       head("HW-Zeitstempel", "nic_hw_timestamps"), head("PTP-Uhr", "phc"), head("Eignung", "nic_suitability"))),
     el("tbody", {}, nics.map((n) => {
       const extra = hw.get(n.name);
@@ -90,32 +90,32 @@ export function render(ctx) {
   const masterMode = ptp.is_grandmaster || (status.config || {}).ptp_mode === "master";
   const out = [];
 
-  out.push(card("Was ist PTP – und brauche ich das?", { help: "ptp", class: "explain" },
-    el("p", {}, rich("**PTP** (IEEE 1588) verteilt Zeit im LAN auf **Nanosekunden** genau. Der Trick: Die Netzwerkkarte stempelt jedes Paket selbst, Verzögerungen in Betriebssystem und Treibern fallen weg.")),
+  out.push(card("Brauche ich PTP?", { help: "ptp", class: "explain" },
+    el("p", {}, rich("**PTP** (IEEE 1588) verteilt die Zeit im LAN auf **Nanosekunden** genau. Dafür stempelt die Netzwerkkarte jedes Paket selbst. Verzögerungen in Betriebssystem und Treibern fallen so weg.")),
     el("div", { class: "compare" },
       el("div", { class: "compare-col" }, el("h3", { text: "Lohnt sich für" }), el("ul", {},
-        el("li", {}, rich("Audio/Video über IP (**AES67** – Dante nur im AES67-Modus –, **Ravenna**), Broadcast")),
+        el("li", {}, rich("Audio und Video über IP: **AES67**, **Ravenna**, Dante nur im AES67-Modus")),
         el("li", {}, rich("Messaufbauten, Datenerfassung, Kameras mit Zeitstempeln")),
         el("li", {}, rich("Lernen und Experimentieren im Homelab")))),
       el("div", { class: "compare-col" }, el("h3", { text: "Nicht nötig für" }), el("ul", {},
-        el("li", {}, rich("PCs, Server, Smart-Home, Logs, Zertifikate – dafür reicht **NTP** völlig")),
-        el("li", {}, rich("Geräte ohne PTP-Unterstützung (Windows nur eingeschränkt, macOS gar nicht)"))))),
-    emptyState("Dieser Server macht beides gleichzeitig: PTP für Geräte, die es können, NTP für alle anderen. Natives Dante nutzt PTPv1 – das kann linuxptp nicht; Dante-Geräte daher in den AES67-Modus schalten."),
+        el("li", {}, rich("PCs, Server, Smart-Home, Logs, Zertifikate: Dafür reicht **NTP**")),
+        el("li", {}, rich("Geräte ohne PTP: macOS gar nicht, Windows nur eingeschränkt"))))),
+    emptyState("Dieser Server kann beides zugleich: PTP für Geräte, die es können, NTP für alle anderen. Dante nutzt sonst PTPv1, das dieser Server nicht kann. Schalte Dante-Geräte deshalb in den AES67-Modus."),
     el("details", keepOpen(ctx, "ptpReq"), el("summary", { text: "Alle Voraussetzungen im Detail" }), el("p", {}, rich(
-      "1. **Netzwerkkarte mit Hardware-Zeitstempeln** und eigener PTP-Uhr – geprüft unten. Gut: Intel i210/i211/i225/i226/X550, Raspberry Pi CM4/CM5. Virtuelle Karten in VMs können es nicht.  "
-      + "2. **Host-Netzwerk** und Rechte `NET_ADMIN`/`NET_RAW`, das Gerät `/dev/ptpN` im Container.  "
-      + "3. **Eine gute Referenz**: Als Grandmaster ist PTP nur mit GPS **plus PPS** sinnvoll – sonst verteilt man Nanosekunden-genau eine Zeit, die auf Millisekunden falsch ist. Als Slave übernimmt der Server die Zeit eines vorhandenen Grandmasters.  "
+      "1. **Netzwerkkarte mit Hardware-Zeitstempeln** und eigener PTP-Uhr (Prüfung unten). Gut: Intel i210/i211/i225/i226/X550, Raspberry Pi CM4/CM5. Virtuelle Karten in VMs können es nicht.  "
+      + "2. **Host-Netzwerk**, die Rechte `NET_ADMIN` und `NET_RAW` und das Gerät `/dev/ptpN` im Container.  "
+      + "3. **Eine gute Zeitquelle**: Als Grandmaster ist PTP nur mit GPS **plus PPS** sinnvoll. Sonst verteilst du sehr genau eine Zeit, die um Millisekunden falsch ist. Als Slave übernimmt der Server die Zeit eines anderen Grandmasters.  "
       + "4. **PTP-fähige Clients** (Linux mit linuxptp, viele Audio- und Netzwerkgeräte).  "
-      + "5. **Switches**: einfache gehen, kosten aber Genauigkeit (Mikrosekunden). Für Nanosekunden: Switches mit Transparent- oder Boundary-Clock oder Direktverbindung."))),
+      + "5. **Switches**: Einfache gehen, sind aber nur auf Mikrosekunden genau. Für Nanosekunden brauchst du Switches mit Transparent- oder Boundary-Clock oder eine Direktverbindung."))),
     el("details", keepOpen(ctx, "ptpGm"), el("summary", {}, "So wird dieser Server zum GPS-Grandmaster ", infoButton("ptp_grandmaster_flow", "Grandmaster")),
       el("ol", { class: "steps gm-flow" },
-        el("li", {}, rich("**chrony** stellt die Systemuhr nach GPS – mit **PPS** auf Mikrosekunden genau.")),
-        el("li", {}, rich("**phc2sys** kopiert die Systemuhr laufend in die PTP-Uhr der Netzwerkkarte (`/dev/ptp0`) und rechnet dabei die 37 s zwischen UTC und der PTP-Zeitskala TAI ein. Dafür muss „Systemuhr und PTP-Uhr koppeln (phc2sys)“ an sein (`PHC2SYS_ENABLE=true`); die Richtung wählt ntp-gui im Modus „Master“ automatisch. chrony stellt dabei weiter die Systemuhr.")),
-        el("li", {}, rich("**ptp4l** verteilt die Uhr der Karte als Grandmaster an alle PTP-Clients im LAN."))),
-      el("p", {}, rich("Im Modus **Slave** läuft es umgekehrt: ptp4l übernimmt die Zeit eines anderen Grandmasters in die Karte, chrony liest sie über `PHC_REFCLOCK` (oder phc2sys stellt die Systemuhr, dann läuft chrony mit `-x`) und verteilt sie per NTP weiter.")))));
+        el("li", {}, rich("**chrony** stellt die Systemuhr nach GPS, mit **PPS** auf Mikrosekunden genau.")),
+        el("li", {}, rich("**phc2sys** überträgt die Systemuhr in die PTP-Uhr der Netzwerkkarte (`/dev/ptp0`). Dabei rechnet es die 37 s zwischen UTC und der PTP-Zeit TAI ein. Schalte dafür „Systemuhr und PTP-Uhr koppeln (phc2sys)“ ein (`PHC2SYS_ENABLE=true`). Die Richtung wählt ntp-gui in der Rolle „Grandmaster“ selbst.")),
+        el("li", {}, rich("**ptp4l** verteilt die Zeit der Karte als Grandmaster an alle PTP-Clients im LAN."))),
+      el("p", {}, rich("Im Modus **Slave** läuft es umgekehrt: ptp4l übernimmt die Zeit eines anderen Grandmasters in die Karte. chrony liest sie über `PHC_REFCLOCK` und verteilt sie per NTP. Oder phc2sys stellt die Systemuhr, dann läuft chrony mit `-x`.")))));
 
-  out.push(card("Voraussetzungen auf diesem System", { help: "ptp_requirements",
-    sub: "Live geprüft. Graue Punkte lassen sich nicht automatisch prüfen." },
+  out.push(card("Voraussetzungen hier", { help: "ptp_requirements",
+    sub: "Live geprüft. Graue Punkte prüfst du selbst." },
     matrixRows.length ? [el("h3", { class: "mini-head" }, "Was mit dieser Hardware geht ", infoButton("hw_matrix", "Was mit dieser Hardware geht")),
       matrixList(matrixRows),
       el("p", { class: "hw-more" }, el("a", { href: route("hardware"), text: "Alle Fähigkeiten im Hardware-Check →" })),
@@ -138,14 +138,14 @@ export function render(ctx) {
 
     out.push(card("PTP im Detail", { help: "grandmaster" }, el("div", { class: "grid-2" },
       kv([
-        ["Interface", ptp.interface, "ptp_interface"],
+        ["Netzwerkkarte", ptp.interface, "ptp_interface"],
         ["Domain", ptp.domainNumber ?? ptp.domain, "ptp_domain"],
         ["Transport", ptp.transport, "ptp_transport"],
         ["Portzustand", ptp.port_state_label || ptp.portState, "port_state"],
         ["Servo", metrics.servo_state || "–", "ptp_servo"],
         ["Frequenzkorrektur", isNum(metrics.freq_ppb) ? `${fmtNumber(metrics.freq_ppb, 1, { group: false })} ppb` : "–", "ptp_freq"],
         ["RMS / Max", isNum(metrics.rms_ns) ? `${fmtNs(metrics.rms_ns)} / ${fmtNs(metrics.max_ns)}` : "–", "ptp_rms"],
-        ["phc2sys", ptp.phc2sys ? (masterMode ? "an – überträgt die Systemuhr in die Karte" : "an – stellt die Systemuhr") : "aus", "phc2sys"],
+        ["phc2sys", ptp.phc2sys ? (masterMode ? "an, überträgt die Systemuhr in die Karte" : "an, stellt die Systemuhr") : "aus", "phc2sys"],
       ]),
       kv([
         ["Grandmaster", ptp.grandmasterIdentity || ptp.gmIdentity || "–", "grandmaster"],
@@ -169,10 +169,10 @@ export function render(ctx) {
     out.push(el("div", { class: "grid-2" },
       chartCard(ctx, { title: "Offset zum Master", help: "offset_from_master", key: "ptp-offset", series: offsetSeries,
         format: (v) => fmtNs(v), flatAbs: 50, since, zone,
-        emptyText: ptp.is_grandmaster ? "als Grandmaster gibt es keinen Offset zu einem Master" : undefined,
+        emptyText: ptp.is_grandmaster ? "kein Offset, dieser Server ist selbst der Grandmaster" : undefined,
         draw: (host) => lineChart(host, { series: offsetSeries, format: (v) => fmtNs(v), range: ctx.range, end: ctx.status.system?.time,
           ariaLabel: "Offset zum PTP-Master", axisFormat: axis,
-          emptyText: ptp.is_grandmaster ? "Als Grandmaster gibt es keinen Offset zu einem Master" : undefined }) }),
+          emptyText: ptp.is_grandmaster ? "Kein Offset: Dieser Server ist selbst der Grandmaster" : undefined }) }),
       chartCard(ctx, { title: "Laufzeit zum Master", help: "mean_path_delay", key: "ptp-delay", series: delaySeries,
         format: (v) => fmtNs(v), since, zone,
         draw: (host) => lineChart(host, { series: delaySeries, format: (v) => fmtNs(v), range: ctx.range, end: ctx.status.system?.time,
@@ -183,8 +183,8 @@ export function render(ctx) {
           el("span", { class: "muted", text: ` (${t.event})` }))))));
     }
   } else if (ptp.enabled) {
-    out.unshift(card("PTP ist eingeschaltet, läuft aber nicht", { class: "card-alert" },
-      el("p", {}, rich("ptp4l antwortet nicht. Die häufigsten Gründe stehen in der Prüfliste unten. Im Log steht der konkrete Fehler – z. B. `ioctl SIOCSHWTSTAMP failed` (fehlende Rechte oder keine Hardware-Zeitstempel).")),
+    out.unshift(card("PTP läuft nicht", { class: "card-alert" },
+      el("p", {}, rich("PTP ist eingeschaltet, aber ptp4l antwortet nicht. Häufige Gründe zeigt die Prüfliste unten. Den genauen Fehler nennt das Log, z. B. `ioctl SIOCSHWTSTAMP failed`: Dann fehlen Rechte oder Hardware-Zeitstempel.")),
     ));
   }
   if (ptp.enabled && (ptp.log || []).length) {

@@ -258,8 +258,8 @@ console.log(JSON.stringify(clients.visibleColumns(cols, rows).map((c) => c.key))
         self.assertEqual(sorted(phone["infos"]), sorted(desk["infos"]))
         # 192.0.2.12 kennt nur die eigene Messung → „*“; die Erklärung dazu steht auf dem Handy sichtbar da.
         self.assertIn("4*", phone["text"])
-        self.assertIn("* aus der eigenen Messung", phone["text"])
-        self.assertNotIn("* aus der eigenen Messung", self.render(mobile=True)["text"])
+        self.assertIn("* von ntp-gui gemessen", phone["text"])
+        self.assertNotIn("* von ntp-gui gemessen", self.render(mobile=True)["text"])
 
     def test_name_bearbeiten_nur_mit_schreibrecht(self):
         self.assertEqual(self.render()["edit"], 2)
@@ -484,8 +484,8 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(subs).map(([k, t]) 
 """)
         cut = {k: v for k, v in out.items() if v.endswith(" …")}
         self.assertEqual(cut, {})
-        self.assertTrue(out["de:pages.heartbeat.sub"].endswith("merkt es der Wächter."))
-        self.assertTrue(out["en:pages.heartbeat.sub"].endswith("the watchdog notices."))
+        self.assertTrue(out["de:pages.heartbeat.sub"].endswith("So erfährst du auch von einem Stromausfall."))
+        self.assertTrue(out["en:pages.heartbeat.sub"].endswith("This way you also learn about a power failure."))
 
 
 class KalibrierungF16Test(NodeTest):

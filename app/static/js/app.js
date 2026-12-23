@@ -22,7 +22,7 @@ import { t, initI18n, setLanguage, language, LANGUAGES, onLanguageChange } from 
 import { NAV, resolve, route, tabsOf, navOf, stampEntry, hashChange } from "./routes.js";
 import { pageTopic, topicHref } from "./helpnav.js";
 import { createShortcuts, shortcutList } from "./shortcuts.js";
-import { captureFocus, restoreFocus, renderGate } from "./focus.js";
+import { captureFocus, restoreFocus, renderGate, afterQueue } from "./focus.js";
 import { createTabState, enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "./tabstate.js";
 
 // Routentabelle, alte Routen und Reiter stehen in routes.js (ohne DOM, in Node getestet).
@@ -167,7 +167,7 @@ function put(key, url, result) {
 }
 
 // --- Rendern -----------------------------------------------------------------
-let pendingAfter = [];
+const after = afterQueue();
 
 // Tastaturfokus, Cursor und Markierung über das Neuzeichnen retten: focus.js.
 // Neuzeichnen im Hintergrund (Refresh, nachgeladene Daten, Fenstergröße) wartet, solange jemand in einem
@@ -197,7 +197,7 @@ function render({ background = false } = {}) {
     return;
   }
   const scroll = window.scrollY;
-  pendingAfter = [];
+  after.begin();
   // 1.6 (T7): Ereignismarker für alle Zeitdiagramme der Seite (höchstens 31 Tage, einmal je Minute).
   setChartMarkers(CHART_PAGES.has(page.id) ? data("chart-markers", `/api/timeline/markers?range=${MARKER_RANGE}`, 60)?.markers : []);
   const ctx = {
@@ -209,7 +209,7 @@ function render({ background = false } = {}) {
     readonly: Boolean(state.status?.ui?.readonly),
     setRange: (seconds) => { state.range = seconds; storageSet("ntp-gui-range", seconds); refresh(); },
     rerender: () => render(),
-    afterRender: (fn) => pendingAfter.push(fn),
+    afterRender: (fn) => after.add(fn),
     data, dataError, invalidate, expire, put,
     watchReload,
     refresh: () => refresh(),
@@ -223,7 +223,7 @@ function render({ background = false } = {}) {
   }
   const focus = captureFocus(main, document.activeElement);
   main.replaceChildren(...nodes.filter(Boolean), pageHelpLink(page.id));
-  for (const fn of pendingAfter) { try { fn(); } catch (error) { console.error(error); } }
+  after.flush();
   restoreFocus(main, focus, document.activeElement, document.body);
   window.scrollTo(0, scroll);
 }
@@ -312,7 +312,7 @@ function renderUpdateBanner(update) {
       infoButton("update_attention", "Achtung beim Update")) : null,
     link ? el("a", { href: link, target: "_blank", rel: "noopener noreferrer", text: "Release-Notizen →" }) : null,
     infoButton("update_banner", "Neue Version verfügbar"),
-    el("button", { type: "button", class: "icon-button update-close", "aria-label": `Hinweis auf Version ${latest.version} ausblenden`,
+    el("button", { type: "button", class: "icon-button update-close", "aria-label": `Version ${latest.version} ausblenden`,
       text: "✕", onclick: () => { storageSet("ntp-gui-update-dismissed", latest.version); renderUpdateBanner(update); } }));
   banner.hidden = false;
 }
@@ -428,7 +428,7 @@ function watchReload() {
   let tries = 0;
   banner.hidden = false;
   banner.dataset.state = "running";
-  banner.textContent = "Zeitdienste starten mit den neuen Einstellungen neu …";
+  banner.textContent = "Zeitdienste starten neu …";
   const poll = async () => {
     tries += 1;
     try {
@@ -444,7 +444,7 @@ function watchReload() {
       }
     } catch (error) { /* Server startet evtl. gerade */ }
     if (tries < 60) setTimeout(poll, 1000);
-    else { banner.dataset.state = "error"; banner.textContent = "Neustart dauert ungewöhnlich lange – Container-Log prüfen."; }
+    else { banner.dataset.state = "error"; banner.textContent = "Der Neustart dauert ungewöhnlich lange. Sieh ins Container-Log."; }
   };
   setTimeout(poll, 800);
 }

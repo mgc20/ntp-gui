@@ -5,6 +5,7 @@ Testkoordinaten: München, Marienplatz (Beispielort des Datenschutz-Wächters).
 """
 
 import base64
+import datetime
 import gzip
 import hashlib
 import http.client
@@ -34,6 +35,7 @@ import backup  # noqa: E402
 import clientinfo  # noqa: E402
 import clientmon  # noqa: E402
 import clients3  # noqa: E402
+import daystats  # noqa: E402
 import events  # noqa: E402
 import gnssguard  # noqa: E402
 import gpsquality  # noqa: E402
@@ -61,6 +63,7 @@ def _reset_modules() -> None:
     clientinfo._META_CACHE.update(t=0.0, data=None)
     clients3._drop_group_cache()
     clients3._drop_rule_cache()
+    daystats.reset()
     backup.discard()
 
 
@@ -83,6 +86,16 @@ class _DataDir:
         for patch in getattr(self, "_dir_patches", []):
             patch.stop()
         self._dir_patches = []
+
+
+def local_day(now: float, delta: int = 0) -> str:
+    return (datetime.date.fromtimestamp(now) + datetime.timedelta(days=delta)).isoformat()
+
+
+def put_days(*rows: tuple) -> None:
+    daystats._ensure()
+    with store.transaction() as conn:
+        conn.executemany("INSERT OR REPLACE INTO history_days VALUES(?, ?, ?, ?, ?)", rows)
 
 
 def populate(now: float) -> dict:
@@ -115,6 +128,8 @@ def populate(now: float) -> dict:
         conn.execute("INSERT INTO samples(t, json) VALUES(?, ?)",
                      (int(now) - 10, json.dumps({"t": int(now) - 10, "lat": LAT, "lon": LON})))
         conn.execute("DELETE FROM samples WHERE t = ?", (int(now) - 10,))
+    put_days((local_day(now, -300), 99.5, 0.25, 100.0, 0.0004), (local_day(now, -40), None, None, 12.5, None),
+             (local_day(now, -1), 91.0, 9.0, 98.0, 0.02))
     events.emit("gps", "warn", "GPS-Fix verloren", {"satellites": 3})
     events.emit("gps", "info", f"Position {LAT}, {LON} gelernt", {"lat": LAT, "lon": LON, "elevation": 30})
     events.emit("settings", "info", "Einstellungen geändert: web_title", {"keys": ["web_title"]})
@@ -163,6 +178,7 @@ def snapshot() -> dict:
     return {
         "samples": table_rows("samples", "t, json", "t"),
         "samples_5m": table_rows("samples_5m", "b, t, json", "b"),
+        "history_days": table_rows("history_days", ", ".join(daystats.COLUMNS), "day"),
         "events": table_rows("events", "t, kind, level, title, data, source", "id"),
         "clientmon_clients": table_rows("clientmon_clients", "ip, data, updated", "ip"),
         "clientmon_samples": table_rows("clientmon_samples", "ip, t, offset, poll, version, interval", "ip, t"),
@@ -241,7 +257,7 @@ class BackupTestBase(_DataDir, unittest.TestCase):
             backup.stage_upload(io.BytesIO(data), len(data))
         text = str(caught.exception)
         for word in words:
-            self.assertIn(word, text)
+            self.assertIn(word.casefold(), text.casefold())
         # Nichts geschrieben: Daten wie vorher, kein Upload liegen geblieben, nichts außerhalb.
         self.assertEqual(snapshot(), self.before)
         self.assertEqual(Path(settings.SETTINGS_FILE).read_bytes(), settings_before)
@@ -276,6 +292,7 @@ class RoundTripTest(BackupTestBase):
         self.assertEqual(preview["names"], 2)
         self.assertEqual(preview["groups"], 2)
         self.assertEqual(preview["rules"], 1)
+        self.assertEqual(preview["history"]["calendar_days"], 3)
         self.assertEqual(preview["channels"]["count"], 4)
         self.assertEqual({c["name"] for c in preview["channels"]["reenter"]}, {"Handy", "Gotify", "Hausautomation"})
         self.assertGreater(preview["history"]["days"], 1.3)
@@ -1072,6 +1089,152 @@ def edit_dump(tmp: str, parts: dict, *statements, setup=None) -> dict:
     return parts
 
 
+class CalendarTest(BackupTestBase):
+    """Jahreskalender (Tabelle history_days, Abzug Schema 2): Was die Sicherung nicht kennt, bleibt stehen."""
+
+    HERE = 55.5   # Kennzahl der Tage, die es nur auf diesem Gerät gibt
+
+    def days(self) -> dict[str, float | None]:
+        return dict(store.query("SELECT day, synced_pct FROM history_days ORDER BY day"))
+
+    def day(self, delta: int) -> str:
+        return local_day(self.now, delta)
+
+    def other_device(self, *deltas: int) -> None:
+        self.use_dir(os.path.join(self.tmp, "neu"))
+        settings.save({"web_title": "Neue Instanz"})
+        put_days(*((self.day(d), self.HERE, 0.0, 100.0, 0.001) for d in deltas))
+
+    def schema1(self) -> bytes:
+        """Sicherung, wie 1.16 sie schrieb: ohne die Tabelle, Schema 1 im Manifest."""
+        parts = edit_dump(self.tmp, self.good_parts(), "DROP TABLE history_days; VACUUM;")
+        return self.rebuild(parts, lambda m: (m["schema"].update(dump=1), m["rows"].pop("history_days")))
+
+    def restore(self, data: bytes) -> tuple[dict, dict]:
+        staged = backup.stage_upload(io.BytesIO(data), len(data))
+        return staged["preview"], backup.apply(staged["token"])
+
+    def test_migration_creates_the_table_of_the_allowlist(self):
+        self.assertEqual(backup.DUMP_SCHEMA, 2)
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        backup.DUMP_MIGRATIONS[2](conn)
+        self.assertEqual(conn.execute("SELECT sql FROM sqlite_master").fetchall(), [(backup.create_sql("history_days"),)])
+        self.assertEqual([expr for _n, _k, expr in backup.ALLOWLIST["history_days"]["columns"]], list(daystats.COLUMNS))
+
+    def test_schema_1_backup_keeps_the_calendar(self):
+        data = self.schema1()
+        self.other_device(-200, -1)
+        before = self.days()
+        preview, result = self.restore(data)
+        self.assertTrue(preview["schema"]["migrated"])
+        self.assertEqual(preview["schema"]["dump"], 1)
+        self.assertEqual(preview["history"]["calendar_days"], 0)
+        self.assertEqual(result["rows"]["history_days"], 0)
+        self.assertEqual(self.days(), before)
+        self.assertEqual(settings.values()["web_title"], "Testuhr Keller")   # der Rest ist übernommen
+        self.assertEqual(table_rows("client_groups", "id, name, network, updated", "id"), self.before["client_groups"])
+
+    def test_schema_1_backup_on_a_fresh_device(self):
+        data = self.schema1()
+        self.use_dir(os.path.join(self.tmp, "neu"))
+        self.restore(data)
+        self.assertEqual(self.days(), {})
+
+    def test_schema_1_with_the_new_table_is_rejected(self):
+        self.assert_rejected(self.rebuild(self.good_parts(), lambda m: m["schema"].update(dump=1)), "ältere Sicherung")
+
+    def test_only_days_before_the_backup_are_replaced(self):
+        # Sicherung von vor fünf Tagen; danach gerechnete Tage bleiben, frühere kommen aus der Sicherung.
+        old = self.now - 5 * 86400
+        data = self.rebuild(self.good_parts(), lambda m: m.update(created=old))
+        cut = datetime.date.fromtimestamp(old)
+        delta = (cut - datetime.date.fromtimestamp(self.now)).days
+        self.other_device(-200, delta - 1, delta, -1)
+        preview, result = self.restore(data)
+        self.assertEqual(preview["history"]["calendar_days"], 2)
+        self.assertEqual(result["rows"]["history_days"], 2)
+        self.assertEqual(self.days(), {self.day(-300): 99.5, self.day(-40): None, self.day(delta): self.HERE,
+                                       self.day(-1): self.HERE})
+
+    def test_day_of_the_backup_and_later_days_are_dropped(self):
+        rows = [("INSERT INTO history_days VALUES(?, 1, 1, 1, 1)", (self.day(d),)) for d in (0, 1, 30)]
+        parts = edit_dump(self.tmp, self.good_parts(), *rows)
+        for ahead in (0, 80000):   # auch ein vordatiertes Manifest hebt die Grenze nicht über heute
+            with self.subTest(ahead=ahead):
+                self.other_device(-7)
+                preview, _result = self.restore(self.rebuild(parts, lambda m: m.update(created=self.now + ahead)))
+                self.assertEqual(preview["history"]["calendar_days"], 3)
+                self.assertEqual(list(self.days()), [self.day(-300), self.day(-40), self.day(-1)])
+
+    def test_forged_rows_are_dropped(self):
+        bad = [(self.day(-2), "Musterweg 1", 0, 100, 0), (self.day(-3), 101, 0, 100, 0), (self.day(-4), 50, 0, None, 0),
+               ("48.137,11.5", 1, 1, 1, 1), ("2020-02-30", 1, 1, 1, 1), (None, 1, 1, 1, 1), (b"2020-01-01", 1, 1, 1, 1)]
+        parts = edit_dump(self.tmp, self.good_parts(),
+                          *[("INSERT INTO history_days VALUES(?, ?, ?, ?, ?)", row) for row in bad])
+        self.other_device()
+        self.restore(self.rebuild(parts))
+        self.assertEqual(list(self.days()), [self.day(-300), self.day(-40), self.day(-1)])
+
+    def test_only_forged_rows_count_as_no_days(self):
+        parts = edit_dump(self.tmp, self.good_parts(), "UPDATE history_days SET coverage_pct = 1000")
+        self.other_device(-7)
+        self.restore(self.rebuild(parts))
+        self.assertEqual(self.days(), {self.day(-7): self.HERE})
+
+    def test_too_many_days_do_not_exceed_the_limit(self):
+        rows = [("INSERT INTO history_days VALUES(?, 77, 0, 100, 0)", (self.day(-n),)) for n in range(2, 600)]
+        parts = edit_dump(self.tmp, self.good_parts(), *rows)
+        self.other_device()
+        put_days((self.day(0), self.HERE, 0.0, 100.0, 0.001))
+        self.restore(self.rebuild(parts))
+        self.assertEqual(len(self.days()), daystats.MAX_DAYS)
+        self.assertIn(self.day(-1), self.days())
+        self.assertEqual(self.days()[self.day(0)], self.HERE)
+
+    def fail_after_commit(self, data: bytes) -> None:
+        staged = backup.stage_upload(io.BytesIO(data), len(data))
+        real, calls = backup._on_commit, []
+
+        def flaky(max_event):
+            real(max_event)
+            if not calls:
+                calls.append(self.days())
+                raise RuntimeError("Fehler nach dem COMMIT")
+        with mock.patch.object(backup, "_on_commit", side_effect=flaky), \
+                mock.patch.object(notify.NOTIFIER, "_save_position"):
+            with self.assertRaises(backup.RestoreError):
+                backup.apply(staged["token"])
+        self.assertIn(self.day(-300), calls[0], "vorher war ausgetauscht")
+
+    def test_rollback_brings_the_calendar_back(self):
+        data = self.make_backup()
+        for deltas in ((-200, -1), ()):   # auch ein leerer Kalender kommt leer zurück
+            with self.subTest(deltas=deltas):
+                shutil.rmtree(os.path.join(self.tmp, "neu"), True)
+                self.other_device(*deltas)
+                before = self.days()
+                self.fail_after_commit(data)
+                self.assertEqual(self.days(), before)
+
+    def test_error_before_commit_changes_nothing(self):
+        data = self.make_backup()
+        self.other_device(-200, -1)
+        before = self.days()
+        staged = backup.stage_upload(io.BytesIO(data), len(data))
+        with mock.patch.object(daystats, "_prune", side_effect=sqlite3.OperationalError("voll")):
+            with self.assertRaises(backup.RestoreError):
+                backup.apply(staged["token"])
+        self.assertEqual(self.days(), before)
+
+    def test_restore_stops_a_running_calculation(self):
+        data = self.make_backup()
+        gen = daystats._STATE["gen"]
+        self.restore(data)
+        self.assertGreater(daystats._STATE["gen"], gen)
+        self.assertIsNone(daystats._STATE["done"])
+
+
 class RestoreSafetyTest(BackupTestBase):
     """Nachbesserung T5: Filter beim Einspielen, Kanäle, laufende Messung, alles oder nichts."""
 
@@ -1367,7 +1530,7 @@ class RestoreSafetyTest(BackupTestBase):
             with self.assertRaises(backup.RestoreError) as caught:
                 backup.apply(staged["token"])
         self.assertTrue(calls)
-        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assertIn("Nichts wurde geändert", str(caught.exception))
         self.assertNotIn("Kein Platz", str(caught.exception))
         self.assert_unchanged_fresh()
         self.assertEqual([n for n in os.listdir(self.data_dir) if n.startswith(".alt-")], [])
@@ -1390,7 +1553,7 @@ class RestoreSafetyTest(BackupTestBase):
         with mock.patch.object(backup.store, "connect", side_effect=lambda *a: FailingCommit(real(*a))):
             with self.assertRaises(backup.RestoreError) as caught:
                 backup.apply(staged["token"])
-        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assertIn("Nichts wurde geändert", str(caught.exception))
         self.assert_unchanged_fresh()
 
     # --- Zugang während des Wiederherstellens ----------------------------------------------------------
@@ -1444,7 +1607,7 @@ class RestoreSafetyTest(BackupTestBase):
                 mock.patch.object(settings.tempfile, "mkstemp", side_effect=mkstemp):
             with self.assertRaises(backup.RestoreError) as caught:
                 backup.apply(staged["token"])
-        self.assertIn("nichts wurde geändert", str(caught.exception))
+        self.assertIn("Nichts wurde geändert", str(caught.exception))
         self.assert_unchanged_fresh()
         self.assertTrue(settings.verify_password("neues-passwort-4711", settings.stored_credentials()["hash"]))
 
@@ -2090,7 +2253,7 @@ class HttpTest(_DataDir, unittest.TestCase):
         finally:
             backup._UPLOAD_SLOT.release()
         self.assertEqual(status, 409, raw)
-        self.assertIn("gerade schon", json.loads(raw)["error"])
+        self.assertIn("schon eine Sicherung", json.loads(raw)["error"])
 
     def test_nur_eine_neue_sicherung_gleichzeitig(self):
         self.assertTrue(server.BACKUP_DOWNLOAD_SLOT.acquire(blocking=False))

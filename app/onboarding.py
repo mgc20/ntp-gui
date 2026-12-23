@@ -230,24 +230,24 @@ def checks(cfg: dict, report: dict | None, storage: dict | None) -> list[dict]:
 
     if (storage or {}).get("persistent", True):
         out.append(_check("volume", "Daten-Volume", "ok",
-                          "/var/lib/chrony liegt auf einem Volume – Einstellungen und Verlauf überstehen "
-                          "ein Neuerstellen des Containers."))
+                          "/var/lib/chrony liegt auf einem Volume. Einstellungen und Verlauf bleiben erhalten, "
+                          "wenn du den Container neu erstellst."))
     else:
         out.append(_check("volume", "Daten-Volume", "problem",
-                          "/var/lib/chrony liegt nicht auf einem Volume: Einstellungen, Verlauf und Kalibrierung "
-                          "gehen beim Neuerstellen des Containers verloren.",
-                          "Im Compose ein Volume für /var/lib/chrony eintragen – beide Teile unten: beim Dienst "
-                          "unter „volumes:“ und „chrony-data:“ ganz unten unter „volumes:“ – und den Container neu "
-                          "erzeugen (docker compose up -d).", VOLUME_FIX))
+                          "/var/lib/chrony liegt nicht auf einem Volume. Erstellst du den Container neu, sind "
+                          "Einstellungen, Verlauf und Kalibrierung weg.",
+                          "Ergänze in der Compose-Datei beide Teile unten: einen beim Dienst, "
+                          "einen ganz am Ende. Erstelle den Container dann neu: "
+                          "docker compose up -d.", VOLUME_FIX))
 
     clock = rows.get("clock_control")
     if not clock:
         out.append(_check("sys_time", "Recht SYS_TIME", "info", "Noch kein Hardware-Check – gleich noch einmal prüfen."))
     elif clock.get("status") == "change":
         out.append(_check("sys_time", "Recht SYS_TIME", "problem",
-                          "Es fehlt das Recht SYS_TIME: chrony liefert die Zeit nur aus und stellt die Uhr nicht.",
-                          "Im Compose unter „cap_add:“ die Zeile „- SYS_TIME“ ergänzen und den Container neu "
-                          "erzeugen (docker compose up -d).", clock.get("fix") or SYS_TIME_FIX))
+                          "Die Berechtigung SYS_TIME fehlt. chrony liefert die Zeit nur aus und stellt die Uhr nicht.",
+                          "Ergänze in der Compose-Datei unter „cap_add:“ die Zeile „- SYS_TIME“. Erstelle den "
+                          "Container dann neu: docker compose up -d.", clock.get("fix") or SYS_TIME_FIX))
     elif clock.get("status") == "ok":
         out.append(_check("sys_time", "Recht SYS_TIME", "ok", str(clock.get("text") or "")))
     else:
@@ -260,17 +260,17 @@ def checks(cfg: dict, report: dict | None, storage: dict | None) -> list[dict]:
         out.append(_check("gps", "GPS-Empfänger", "ok", str(usb.get("text") or "")))
     elif gps_on and usb.get("status") in {"change", "no"}:
         out.append(_check("gps", "GPS-Empfänger", "problem",
-                          "GPS ist eingeschaltet, aber der Empfänger ist nicht nutzbar.",
+                          "GPS ist eingeschaltet, aber ntp-gui kann den Empfänger nicht nutzen.",
                           str(usb.get("text") or ""), usb.get("fix") or None))
     elif gps_on:
         out.append(_check("gps", "GPS-Empfänger", "info", str(usb.get("text") or "GPS ist eingeschaltet.")))
     elif receiver:
         out.append(_check("gps", "GPS-Empfänger", "info",
-                          f"Empfänger gefunden ({receiver['label']}), GPS ist aus. Im Schritt „GPS“ kannst du "
-                          "es einschalten – optional."))
+                          f"Empfänger gefunden ({receiver['label']}), GPS ist aus. Du kannst es im Schritt „GPS“ "
+                          "einschalten."))
     else:
         out.append(_check("gps", "GPS-Empfänger", "info",
-                          "Kein GPS-Empfänger gefunden. Das ist in Ordnung: GPS ist optional, die Zeit kommt "
+                          "Kein GPS-Empfänger gefunden. Das ist in Ordnung, die Zeit kommt "
                           "aus dem Netz."))
 
     power = rows.get("pi_power")

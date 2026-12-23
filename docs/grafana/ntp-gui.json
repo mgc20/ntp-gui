@@ -46,7 +46,7 @@
       },
       {
         "name": "instance",
-        "label": "Instanz",
+        "label": "Server",
         "type": "query",
         "datasource": {
           "type": "prometheus",
@@ -538,7 +538,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Max. Fehler",
-      "description": "Fehlerschranke und ihre Bestandteile.",
+      "description": "Größter möglicher Fehler und seine Bestandteile.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1864,8 +1864,8 @@
     {
       "id": 33,
       "type": "stat",
-      "title": "Letzter Holdover-Test",
-      "description": "Abweichung am Ende des letzten Holdover-Tests. Leer, solange es keinen gab.",
+      "title": "Letzter Freilauf-Test",
+      "description": "Abweichung am Ende des letzten Freilauf-Tests. Leer, solange es keinen gab.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1981,8 +1981,8 @@
     {
       "id": 35,
       "type": "stat",
-      "title": "Zeitwächter-Ping",
-      "description": "Fehlgeschlagene Pings in Folge an den eigenen Wächter. Leer, wenn der Ping aus ist.",
+      "title": "Lebenszeichen",
+      "description": "Fehlgeschlagene Lebenszeichen in Folge an den eigenen Überwachungsdienst. Leer, wenn das Lebenszeichen aus ist.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -2103,7 +2103,7 @@
       "id": 37,
       "type": "stat",
       "title": "Automatische Neustarts",
-      "description": "Automatische Neustarts von chronyd (GPS-Kalibrierung, Fehlerschranke) in den letzten 24 h. Ab 4 ist die Tagesgrenze erreicht; nur eine größere Fehlerschranke darf bis 8. Leer bei älteren Versionen.",
+      "description": "Automatische Neustarts von chronyd (GPS-Kalibrierung, größerer möglicher Fehler) in den letzten 24 h. Ab 4 ist die Tagesgrenze erreicht; nur ein größerer möglicher Fehler darf bis 8. Leer bei älteren Versionen.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

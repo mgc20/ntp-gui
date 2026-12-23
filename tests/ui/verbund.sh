@@ -5,8 +5,11 @@
 # Gegenmessung: Ein Test-NTP-Server (tests/fake_ntp.py) mit +5 ms Versatz steht für Port 123 der Gegenstellen
 # (NTPGUI_PEER_NTP_PORT) – die Kachel zeigt „Abweichung zu mir“ mit Verlauf, nach zwei Messungen über der
 # Toleranz von 1 ms entsteht genau ein Ereignis „Abweichung über Toleranz“.
-# Aufruf aus dem Repository: tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle] [NTP-Port]
-#   (Standard 19800 19801 19802 19803). TOUR_SHOTS=<Ordner> legt die Bildschirmfotos dort ab.
+# Ein dritter Testserver C mit Passwort und CLOCK_PUBLIC prüft, dass die offene Uhr nichts über andere Server verrät.
+# Aufruf aus dem Repository: tests/ui/verbund.sh [Port A] [Port B] [Port der bösartigen Gegenstelle] [NTP-Port] [Port C]
+#   (Standard 19800 19801 19802 19803 19804). TOUR_MOTION_ONLY=1: nur Bewegung und Vollbild (verbund.bewegung.js).
+#   TOUR_COMPARE_ONLY=1: nur Einstellungen vergleichen und NTS-Schalter (verbund.vergleich.js).
+#   TOUR_SHOTS=<Ordner> legt die Bildschirmfotos dort ab.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -14,6 +17,8 @@ PORT_A="${1:-19800}"
 PORT_B="${2:-19801}"
 PORT_FAKE="${3:-19802}"
 PORT_NTP="${4:-19803}"
+PORT_C="${5:-19804}"
+export TOUR_C_USER="rundgang" TOUR_C_PASSWORD="nur-fuer-den-rundgang"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ntpgui-verbund-XXXXXX")"
 
 if ! node -e "require.resolve('playwright')" >/dev/null 2>&1; then
@@ -55,11 +60,12 @@ python3 "$ROOT/tests/fake_ntp.py" "$PORT_NTP" 5 >"$TMP/fake_ntp.log" 2>&1 &
 PIDS+=("$!")
 start_server a "$PORT_A"
 start_server b "$PORT_B"
-for port in "$PORT_A" "$PORT_B"; do
+WEB_USER="$TOUR_C_USER" WEB_PASSWORD="$TOUR_C_PASSWORD" CLOCK_PUBLIC=true start_server c "$PORT_C"
+for port in "$PORT_A" "$PORT_B" "$PORT_C"; do
   for _ in $(seq 1 50); do
-    if python3 -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=1)" "http://127.0.0.1:$port/" 2>/dev/null; then break; fi
+    if python3 -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=1)" "http://127.0.0.1:$port/healthz" 2>/dev/null; then break; fi
     sleep 0.2
   done
 done
 sleep "${TOUR_WARMUP:-5}"
-node "$HERE/verbund.js" "http://127.0.0.1:$PORT_A" "http://127.0.0.1:$PORT_B" "$PORT_FAKE"
+node "$HERE/verbund.js" "http://127.0.0.1:$PORT_A" "http://127.0.0.1:$PORT_B" "$PORT_FAKE" "http://127.0.0.1:$PORT_C"

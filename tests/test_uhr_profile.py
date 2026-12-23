@@ -305,6 +305,10 @@ class ProfilHttpTest(unittest.TestCase):
         self.assertEqual(self.request("/static/js/clocklink.js", host="uhr.example.org")[0], 200)
         time_payload = json.loads(self.request("/api/v1/time", host="uhr.example.org")[1])
         self.assertEqual(time_payload["profiles_rev"], payload["profiles_rev"])
+        # Meine Server (?servers=1): Das Profil trägt nur den Schalter, Daten und Code gibt es ohne Anmeldung nicht.
+        for path in ("/api/peers", "/api/v1/peers", "/api/v1/summary", "/static/js/clockservers.js"):
+            self.assertEqual(self.request(path, host="uhr.example.org")[0], 401, path)
+        self.assertEqual(self.request("/api/peers", auth=True)[0], 200)
         # Schreiben bleibt geschützt, auch mit clock_public.
         self.assertEqual(self.request("/api/settings", method="POST", body={"changes": {"clock_profiles": {}}},
                                       csrf=True)[0], 401)

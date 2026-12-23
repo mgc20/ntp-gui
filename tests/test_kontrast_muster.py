@@ -209,7 +209,7 @@ const chips = ["holdover", "warn", "g", "unbekannt"].map((s) => {{ const b = tl.
 console.log(JSON.stringify({{ res, chips }}));
 """)
         res = out["res"]
-        want = {"g": ("good", "synchron"), "w": ("warn", "Warnung"), "c": ("crit", "Fehler"), "h": ("holdover", "Holdover"),
+        want = {"g": ("good", "synchron"), "w": ("warn", "Warnung"), "c": ("crit", "Fehler"), "h": ("holdover", "Freilauf"),
                 "n": ("none", None), "?": ("none", None)}
         for code, (state, word) in want.items():
             with self.subTest(code=code):

@@ -12,6 +12,7 @@ import { clientHref } from "./clientdetail.js";
 
 export const FORMAT_IDS = ["chrony", "timesyncd", "windows", "cloudinit", "ansible", "dhcp"];
 const POLLS = [4, 5, 6, 7, 8, 9, 10];
+const NTP_STATES = ["ok", "off", "none"];   // letzte NTP-Messung eines eigenen Servers (clientconf.peer_hosts)
 const NEW_SHOWN = 10;
 const DEBOUNCE_MS = 400;
 
@@ -42,6 +43,24 @@ export function serverList(state) {
   for (const [host, on] of Object.entries(state.peers || {})) if (on) add(host);
   for (const part of String(state.extra || "").split(/[\s,]+/)) add(part);
   return out;
+}
+
+/**
+ * Meine anderen Server vorwählen: alle mit gültiger NTP-Messung, bis jemand einen Haken ändert (peersTouched), und
+ * zusammen nie mehr als limit Server. Entfernte Einträge fallen aus der Auswahl. true = die Auswahl hat sich geändert.
+ */
+export function preselect(state, peers, limit) {
+  const before = JSON.stringify(state.peers || {});
+  const known = new Set(peers.map((peer) => peer.host));
+  state.peers = Object.fromEntries(Object.entries(state.peers || {}).filter(([host]) => known.has(host)));
+  if (!state.peersTouched) {
+    // Die eigene Adresse kommt oft erst danach: Platz für sie frei lassen.
+    const room = limit - (state.ownAddr || state.ownTouched ? 0 : 1);
+    for (const { host, ntp } of peers) {
+      if (ntp === "ok" && state.peers[host] === undefined && serverList(state).length < room) state.peers[host] = true;
+    }
+  }
+  return JSON.stringify(state.peers) !== before;
 }
 
 /** Abfrage für GET /api/clients/config. */
@@ -214,13 +233,17 @@ export function renderConfigurator(ctx, knownIp, opts = {}) {
     clearTimeout(ui.clientconfTimer);
     ui.clientconfTimer = setTimeout(() => ctx.rerender(), DEBOUNCE_MS);
   };
-  const lastMeta = ui.clientconfLast || null;
-  const ntsAvailable = Boolean(lastMeta?.nts?.available);
-  const url = `/api/clients/config?${configQuery(state, ntsAvailable)}`;
-  const data = ctx.data("clientconf", url, 300);
+  const ntsAvailable = Boolean(ui.clientconfLast?.nts?.available);
+  let url = `/api/clients/config?${configQuery(state, ntsAvailable)}`;
+  let data = ctx.data("clientconf", url, 60);
+  if (data && preselect(state, data.peers || [], data.limits?.servers ?? 8)) {
+    ui.clientconfLast = data;
+    url = `/api/clients/config?${configQuery(state, ntsAvailable)}`;
+    data = ctx.data("clientconf", url, 60);
+  }
   const error = data === undefined ? ctx.dataError("clientconf", url) : null;
   if (data) ui.clientconfLast = data;
-  const shown = data || lastMeta;
+  const shown = data || ui.clientconfLast || null;
   const meta = shown || {};
   const peers = meta.peers || [];
   const nts = meta.nts || {};
@@ -238,8 +261,9 @@ export function renderConfigurator(ctx, knownIp, opts = {}) {
   const peerRows = peers.length ? el("div", { class: "clientconf-peers" },
     el("span", { class: "field-help", text: t("pages.clientconf.peers") }),
     peers.map((peer) => checkbox(Boolean(state.peers[peer.host]),
-      [peer.name ? `${peer.name} ` : "", el("span", { class: "mono client-sub", text: peer.host })],
-      (on) => { state.peers[peer.host] = on; ctx.rerender(); },
+      [peer.name ? `${peer.name} ` : "", el("span", { class: "mono client-sub", text: peer.host }), " ",
+        el("span", { class: "client-sub", text: t(`pages.clientconf.ntp.${NTP_STATES.includes(peer.ntp) ? peer.ntp : "none"}`) })],
+      (on) => { state.peers[peer.host] = on; state.peersTouched = true; ctx.rerender(); },
       { "data-focus-key": `clientconf-peer:${peer.host}` }))) : null;
 
   const pollSelect = el("select", { "aria-label": t("pages.clientconf.poll") },

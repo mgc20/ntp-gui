@@ -137,6 +137,8 @@ export const PARAM_SCHEMA = Object.freeze([
   // On-Air/REC-Signal (B4): Dieser Bildschirm zeigt das zentrale Signal aus /api/v1/time als Rahmen mit Text und fragt
   // dafür im Sekundentakt ab (sonst alle 5 s). Die Taste O schaltet unabhängig davon ein lokales „On Air“.
   { name: "signal", type: "flag", default: false },
+  // Meine Server: Zustand und Abweichung je Server unter der Uhr. Nur für Angemeldete, die offene Uhr nennt nur den Grund.
+  { name: "servers", type: "flag", default: false },
   // Spielereien (Etappe C): fun=0 blendet Eieruhr, Pomodoro, eigene Countdowns und den Nachtmodus-Knopf aus – in den
   // Voreinstellungen studio, tile und banner gesetzt. Kiosk, lock=1, die Kachel und OBS-Browserquellen zeigen sie ohnehin nie.
   { name: "fun", type: "flag", default: true },

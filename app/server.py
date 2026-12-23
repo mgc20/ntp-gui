@@ -32,6 +32,7 @@ Schutz der schreibenden Routen:
 from __future__ import annotations
 
 import base64
+import email.errors
 import errno
 import hashlib
 import hmac
@@ -69,6 +70,7 @@ import clockprofiles
 import clocksignal
 import clientmon
 import clients3
+import daystats
 import devices
 import diagnostics
 import dnsfwd
@@ -88,7 +90,9 @@ import notify
 import opsmetrics
 import owndevices
 import clientconf
+import peercompare
 import peers
+import pingwatch
 import restartctl
 import onboarding  # vor dem eigenen Code: merkt sich, ob das Datenverzeichnis schon Daten hatte
 import providers
@@ -98,6 +102,7 @@ import settings
 import sourcereport
 import confgen
 import statewatch
+import sharedtime
 import summary
 import pistate
 import thermal
@@ -114,7 +119,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.16.1")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.17.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
@@ -184,47 +189,47 @@ UPLOAD_READ_DEADLINE = 900.0  # Upload einer Sicherung (bis 200 MiB) – statt R
 
 # Endpunkte von 1.3, die auch unter /api/v1 erreichbar sind (Recht je Endpunkt).
 apiv1.endpoint("GET", "/logs", "/api/logs", "read",
-               "Die letzten Zeilen des Container-Logs (lokal, ungefiltert). Je Zeile n, text, level, source und "
-               "t (Unix-Sekunden, ab 1.14; null bei älteren Zeilen).",
+               "Die letzten Zeilen des Container-Logs, lokal und ungefiltert. Je Zeile n, text, level, source und "
+               "t (Unix-Sekunden, null bei Zeilen vor 1.14).",
                ["available", "file", "total", "truncated", "lines"],
                {"lines": "Anzahl (1–5000, Standard 500)", "q": "Text, der vorkommen muss",
                 "level": "warn oder crit: nur Warnungen/Fehler",
-                "minute": "Unix-Sekunden: nur Zeilen dieser Minute (eine Minute davor bis eine danach)"})
+                "minute": "Unix-Sekunden: nur Zeilen rund um diese Minute (± 1 min)"})
 apiv1.endpoint("GET", "/diagnostics/preview", "/api/diagnostics/preview", "read",
-               "Vorschau des Diagnosepakets – genau das, was beim Herunterladen drinstünde, gefiltert.",
+               "Vorschau des Diagnosepakets: genau der gefilterte Inhalt, der heruntergeladen wird.",
                ["ok", "generated", "filename", "sections", "removed", "content", "reuse"],
                {"clients": "1 = Client-Liste einschließen (pseudonymisiert)",
                 "recording": "1 = letzte Aufzeichnung einschließen (gefiltert)",
-                "async": "1 = im Hintergrund bauen: Antwort nach höchstens 10 s, fertig oder 202 mit job "
-                         "(429, wenn schon zwei Bauten laufen)",
+                "async": "1 = im Hintergrund bauen. Antwort nach höchstens 10 s: fertig oder 202 mit job "
+                         "(429, wenn schon zwei laufen)",
                 "job": "Stand eines Auftrags abfragen (202 = läuft noch)"})
 apiv1.endpoint("GET", "/diagnostics/bundle", "/api/diagnostics/bundle", "read",
                "Diagnosepaket als tar.gz (gefiltert, mit MANIFEST.txt). Wird nie hochgeladen.", [],
                {"clients": "wie bei der Vorschau", "recording": "wie bei der Vorschau",
-                "reuse": "Merker „reuse“ einer Vorschau: genau dieses Paket sofort (gleiche Schalter und "
-                         "Einstellungen, höchstens 10 min alt – auch wenn die Aufzeichnung gewachsen ist); "
-                         "gilt er nicht mehr: 409. Ohne Merker wird neu gebaut."})
+                "reuse": "Merker „reuse“ einer Vorschau: liefert genau dieses Paket sofort. Gilt höchstens "
+                         "10 min und nur bei gleichen Schaltern und Einstellungen, "
+                         "sonst 409. Ohne Merker wird neu gebaut."})
 # 1.16: Sicherung per Schlüssel abholen lassen (Recht „backup“) – je Schlüssel höchstens eine Abholung je Minute.
 BACKUP_PICKUP_INTERVAL = backup.PICKUP_INTERVAL
 BACKUP_PICKUP = backup.PickupGate(BACKUP_PICKUP_INTERVAL)
 apiv1.endpoint("GET", "/backup", "/api/backup", "backup",
                "Sicherung als tar.gz: Einstellungen, Verlauf, Ereignisse, Clients mit Namen, Gruppen und "
-               "Regeln, Kalibrierung, Kanäle – ohne Position, Passwort, Tokens und API-Schlüssel. Wird nie "
-               "hochgeladen. Lesbar mit Anmeldung oder einem Schlüssel mit Recht „backup“ (darf nur diesen "
-               "Endpunkt und /backup/list) oder „admin“. Jede Abholung per Schlüssel steht im Ereignisprotokoll; "
-               f"je Schlüssel höchstens eine Abholung in {BACKUP_PICKUP_INTERVAL} s (sonst 429 mit Retry-After).", [],
-               {"name": "statt einer neuen Sicherung eine gespeicherte aus /backup/list herunterladen"})
+               "Regeln, Kalibrierung, Kanäle. Ohne Position, Passwort, Tokens und API-Schlüssel. Wird nie "
+               "hochgeladen. Lesbar mit Anmeldung oder einem Schlüssel mit Recht „backup“ oder „admin“. "
+               "Jede Abholung per Schlüssel steht im Ereignisprotokoll, "
+               f"höchstens eine je Schlüssel in {BACKUP_PICKUP_INTERVAL} s (sonst 429 mit Retry-After).", [],
+               {"name": "eine gespeicherte Sicherung aus /backup/list statt einer neuen"})
 apiv1.endpoint("GET", "/backup/list", "/api/backup/list", "backup",
-               "Im Datenverzeichnis gespeicherte Sicherungen (vor einer Wiederherstellung, nächtlich). Lesbar mit "
+               "Gespeicherte Sicherungen im Datenverzeichnis (nächtlich und vor jeder Wiederherstellung). Lesbar mit "
                "Anmeldung oder einem Schlüssel mit Recht „backup“ oder „admin“.",
                ["backups", "nightly"])
 apiv1.endpoint("POST", "/restore/preview", "/api/restore/preview", "admin",
-               "Sicherung hochladen (Body: die .tar.gz, Content-Type application/gzip, höchstens 200 MiB) und "
-               "prüfen. Antwort: Vorschau und Merker „token“ (15 min gültig). Schreibt nichts.",
+               "Sicherung hochladen und prüfen (Body: die .tar.gz, Content-Type application/gzip, höchstens 200 MiB). "
+               "Antwort: Vorschau und Merker „token“ (15 min gültig). Schreibt nichts.",
                ["token", "expires_in", "preview"])
 apiv1.endpoint("POST", "/restore/apply", "/api/restore/apply", "admin",
-               "Geprüfte Sicherung übernehmen ({\"token\": …}). Sichert vorher den jetzigen Stand ins "
-               "Datenverzeichnis.", ["ok", "created", "rows", "before", "changed", "restart", "reenter"])
+               "Geprüfte Sicherung übernehmen ({\"token\": …}). Der jetzige Stand wird vorher im "
+               "Datenverzeichnis gesichert.", ["ok", "created", "rows", "before", "changed", "restart", "reenter"])
 apiv1.endpoint("POST", "/restore/cancel", "/api/restore/cancel", "admin",
                "Hochgeladene Sicherung verwerfen ({\"token\": …}).", ["ok"])
 apiv1.endpoint("GET", "/recording", "/api/recording", "read",
@@ -239,63 +244,63 @@ apiv1.endpoint("GET", "/enforce/snippets", "/api/enforce/snippets", "read",
                 "ip": "Adresse dieses Servers aus Sicht der Clients",
                 "dns_ip": "Adresse von AdGuard Home/Pi-hole für die optionale DNS-Umleitung per Firewall"})
 apiv1.endpoint("GET", "/enforce/check", "/api/enforce/check", "read",
-               "Prüft, ob die Umleitung wirkt (höchstens alle 30 s). „upstream“ zeigt für jede eigene Quelle die "
-               "Kette Name → Resolver → Adresse → Antwort und erkennt Schleifen (DNS-Umschreibung, NAT-Umleitung).",
+               "Prüft, ob die Umleitung wirkt (höchstens alle 30 s). „upstream“ zeigt je eigene Quelle, wohin "
+               "ihr Name führt und wer antwortet, und erkennt Schleifen (DNS-Umschreibung, NAT-Umleitung).",
                ["level", "summary", "hosts", "public", "loops", "upstream", "resolver"],
                {"ip": "Adresse dieses Servers aus Sicht der Clients"})
 apiv1.endpoint("GET", "/dns", "/api/dns", "read",
-               "DNS für ntp-gui: eingestellter Modus, Zustand des Weiterleiters auf 127.0.0.1, eigene "
-               "Server mit letzter Antwort bzw. letztem Fehler, Rückfall auf den System-DNS, resolv.conf. "
-               "DoH-Adressen nur mit Servername (der Pfad kann eine Konto-Kennung enthalten).",
+               "DNS für ntp-gui: Modus, Zustand des Weiterleiters auf 127.0.0.1, eigene "
+               "Server mit letzter Antwort oder letztem Fehler, System-DNS als Ersatz, resolv.conf. "
+               "DoH-Adressen nur mit Servername, denn der Pfad kann eine Konto-Kennung enthalten.",
                ["mode", "effective_mode", "running", "state", "upstreams", "resolv", "stats", "last_success",
                 "reachable", "upstream_count", "nts_note"])
 apiv1.endpoint("GET", "/clients/offsets", "/api/clients/offsets", "read",
-               "Passiv gemessene Abweichung der Client-Uhren, dazu eigene Namen der Geräte (names).",
+               "Abweichung der Client-Uhren, gemessen aus ihren Anfragen, dazu eigene Namen der Geräte (names).",
                ["available", "running", "reason", "clients", "names"])
 apiv1.endpoint("GET", "/clients/overview", "/api/clients/overview", "read",
-               "Netzüberblick: Histogramm der Abweichungen, schlechteste Geräte, verstummte und "
-               "auffällig oft fragende Geräte.",
+               "Netzüberblick: Verteilung der Abweichungen, schlechteste Geräte, Geräte, die nicht mehr oder "
+               "auffällig oft fragen.",
                ["histogram", "measured", "unmeasurable", "total", "worst", "silent", "chatty"])
 apiv1.endpoint("GET", "/clients/detail", "/api/clients/detail", "read",
-               "Ein Client im Detail: Verlauf der Abweichung (7 Tage), Poll und Abstand, Zustand mit Grund, "
-               "vermutete Software, Reverse-DNS, MAC/Hersteller (nur im selben Netz), eigener Name und Notiz.",
+               "Ein Client im Detail: Verlauf der Abweichung (7 Tage), Abfrageintervall, Zustand mit Grund, "
+               "vermutete Software, Name aus dem DNS, MAC/Hersteller (nur im selben Netz), eigener Name und Notiz.",
                ["address", "entry", "samples", "name", "note", "rdns", "mac", "software", "measurable_reason"],
                {"ip": "Adresse des Clients (Pflicht)", "range": "Zeitraum in Sekunden (Standard 7 Tage)"})
 apiv1.endpoint("POST", "/clients/meta", "/api/clients/meta", "admin",
                "Eigenen Namen und Notiz eines Clients setzen. Body: {\"ip\": …, \"name\": …, \"note\": …} "
-               "(weglassen = unverändert, \"\" = löschen). Bleibt lokal; beim Export pseudonymisiert.",
+               "(weglassen = unverändert, \"\" = löschen). Bleibt lokal, im Export steht ein Pseudonym.",
                ["ip", "name", "note"])
 apiv1.endpoint("POST", "/clients/probe", "/api/clients/probe", "admin",
-               "Aktiv nachmessen: eine NTP-Anfrage an einen bekannten Client im LAN (2 s Zeitlimit; je Gerät "
+               "Aktiv nachmessen: eine NTP-Anfrage an einen bekannten Client im LAN (2 s Zeitlimit, je Gerät "
                "alle 30 s, insgesamt 10 pro Minute). Body: {\"ip\": …}.",
                ["ip", "answered", "offset", "rtt", "stratum", "text"])
 apiv1.endpoint("GET", "/clients/troubleshoot", "/api/clients/troubleshoot", "read",
                "Fehlersuche „Mein Gerät bekommt keine Zeit“: feste Prüfliste für eine IP-Adresse (erlaubte Netze, "
-               "lauscht der Dienst, Server synchron, Netzmodus, Anfragen gesehen, Begrenzung, Uhr des Geräts) und "
-               "genau ein Befund mit nächstem Schritt. Rein lesend, keine Namensauflösung, keine Messung.",
+               "Dienst, Server synchron, Netzmodus, Anfragen, Begrenzung, Uhr des Geräts) und "
+               "ein Befund mit nächstem Schritt. Nur lesend, ohne Namensauflösung und Messung.",
                ["address", "lan", "known", "probe_allowed", "checks", "verdict"],
                {"ip": "IPv4- oder IPv6-Adresse des Geräts (Pflicht, kein Name)"})
 apiv1.endpoint("POST", "/clients/outputcheck", "/api/clients/outputcheck", "read",
-               "Ausgabe prüfen: eingefügte Ausgabe von w32tm /query /status bzw. /peers, timedatectl status bzw. "
-               "timesync-status, chronyc -n tracking bzw. sources oder ntpq -pn ({\"text\": \"…\"}, höchstens 32 KB) → "
-               "erkannter Typ und genau ein Befund mit nächstem Schritt, abgeglichen mit den Adressen und Namen dieser "
-               "Instanz und des Verbunds. Ändert nichts, speichert nichts, führt nichts aus; daher Recht „read“ "
+               "Ausgabe prüfen: Ausgabe von w32tm /query /status oder /peers, timedatectl status oder "
+               "timesync-status, chronyc -n tracking oder sources, ntpq -pn ({\"text\": \"…\"}, höchstens 32 KB). "
+               "Antwort: erkannter Typ und ein Befund mit nächstem Schritt, abgeglichen mit den Adressen und Namen dieses "
+               "und deiner anderen Server. Ändert, speichert und startet nichts. Daher Recht „read“ "
                "(auch bei WEB_READONLY).",
                ["type", "type_label", "generator", "level", "title", "text", "next", "follows", "facts", "own_known"],
                {"text": "die eingefügte Ausgabe (Pflicht)"})
 apiv1.endpoint("GET", "/clients/config", "/api/clients/config", "read",
-               "Client-Konfigurator: fertige Einstellungen für chrony (sources.d), systemd-timesyncd, Windows (w32tm, "
-               ".reg, Gruppenrichtlinie), cloud-init, Ansible und DHCP (dnsmasq, ISC dhcpd, Kea) mit Prüfzeile. Reine "
-               "Textausgabe ohne Netzverbindung; nur IP-Adressen und Hostnamen nach RFC 1123 werden angenommen.",
+               "Fertige Client-Einstellungen für chrony (sources.d), systemd-timesyncd, Windows (w32tm, "
+               ".reg, Gruppenrichtlinie), cloud-init, Ansible und DHCP (dnsmasq, ISC dhcpd, Kea) mit Prüfzeile. "
+               "Reine Textausgabe ohne Netzverbindung. Nimmt nur IP-Adressen und Hostnamen nach RFC 1123.",
                ["params", "formats", "format_ids", "peers", "nts", "ntp_port", "limits"],
                {"servers": "Server, mit Komma getrennt (höchstens 8)", "shared": "gemeinsame Adresse (optional)",
                 "fallback": "Notfall-Quelle (optional)", "nts": "1 = NTS (nur, wenn NTS hier aktiv ist)",
-                "poll": "Poll-Intervall als Zweierpotenz 4–10 (leer = Standard des Clients)",
+                "poll": "Abfrageintervall als Zweierpotenz 4–10 (leer = Standard des Clients)",
                 "format": "chrony, timesyncd, windows, cloudinit, ansible, dhcp oder all"})
 apiv1.endpoint("GET", "/clients/groups", "/api/clients/groups", "read",
-               "Clients 3: Geräte nach Gruppe (eigene Netze, spezifischstes Netz gewinnt), VLAN oder Software – je "
-               "Gruppe Anzahl, aktive, messbare, Median-Abweichung, Anteil „gut“ (< 10 ms), Hinweis bei leerer Gruppe; "
-               "bei by=group Vorschläge aus gesehenen /24- und /64-Netzen.",
+               "Geräte nach Gruppe (eigene Netze, das kleinste passende gilt), VLAN oder Software. Je "
+               "Gruppe Anzahl, aktive, messbare, Median der Abweichung, Anteil „gut“ (< 10 ms), Hinweis bei leerer Gruppe. "
+               "Bei by=group auch Vorschläge aus gesehenen /24- und /64-Netzen.",
                ["by", "groups", "total", "defined", "suggestions"], {"by": "group (Standard), vlan oder software"})
 apiv1.endpoint("POST", "/clients/groups", "/api/clients/groups", "admin",
                "Gruppe anlegen (ohne id) oder ändern (mit id). Body: {\"name\": …, \"network\": \"10.0.30.0/24\"}.",
@@ -303,29 +308,29 @@ apiv1.endpoint("POST", "/clients/groups", "/api/clients/groups", "admin",
 apiv1.endpoint("POST", "/clients/groups/delete", "/api/clients/groups/delete", "admin",
                "Gruppe löschen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/clients/quality", "/api/clients/quality", "read",
-               "Uhrgüte je Gerät (0–100 aus Abweichung, Stabilität, Regelmäßigkeit, Messbarkeit) und die "
-               "schlechtesten Uhren im Haus.", ["scores", "worst", "rated", "total"])
+               "Uhrgüte je Gerät (0–100 aus Abweichung, Stabilität, Regelmäßigkeit und Messbarkeit) und die "
+               "schlechtesten Uhren.", ["scores", "worst", "rated", "total"])
 apiv1.endpoint("GET", "/clients/rules", "/api/clients/rules", "read",
-               "Regeln je Gerät: Stunden ohne Anfrage, eigene Schwelle (ms, Minuten), stumm, erwartete Software, "
-               "dazu offene Alarme und der Lernstand von „neues Gerät“.", ["rules", "inventory"])
+               "Regeln je Gerät: Stunden ohne Anfrage, eigene Schwelle (ms, Minuten), stumm, erwartete Software. "
+               "Dazu offene Alarme und ob ntp-gui die Geräte noch kennenlernt („neues Gerät“).", ["rules", "inventory"])
 apiv1.endpoint("POST", "/clients/rules", "/api/clients/rules", "admin",
                "Regeln eines Geräts setzen. Body: {\"ip\": …, \"silent_h\": 6, \"offset_ms\": 500, "
                "\"offset_min\": 10, \"mute\": false, \"expect\": \"windows\"} (null/\"\" = aus).",
                ["ip", "silent_h", "offset_ms", "offset_min", "mute", "expect"])
 apiv1.endpoint("GET", "/clients/pass", "/api/clients/pass", "read",
-               "Gerätepass: alles Wichtige zu einem Gerät für die Druckseite (lokal). Mit share=1 nur eine "
-               "gefilterte Textkopie zum Weitergeben (Adressen als Pseudonym, eigene Namen ersetzt, ohne Notiz).",
+               "Steckbrief: alles Wichtige zu einem Gerät für die Druckseite (lokal). Mit share=1 nur eine "
+               "gefilterte Textkopie zum Weitergeben: Pseudonyme statt Adressen und Namen, ohne Notiz.",
                ["address", "name", "group", "software", "entry", "week", "daily", "month", "quality", "nts",
                 "recommendations"], {"ip": "Adresse des Clients (Pflicht)", "share": "1 = gefilterte Textkopie"})
 apiv1.endpoint("GET", "/notify", "/api/notify", "admin",
                "Benachrichtigungen: Kanäle mit Filtern und Zustellstand. Tokens nur als „gesetzt“ "
-               "(secret_set), nie im Klartext; Adressen mit Pfad/Abfrage nur gekürzt (url_hidden). heartbeat: "
-               "Zustand des Zeitwächter-Pings (Adresse nur gekürzt). mqtt: Zustand der MQTT-Anbindung (Broker ohne "
+               "(secret_set), nie im Klartext. Adressen mit Pfad/Abfrage nur gekürzt (url_hidden). heartbeat: "
+               "Zustand des Lebenszeichens (Adresse nur gekürzt). mqtt: Zustand der MQTT-Anbindung (Broker ohne "
                "Zugangsdaten, Passwort nur password_set).", ["channels", "types", "levels", "kinds",
                                                                        "defaults", "limits", "dashboard_url",
                                                                        "running", "heartbeat", "mqtt"])
 apiv1.endpoint("GET", "/notify/status", "/api/notify/status", "read",
-               "Zustellstand je Benachrichtigungskanal (Kennung, Art, zuletzt gesendet, letzter Fehler) – "
+               "Zustellstand je Benachrichtigungskanal (Kennung, Art, zuletzt gesendet, letzter Fehler), "
                "ohne Namen, Adressen und Tokens.", ["channels", "running"])
 apiv1.endpoint("POST", "/notify/channels", "/api/notify/channels", "admin",
                "Benachrichtigungskanal anlegen (ohne id) oder ändern (mit id). Body: name, type "
@@ -338,34 +343,60 @@ apiv1.endpoint("POST", "/notify/test", "/api/notify/test", "admin",
                "Testnachricht sofort über einen Kanal senden (ohne Wiederholung). Body: {\"id\": …}.",
                ["ok", "error", "status"])
 apiv1.endpoint("POST", "/notify/heartbeat/test", "/api/notify/heartbeat/test", "admin",
-               "Zeitwächter-Ping sofort senden – mit dem echten Zustand (gut/kritisch, „kritisch“ erst nach "
-               "2 min Haltezeit), höchstens alle 10 s. ok nur, wenn etwas angekommen ist; note, wenn bei "
-               "„nur Lebenszeichen“ nichts gesendet wurde; 409, solange gerade ein Ping läuft. Body: {}.",
+               "Lebenszeichen sofort senden, mit dem echten Zustand (gut oder kritisch, „kritisch“ erst nach "
+               "2 min). Höchstens alle 10 s. ok nur, wenn es angekommen ist. note, wenn bei "
+               "„nur Lebenszeichen“ nichts gesendet wurde. 409, solange noch eins läuft. Body: {}.",
                ["ok", "error", "note", "heartbeat"])
 apiv1.endpoint("POST", "/mqtt/test", "/api/mqtt/test", "admin",
-               "MQTT: Verbindung zum eingetragenen Broker testen (CONNECT, CONNACK, DISCONNECT – sendet nichts, "
-               "ohne Last Will), höchstens alle 10 s. error ist ein fester Code (config, dns, blocked, connect, "
+               "MQTT: Verbindung zum eingetragenen Broker testen (CONNECT, CONNACK, DISCONNECT, ohne Nachricht und "
+               "Last Will), höchstens alle 10 s. error ist ein fester Code (config, dns, blocked, connect, "
                "timeout, tls, tls_cert, ca, auth, refused, protocol, too_large, closed). Body: {}.",
                ["ok", "error", "message", "mqtt"])
 apiv1.endpoint("GET", "/peers", "/api/peers", "read",
-               "Eigene Instanzen im Verbund (opt-in): eingetragene andere eigene ntp-gui-Instanzen mit Name, "
-               "Dashboard-Adresse und zuletzt abgefragtem Kurzzustand (GET /api/v1/summary der Gegenstelle, "
-               "alle 60 s), dazu je Eintrag Pseudonym (alias), Toleranz und die Gegenmessung per NTP "
-               "(status.ntp: Abweichung zu mir, Verlauf 24 h in history). Der Schlüssel der Gegenstelle steht nie "
-               "in der Antwort, nur key_set.",
-               ["peers", "limits", "interval_s", "timeout_s", "running", "outbound_targets", "tolerance_default_ms",
-                "tolerance_limits_ms", "confirm", "history_hours"])
+               "Meine Server (opt-in): deine anderen eingetragenen ntp-gui-Server mit Name, "
+               "Dashboard-Adresse und letztem Status (GET /api/v1/summary dort, "
+               "alle 60 s). Dazu Pseudonym (alias), Toleranz und die Messung per NTP "
+               "(status.ntp: Abweichung zu mir, Verlauf 24 h in history). group: wie viele Server bereit sind "
+               "(total, ready, unknown), je Server Zustand und Art der Quelle (servers, dieser Server heißt self) und "
+               "was nach seinem Ausfall bleibt (outage: result yes, island, no oder unknown, by = Kennungen), ohne "
+               "Eintrag null. nts: letzte NTS-Prüfung (t, problem, not_after), problem null = in Ordnung. "
+               "Der Schlüssel steht nie in der Antwort, nur key_set.",
+               ["peers", "group", "limits", "interval_s", "timeout_s", "running", "outbound_targets", "tolerance_default_ms",
+                "tolerance_limits_ms", "confirm", "history_hours", "nts_interval_s"])
 apiv1.endpoint("POST", "/peers", "/api/peers", "admin",
-               "Eigene Instanz eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
-               "http:// nur im eigenen Netz), key (API-Schlüssel der Gegenstelle mit Recht „summary“; beim Ändern "
-               "weglassen = behalten, nur bei gleichem Ziel), tolerance_ms (Toleranz der Gegenmessung in ms, "
-               "0,01 bis 10000, leer = 1). Höchstens 16 Einträge.", ["peer"])
+               "Eigenen Server eintragen (ohne id) oder ändern (mit id). Body: name, url (Dashboard-Adresse, "
+               "http:// nur im eigenen Netz), key (API-Schlüssel des anderen Servers mit Recht „summary“, beim Ändern "
+               "weglassen = behalten, nur bei gleichem Ziel), tolerance_ms (Toleranz der Abweichung in ms, "
+               "0,01 bis 10000, leer = 1), ntp_address (feste IP-Adresse des Zeitservers im eigenen Netz, falls sie nicht "
+               "die des Dashboards ist, leer = wie das Dashboard), nts_check (NTS und Zertifikat höchstens stündlich prüfen, "
+               "Standard false), nts_name (Name im Zertifikat, leer = Name aus url). Höchstens 16 Einträge.", ["peer"])
+apiv1.endpoint("POST", "/peers/compare", "/api/peers/compare", "admin",
+               "Einstellungen mit einem eigenen Server vergleichen. Body: {\"id\": …}. Liest dort GET /api/v1/settings; "
+               "der hinterlegte Schlüssel braucht das Recht „read“. rows nennt nur eine feste Liste von Schwellen, "
+               "Anzeige- und Auswahlwerten mit key, own, other und state (same, differs, missing, invalid). Bei ok false "
+               "steht der Grund in error (scope, key, data, net) und message. Ändert nichts, höchstens alle 5 s, sonst 429.",
+               ["ok", "id", "error", "message", "rows"])
 apiv1.endpoint("POST", "/peers/delete", "/api/peers/delete", "admin",
-               "Eigene Instanz entfernen. Body: {\"id\": …}.", ["ok"])
+               "Eigenen Server entfernen. Body: {\"id\": …}.", ["ok"])
+apiv1.endpoint("GET", "/pings", "/api/pings", "read",
+               "Lebenszeichen empfangen (opt-in): Server und Aufgaben, die sich hier regelmäßig melden. Je Eintrag "
+               "name, Pseudonym (alias h1 … h16), interval_s, grace_s, state (waiting, ok, late, failed, unclear), "
+               "last_seen (Unix-Zeit oder null) und due_in_s (Sekunden bis zum Alarm, null = schon gemeldet). Die "
+               "geheime Adresse steht nie in der Antwort.",
+               ["pings", "running", "limits", "defaults"])
+apiv1.endpoint("POST", "/pings", "/api/pings", "admin",
+               "Lebenszeichen anlegen (ohne id) oder ändern (mit id). Body: name, interval_s (60 bis 3024000, Standard "
+               "86400), grace_s (60 bis 86400, Standard 1800). Nur die Antwort auf das Anlegen enthält token und path "
+               "(/ping/<token>). Höchstens 16 Einträge.", ["ping"])
+apiv1.endpoint("POST", "/pings/token", "/api/pings/token", "admin",
+               "Neue geheime Adresse für ein Lebenszeichen erzeugen, die alte gilt sofort nicht mehr. "
+               "Body: {\"id\": …}. Nur diese Antwort enthält token und path.", ["ping"])
+apiv1.endpoint("POST", "/pings/delete", "/api/pings/delete", "admin",
+               "Lebenszeichen löschen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("GET", "/owndevices", "/api/owndevices", "read",
                "Eigene Geräte (opt-in, Standard aus): eingetragene Geräte im eigenen Netz mit Name, Adresse, Art "
-               "(ntp oder chrony), Pseudonym (alias d1 … d64), letztem Prüfergebnis (Abweichung, Stratum, "
-               "Referenz-ID, folgt ntp-gui) und Verlauf; bei chrony-Geräten das Snippet für chrony.conf des Geräts.",
+               "(ntp oder chrony), Pseudonym (alias d1 … d64), letztem Ergebnis (Abweichung, Stratum, "
+               "Referenz-ID, folgt ntp-gui) und Verlauf. Bei chrony-Geräten auch die Zeilen für deren chrony.conf.",
                ["enabled", "server_ip", "devices", "limits", "running", "outbound_targets", "min_interval_s",
                 "tolerance_default_ms", "confirm", "range", "ranges", "kinds"],
                {"range": "Verlauf in Sekunden: 86400 (Standard) oder 604800"})
@@ -376,7 +407,7 @@ apiv1.endpoint("POST", "/owndevices", "/api/owndevices", "admin",
 apiv1.endpoint("POST", "/owndevices/delete", "/api/owndevices/delete", "admin",
                "Eigenes Gerät entfernen. Body: {\"id\": …}.", ["ok"])
 apiv1.endpoint("POST", "/owndevices/config", "/api/owndevices/config", "admin",
-               "Prüfung ein- oder ausschalten und Adresse dieser Instanz aus Sicht der Geräte setzen. Body: "
+               "Prüfung ein- oder ausschalten und die Adresse dieses Servers aus Sicht der Geräte setzen. Body: "
                "{\"enabled\": true, \"server_ip\": \"192.168.1.10\"} (Felder weglassen = unverändert).",
                ["enabled", "server_ip"])
 apiv1.endpoint("GET", "/gps/autocal", "/api/gps/autocal", "read",
@@ -387,22 +418,22 @@ apiv1.endpoint("POST", "/gps/autocal/rollback", "/api/gps/autocal/rollback", "ad
                ["ok", "restored_offset", "restored_delay", "reload_triggered", "change"])
 
 apiv1.endpoint("GET", "/loops", "/api/loops", "read",
-               "Schleifen-Erkennung je Zeitquelle: Quellen, über die chronyd sich selbst fragt (DNS-Umschreibung "
-               "oder NAT-Umleitung ohne Ausnahme für ntp-gui), mit Ursache, Belegen und Abhilfe. Geprüft im Takt "
-               "des halben kleinsten Poll-Intervalls, bestätigt nach zwei Prüfungen.",
+               "Schleifen je Zeitquelle: Quellen, über die chronyd sich selbst fragt (DNS-Umschreibung "
+               "oder NAT-Umleitung ohne Ausnahme für ntp-gui), mit Ursache, Belegen und Abhilfe. Geprüft im "
+               "halben kleinsten Abfrageintervall, bestätigt nach zwei Prüfungen.",
                ["loops", "checked", "interval_s", "confirm", "level"])
 apiv1.endpoint("GET", "/gps/quality", "/api/gps/quality", "read",
-               "GPS ohne PPS und schwacher Empfang: Empfangsbewertung über 24 h (Ampel, Satz, Gründe, Fix-Anteil, "
+               "GPS-Empfang über 24 h (Ampel, Satz, Gründe, Fix-Anteil, "
                "Fix-Wechsel je Stunde, Median-C/N0 der vier stärksten Satelliten, genutzte Satelliten), Zustand "
-               "des Fix (stetig/unstet), Rolle des GPS (Rückfallebene, Referenz, nur beobachten) und die "
-               "Fehlerschranke, die chrony für das GPS verwendet. Ohne Position und Satellitenwinkel.",
+               "des Fix (stetig/unstet), Rolle des GPS (Rückfallebene, Referenz, nur beobachten) und sein "
+               "größter möglicher Fehler in chrony. Ohne Position und Satellitenwinkel.",
                ["enabled", "available", "assessment", "stability", "role", "bound"])
 apiv1.endpoint("POST", "/gps/bound", "/api/gps/bound", "admin",
-               "Gemessene Fehlerschranke des GPS auf den vorsichtigen Standard (± 100 ms) zurücksetzen. "
+               "Gemessenen Wert für „GPS: max. Fehler“ auf den vorsichtigen Standard (± 100 ms) zurücksetzen. "
                "Body: {\"action\": \"reset\"}. Startet die Zeitdienste neu, Eintrag im Ereignisprotokoll.",
                ["ok", "reload_triggered", "delay"])
 apiv1.endpoint("GET", "/gps/antenna", "/api/gps/antenna", "read",
-               "Antennen-Test: laufende Messung, gespeicherte Messungen (Fix-Anteil, C/N0 der vier stärksten, "
+               "Antennen-Test: laufende und gespeicherte Messungen (Fix-Anteil, C/N0 der vier stärksten, "
                "Satelliten) und der Vergleich zweier Messungen. Bleibt lokal, ohne Satellitenwinkel.",
                ["test", "results", "comparison", "default_seconds"],
                {"a": "id der ersten Messung (Standard: vorletzte)", "b": "id der zweiten (Standard: letzte)"})
@@ -413,7 +444,7 @@ apiv1.endpoint("POST", "/gps/antenna", "/api/gps/antenna", "admin",
 
 apiv1.endpoint("GET", "/gnss", "/api/gnss", "read",
                "GNSS-Störungserkennung: Stufe (ok, hinweis, warnung, stoerung), Signale (C/N0-Einbruch, gleichmäßige "
-               "Signale, Falseticker, Zeitabweichung zu den NTS-Quellen, Positionssprung in Metern) und die GPS-Sperre. "
+               "Signale, GPS geht laut chrony falsch, Zeitabweichung zu den NTS-Quellen, Positionssprung in Metern) und die GPS-Sperre. "
                "Ohne Koordinaten und Satellitenwinkel.",
                ["enabled", "mode", "stage", "stage_label", "signals", "time", "position", "cn0", "lock"])
 apiv1.endpoint("POST", "/gnss", "/api/gnss", "admin",
@@ -421,60 +452,60 @@ apiv1.endpoint("POST", "/gnss", "/api/gnss", "admin",
                "{\"action\": \"relearn\"} lernt Referenzposition und Zeitabstand neu. Jede Aktion steht im "
                "Ereignisprotokoll.", ["stage", "lock"])
 apiv1.endpoint("GET", "/holdover", "/api/holdover", "read",
-               "Echter Holdover-Test: läuft einer (Fortschritt, Zeitfehler gegen die Messreferenzen), Vorprüfung "
+               "Freilauf-Test: laufender Test (Fortschritt, Zeitfehler gegen die Messreferenzen), Vorprüfung "
                "und die letzten Ergebnisse („Die Uhr hält X ms in Y h“).",
                ["active", "run", "check", "results", "defaults"])
 apiv1.endpoint("POST", "/holdover", "/api/holdover", "admin",
-               "Holdover-Test starten oder abbrechen. Body: {\"action\": \"start\", \"hours\": 2, "
+               "Freilauf-Test starten oder abbrechen. Body: {\"action\": \"start\", \"hours\": 2, "
                "\"include_network\": true, \"limit_ms\": 10} (1–24 h, 1–1000 ms) oder {\"action\": \"abort\"}. "
                "Wählt die Quellen per chronyc selectopts ab und stellt sie danach automatisch zurück.",
                ["active", "run", "results"])
 
 apiv1.endpoint("GET", "/temperature", "/api/temperature", "read",
                "Temperatur und Frequenz: gewählter Sensor, gefundene Sensoren, Paare (Zeit, °C, ppm) aus dem "
-               "Verlauf und Kennzahlen (Dauer, Spanne, Korrelation). 1.4 misst nur – kein Temperaturausgleich.",
+               "Verlauf und Kennzahlen (Dauer, Spanne, Korrelation). ntp-gui misst nur und gleicht nichts aus.",
                ["available", "setting", "reason", "sensor", "celsius", "candidates", "pairs", "summary"],
                {"range": "Zeitraum in Sekunden (Standard 7 Tage, höchstens 30 Tage)",
                 "points": "Höchstzahl der Paare, 100–3000 (Standard 1500)"})
 apiv1.endpoint("GET", "/clockquality/allan", "/api/clockquality/allan", "read",
-               "Allan-Abweichung (überlappend) der Systemuhr aus der Frequenz, die chrony im ganzen Verlauf "
-               "für den Quarz gelernt hat: je τ (s, log-gestuft bis ¼ der Messdauer) Wert als Bruchteil "
+               "Allan-Abweichung (überlappend) der Systemuhr, berechnet aus der Quarz-Frequenz, die chrony im "
+               "Verlauf gelernt hat. Je τ (s, log-gestuft bis ¼ der Messdauer) Wert als Bruchteil "
                "(1e-9 = 1 ppb), 68-%-Bereich (lo, hi), unabhängige Paare n und „short“ (τ unter 15 min: zeigt "
-               "vor allem chronys Nachführung). Dazu Einordnung (summary) und Datenbasis (tau0, span, "
+               "vor allem, wie chrony nachregelt). Dazu Einordnung (summary) und Datenbasis (tau0, span, "
                "coverage). 10 min zwischengespeichert.",
                ["available", "reason", "source", "unit", "tau0", "span", "samples", "coverage", "points",
                 "summary", "short_tau", "resolution", "cached"])
 apiv1.endpoint("GET", "/leap", "/api/leap", "read",
-               "Schaltsekunden: TAI−UTC, letzte (und ggf. angekündigte) Schaltsekunde, Ablaufdatum und "
+               "Schaltsekunden: TAI−UTC, letzte und angekündigte Schaltsekunde, Ablaufdatum und "
                "Prüfsumme der leap-seconds.list, Leap-Status von chrony.",
                ["available", "path", "tai_utc", "last_leap_date", "next_leap_date", "expires_date", "days_left",
                 "expired", "hash_ok", "level", "reason", "chrony_leap"])
 apiv1.endpoint("GET", "/time", None, "read",
-               "Zeit für die Vollbild-Uhr (/clock): Empfangs- (t1) und Sendezeit (t2) des Servers in Unix-Sekunden "
-               "für den Abgleich mit vier Zeitstempeln, dazu Synchronstatus, Genauigkeit, Art der Quelle und das "
-               "Datum der nächsten angekündigten Schaltsekunde (leap_next, öffentlich aus der leap-seconds.list). "
-               "Mit „Vollbild-Uhr ohne Anmeldung“ (clock_public) ohne Login und über jeden Host-Namen erreichbar – "
+               "Zeit für die Vollbild-Uhr (/clock): Empfangszeit (t1) und Sendezeit (t2) des Servers in Unix-Sekunden, "
+               "dazu Synchronstatus, Genauigkeit, Art der Quelle und das "
+               "Datum der nächsten angekündigten Schaltsekunde (leap_next). "
+               "Mit „Vollbild-Uhr ohne Anmeldung“ (clock_public) ohne Login und über jeden Host-Namen erreichbar, "
                "dann ohne Quellennamen. profiles_rev ändert sich, sobald ein Uhr-Profil gespeichert wird. "
                "ptp_state nennt nur den Zustand von PTP (off, down, master, locked, acquiring, passive, fault, "
-               "unknown) – nie Grandmaster-Kennung oder Schnittstelle. holdover: Die Serveruhr läuft ohne "
+               "unknown), nie Grandmaster-Kennung oder Schnittstelle. holdover: Die Serveruhr läuft ohne "
                "Referenz weiter (true/false, null = unbekannt), holdover_seconds: seit wie vielen Sekunden. "
-               "signal ist das On-Air/REC-Signal (off, on_air, rec – gesetzt über POST /api/v1/clock/signal), "
-               "signal_rev ändert sich mit jedem Wechsel. tai_utc ist der heute gültige Abstand TAI−UTC in "
-               "Sekunden (öffentlich aus der leap-seconds.list, null ohne lesbare Liste) – für die Nerd-Zeile.",
+               "signal ist das On-Air/REC-Signal (off, on_air, rec, gesetzt über POST /api/v1/clock/signal), "
+               "signal_rev ändert sich mit jedem Wechsel. tai_utc ist der heutige Abstand TAI−UTC in "
+               "Sekunden (null ohne lesbare Liste).",
                ["t1", "t2", "synchronised", "level", "accuracy", "stratum", "leap", "leap_next", "tai_utc",
                 "source_kind", "source", "public", "zone", "profiles_rev", "ptp_state", "holdover", "holdover_seconds",
                 "signal", "signal_rev"])
 apiv1.endpoint("GET", "/clock/profile", None, "read",
-               "Ein Profil der Vollbild-Uhr (/clock?p=name): feste Voreinstellung oder im Dashboard gespeichert. "
-               "Nur Anzeigewerte der Uhr (params, Zeichenketten wie in der Adresse) und Titel. Mit „Vollbild-Uhr "
+               "Ein Profil der Vollbild-Uhr (/clock?p=name): Voreinstellung oder im Dashboard gespeichert. "
+               "Enthält nur Titel und Anzeigewerte (params, wie in der Adresse). Mit „Vollbild-Uhr "
                "ohne Anmeldung“ (clock_public) ohne Login lesbar, sonst mit Leserecht.",
                ["name", "title", "params", "builtin", "profiles_rev"],
                {"p": "Profilname, 1–32 Zeichen aus a–z, 0–9 und Bindestrich (ohne p: Namen der Voreinstellungen)"})
 
 # 1.6 (T3): Willkommens-Assistent – Zustand, Prüfpunkte und Checkliste; Schreiben nur mit Verwaltungsrecht.
 apiv1.endpoint("GET", "/setup", "/api/setup", "read",
-               "Willkommens-Assistent: Erststart oder Update, ob die Einrichtung abgeschlossen ist, Prüfpunkte aus "
-               "dem Hardware-Check (Volume, SYS_TIME, GPS, Pi-Zustand) je mit einer Abhilfe und die Checkliste der "
+               "Willkommens-Assistent: Erststart oder Update, Einrichtung abgeschlossen oder nicht, Prüfpunkte aus "
+               "dem Hardware-Check (Volume, SYS_TIME, GPS, Pi-Zustand) mit Abhilfe und die Checkliste der "
                "Übersicht. Liest nur.",
                ["install", "done", "auto_open", "hint", "readonly", "can_write", "checks", "checklist", "sources",
                 "gps", "clients", "notify"])
@@ -493,9 +524,9 @@ apiv1.endpoint("POST", "/version/notice", "/api/version/notice", "admin",
 
 apiv1.endpoint("GET", "/update", "/api/update", "read",
                "Update-Hinweis (opt-in, Einstellung update_check): installierte und neueste Version auf GitHub, "
-               "ob ein Update da ist, Markierung „Achtung beim Update“, übersprungene Versionen samt ihren "
-               "Achtung-Zeilen und README-Abschnitten (skipped), Zeitpunkt der letzten und nächsten "
-               "Prüfung. Ausgeschaltet ohne jede Anfrage nach außen.",
+               "Update vorhanden, „Achtung beim Update“, übersprungene Versionen mit ihren "
+               "Achtung-Zeilen und README-Abschnitten (skipped), letzte und nächste "
+               "Prüfung. Ausgeschaltet geht keine Anfrage nach außen.",
                ["enabled", "current", "current_valid", "latest", "available", "attention", "skipped", "last_attempt",
                 "last_success", "error", "next_check", "releases_url", "changelog_url", "automation"])
 
@@ -550,7 +581,8 @@ def collect_sample() -> dict:
         "clients": len(chrony.clients()),
         "sources": {},
     }
-    for source in chrony.merged_sources():
+    sources = chrony.merged_sources()
+    for source in sources:
         name = source.get("name")
         if name:
             entry = {"o": source.get("offset"), "s": source.get("state"),
@@ -560,6 +592,9 @@ def collect_sample() -> dict:
             if not historymod.source_has_measurement(source):
                 entry["n"] = 1
             sample["sources"][name] = entry
+    # Freilauf auch dann, wenn chronyd einem Server folgt, der selbst keine Quelle hat (timeline.sample_state).
+    if reference_state(tracking, sources) in sharedtime.FREE_RUNNING:
+        sample["hold"] = 1
     try:
         temp = thermal.MONITOR.sample(settings.values().get("temp_sensor"))
     except Exception:  # Sensor weg – der Messpunkt entsteht trotzdem
@@ -625,6 +660,7 @@ def collector() -> None:
             HISTORY.save()
             timeline.warm_report(HISTORY)  # Tagesbericht für gestern im Hintergrund, einmal am Tag; wirft nie
             sourcereport.warm(HISTORY)     # Quellen-Zeugnis (7 Tage) im Hintergrund, stündlich; wirft nie
+            daystats.tick(HISTORY)         # Tageswerte für den Jahreskalender im Hintergrund; wirft nie
             STATE_WATCH.sample(sample)
             ptp_track()
             client_alarms()
@@ -637,12 +673,15 @@ def collector() -> None:
             print(f"[web] Messung fehlgeschlagen: {exc}", flush=True)
         tracking, sources = None, None
         try:
-            # Als PTP-Grandmaster die angekündigte Uhrqualität an den Zustand von chrony anpassen.
             tracking, sources = chrony.tracking(), chrony.detailed_sources()
-            ptp.update_grandmaster(settings.values(), tracking, sources)
+        except Exception as exc:
+            print(f"[web] Quellen nicht gelesen: {exc}", flush=True)
+        note_clock_extra(tracking, sources)   # Herkunft der Zeit, PTP-Zustand und Holdover merken; wirft nie
+        try:
+            # Als PTP-Grandmaster die angekündigte Uhrqualität an den Zustand von chrony anpassen.
+            ptp.update_grandmaster(settings.values(), tracking, sources, reference_state_now(tracking))
         except Exception as exc:
             print(f"[web] Grandmaster-Daten nicht gesetzt: {exc}", flush=True)
-        note_clock_extra(tracking, sources)   # PTP-Zustand und Holdover für die Statuszeile von /clock; wirft nie
         try:
             interval = float(settings.values()["history_interval"])
         except Exception:
@@ -874,7 +913,10 @@ def troubleshoot_view(ip) -> dict:
     row = next((c for c in rows if clientinfo.clean_ip(c.get("address")) == addr), None)
     mon = clientmon.status()
     others = [c.get("address") for c in rows if (c.get("ntp_packets") or 0) > 0] + list(mon.get("clients") or {})
-    return troubleshoot.run(addr, cfg, tracking=chrony.tracking(), chrony_row=row, entry=clientmon.client(addr),
+    tracking = chrony.tracking()
+    if tracking:
+        tracking = {**tracking, "reference_state": reference_state_now(tracking, interval=cfg.get("history_interval"))}
+    return troubleshoot.run(addr, cfg, tracking=tracking, chrony_row=row, entry=clientmon.client(addr),
                             listeners=troubleshoot.udp_listeners(int(cfg["ntp_port"])),
                             net_mode=devices.network_mode(), gateway=clientmon.default_gateway(),
                             others=[a for a in others if a])
@@ -900,6 +942,7 @@ def outputcheck_view(text, host_header: str | None = None) -> dict:
     for peer in peers.list_addresses():
         try:
             names.add(urlparse(str(peer.get("url") or "")).hostname or "")
+            names.add(peer.get("nts_name") or "")
         except ValueError:
             continue
     if host_header and len(host_header) <= 300:
@@ -1030,10 +1073,10 @@ def service_insights(services: dict, now: float | None = None) -> list[dict]:
             out.append({
                 "level": "warn", "key": f"service_{name}",
                 "title": f"{label} ist ausgefallen" + (" und wird neu gestartet" if svc.get("state") == "restarting" else ""),
-                "text": f"Der DNS-Weiterleiter hat sich beendet{exit_text}.{note} Bis er wieder läuft, zeigt "
-                        "/etc/resolv.conf auf den ursprünglichen DNS des Containers – Namen lösen sich weiter "
-                        "auf, aber ohne deine eigenen Server. Das Container-Log nennt den Grund (z. B. Port 53 "
-                        "belegt).",
+                "text": f"Der DNS-Weiterleiter hat sich beendet{exit_text}.{note} Bis er wieder läuft, nutzt der "
+                        "Container seinen ursprünglichen DNS. Namen lösen sich weiter "
+                        "auf, aber ohne deine eigenen Server. Den Grund nennt das Container-Log, z. B. Port 53 "
+                        "belegt.",
                 "action": "settings",
             })
             continue
@@ -1044,9 +1087,9 @@ def service_insights(services: dict, now: float | None = None) -> list[dict]:
             out.append({
                 "level": "warn", "key": f"service_{name}",
                 "title": f"{label} ist ausgefallen und wird neu gestartet (Versuch {attempt})",
-                "text": f"Der Dienst hat sich beendet{exit_text}. Der Supervisor startet ihn mit wachsender "
-                        "Pause neu, damit ein dauerhaft fehlendes Gerät nicht den Container blockiert – "
-                        f"die übrigen Zeitdienste laufen weiter.{wait or note} Häufige Ursache: das Gerät "
+                "text": f"Der Dienst hat sich beendet{exit_text}. ntp-gui startet ihn neu, mit immer "
+                        "längerer Pause. "
+                        f"Die übrigen Zeitdienste laufen weiter.{wait or note} Häufige Ursache: Das Gerät "
                         "(GPS-Empfänger, Netzwerkkarte) ist abgesteckt oder im Container nicht freigegeben.",
                 "action": "hardware",
             })
@@ -1055,9 +1098,9 @@ def service_insights(services: dict, now: float | None = None) -> list[dict]:
                 "level": "crit", "key": f"service_{name}",
                 "title": f"{label} läuft nicht",
                 "text": f"Der Dienst ist eingeschaltet, läuft aber nicht{exit_text}.{note} Fehlt ein Gerät, "
-                        "startet der Supervisor den Dienst von selbst, sobald es wieder auftaucht (Prüfung "
-                        "alle 30 s). Prüfe auf der Hardware-Seite, ob das Gerät im Container sichtbar ist; "
-                        "nach dem Speichern der Einstellungen startet der Supervisor die Dienste neu.",
+                        "startet der Dienst von selbst, sobald es wieder da ist (Prüfung "
+                        "alle 30 s). Prüfe auf der Hardware-Seite, ob der Container das Gerät sieht. "
+                        "Speicherst du die Einstellungen, starten die Dienste neu.",
                 "action": "hardware",
             })
     return out
@@ -1145,7 +1188,7 @@ def env_credentials() -> dict:
         # Mit WEB_REQUIRE_AUTH (VPS) gilt ein schwaches Passwort aus der Umgebung als nicht gesetzt – wie im
         # Dashboard, das solche Passwörter ablehnt. Ohne WEB_REQUIRE_AUTH bleibt es bei der Warnung.
         out["error"] = (f"Das Passwort aus der Umgebung ist zu schwach ({weak}) und gilt mit WEB_REQUIRE_AUTH=true "
-                        f"nicht – mindestens {settings.RECOMMENDED_LENGTH} Zeichen, kein Beispielwert, nicht gleich "
+                        f"nicht. Nötig sind mindestens {settings.RECOMMENDED_LENGTH} Zeichen, kein Beispielwert, nicht gleich "
                         "dem Benutzernamen")
         return out
     out["user"], out["password"] = user, password
@@ -1199,6 +1242,9 @@ def build_status() -> dict:
     cfg = settings.values()
     tracking = chrony.tracking()
     tracking_kind = chrony.last_tracking_error()   # je Thread gemerkt: gehört zu genau dieser Abfrage
+    if tracking:
+        # Woher die Zeit wirklich kommt (sharedtime.STATES), null = keine Aussage.
+        tracking = {**tracking, "reference_state": reference_state_now(tracking, interval=cfg.get("history_interval"))}
     clients = chrony.clients()
     status = {
         "system": system_info(cfg),
@@ -1249,6 +1295,8 @@ def build_status() -> dict:
         status["holdover_active"] = False
     status["notify"] = _notify_summary()
     status["restarts"] = restartctl.status()   # 1.12: automatische Neustarts (Zahl, Grenze, wartend)
+    # Rückfrage vor einem Neustart von Hand: Es gibt andere eigene Server, aber keiner meldet sich als bereit.
+    status["restart_alone"] = peers.other_ready() is False
     status["heartbeat"] = _heartbeat_status()
     status["mqtt"] = _mqtt_status()
     status["insights"] = combine_insights(insights.build(status, cfg),
@@ -1269,10 +1317,21 @@ def build_status() -> dict:
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
                                           holdover.insights(holdover.TEST.status()),
                                           webtransport.WATCH.insights(cfg.get("trusted_proxies")),
+                                          _shared_time_insights(cfg),
                                           _report_insights(status["sources"]))
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
+
+
+def _shared_time_insights(cfg: dict) -> list[dict]:
+    """Hinweis „Reihenfolge der Server prüfen“ – nur mit Platz, sonst wird „Meine Server“ nicht gelesen."""
+    if sharedtime.place(cfg) is None:
+        return []
+    try:
+        return insights.shared_time_insights(cfg, peers.partner_entries())
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _report_insights(sources: list[dict] | None = None) -> list[dict]:
@@ -1412,7 +1471,9 @@ _PTP_PORT_STATES = {"SLAVE": "locked", "MASTER": "master", "GRAND_MASTER": "mast
 HOLDOVER_REF_MAX = 366 * 86400.0   # ältere „letzte Korrektur“ ist keine Angabe (Uhr stand beim Start auf 1970)
 CLOCK_EXTRA_MAX_AGE = 300.0        # so alt darf die letzte Beobachtung des Messthreads sein, sonst „unbekannt“
 # t: letzte Beobachtung (PTP), lost_t: letzte Beobachtung mit einer Aussage zum Holdover (lost, since).
-_CLOCK_EXTRA: dict = {"t": None, "ptp_state": "unknown", "lost": None, "since": None, "lost_t": None}
+# ref_state: Herkunft der Zeit (sharedtime.reference_state), ref_synced: war chronyd dabei synchron, ref_t: wann.
+_CLOCK_EXTRA: dict = {"t": None, "ptp_state": "unknown", "lost": None, "since": None, "lost_t": None,
+                      "ref_state": None, "ref_synced": False, "ref_t": None}
 _CLOCK_EXTRA_LOCK = threading.Lock()
 
 
@@ -1428,16 +1489,29 @@ def ptp_state(status) -> str:
     return _PTP_PORT_STATES.get(port, "unknown") if isinstance(port, str) else "unknown"
 
 
-def reference_lost(tracking, sources, test_active: bool = False, was_lost: bool = False) -> bool | None:
+def reference_state(tracking, sources) -> str | None:
+    """Herkunft der Zeit (sharedtime.STATES) aus Einstellungen und Auskunft der Partner. Ohne Partner wird deren
+    Zustand nicht gefragt. Wirft nie; None = keine Aussage."""
+    try:
+        cfg = settings.values()
+        info = peers.partner_info() if sharedtime.partner_addresses(cfg) else None
+        return sharedtime.reference_state(tracking, sources, cfg, info)
+    except Exception:
+        return None
+
+
+def reference_lost(tracking, sources, test_active: bool = False, was_lost: bool = False,
+                   state: str | None = None) -> bool | None:
     """Läuft die Serveruhr ohne Referenz weiter (Holdover)? chronyd läuft, aber: der Holdover-Test hat die Quellen
     abgewählt, chrony gibt nur noch die eigene Uhr weiter (Inselbetrieb), oder es nennt zwar noch eine Referenz,
     hat aber keine Quelle mehr ausgewählt. None: keine Aussage – chronyc antwortete nicht (kein tracking, keine
     Quellenliste). was_lost: Zuletzt lief ein Holdover. Er endet erst, wenn wieder eine Quelle ausgewählt ist –
     auch wenn chrony die Referenz inzwischen ganz aufgegeben hat („nicht synchronisiert“). Ohne vorherigen
-    Holdover ist „nicht synchronisiert“ keiner: Die Uhr war seit dem Start nie abgeglichen."""
+    Holdover ist „nicht synchronisiert“ keiner: Die Uhr war seit dem Start nie abgeglichen.
+    state: Ergebnis von reference_state – im Freilauf ist auch, wer einem Server ohne Quelle folgt."""
     if not isinstance(tracking, dict) or not tracking:
         return None
-    if test_active or tracking.get("local_reference"):
+    if test_active or tracking.get("local_reference") or state in sharedtime.FREE_RUNNING:
         return True
     if not isinstance(sources, (list, tuple)) or not sources:
         return None
@@ -1461,9 +1535,16 @@ def note_clock_extra(tracking, sources, mono: float | None = None, wall: float |
             test_active = holdover.TEST.running()
         except Exception:
             test_active = False
+        ref_state = reference_state(tracking, sources)
         with _CLOCK_EXTRA_LOCK:
-            lost = reference_lost(tracking, sources, test_active, was_lost=_CLOCK_EXTRA["lost"] is True)
+            lost = reference_lost(tracking, sources, test_active, was_lost=_CLOCK_EXTRA["lost"] is True,
+                                  state=ref_state)
             _CLOCK_EXTRA.update(t=mono, ptp_state=state)
+            if ref_state is not None:
+                _CLOCK_EXTRA.update(ref_state=ref_state, ref_synced=bool(tracking.get("synchronised")), ref_t=mono)
+            if ref_state == "partner_unknown" and not test_active:
+                _CLOCK_EXTRA.update(lost=None, since=None, lost_t=mono)   # weder Freilauf noch Quelle belegt
+                return
             if lost is None:
                 return   # keine Aussage: Der letzte Stand bleibt (samt Beginn) und altert über lost_t
             since = _CLOCK_EXTRA["since"] if lost else None
@@ -1498,6 +1579,36 @@ def clock_extra(mono: float | None = None, interval=None) -> dict:
         if seen["lost"] and seen["since"] is not None:
             out["holdover_seconds"] = max(0, int(mono - seen["since"]))
     return out
+
+
+def reference_state_now(tracking=None, mono: float | None = None, interval=None) -> str | None:
+    """Letzte Herkunft der Zeit aus note_clock_extra, None = nie beobachtet oder zu alt (Grenze wie clock_extra).
+    tracking: frischer Stand – was er allein schon belegt (Inselbetrieb, nicht synchron), gilt sofort und nicht erst
+    nach der nächsten Messung. Hat sich „synchron“ seit der Beobachtung geändert, gilt der alte Zustand nicht mehr."""
+    mono = time.monotonic() if mono is None else mono
+    if tracking is not None:
+        if not tracking:
+            return None
+        try:
+            cfg = settings.values()
+        except Exception:
+            cfg = {}
+        proven = sharedtime.reference_state(tracking, None, cfg)
+        if proven is not None:
+            return proven
+    with _CLOCK_EXTRA_LOCK:
+        seen = dict(_CLOCK_EXTRA)
+    max_age = CLOCK_EXTRA_MAX_AGE
+    if _num(interval) is not None and 0 < interval <= 3600:
+        max_age = max(max_age, 3.0 * interval)
+    if any(seen[key] is None or not 0.0 <= mono - seen[key] <= max_age for key in ("t", "ref_t")):
+        return None
+    if tracking is not None:
+        if not seen["ref_synced"]:
+            return None
+        if sharedtime.partner_is_island(seen["ref_state"], tracking):
+            return "island"
+    return seen["ref_state"]
 
 
 def clock_status(tracking: dict, cfg: dict | None = None, extra: dict | None = None) -> dict:
@@ -1587,16 +1698,18 @@ def ready_limit_ms() -> float:
     return float(value)
 
 
-def readiness(tracking: dict, limit_ms: float, holdover: bool | None = None) -> dict:
+def readiness(tracking: dict, limit_ms: float, holdover: bool | None = None, state: str | None = None) -> dict:
     """Strenge Bereitschaft für /readyz: bereit nur, wenn chronyd antwortet, synchronisiert ist (kein
     Inselbetrieb, Stratum unter 16), gerade eine Quelle ausgewählt hat (kein Holdover, kein Holdover-Test) und
     die Fehlerschranke (|Offset| + Root-Dispersion + Root-Delay/2, wie chrony sie rechnet) unter der Grenze
     liegt. Fehlt einer der drei Werte oder ist er nicht lesbar, ist der Server nicht bereit.
     holdover: aus ready_holdover() – True: keine Quelle ausgewählt; None: keine Aussage, zählt nicht dagegen.
+    state: aus ready_reference_state() – folgt chronyd einem anderen eigenen Server, muss belegt sein, dass dahinter
+    eine Quelle steht.
     Die Antwort enthält nur Wahrheitswerte – keine Zahlen, keine Quellen, keine Grenze."""
     running = bool(tracking)
     synced = bool(running and tracking.get("synchronised"))
-    selected = synced and holdover is not True
+    selected = synced and holdover is not True and state not in sharedtime.UNPROVEN
     within = False
     if synced:
         try:
@@ -1628,6 +1741,21 @@ def ready_holdover() -> bool | None:
     except Exception:
         return None
     return value if isinstance(value, bool) else None
+
+
+def ready_reference_state(tracking: dict | None = None) -> str | None:
+    """Herkunft der Zeit für /readyz (reference_state_now, tracking: frischer Stand). Sind Partner eingetragen und
+    fehlt eine Aussage (Neustart, gerade erst wieder synchron), gilt „partner_unknown“: Es könnte Freilaufzeit sein.
+    Startet keinen Prozess und wirft nie."""
+    try:
+        cfg = settings.values()
+    except Exception:
+        cfg = {}
+    try:
+        state = reference_state_now(tracking, interval=cfg.get("history_interval"))
+        return "partner_unknown" if state is None and sharedtime.partner_addresses(cfg) else state
+    except Exception:
+        return None
 
 
 def _clock_leap(cfg: dict) -> dict:
@@ -1698,6 +1826,7 @@ SIGNAL_AUDIT_KEYS_MAX = 8    # so viele Schlüsselkennungen übersprungener Wech
 _SIGNAL_AUDIT: dict = {"t": None, "tokens": SIGNAL_AUDIT_BURST, "pending": None, "skipped": 0, "keys": []}
 _SIGNAL_AUDIT_LOCK = threading.Lock()
 events.set_quota("settings", SIGNAL_AUDIT_TITLE, SIGNAL_AUDIT_ROWS)
+events.set_quota(*pingwatch.EVENT_QUOTA)
 for _title in statewatch.CLIENT_EVENT_TITLES:  # von außen auslösbar: verdrängt nie andere Ereignisse
     events.set_quota("clients", _title, statewatch.CLIENT_EVENT_ROWS)
 _SIGNAL_TIMERS: dict = {"audit": None, "expiry": None}
@@ -1837,8 +1966,32 @@ def check_payload(now: float | None = None) -> dict:
     return out
 
 
+def peer_summary_payload(now: float | None = None) -> dict:
+    """GET /api/v1/summary: Kurzzustand für die eigenen anderen Server – summary_payload plus summary.PEER_FIELDS."""
+    out = summary_payload(now)
+    try:
+        cfg = settings.values()
+    except Exception:
+        cfg = {}
+    out.update(_own_peer_fields(cfg, _clock_tracking()))
+    return out
+
+
+def _own_peer_fields(cfg: dict, tracking: dict) -> dict:
+    ready = readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
+    state = reference_state_now(tracking, interval=cfg.get("history_interval"))
+    return summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg))
+
+
+def own_group_member() -> dict:
+    """Dieser Server für peers.group_state: dieselben Angaben, die er seinen anderen Servern nennt."""
+    cfg, tracking = settings.values(), _clock_tracking()
+    return {**_own_peer_fields(cfg, tracking), "reference": summary.reference(tracking, lambda ref: source_kind(ref, cfg))}
+
+
 def summary_payload(now: float | None = None) -> dict:
-    """GET /api/v1/summary: Kurzzustand für eigene andere Instanzen (summary.py, feste Allowlist)."""
+    """Kurzzustand für MQTT, /api/v1/check und als Grundlage von peer_summary_payload (summary.py, feste
+    Allowlist)."""
     try:
         cfg = settings.values()
     except Exception:
@@ -1854,7 +2007,8 @@ def summary_payload(now: float | None = None) -> dict:
         gps_state = None
     extra = clock_extra(interval=cfg.get("history_interval"))
     out = summary.build(tracking, hints, cfg, gps_state, extra, VERSION, time.time() if now is None else now,
-                        lambda ref: source_kind(ref, cfg))
+                        lambda ref: source_kind(ref, cfg),
+                        reference_state_now(tracking, interval=cfg.get("history_interval")))
     # Schlussprüfung wie bei jedem Export: Findet der egress-Filter etwas, geht der Titel nicht mit.
     if "title" in out and egress.check_no_leaks(out):
         out.pop("title", None)
@@ -2225,8 +2379,8 @@ _REJECTED_LOCK = threading.Lock()
 # Logzeile mit Code, Status, Methode und Pfad – damit führt der Link „Log dieser Minute“ aus einer Meldung im
 # Dashboard zu etwas. Abweisungen vor der Erkennung (falscher Schlüssel, fremder Host-Name, Einrichtung nötig)
 # stehen nicht darin: Ein falsch eingerichteter Abrufer soll das Log nicht dauerhaft füllen. Ohne Adresse des
-# Absenders und ohne Abfrageteil; Pfadteile außer einfachen Wörtern (z. B. eine Client-Adresse in
-# /api/clients/<ip>) werden zu „…“. 4xx heißt „Antwort“ (Bedienung, Eingabe – im Log neutral), nur 5xx „Fehler“
+# Absenders und ohne Abfrageteil; alles nach /ping/ und Pfadteile außer einfachen Wörtern (z. B. eine Client-Adresse
+# in /api/clients/<ip>) werden zu „…“. 4xx heißt „Antwort“ (Bedienung, Eingabe – im Log neutral), nur 5xx „Fehler“
 # (rot). Höchstens API_ERROR_LOG_RATE Zeilen je Minute und Budget: Abrufe mit API-Schlüssel („key“) und das
 # Dashboard („dashboard“) zählen getrennt, damit Skripte die Zeilen des Dashboards nicht verdrängen.
 API_ERROR_LOG_RATE = 20
@@ -2237,7 +2391,7 @@ _PATH_WORD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
 
 def log_path_text(raw: str) -> str:
     """Pfad für Log und kopierte Details: ohne Abfrage, nur einfache Wörter, höchstens 8 Teile."""
-    path = urlparse(str(raw or "")).path if raw else ""
+    path = urlparse(pingwatch.redact(raw)).path if raw else ""
     parts = [p for p in path.split("/") if p][:8]
     return "/" + "/".join(p if _PATH_WORD_RE.match(p) else "…" for p in parts)
 
@@ -2260,7 +2414,7 @@ def note_api_error(method: str | None, raw_path: str | None, status: int, code: 
         word = "Fehler" if int(status) >= 500 else "Antwort"
         line = f"[web] {word} {code} (HTTP {status}) bei {method_text} {log_path_text(raw_path or '')}"
         if count == API_ERROR_LOG_RATE:
-            line += " – weitere Antworten dieser Art in dieser Minute nicht mehr im Log"
+            line += " – weitere solche Antworten stehen in dieser Minute nicht im Log"
         print(line, flush=True)
     except Exception:  # noqa: BLE001 – das Log darf keine Antwort kosten
         pass
@@ -2339,14 +2493,13 @@ def host_allowed(header: str | None, nts_name: str = "", extra=None) -> bool:
 
 
 def host_rejection_text(host: str) -> str:
-    return (f"Zugriff über den Namen „{host}“ abgelehnt. Ohne Passwort beantwortet ntp-gui nur Anfragen "
-            "an IP-Adressen, localhost, den eigenen Hostnamen, einteilige Namen, lokale Namen (*.local, "
-            "*.lan, *.home.arpa, *.internal) und erlaubte Namen. Das schützt vor DNS-Rebinding: Sonst könnte "
-            "jede Webseite, die du besuchst, über einen eigenen Namen Log, Status und Position aus deinem "
-            "Netz lesen. Abhilfe: den Namen erlauben – im Dashboard unter System → Einstellungen → "
-            "Dashboard & Zugang → „Erlaubte Namen“ (über die IP-Adresse öffnen) oder per Umgebungsvariable "
-            f"WEB_ALLOWED_HOSTS={host} (mehrere mit Komma, „*.example.org“ für alle Unternamen) – oder "
-            "im Dashboard bzw. per WEB_USER/WEB_PASSWORD ein Passwort setzen, dann gilt jeder Name. "
+    return (f"Zugriff über den Namen „{host}“ abgelehnt. Ohne Passwort antwortet ntp-gui nur auf "
+            "IP-Adressen, localhost, eigene, einteilige und erlaubte Namen sowie *.local, *.lan, *.home.arpa "
+            "und *.internal. Sonst könnte jede Webseite, die du besuchst, Log, Status und Position aus deinem "
+            "Netz lesen (DNS-Rebinding). Abhilfe: Öffne das Dashboard über die IP-Adresse und erlaube den Namen unter System → Einstellungen → "
+            "Dashboard & Zugang → „Erlaubte Namen“. Oder setze die Umgebungsvariable "
+            f"WEB_ALLOWED_HOSTS={host} (mehrere mit Komma, „*.example.org“ für alle Unternamen). Oder "
+            "setze ein Passwort, im Dashboard oder per WEB_USER/WEB_PASSWORD: Dann gilt jeder Name. "
             "Die Vollbild-Uhr /clock ist mit „Vollbild-Uhr ohne Anmeldung“ über jeden Namen erreichbar.")
 
 
@@ -2523,6 +2676,11 @@ def _source_key(address) -> str:
 HEALTHZ_CACHE_SECONDS = 2.0
 
 
+# Kopfzeilen ohne Doppelpunkt, ohne Namen oder mit Leerzeichen vor dem Doppelpunkt („Content-Length : 5“).
+_BROKEN_HEADERS = (email.errors.MissingHeaderBodySeparatorDefect, email.errors.InvalidHeaderDefect,
+                   email.errors.FirstHeaderLineIsContinuationDefect)
+
+
 class _HeaderReader:
     """Liest Kopfzeilen, zusammen höchstens `budget` Bytes; darüber LineTooLong (http.server antwortet mit 431)."""
 
@@ -2620,6 +2778,12 @@ class Handler(BaseHTTPRequestHandler):
             self._body_unread = True
             self._error(HTTPStatus.BAD_REQUEST, "Ungültige Adresse.")
             return False
+        if any(isinstance(defect, _BROKEN_HEADERS) for defect in self.headers.defects):
+            # Ab so einer Zeile liest Python keine Köpfe mehr: Eine Länge dahinter fehlte, und der Body liefe als
+            # nächste Anfrage. Ablehnen und schließen (RFC 9112, 5.1).
+            self._body_unread = True
+            self._error(HTTPStatus.BAD_REQUEST, "Ungültige Kopfzeile.")
+            return False
         lengths = [v.strip() for v in self.headers.get_all("Content-Length") or []]
         if lengths and (not all(v.isascii() and v.isdigit() and len(v) <= MAX_LENGTH_DIGITS for v in lengths)
                         or len({int(v) for v in lengths}) > 1):
@@ -2633,14 +2797,15 @@ class Handler(BaseHTTPRequestHandler):
             # nächste Anfrage. Ablehnen und schließen (RFC 9112, 6.1).
             self._body_unread = True
             self._error(HTTPStatus.NOT_IMPLEMENTED,
-                        "Transfer-Encoding wird nicht unterstützt – sende den Inhalt mit Content-Length.")
+                        "Transfer-Encoding wird nicht unterstützt. Sende den Inhalt mit Content-Length.")
             return False
         return ok
 
     # --- Helfer --------------------------------------------------------------
     def log_message(self, fmt: str, *args) -> None:
         if env_flag("WEB_ACCESS_LOG"):
-            super().log_message(fmt, *args)
+            # Erst zusammensetzen, dann schwärzen: Die Adresse eines Lebenszeichens ist geheim.
+            super().log_message("%s", pingwatch.redact_log(fmt % args))
 
     def _transport(self) -> dict:
         """Echte Gegenstelle und Protokoll – Proxy-Köpfe nur von TRUSTED_PROXIES (webtransport)."""
@@ -2675,8 +2840,8 @@ class Handler(BaseHTTPRequestHandler):
             body = ("<!doctype html><html lang=\"de\"><meta charset=\"utf-8\">"
                     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                     "<title>Abgemeldet</title><body><h1>Abgemeldet</h1>"
-                    "<p>Du bist vom Dashboard abgemeldet. Fragt der Browser beim nächsten Aufruf nicht nach dem "
-                    "Passwort, schließ alle Fenster des Browsers.</p>"
+                    "<p>Du bist abgemeldet. Fragt der Browser beim nächsten Aufruf nicht nach dem "
+                    "Passwort, schließ alle seine Fenster.</p>"
                     "<p><a href=\"/\">Wieder anmelden</a></p></body></html>\n")
             self._send(HTTPStatus.OK, body.encode("utf-8"), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
             return
@@ -2704,12 +2869,12 @@ class Handler(BaseHTTPRequestHandler):
         """
         info = auth_info()
         if info["source"] == "env":
-            raise settings.ValidationError("Der Zugang ist per WEB_USER/WEB_PASSWORD festgelegt "
-                                           "und lässt sich hier nicht ändern.")
+            raise settings.ValidationError("Der Zugang ist per WEB_USER/WEB_PASSWORD festgelegt. "
+                                           "Hier kannst du ihn nicht ändern.")
         clear = bool(data.get("clear"))
         if info["enabled"]:
             if clear and require_auth():
-                raise settings.ValidationError("WEB_REQUIRE_AUTH=true ist gesetzt – den Zugang kannst du "
+                raise settings.ValidationError("WEB_REQUIRE_AUTH=true ist gesetzt. Du kannst den Zugang "
                                                "ändern, aber nicht entfernen.")
             key = self._client_key()
             wait = authguard.GUARD.reserve(key)
@@ -2896,13 +3061,13 @@ class Handler(BaseHTTPRequestHandler):
         reason = info.get("reason") or "Noch kein Zugang eingerichtet"
         if info.get("code") == "settings_unreadable":
             code, heading = "settings_unreadable", "Einstellungen nicht lesbar"
-            text = (f"{reason}. Mit WEB_USER und WEB_PASSWORD in der Compose-Datei ist das Dashboard trotzdem "
+            text = (f"{reason}. Setz WEB_USER und WEB_PASSWORD in der Compose-Datei, dann ist das Dashboard "
                     "mit Anmeldung erreichbar (Speichern bleibt gesperrt). /healthz und /readyz bleiben erreichbar.")
         else:
             code, heading = "auth_setup_required", "Einrichtung nötig"
-            text = (f"{reason}. Das Dashboard bleibt gesperrt, bis ein Zugang gesetzt ist: in der Compose-Datei "
-                    "WEB_USER und WEB_PASSWORD (oder WEB_PASSWORD_FILE für ein Docker Secret) eintragen und den "
-                    "Container neu erstellen. /healthz und /readyz bleiben erreichbar.")
+            text = (f"{reason}. Das Dashboard bleibt gesperrt, bis ein Zugang gesetzt ist. Trag in der Compose-Datei "
+                    "WEB_USER und WEB_PASSWORD (oder WEB_PASSWORD_FILE für ein Docker Secret) ein und erstelle den "
+                    "Container neu. /healthz und /readyz bleiben erreichbar.")
         path = urlparse(self.path).path
         if path.startswith("/api") or path == "/metrics" or "json" in self.headers.get("Accept", ""):
             self._error(HTTPStatus.SERVICE_UNAVAILABLE, text, code=code.upper(), reason=code)
@@ -2935,10 +3100,9 @@ class Handler(BaseHTTPRequestHandler):
             if first:
                 _REJECTED_HOSTS.add(host)
         if first:
-            print(f"[web] Anfrage für unbekannten Host-Namen „{host}“ abgelehnt (Schutz vor DNS-Rebinding) – "
-                  "erlauben unter System → Einstellungen → Dashboard & Zugang → „Erlaubte Namen“, "
-                  "mit WEB_ALLOWED_HOSTS "
-                  "oder ein Passwort setzen.", flush=True)
+            print(f"[web] Anfrage für unbekannten Host-Namen „{host}“ abgelehnt (Schutz vor DNS-Rebinding). "
+                  "Erlaube ihn unter System → Einstellungen → Dashboard & Zugang → „Erlaubte Namen“ oder "
+                  "mit WEB_ALLOWED_HOSTS. Oder setze ein Passwort.", flush=True)
         text = host_rejection_text(host)
         self.close_connection = True  # ein evtl. POST-Body bleibt ungelesen
         path = urlparse(self.path).path
@@ -2978,22 +3142,22 @@ class Handler(BaseHTTPRequestHandler):
     def _deny_scope(self, ident: dict, method: str, path: str) -> None:
         needed = apiv1.required_scope(method, path)
         if needed == "session":
-            text = ("Das geht nur mit Benutzer und Passwort, nicht mit einem API-Schlüssel – "
-                    "so kann ein entwendeter Schlüssel weder das Passwort ändern noch neue Schlüssel ausstellen.")
+            text = ("Das geht nur mit Benutzer und Passwort, nicht mit einem API-Schlüssel. "
+                    "So kann ein gestohlener Schlüssel weder das Passwort ändern noch neue Schlüssel anlegen.")
         elif ident.get("scope") == "clock":
             text = ("Dieser API-Schlüssel hat das Recht „clock“ und darf nur das On-Air-Signal der Uhr setzen "
                     "(POST /api/v1/clock/signal).")
         elif ident.get("scope") == "summary":
-            text = ("Dieser API-Schlüssel hat das Recht „summary“ und darf nur den Kurzzustand für eigene andere "
-                    "Instanzen lesen (GET /api/v1/summary).")
+            text = ("Dieser API-Schlüssel hat das Recht „summary“ und darf nur den Status für deine anderen "
+                    "Server lesen (GET /api/v1/summary).")
         elif ident.get("scope") == "check":
-            text = ("Dieser API-Schlüssel hat das Recht „check“ und darf nur den Prüf-Endpunkt für das Monitoring "
+            text = ("Dieser API-Schlüssel hat das Recht „check“ und darf nur die Statusabfrage fürs Monitoring "
                     "lesen (GET /api/v1/check).")
         elif ident.get("scope") == "backup":
-            text = ("Dieser API-Schlüssel hat das Recht „backup“ und darf nur die Sicherung abholen "
-                    "(GET /api/v1/backup und /api/v1/backup/list) – nichts zurückspielen, nichts ändern.")
+            text = ("Dieser API-Schlüssel hat das Recht „backup“ und darf nur Sicherungen abholen "
+                    "(GET /api/v1/backup und /api/v1/backup/list), nichts zurückspielen oder ändern.")
         else:
-            text = (f"Dieser API-Schlüssel hat das Recht „{ident.get('scope')}“; hier ist "
+            text = (f"Dieser API-Schlüssel hat das Recht „{ident.get('scope')}“. Hier ist "
                     f"„{needed}“ nötig.")
         self._error(HTTPStatus.FORBIDDEN, text, code="FORBIDDEN_SCOPE", scope_required=needed)
 
@@ -3121,7 +3285,7 @@ class Handler(BaseHTTPRequestHandler):
         if retry > 0:
             seconds = max(1, int(retry + 0.999))
             self.close_connection = True
-            text = (f"Zu viele fehlgeschlagene Anmeldungen – bitte in {seconds} s erneut versuchen.")
+            text = (f"Zu viele fehlgeschlagene Anmeldungen. Bitte in {seconds} s erneut versuchen.")
             self._send_json({"error": text, "code": "RATE_LIMITED", "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS,
                             {"Retry-After": str(seconds)})
             return
@@ -3167,7 +3331,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _internal_error(self, where: str, exc: BaseException) -> None:
         """Unerwarteter Fehler: Einzelheiten nur ins Log, an den Client eine allgemeine Meldung (keine Pfade)."""
-        print(f"[web] Fehler bei {self.command} {where}: {type(exc).__name__}: {exc}", flush=True)
+        print(pingwatch.redact(f"[web] Fehler bei {self.command} {where}: {type(exc).__name__}: {exc}"), flush=True)
         self.close_connection = True
         try:
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Interner Fehler – Einzelheiten stehen im Log.")
@@ -3191,6 +3355,21 @@ class Handler(BaseHTTPRequestHandler):
     def _query(self) -> dict:
         return {k: v[-1] for k, v in parse_qs(urlparse(self.path).query).items()}
 
+    def _ping(self) -> bool:
+        """Lebenszeichen unter /ping beantworten; False: Anfrage gehört nicht hierher. Vor Anmeldung und Host-Prüfung,
+        denn das Token in der Adresse ist der Zugang. Der Body bleibt ungelesen, danach schließt die Verbindung."""
+        if not pingwatch.is_ping_path(self.path):
+            return False
+        self._log_ident = None
+        if self._body_unread:
+            self.close_connection = True
+        status, body = pingwatch.handle(self.path, locked=bool(auth_info().get("locked")))
+        try:
+            self._send(HTTPStatus(status), body, "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
+        except BrokenPipeError:
+            pass
+        return True
+
     # --- GET -----------------------------------------------------------------
     def do_HEAD(self) -> None:
         path, _ = self._api_path(self.path)
@@ -3202,6 +3381,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         received = time.time()   # t1 für /api/v1/time – so früh wie möglich
+        if self._ping():
+            return
         self._log_ident = None   # Handler lebt bei Keep-Alive über mehrere Anfragen
         path, index = self._api_path(self.path)
         if path in CLOCK_PUBLIC_PATHS and self._clock_public() and not auth_info().get("locked"):
@@ -3231,7 +3412,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/readyz":
             # Strenge Variante für keepalived, Load-Balancer und Uptime-Monitore: wie /healthz ohne Anmeldung
             # und für jeden Host-Namen, die Antwort enthält nur Wahrheitswerte.
-            state = readiness(_healthz_tracking(), ready_limit_ms(), ready_holdover())
+            tracking = _healthz_tracking()
+            state = readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
             if state["status"] == "ready":
                 self._send_json(state)
             else:
@@ -3296,7 +3478,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/static/"):
             self._serve_static(path[len("/static/"):])
         elif path == "/api/v1/summary":
-            self._send_json(summary_payload())
+            self._send_json(peer_summary_payload())
         elif path == "/api/v1/check":
             self._send_check(query.get("format") or "text")
         elif path == "/api/status":
@@ -3320,6 +3502,8 @@ class Handler(BaseHTTPRequestHandler):
                                               kind_of=lambda name: source_kind(name, cfg), scrub=report_titles))
             except report.ReportError as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        elif path == "/api/history/days":
+            self._send_json(daystats.payload(HISTORY))  # Tageswerte für den Jahreskalender (daystats.py)
         elif path == "/api/history":
             seconds = env_like(query.get("range"), 3600.0)
             points = int(env_like(query.get("points"), 600))
@@ -3378,7 +3562,8 @@ class Handler(BaseHTTPRequestHandler):
             not_before = gpsquality.offset_not_before(cfg)
             if not_before is not None and not_before > since:
                 since = not_before
-            result = historymod.calibrate(HISTORY.snapshot(since), cfg["gps_refid"],
+            samples = sharedtime.without_partners(HISTORY.snapshot(since), cfg)
+            result = historymod.calibrate(samples, cfg["gps_refid"],
                                           float(cfg["gps_offset"]), float(cfg["gps_delay"]))
             result["since_offset_change"] = not_before
             # Im Modus „gemessen“ gilt nicht gps_delay, sondern die gemessene Schranke.
@@ -3438,7 +3623,7 @@ class Handler(BaseHTTPRequestHandler):
                 if job_id:
                     view = diagnostics.job_result(job_id, wait=diagnostics.JOB_WAIT)
                     if view is None:
-                        self._send_json({"ok": False, "error": "Diese Vorschau ist nicht mehr bekannt – bitte "
+                        self._send_json({"ok": False, "error": "Diese Vorschau gibt es nicht mehr. Bitte "
                                          "neu starten."}, HTTPStatus.NOT_FOUND)
                     elif view.get("pending"):
                         self._send_json(view, HTTPStatus.ACCEPTED)
@@ -3516,7 +3701,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(result)
         elif path == "/api/clients/config":
             try:
-                result = clientconf.api_payload(query, settings.values(), peers.list_addresses())
+                result = clientconf.api_payload(query, settings.values(), peers.client_entries())
             except clientconf.ConfigError as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
                 return
@@ -3559,7 +3744,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/notify/status":
             self._send_json(notify.api_status())
         elif path == "/api/peers":
-            self._send_json(peers.api_payload())
+            self._send_json(peers.api_payload(own_group_member))
+        elif path == "/api/pings":
+            self._send_json(pingwatch.api_payload())
         elif path == "/api/owndevices":
             self._send_json(owndevices.api_payload(self._query().get("range", 86400)))
         elif path == "/api/apikeys":
@@ -3573,7 +3760,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/metrics":
             self._send(HTTPStatus.OK, build_metrics().encode(), "text/plain; version=0.0.4; charset=utf-8")
         elif path == "/api" or path.startswith("/api/"):
-            self._error(HTTPStatus.NOT_FOUND, "Unbekannter API-Pfad – die Liste steht unter GET /api/v1.")
+            self._error(HTTPStatus.NOT_FOUND, "Unbekannter API-Pfad. Die Liste steht unter GET /api/v1.")
         else:
             self._send(HTTPStatus.NOT_FOUND, b"not found\n", "text/plain; charset=utf-8")
 
@@ -3601,8 +3788,8 @@ class Handler(BaseHTTPRequestHandler):
         if wait <= 0:
             return True
         seconds = max(1, int(wait + 0.999))
-        self._send_json({"error": f"Mit diesem Schlüssel wurde die Sicherung gerade erst abgeholt – höchstens eine "
-                                  f"Abholung je {BACKUP_PICKUP_INTERVAL} s; bitte in {seconds} s erneut versuchen.",
+        self._send_json({"error": f"Mit diesem Schlüssel wurde die Sicherung gerade erst abgeholt (höchstens eine "
+                                  f"Abholung je {BACKUP_PICKUP_INTERVAL} s). Bitte in {seconds} s erneut versuchen.",
                          "code": "RATE_LIMITED", "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS,
                         {"Retry-After": str(seconds)})
         return False
@@ -3638,7 +3825,7 @@ class Handler(BaseHTTPRequestHandler):
             if key_id is not None:
                 BACKUP_PICKUP.refund(key_id)
             seconds = BACKUP_BUSY_RETRY
-            self._send_json({"error": f"Es wird gerade schon eine Sicherung erstellt oder heruntergeladen – bitte in "
+            self._send_json({"error": f"Gerade läuft schon eine Sicherung. Bitte in "
                                       f"{seconds} s erneut versuchen.", "code": "RATE_LIMITED",
                              "retry_after": seconds}, HTTPStatus.TOO_MANY_REQUESTS, {"Retry-After": str(seconds)})
             return
@@ -3755,6 +3942,8 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def do_POST(self) -> None:
+        if self._ping():
+            return
         self._log_ident = None
         path, index = self._api_path(self.path)
         ident = self._identity()
@@ -3770,7 +3959,7 @@ class Handler(BaseHTTPRequestHandler):
         self._log_ident = "key" if ident.get("kind") == "key" else "dashboard"
         self._note_transport(ident)
         if index:
-            self._error(HTTPStatus.METHOD_NOT_ALLOWED, "GET /api/v1 beschreibt die API; hier gibt es nichts zu senden")
+            self._error(HTTPStatus.METHOD_NOT_ALLOWED, "GET /api/v1 beschreibt die API. Hier gibt es nichts zu senden")
             return
         if not self._scope_ok(ident, "POST", path):
             self.close_connection = True
@@ -3794,7 +3983,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Kein roher Ausnahmetext an die Seite – Einzelheiten nur ins Log.
                 print(f"[backup] Prüfung der Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}", flush=True)
                 self._error(HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "Die Sicherung ließ sich nicht prüfen (Details im Log) – es wurde nichts geändert.")
+                            "Die Sicherung ließ sich nicht prüfen (Details im Log). Es wurde nichts geändert.")
             return
         try:
             data = self._read_json()
@@ -3830,8 +4019,8 @@ class Handler(BaseHTTPRequestHandler):
         reloaded = trigger_reload() if result.get("restart") else False
         result["reload_triggered"] = reloaded
         if result.get("restart") and not reloaded:
-            result["reload_note"] = ("Gespeichert. Der Neustart der Zeitdienste konnte nicht "
-                                     "ausgelöst werden – bitte den Container neu starten.")
+            result["reload_note"] = ("Gespeichert, aber die Zeitdienste ließen sich nicht neu starten. "
+                                     "Bitte starte den Container neu.")
         return result
 
     @staticmethod
@@ -3884,8 +4073,8 @@ class Handler(BaseHTTPRequestHandler):
         eine Adresse (/32 bzw. /128), kein Netz."""
         peer = webtransport.WATCH.untrusted_peer(str(data.get("id") or ""))
         if peer is None:
-            self._error(HTTPStatus.CONFLICT, "Diesen Proxy hat ntp-gui in den letzten 24 Stunden nicht (mehr) "
-                        "gesehen – lade die Übersicht neu.")
+            self._error(HTTPStatus.CONFLICT, "Diesen Proxy hat ntp-gui in den letzten 24 Stunden nicht "
+                        "gesehen. Lade die Übersicht neu.")
             return
         network = webtransport.TransportWatch.host_network(peer)
         current = [str(item) for item in (settings.values().get("trusted_proxies") or [])]
@@ -3908,8 +4097,23 @@ class Handler(BaseHTTPRequestHandler):
         (sonst stünde der Wert in settings.json und gälte beim nächsten Start)."""
         problem = confgen.check_changes(changes, defaults)
         if problem:
-            raise settings.ValidationError(f"chronyd würde diese Konfiguration ablehnen ({problem}) – nichts "
+            raise settings.ValidationError(f"chronyd würde diese Konfiguration ablehnen ({problem}). Nichts "
                                            "gespeichert, die bisherige Einstellung bleibt.")
+
+    @staticmethod
+    def _check_shared_time(changes: dict, defaults=None) -> list[str]:
+        """Vor Speichern und Vorschau: Passen Platz und Server der „Gemeinsamen Zeit“ zusammen? Gibt Warnungen zurück."""
+        before, after = settings.values(), settings.preview_values(changes, defaults)
+        try:
+            entries, own = [], []
+            if sharedtime.servers(after) and sharedtime.changed(before, after):
+                # Nur dann nachsehen: Datenbank und Namensauflösung dürfen kein anderes Speichern aufhalten.
+                entries, own = peers.partner_entries(), [*host_addresses(), owndevices.server_ip()]
+            return sharedtime.check(before, after, entries, own)
+        except sharedtime.SharedTimeError as exc:
+            error = settings.ValidationError(str(exc))
+            error.fields = {exc.key: str(exc)}  # type: ignore[attr-defined]
+            raise error from None
 
     def _route_post(self, path: str, data: dict, ident: dict | None = None) -> None:
         ident = ident or {"kind": "open"}
@@ -3925,10 +4129,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/settings/preview":
                 # Prüft wie Speichern, rendert mit confgen – schreibt nichts, startet nichts neu.
                 # Kein Pfad aus der Anfrage: verglichen wird mit den Dateien, die confgen selbst schreibt.
-                self._send_json(confgen.preview(changes, defaults))
+                warnings = self._check_shared_time(changes, defaults)
+                preview = confgen.preview(changes, defaults)
+                preview["notes"] = [*warnings, *preview["notes"]]
+                self._send_json(preview)
                 return
+            warnings = self._check_shared_time(changes, defaults)
             self._chrony_accepts(changes, defaults)
             result = settings.save(changes, defaults)
+            if warnings:
+                result["warnings"] = [*result.get("warnings", []), *warnings]
             self._settings_event("Einstellungen geändert", result, ident)
             self._send_json(self._after_change(result))
         elif path == "/api/settings/reset":
@@ -4059,6 +4269,28 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"peer": peers.save_peer(data)})
             except peers.PeerError as exc:
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc), code=exc.code)
+        elif path == "/api/peers/compare":
+            try:
+                result = peercompare.run(data.get("id"))
+            except peercompare.TooSoon as exc:
+                self._error(HTTPStatus.TOO_MANY_REQUESTS, str(exc), retry_after=exc.retry_after)
+                return
+            if result is None:
+                self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
+                return
+            self._send_json(result)
+        elif path in ("/api/pings", "/api/pings/token"):
+            try:
+                self._send_json({"ping": pingwatch.save_check(data) if path == "/api/pings"
+                                 else pingwatch.new_token(data.get("id"))})
+            except pingwatch.CheckError as exc:
+                self._error(HTTPStatus.NOT_FOUND if exc.code == "NOT_FOUND" else HTTPStatus.UNPROCESSABLE_ENTITY,
+                            str(exc), code=exc.code)
+        elif path == "/api/pings/delete":
+            if not pingwatch.delete_check(data.get("id")):
+                self._error(HTTPStatus.NOT_FOUND, "Diesen Eintrag gibt es nicht (mehr)")
+                return
+            self._send_json({"ok": True})
         elif path in ("/api/owndevices", "/api/owndevices/config"):
             try:
                 if path == "/api/owndevices":
@@ -4225,6 +4457,9 @@ class QuietHTTPServer(ThreadingHTTPServer):
             print("[web] Weitere Fehler dieser Art in dieser Minute nicht mehr im Log", file=sys.stderr, flush=True)
 
     max_connections = MAX_CONNECTIONS_DEFAULT
+    # Warteschlange bis zur Annahme. Mit dem Standard (5) verwirft der Kernel bei einem Stoß neue Verbindungen, und
+    # der Browser versucht es erst nach 1 s, 3 s … wieder. Eine wartende Verbindung belegt noch keinen Thread.
+    request_queue_size = 128
 
     def __init__(self, *args, **kwargs):
         self._conn_lock = threading.Lock()
@@ -4339,12 +4574,12 @@ def make_server(bind: str, port: int) -> QuietHTTPServer:
         return cls((bind, port), Handler)
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE:
-            hint = "Port belegt – WEB_PORT anpassen oder den belegenden Dienst beenden."
+            hint = "Port belegt. Ändere WEB_PORT oder beende den anderen Dienst."
         elif exc.errno in (errno.EACCES, errno.EPERM):
-            hint = ("Port unter 1024 braucht CAP_NET_BIND_SERVICE oder einen höheren WEB_PORT "
+            hint = ("Ein Port unter 1024 braucht CAP_NET_BIND_SERVICE. Oder nimm einen höheren WEB_PORT "
                     "(z. B. 8080).")
         else:
-            hint = "WEB_BIND prüfen (gibt es die Adresse auf diesem Host, ist IPv6 aktiv?)."
+            hint = "Prüfe WEB_BIND: Gibt es die Adresse auf diesem Host? Ist IPv6 aktiv?"
         raise SystemExit(f"[web] {bind}:{port} nicht nutzbar ({exc}). {hint}") from None
 
 
@@ -4362,8 +4597,8 @@ def startup_auth_warnings(bind: str) -> list[str]:
     if env["defaulted_user"]:
         out.append("[web] Hinweis: Nur ein Passwort aus der Umgebung, kein WEB_USER – Benutzername ist „admin“.")
     if info.get("code") == "settings_unreadable":
-        out.append(f"[web] WARNUNG: {info['reason']}. Das Dashboard bleibt GESPERRT (nur /healthz und /readyz antworten); "
-                   "mit WEB_USER und WEB_PASSWORD ist es mit Anmeldung erreichbar, Speichern bleibt gesperrt.")
+        out.append(f"[web] WARNUNG: {info['reason']}. Das Dashboard bleibt GESPERRT (nur /healthz und /readyz antworten). "
+                   "Mit WEB_USER und WEB_PASSWORD ist es mit Anmeldung erreichbar, Speichern bleibt gesperrt.")
     elif env["error"]:
         if info["enabled"]:
             out.append(f"[web] WARNUNG: {env['error']} – es gilt das im Dashboard gesetzte Passwort.")
@@ -4377,8 +4612,8 @@ def startup_auth_warnings(bind: str) -> list[str]:
     elif not info["enabled"] and _binds_everywhere(bind):
         out.append("[web] WARNUNG: Dashboard OHNE PASSWORT auf allen Adressen (WEB_BIND=" + (bind or "0.0.0.0") + "). "
                    "Jeder, der Port und Adresse erreicht, kann alles ändern, ein eigenes Passwort setzen und "
-                   "API-Schlüssel anlegen. Im eigenen LAN ist das so gewollt; ist der Server aus dem Internet "
-                   "erreichbar (VPS), WEB_REQUIRE_AUTH=true und WEB_USER/WEB_PASSWORD setzen.")
+                   "API-Schlüssel anlegen. Im eigenen LAN ist das so gewollt. Ist der Server aus dem Internet "
+                   "erreichbar (VPS), setze WEB_REQUIRE_AUTH=true und WEB_USER/WEB_PASSWORD.")
     if info.get("gui_overridden"):
         out.append("[web] WARNUNG: Im Dashboard ist ein eigenes Passwort gesetzt, es gilt aber nicht, solange "
                    "WEB_PASSWORD bzw. WEB_PASSWORD_FILE gesetzt ist – angemeldet wird mit Benutzer "
@@ -4444,6 +4679,7 @@ def main() -> None:
     updatecheck.start(VERSION)  # opt-in; ausgeschaltet keine Anfrage nach außen
     heartbeat.start(heartbeat_state)  # opt-in (heartbeat_url); ohne Adresse keine Verbindung
     peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
+    pingwatch.start()  # Lebenszeichen empfangen: Einträge laden, bevor Anfragen kommen. Thread nur mit Eintrag
     owndevices.start()  # 1.16 Eigene Geräte: Thread nur eingeschaltet und mit Eintrag, sonst kein Paket
     mqtt.start(summary_payload, VERSION)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
@@ -4465,6 +4701,7 @@ def main() -> None:
         if _CLIENT_ALARMS["loaded"]:
             _client_alarms_persist(restamp=True)
         heartbeat.flush()
+        pingwatch.flush()   # letzte Signale sichern – sonst gälte nach dem Neustart eine zu alte Frist
         mqtt.stop(2.0)  # „offline“ an den Broker, sauber trennen
         raise SystemExit(0)
 

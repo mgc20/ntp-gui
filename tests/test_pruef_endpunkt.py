@@ -264,7 +264,7 @@ class CheckScopeTest(unittest.TestCase):
     def test_scope_registered(self):
         self.assertIn("check", apikeys.SCOPES)
         self.assertNotIn("check", apikeys.READ_SCOPES)
-        self.assertEqual(apikeys.SCOPE_LABELS["check"], "nur Prüf-Endpunkt (Monitoring)")
+        self.assertEqual(apikeys.SCOPE_LABELS["check"], "nur Statusabfrage (Monitoring)")
         self.assertFalse(apikeys.allows("check", "GET"))
         self.assertFalse(apikeys.allows("check", "POST"))
         self.assertEqual(apiv1.required_scope("GET", "/api/v1/check"), "check")
@@ -307,9 +307,9 @@ class CheckScopeTest(unittest.TestCase):
         helptext = (JS / "help-api.js").read_text(encoding="utf-8")
         self.assertIn("monitoring_check: {", helptext)
         self.assertIn('"monitoring_check"', helptext)
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("/api/v1/check", readme)
-        self.assertIn("docs/integrationen/monitoring.md", readme)
+        handbook = (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8")
+        self.assertIn("/api/v1/check", handbook)
+        self.assertIn("docs/integrationen/monitoring.md", handbook)
 
 
 class CheckHttpTest(unittest.TestCase):

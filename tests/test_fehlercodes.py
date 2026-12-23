@@ -368,7 +368,7 @@ class LogTest(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertEqual(len(lines), server.API_ERROR_LOG_RATE)
         self.assertEqual(lines[0], "[web] Antwort CSRF (HTTP 403) bei POST /api/clients/…")
-        self.assertIn("nicht mehr im Log", lines[-1])
+        self.assertIn("in dieser Minute nicht im Log", lines[-1])
         self.assertNotIn("10.0.0.7", out.getvalue())
         self.assertNotIn("nas", out.getvalue())
         for line in lines:   # 4xx: Bedienung/Eingabe – neutral, nicht rot und nicht unter „nur Warnungen/Fehler“

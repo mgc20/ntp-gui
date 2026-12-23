@@ -5,9 +5,11 @@
 // zwei SVG-Diagramme (|Offset| je Stunde, Anteil synchron je Tag), Zustandsband je Tag, Tageswerte, Quellen (nur
 // Kategorie bzw. öffentliche Zeitdienste), Holdover-Abschnitte und Ereignisse. „Drucken“ ruft window.print() –
 // das Druck-CSS (app.css) erzwingt hell und A4, Bedienelemente (.no-print) fallen weg.
+// Darunter der Jahreskalender (calendar.js, Tageswerte aus GET /api/history/days), auch ohne Bericht.
 // CSV: Link auf /api/v1/history?format=csv mit Stufe und Trennzeichen (Komma/Punkt oder Semikolon/Komma).
 import { el, svgEl, fmtSeconds, fmtNumber, fmtDuration, fmtDate, fmtZoned, serverZone, isNum, apiFailure } from "../util.js";
-import { card, statCard, emptyState, notice, infoButton } from "../ui.js";
+import { card, statCard, emptyState, loadingOr, notice, infoButton } from "../ui.js";
+import { calendarView, fmtPct as pct } from "../calendar.js";
 import { bandRuns, legend } from "../timeline.js";
 import { t } from "../i18n.js";
 
@@ -103,11 +105,6 @@ export async function downloadCsv(href, slot, button) {
   } finally {
     button.removeAttribute("aria-busy");
   }
-}
-
-function pct(value) {
-  // Geschütztes Leerzeichen: „100 %“ bricht nie zwischen Zahl und Zeichen um.
-  return isNum(value) ? `${fmtNumber(value, value >= 99.995 || value === 0 ? 0 : value >= 99 ? 2 : 1)}\u00a0%` : "–";
 }
 
 function toneFor(value, good, warn) {
@@ -399,6 +396,38 @@ function header(data, zone) {
     data.estimated ? el("p", { class: "bericht-meta", text: t("pages.report.estimated") }) : null);
 }
 
+// --- Jahreskalender ---------------------------------------------------------------------------------------------
+const DAYS_URL = "/api/history/days";
+const FILL_FIRST_MS = 5000;     // dann doppelt so lange, höchstens so oft wie der Server selbst nachsieht
+const FILL_MAX_MS = 600_000;
+const fill = { timer: null, wait: FILL_FIRST_MS };
+
+// Nach dem ersten Start rechnet der Server die früheren Tage erst im Hintergrund aus. Bis dahin ist der Kalender leer,
+// obwohl der Verlauf schon ältere Tage kennt: nach kurzer Zeit erneut fragen, solange die Karte zu sehen ist.
+function refill(ctx, data) {
+  if (data.days?.length || !data.report_from || data.report_from >= data.today) { fill.wait = FILL_FIRST_MS; return; }
+  if (fill.timer) return;
+  fill.timer = setTimeout(() => {
+    fill.timer = null;
+    if (!document.querySelector(".kalender-card")) { fill.wait = FILL_FIRST_MS; return; }
+    if (document.hidden) { refill(ctx, data); return; }
+    fill.wait = Math.min(fill.wait * 2, FILL_MAX_MS);
+    ctx.expire("history-days");
+    ctx.data("history-days", DAYS_URL, 600);
+  }, fill.wait);
+}
+
+function calendarCard(ctx, range) {
+  const data = ctx.data("history-days", DAYS_URL, 600);
+  if (data) refill(ctx, data);
+  const body = data
+    ? calendarView(data, { state: ctx.uiState, current: range.von && range.von === range.bis ? range.von : null,
+      hasReport: (day) => Boolean(data.report_from) && day >= data.report_from, onDay: (day) => go({ von: day, bis: day }) })
+    : loadingOr(ctx, "history-days", DAYS_URL, t("pages.report.calendar.title"));
+  return card(t("pages.report.calendar.title"), { help: "report_calendar", class: "bericht-section kalender-card",
+    sub: t("pages.report.calendar.sub") }, body);
+}
+
 export function render(ctx) {
   const range = parseQuery((window.location.hash.split("?")[1]) || "");
   const url = reportUrl(range);
@@ -414,6 +443,7 @@ export function render(ctx) {
     out.push(controls(ctx, range, null));
     out.push(notice(failed ? { endpoint: "/api/report", method: "GET", ...failed } : { code: "UNEXPECTED_RESPONSE", endpoint: "/api/report" },
       { title: t("pages.report.load_failed") }));
+    out.push(calendarCard(ctx, range));
     return out;
   }
   const zone = zoneOf(ctx);
@@ -435,5 +465,6 @@ export function render(ctx) {
     body.push(eventsCard(data, zone));
   }
   out.push(el("article", { class: "bericht", "aria-label": t("pages.report.kind") }, body));
+  out.push(calendarCard(ctx, range));
   return out;
 }

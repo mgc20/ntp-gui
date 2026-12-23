@@ -406,7 +406,7 @@ def warm(history) -> None:
             except Exception as exc:  # noqa: BLE001 – die Auswertung darf nichts aufhalten
                 with _CACHE_LOCK:   # nicht in jedem Messtakt erneut versuchen
                     _STATE["failed_until"] = time.monotonic() + EMPTY_CACHE_SECONDS
-                print(f"[web] Quellen-Zeugnis nicht berechnet: {exc}", flush=True)
+                print(f"[web] Quellen-Bewertung nicht berechnet: {exc}", flush=True)
             finally:
                 _WARMING.clear()
 

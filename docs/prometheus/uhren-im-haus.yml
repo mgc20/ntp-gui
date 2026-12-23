@@ -2,7 +2,7 @@
 #
 # Grundlage sind Exporter, die du wahrscheinlich ohnehin betreibst – nichts Zusätzliches auf den Geräten:
 #   - node_exporter (Linux): Collector „timex“, standardmäßig an. Er liest den Zustand der Kernel-Uhr
-#     (adjtimex). Synchron-Status, Fehlerschranke und geschätzter Fehler pflegen chrony, systemd-timesyncd
+#     (adjtimex). Synchron-Status, größten möglichen und geschätzten Fehler pflegen chrony, systemd-timesyncd
 #     und ntpd. Die Abweichung (node_timex_offset_seconds) melden nur Dienste, die die Kernel-PLL nutzen
 #     (systemd-timesyncd, ntpd); chrony führt die Uhr über die Frequenz nach, dort bleibt sie 0. Für
 #     chrony-Rechner prüft deshalb UhrLinuxGeschaetzterFehler den geschätzten Fehler.
@@ -55,7 +55,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Linux-Uhr: Fehlerschranke über 1 s ({{ $labels.instance }})"
+          summary: "Linux-Uhr: Größter möglicher Fehler über 1 s ({{ $labels.instance }})"
           description: "Der Kernel schätzt den größten möglichen Fehler auf über eine Sekunde – die Uhr wird seit längerer Zeit nicht mehr nachgeführt (der Wert wächst ohne Synchronisierung stetig bis 16 s)."
 
       - alert: UhrWindowsAbweichung
