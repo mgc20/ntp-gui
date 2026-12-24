@@ -139,6 +139,35 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     }
     await context.close();
   }
+  // Schmale Fläche mit vielen Knoten: kein gekürzter Sammelknoten, die Schleife fragt nur nach Bildern, die sie zeichnet.
+  {
+    const { context, page } = await open(browser, { viewport: { width: 1024, height: 900 } });
+    const cut = await page.$$eval(".flow-node span:not(.sr-only)", (list) => list.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent));
+    check("1024: Knoten ungekürzt", cut.length === 0, cut);
+    // Druck: Diagramme in der Größe des Papiers, danach wieder wie zuvor.
+    const before = await page.evaluate(() => { window.scrollTo(0, 300); window.dispatchEvent(new Event("beforeprint")); const n = document.querySelector(".flow-canvas"); return [n.width, n.clientWidth]; });
+    // Auf A4 (12 mm Rand: 703 px) haben die Karten dieselbe Größe wie beim Zeichnen, sonst wären Schrift und Punkte verzerrt.
+    const sizes = () => page.$$eval(".flow-canvas:not(.flow-canvas-top), .day-canvas, .figure-canvas", (list) => list.map((n) => [n.className, n.clientWidth, n.clientHeight]));
+    const drawn = await sizes();
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 703, height: 1000 });
+    const paper = await sizes();
+    check("Druck: Diagramme unverzerrt", drawn.length === 5 && drawn.every(([, w, h], i) => Math.abs(paper[i][1] / w - 1) < 0.03 && paper[i][2] === h), [drawn, paper]);
+    await page.emulateMedia({ media: null });
+    await page.setViewportSize({ width: 1024, height: 900 });
+    const after = await page.evaluate(() => { window.scrollTo(0, 0); window.dispatchEvent(new Event("afterprint")); return [document.documentElement.hasAttribute("data-print"), window.scrollY]; });
+    check("Druck: Ring in Papierbreite", before[0] === 700 && before[1] === 700, before);
+    check("Druck: danach wie zuvor", after[0] === false && after[1] === 300, after);
+    await context.close();
+  }
+  // Schmale Ereigniskarte (vier Karten nebeneinander): Der Text bleibt ganz lesbar.
+  {
+    const { context, page } = await open(browser, { viewport: { width: 1440, height: 900 } });
+    const cut = await page.evaluate(() => { const list = document.querySelector(".event-list"); list.style.width = "234px";
+      return [...list.querySelectorAll(".event-title")].filter((n) => n.scrollWidth > n.clientWidth + 1 || n.clientWidth < 200).map((n) => n.textContent); });
+    check("Ereignisse in schmaler Karte lesbar", cut.length === 0, cut);
+    await context.close();
+  }
   const still = await open(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const top = await still.page.$eval(".flow-canvas-top", (n) => [...n.getContext("2d").getImageData(0, 0, n.width, n.height).data].some(Boolean));
   const ring = await still.page.$eval(".flow-canvas", (n) => [...n.getContext("2d").getImageData(0, 0, n.width, n.height).data].some(Boolean));

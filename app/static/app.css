@@ -234,8 +234,10 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .flow-node[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-status); }
 .flow-node[aria-pressed="true"] .flow-value { color: inherit; }
 .flow-node[data-tone="warn"] { border-color: var(--warn); }
-.flow-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.flow-value { font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+/* Lange Namen über zwei Zeilen, wo der Platz reicht (data-rows = Knoten je Seite); ganz stehen sie im title. */
+.flow-name { font-size: 14px; line-height: 1.25; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.flow-nodes[data-rows="7"] .flow-name, .flow-value { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.flow-value { overflow: hidden; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .flow-value:empty { display: none; }
 .flow-values { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 0; }
 .flow-values div { padding: 10px 14px; border-radius: 14px; background: var(--surface); min-width: 0; }
@@ -256,8 +258,9 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
   .flow-stage { height: 410px; }
   .flow-nodes { display: block; }
   .flow-nodes li { width: 130px; }
-  .flow-node { padding: 6px 10px; }
+  .flow-node { padding: 6px 8px; }
   .flow-name { font-size: 13px; }
+  .flow-value { font-size: 12px; }
   .flow-values { display: none; }
 }
 @container (min-width: 860px) {
@@ -266,10 +269,25 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
   .flow-nodes li { width: 160px; }
   .flow-node { padding: 6px 13px; }
   .flow-name { font-size: 14px; }
+  .flow-value { font-size: 12.5px; }
   .flow-center { width: 220px; }
   .flow-time { font-size: 62px; }
   .flow-seconds { font-size: 21px; line-height: 24px; }
   .flow-verdict { font-size: 16px; max-width: 190px; }
+}
+@supports not (container-type: inline-size) {   /* vor iPadOS 16: gleiche Regeln wie ab 640 px, Klasse aus flow.js */
+  .flow-sides .flow-cols { display: flex; justify-content: space-between; font: 600 14px/1.4 var(--font-head); color: var(--ink-2); }
+  .flow-sides .flow-stage { height: 410px; }
+  .flow-sides .flow-nodes { display: block; }
+  .flow-sides .flow-nodes li { width: 130px; }
+  .flow-sides .flow-node { padding: 6px 8px; }
+  .flow-sides .flow-name { font-size: 13px; }
+  .flow-sides .flow-value { font-size: 12px; }
+  .flow-sides .flow-values { display: none; }
+}
+@supports not (color: color-mix(in srgb, red, red)) {   /* vor iPadOS 16.2: deckend statt durchsichtig */
+  .topbar { background: var(--bg); }
+  :root .tooltip { background: var(--surface); }
 }
 .day-card { --row: 84px; }
 .day-card .card-head { margin-bottom: 4px; }
@@ -277,7 +295,7 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .day-say { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-height: 32px; margin-bottom: 8px; }
 .day-back { min-height: 28px; font-weight: 600; }
 .day-sentence { margin: 0; color: var(--ink-2); min-height: 1.5em; font-variant-numeric: tabular-nums; }
-.day-grid { display: grid; grid-template-columns: 134px minmax(0, 1fr); gap: 0 16px; }
+.day-grid { display: grid; grid-template-columns: 146px minmax(0, 1fr); gap: 0 16px; }
 .day-values { list-style: none; margin: 0; padding: 0; }
 .day-values li { height: var(--row); display: flex; flex-direction: column; justify-content: center; line-height: 1.3; min-width: 0; }
 .day-label, .day-span { font-size: 12.5px; color: var(--ink-muted); }
@@ -321,7 +339,21 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
   .day-card .card-actions { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .flow-node { transition: none; } }
-@media print { .day-play, .day-range, .flow-canvas-top { display: none !important; } }
+@media print {
+  .day-play, .day-range, .flow-canvas-top { display: none !important; }
+  .flow, .hint-row, .hint-summary, .timeline-track, .timeline-swatch, .flow-legend li::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+/* Kurz vor dem Druck (motion.js, beforeprint) schon in der Breite von A4 anordnen: Dann zeichnen sich die Diagramme in
+   der Größe, in der sie aufs Papier kommen, statt vom Bildschirmformat verzerrt zu werden. */
+@media screen { :root[data-print] :is(.flow, .day-card, .day-figures) { width: 700px; max-width: none; } }
+/* Dieselbe Anordnung auch auf dem Papier: A4 ist schmaler als 760 px, sonst griffen dort die Regeln fürs Handy. */
+@media all {
+  :root[data-print] .day-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root[data-print] .day-figures > :first-child { grid-column: 1 / -1; }
+  :root[data-print] .day-card { --row: 84px; }
+  :root[data-print] :is(.day-card, .day-figure) { padding-inline: 16px; }
+  :root[data-print] .day-grid { grid-template-columns: 146px minmax(0, 1fr); gap: 0 16px; }
+}
 
 /* ---------- Übersicht: Hinweise; Uhrqualität: Kennzahlen ---------- */
 .verdict-sub { margin: 3px 0 0; color: var(--ink-2); font-size: 14px; }
@@ -433,7 +465,7 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .svc-restarts { color: var(--ink-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .svc .badge { font-size: 11.5px; padding: 0 8px; }
 .svc-message { flex-basis: 100%; padding-left: 15px; color: var(--ink-muted); font-size: 12px; }
-.event-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.event-list { list-style: none; margin: 0; padding: 0; display: grid; container: events / inline-size; }
 .event { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 5px 0;
   border-top: 1px solid var(--border-soft); font-size: 13px; }
 .event:first-child { border-top: 0; }
@@ -443,6 +475,11 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .event[data-level="warn"] .event-level { border-left-color: var(--warn); color: var(--warn-ink); }
 .event[data-level="crit"] .event-level { border-left-color: var(--crit); color: var(--crit-ink); }
 .event-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container events (max-width: 460px) {   /* schmale Karte (PTP an): Zeit und Stufe, darunter der ganze Text */
+  .event { grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; }
+  .event-time, .event-level { width: auto; justify-self: start; }
+  .event-title { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+}
 .section-head { margin-top: 6px; }
 .section-title { font-size: 15px; margin-right: auto; }
 @media (min-width: 1800px) {
@@ -472,6 +509,9 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 }
 
 /* ---------- Kacheln ---------- */
+.stat-group { display: grid; gap: 8px; min-width: 0; }
+.stat-group > .card-title { min-height: 24px; }
+.stat-group .section-title { margin-right: 0; }
 .stat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
 .stat { background: var(--surface); border: 1px solid transparent; border-radius: var(--radius-card); padding: 12px 14px 13px;
   box-shadow: var(--shadow); position: relative; overflow: hidden; }
@@ -565,7 +605,7 @@ button.link { min-height: 24px; }
 .insight-body { min-width: 0; flex: 1; }
 .insight-body strong { font-size: 14px; }
 .insight-body p { margin: 2px 0 0; color: var(--ink-2); font-size: 13.5px; }
-.insight-action { display: inline-block; margin-top: 4px; font-size: 13px; font-weight: 500; }
+.insight-action { display: inline-block; min-height: 24px; line-height: 24px; margin-top: 2px; font-size: 13px; font-weight: 500; }
 .insight-fixes { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; }
 .callout { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--info-soft); color: var(--ink-2); font-size: 13.5px; }
 .empty-note { color: var(--ink-muted); font-size: 13.5px; margin: 8px 0 0; }
@@ -1311,6 +1351,20 @@ details.adev-table tr.is-muted td { color: var(--ink-muted); }
 .quality-part-points { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 .client-mismatch { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft, var(--accent-soft)); font-size: 13px; }
 .client-pass-link { margin-left: auto; align-self: center; }
+.card-column { display: grid; gap: 16px; min-width: 0; align-content: start; }
+/* Antwort zuerst: Zustand des Geräts in einem Satz (Detailseite und Steckbrief). */
+.device-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.device-answer .state-mark { width: 18px; height: 18px; }
+.device-answer-text { flex: 1 1 200px; min-width: 0; }
+.device-answer h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0; font-size: 22px; line-height: 1.3; }
+.device-answer-state { display: inline-block; }
+.device-answer-state::first-letter { text-transform: uppercase; }
+.device-answer-value { font-variant-numeric: tabular-nums; }
+.device-answer[data-tone="warn"] .device-answer-value { color: var(--warn-ink); }
+.device-answer[data-tone="crit"] .device-answer-value { color: var(--crit-ink); }
+.device-answer p { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
+.client-pass { display: grid; gap: 16px; }
+.client-pass > * { min-width: 0; margin-block: 0; }
 .group-table td { vertical-align: top; }
 .group-extra td { padding-top: 0; border-top: 0; }
 .group-hint { margin: 0 0 6px; font-size: 13px; color: var(--warn-ink); }
@@ -1320,12 +1374,12 @@ details.adev-table tr.is-muted td { color: var(--ink-muted); }
 .group-form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .group-form-row .inline-field { flex: 1 1 180px; min-width: 0; }
 .group-suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.client-pass-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 18px; margin-bottom: 14px; }
+.client-pass-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 18px; }
 .client-pass-head > div:first-child { flex: 1 1 260px; min-width: 0; }
 .client-pass-kind { margin: 0; font-size: 12px; color: var(--ink-muted); }
 .client-pass-meta { display: grid; gap: 4px; justify-items: start; }
 .client-pass-note { margin: 10px 0 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.client-pass-foot { margin-top: 12px; display: flex; gap: 6px; align-items: center; }
+.client-pass-foot { display: flex; gap: 6px; align-items: center; }
 
 /* Druck: nur der Inhalt (Gerätepass), ohne Kopfzeile, Navigation und Knöpfe. */
 @media print {
@@ -1335,6 +1389,13 @@ details.adev-table tr.is-muted td { color: var(--ink-muted); }
   main { padding: 0 !important; max-width: none !important; }
   .card { box-shadow: none !important; break-inside: avoid; border-color: #bbb; }
   .client-pass .snippet pre { white-space: pre-wrap; }
+  .client-pass { gap: 10px; }
+  .client-pass .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .client-pass .card { padding: 12px 14px; }
+  .device-answer .state-mark, .client-pass .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Kein leeres Blatt am Ende durch den Platz für die untere Leiste, keine Überschrift allein am Seitenende. */
+  body:not(.clock-page) { padding-bottom: 0 !important; min-height: 0; }
+  .card-head, .card-sub { break-after: avoid; }
   /* Fadenkreuz, Tooltip und Wertpunkte gehören nicht aufs Papier. */
   .chart-cursor, .chart-marker, .chart-wrap > .tooltip, .timeline-linked, .timeline-tip { display: none !important; }
 }
@@ -1958,9 +2019,25 @@ input.link-output { max-width: none; }
 }
 
 /* Allein stehende Links und Aufklapper: 24 px Tippfläche */
-.panel-link, .unused-item a, .hw-more a, .clients-table .client-link, .net-items .client-link { min-height: 24px; box-sizing: content-box; }
+.panel-link, .unused-item a, .hw-more a, .clients-table .client-link, .net-items .client-link, .client-card .client-link { min-height: 24px; box-sizing: content-box; }
 .unused-item a, .hw-more a { display: inline-flex; align-items: center; }
 .day-table > summary, .strip-table > summary, details.more > summary, details.adev-table > summary { min-height: 24px; line-height: 24px; }
+
+/* Vier Kennzahlen stehen in einer Reihe, nie drei und eine allein. */
+@media (min-width: 641px) { .stat-row:has(> .stat:nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Knöpfe direkt unter oder über einer Erklärzeile, Pfeil nie allein in der letzten Zeile */
+.card > .field-help + .button-row, .card > .button-row + .field-help { margin-top: 12px; }
+.page-help a, .page-intro p { text-wrap: pretty; }
+.clients-table .name-cell:not(.is-editing) { flex-wrap: nowrap; }   /* Stift neben langer Adresse, nie allein darunter */
+.clients-table .name-cell:not(.is-editing) { min-width: 176px; }
+.clients-table .name-cell > .client-link { min-width: 0; }
+.clients-table .name-cell > .client-link .mono { white-space: normal; overflow-wrap: anywhere; }   /* sonst drückt eine IPv6-Adresse die übrigen Spalten */
+@media (max-width: 640px) {
+  .client-card .name-cell:not(.is-editing) { flex-wrap: nowrap; }
+  .client-card .name-cell > .client-link { min-width: 0; overflow-wrap: anywhere; }
+  .client-card .name-cell > .client-link .mono { white-space: normal; overflow-wrap: anywhere; }
+  .stack-table td[data-label="Eignung"] { grid-column: 1 / -1; }
+}
 
 /* GPS: sechs Kennzahlen in einer Reihe */
 @media (min-width: 1300px) { .stat-row.is-six { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
@@ -1985,8 +2062,8 @@ input.link-output { max-width: none; }
 .strip-tip { min-height: 2.9em; margin-top: 6px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .diag-event.is-picked { background: var(--accent-soft); }
 @media (max-width: 640px) {
-  .strip-lane { grid-template-columns: 84px minmax(0, 1fr); gap: 8px; }
-  .strip-axis { margin-left: 92px; }
+  .strip-lane { grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
+  .strip-axis { margin-left: 112px; }
 }
 
 /* Anzeigen: Gruppen des Link-Baukastens zum Aufklappen, Listen von Kästchen über die ganze Breite */

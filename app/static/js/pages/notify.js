@@ -5,7 +5,7 @@
 import { el, rich, apiPost, fmtTime, fmtDate, serverTime } from "../util.js";
 import { icon } from "../icons.js";
 import { isStill } from "../motion.js";
-import { card, pageIntro, infoButton, badge, kv, emptyState, toast, isPopoverOpen } from "../ui.js";
+import { card, pageIntro, infoButton, badge, kv, emptyState, toast, isPopoverOpen, redrawTo } from "../ui.js";
 import { t } from "../i18n.js";
 import { pingCards } from "./pings.js";
 
@@ -333,7 +333,7 @@ export function editorCard(ctx, cfg, disabled) {
     errors ? el("p", { class: "field-error", role: "alert", text: errors }) : null,
     el("div", { class: "button-row" },
       saveButton,
-      el("button", { type: "button", class: "button", text: "Abbrechen", onclick: () => { ui.notifyDraft = null; ui.notifyErrors = null; ctx.rerender(); } })));
+      el("button", { type: "button", class: "button", text: "Abbrechen", onclick: () => { ui.notifyDraft = null; ui.notifyErrors = null; redrawTo(ctx, "[data-focus-key='channel-add']"); } })));
 }
 
 // --- Zeitwächter-Ping (1.11) ------------------------------------------------------------------------
@@ -543,8 +543,8 @@ export function render(ctx) {
     : emptyState("Noch kein Kanal. Am schnellsten geht **ntfy**: Installier die App auf dem Handy, denk dir ein Thema aus, trag es hier ein und schick eine Testnachricht.");
   const full = channels.length >= ((cfg.limits || {}).channels || 10);
   out.push(card("Kanäle", { help: "notify_channel", id: "kanaele",
-    actions: ui.notifyDraft ? null : el("button", { type: "button", class: "button primary", text: "+ Kanal", disabled: disabled || full ? true : null,
-      onclick: () => { ui.notifyDraft = blankDraft(cfg); ui.notifyErrors = null; ctx.rerender(); } }) }, list));
+    actions: ui.notifyDraft ? null : el("button", { type: "button", class: "button primary", "data-focus-key": "channel-add", text: "+ Kanal", disabled: disabled || full ? true : null,
+      onclick: () => { ui.notifyDraft = blankDraft(cfg); ui.notifyErrors = null; redrawTo(ctx, "#notify-editor :is(input, select)"); } }) }, list));
   ctx.afterRender(() => watch(ctx, list));
   if (ui.notifyDraft) out.push(editorCard(ctx, cfg, disabled));
   out.push(heartbeatCard(ctx, cfg.heartbeat, disabled));

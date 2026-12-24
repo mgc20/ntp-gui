@@ -7,7 +7,7 @@
 import { t } from "../i18n.js";
 import { el, isNum } from "../util.js";
 import { card } from "../ui.js";
-import { scene, isStill, isStale, offscreen } from "../motion.js";
+import { scene, isStill, isStale, offscreen, discard } from "../motion.js";
 import { STATES } from "./clientstate.js";
 import { clientHref } from "./clientdetail.js";
 
@@ -138,8 +138,9 @@ function draw(ui, f) {
   const cy = h / 2;
   const R = reach(w, h);
   const lane = ui.devices.some((d) => d.r === LANE);
-  const same = (image) => image && image.w === w && image.h === h && image.dpr === f.dpr && image.colors === c;
+  const same = (image) => image?.node.width && image.w === w && image.h === h && image.dpr === f.dpr && image.colors === c;
   if (!same(ui.ground) || ui.ground.lane !== lane) {
+    discard(ui.ground?.node);
     ui.ground = { w, h, dpr: f.dpr, colors: c, lane, node: offscreen(w, h, f.dpr, (p) => paintGround(p, w, h, c, lane)) };
   }
   x.drawImage(ui.ground.node, 0, 0, w, h);
@@ -166,6 +167,7 @@ function draw(ui, f) {
   } else {
     if (!same(ui.image) || ui.image.devices !== ui.devices || ui.image.hot !== ui.hot) {
       ui.spots = ui.devices.map((d, i) => ({ d, p: at(d, i) }));
+      discard(ui.image?.node);
       ui.image = { w, h, dpr: f.dpr, colors: c, devices: ui.devices, hot: ui.hot,
         node: offscreen(w, h, f.dpr, (p) => paintDevices(p, w, h, c, ui, ui.spots)) };
     }

@@ -9,6 +9,26 @@ import { el, rich, copyText, selectContents, apiPost, isNum, fmtTime, fmtDate, e
 import { HELP } from "./help.js";
 import { actionHref } from "./routes.js";
 import { helpHref } from "./helpnav.js";
+import { captureFocus, restoreFocus } from "./focus.js";
+
+// --- Fokus nach einem Dialog ---------------------------------------------------
+// Live-Seiten bauen sich auch unter einem offenen Dialog neu. Der Browser findet das Element, das vorher den Fokus
+// hatte, dann nicht mehr und lässt ihn auf <body> fallen. Deshalb beim Öffnen merken und beim Schließen wiederfinden.
+let dialogOpener = null;
+document.addEventListener("focusin", (event) => {
+  const dialog = event.target?.closest?.("dialog[open]");
+  const from = event.relatedTarget;
+  if (!dialog || !from || dialog.contains(from)) return;
+  const page = document.getElementById("main");
+  dialogOpener = page?.contains(from) ? { page, focus: captureFocus(page, from), hash: window.location.hash } : null;
+});
+document.addEventListener("close", () => {
+  const opener = dialogOpener;
+  dialogOpener = null;
+  const active = document.activeElement;
+  const lost = !active || active === document.body || active.closest("dialog:not([open])");
+  if (opener && lost && opener.hash === window.location.hash) restoreFocus(opener.page, opener.focus, null, document.body);
+}, true);
 
 // --- ⓘ-Popover --------------------------------------------------------------
 let openPopover = null;
@@ -39,6 +59,23 @@ window.addEventListener("scroll", () => {
 
 export function isPopoverOpen() {
   return Boolean(openPopover && openPopover.button.isConnected);
+}
+
+/** Oberkante eines Popovers im Fenster: wie gewünscht, aber nie über den Rand hinaus. Zu hoch: Der Anfang bleibt sichtbar. */
+export function popoverTop(wanted, height, viewport, margin = 8) {
+  return Math.max(margin, Math.min(wanted, viewport - height - margin));
+}
+
+/**
+ * Neu zeichnen und dorthin springen, wo es weitergeht: Der gedrückte Knopf ist danach weg, der Fokus fiele sonst auf die
+ * ganze Seite zurück. target: Selektor.
+ */
+export function redrawTo(ctx, target) {
+  ctx.rerender();
+  const node = target && document.querySelector(target);
+  if (!node) return;
+  node.scrollIntoView({ block: "nearest" });
+  node.focus({ preventScroll: true });
 }
 
 /**
@@ -77,8 +114,14 @@ export function infoButton(key, label, more) {
     node.style.width = `${width}px`;
     const left = Math.min(window.innerWidth - width - 12, Math.max(12, rect.left + rect.width / 2 - width / 2));
     node.style.left = `${left + window.scrollX}px`;
+    // Darunter, sonst darüber; passt es auf keiner Seite, so weit verschoben, dass es ganz im Bild steht (auch wenn es
+    // durch Aufklappen wächst). Beim Scrollen schließt es, ein abgeschnittener Anfang wäre sonst nicht erreichbar.
+    const place = (wanted) => {
+      node.style.top = `${popoverTop(wanted, node.offsetHeight, window.innerHeight) + window.scrollY}px`;
+    };
     const below = rect.bottom + 8 + node.offsetHeight < window.innerHeight;
-    node.style.top = `${(below ? rect.bottom + 8 : rect.top - node.offsetHeight - 8) + window.scrollY}px`;
+    place(below ? rect.bottom + 8 : rect.top - node.offsetHeight - 8);
+    node.addEventListener("toggle", () => place(node.getBoundingClientRect().top), true);
     button.setAttribute("aria-expanded", "true");
     openPopover = { node, button, x: window.scrollX, y: window.scrollY };
   });
@@ -89,22 +132,24 @@ export function infoButton(key, label, more) {
 // --- Höchstens ein ⓘ je Karte (1.18) ---------------------------------------------
 // Seiten dürfen Begriffe weiter mit infoButton erklären. In einer Karte bleibt davon nur das ⓘ im Titel sichtbar;
 // gatherInfos (app.js nach jedem Zeichnen) versteckt die übrigen, und das Popover im Titel listet sie zum Aufklappen.
+// Dasselbe gilt für eine Gruppe von Kacheln außerhalb einer Karte (statGroup).
 // Ausgenommen: Eingabefelder (.field) und alles unter [data-info-keep] – für wirklich unklare Begriffe.
+const INFO_SCOPE = ".card, .stat-group";
 const INFO_KEEP = ".field, [data-info-keep]";
 
 function cardInfos(cardNode) {
-  return [...cardNode.querySelectorAll("button.info")].filter((b) => b.closest(".card") === cardNode && !b.closest(INFO_KEEP));
+  return [...cardNode.querySelectorAll("button.info")].filter((b) => b.closest(INFO_SCOPE) === cardNode && !b.closest(INFO_KEEP));
 }
 
 export function gatherInfos(root) {
-  for (const cardNode of root.querySelectorAll(".card")) {
+  for (const cardNode of root.querySelectorAll(INFO_SCOPE)) {
     const infos = cardInfos(cardNode);
     if (infos.length < 2) { for (const button of infos) button.hidden = false; continue; }
-    const head = [...cardNode.querySelectorAll(".card-title")].find((n) => n.closest(".card") === cardNode);
+    const head = [...cardNode.querySelectorAll(".card-title")].find((n) => n.closest(INFO_SCOPE) === cardNode);
     let lead = head && infos.find((b) => head.contains(b));
     if (!lead && head) {
       const title = head.querySelector("h2, h3")?.textContent || "";
-      lead = infoButton(null, title, { title, text: tr("pages.terms_intro") });
+      lead = infoButton(null, title, { title, text: tr(cardNode.classList.contains("card") ? "pages.terms_intro" : "pages.figures_intro") });
       (head.querySelector("h2, h3") || head.firstChild).after(lead);
     }
     lead = lead || infos[0];
@@ -113,9 +158,9 @@ export function gatherInfos(root) {
   }
 }
 
-/** Die in dieser Karte versteckten Erklärungen als aufklappbare Liste; null, wenn es keine gibt. */
+/** Die in dieser Karte oder Kachelgruppe versteckten Erklärungen als aufklappbare Liste; null, wenn es keine gibt. */
 function gatheredTerms(button) {
-  const cardNode = button.closest?.(".card");
+  const cardNode = button.closest?.(INFO_SCOPE);
   if (!cardNode || button.closest(INFO_KEEP)) return null;
   const seen = new Set([TERMS.get(button)?.title]);
   const terms = cardInfos(cardNode).filter((b) => b !== button && b.hidden).map((b) => TERMS.get(b))
@@ -222,6 +267,17 @@ export function statCard({ label, value, unit, note, tone = "muted", help, long,
 
 // Früherer Name.
 export const tile = statCard;
+
+/**
+ * Kachelgruppe außerhalb einer Karte: kleine Überschrift mit einem ⓘ, das alle Kacheln erklärt (gatherInfos).
+ * opts: { title (Standard „Kennzahlen“), help (eigene Erklärung der Gruppe), class (der Reihe) }.
+ */
+export function statGroup(tiles, opts = {}) {
+  const title = opts.title || tr("pages.figures");
+  return el("section", { class: "stat-group" },
+    el("div", { class: "card-title" }, el("h2", { class: "section-title", text: title }), opts.help ? infoButton(opts.help, title) : null),
+    el("div", { class: opts.class || "stat-row" }, tiles));
+}
 
 export function badge(text, tone = "muted", title) {
   return el("span", { class: "badge", "data-tone": tone, title: title || null, text });

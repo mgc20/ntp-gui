@@ -364,6 +364,42 @@ class EgressTest(unittest.TestCase):
             egress.mqtt_discovery(dict(config, json_attributes_topic="x"))
         with self.assertRaises(egress.MqttRejected):
             egress.mqtt_discovery(dict(config, device=dict(config["device"], connections=[["mac", "x"]])))
+        for bad in ("ntp_gui_verdict", "light.ntp_gui_verdict", "sensor.meinhaus.example.org",
+                    "sensor.sensor.ntp_gui_verdict", "sensor.ntp_gui_verdict\n", "sensor.", "sensor.ntp_gui_state", 1, None):
+            with self.subTest(bad=bad), self.assertRaises(egress.MqttRejected):
+                egress.mqtt_discovery(dict(config, default_entity_id=bad))
+        with self.assertRaises(egress.MqttRejected):       # ohne object_id fehlt die geprüfte Vorlage
+            egress.mqtt_discovery({k: v for k, v in config.items() if k != "object_id"})
+        with self.assertRaises(egress.MqttRejected):       # der Rest der Nachricht wird weiter geprüft
+            egress.mqtt_discovery(dict(config, name="Uhr zeit.meinhaus.example"))
+
+    def test_discovery_entity_ids(self):
+        """Alte (object_id) und neue (default_entity_id) Home-Assistant-Versionen bilden dieselbe entity_id. Thema und
+        unique_id sind fest: Eine Änderung legte bei bestehenden Nutzern alles doppelt an."""
+        for prefix, node in (("ntp-gui", "ntp_gui"), ("haus/zeit-server", "ntp_gui_haus_zeit_server")):
+            messages = mqtt.discovery_messages(prefix, "1.15.0")
+            self.assertEqual(len(messages), len(mqtt.DISCOVERY_SENSORS))
+            for (component, field, *_rest), (topic, config) in zip(mqtt.DISCOVERY_SENSORS, messages):
+                with self.subTest(prefix=prefix, field=field):
+                    data = json.loads(egress.mqtt_discovery(config))
+                    self.assertEqual(topic, f"homeassistant/{component}/{node}/{field}/config")
+                    self.assertEqual(data["unique_id"], f"{node}_{field}")
+                    self.assertEqual(data["object_id"], f"{node}_{field}")
+                    self.assertEqual(data["default_entity_id"], f"{component}.{node}_{field}")
+
+    def test_discovery_classes_and_units(self):
+        """Regeln von Home Assistant: temperature nur mit Temperatureinheit, Text ohne Einheit und Zustandsklasse."""
+        for component, field, _name, unit, device_class, state_class in mqtt.DISCOVERY_SENSORS:
+            with self.subTest(field=field):
+                if component == "binary_sensor":
+                    self.assertIn(device_class, (None, "problem"))
+                    self.assertEqual((unit, state_class), (None, None))
+                elif field in ("verdict", "state", "reference"):
+                    self.assertEqual((unit, device_class, state_class), (None, None, None))
+                else:
+                    self.assertEqual(state_class, "measurement")
+                    self.assertEqual(device_class == "temperature", unit == "°C")
+                    self.assertIn(device_class, (None, "temperature"))
 
 
 class MetricsTest(unittest.TestCase):

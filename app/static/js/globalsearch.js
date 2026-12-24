@@ -1,7 +1,8 @@
 // Globale Suche („/“): Seiten, Geräte, Einstellungen und Hilfe in einem Feld.
 //
 //   pageEntries() / deviceEntries() / settingEntries() / helpEntries()   Einträge je Bereich (ohne DOM, in Node getestet)
-//   findAll(groups, text, open)   Treffer je Bereich, beste zuerst, höchstens PER_GROUP; Bereiche in open ganz
+//   findAll(groups, text, open)   Treffer je Bereich, beste zuerst, höchstens PER_GROUP; Bereiche in open ganz. Geräte vor
+//                                 Seiten, wenn nur ihr Name so beginnt
 //   createSearch(options)   Dialog; open() öffnet ihn. Gerätenamen und Adressen erscheinen nur als Text.
 //
 // Einstellungen und Geräte holt der Dialog erst beim Öffnen. Gelingt das nicht, sucht er im Rest weiter.
@@ -87,13 +88,20 @@ export function helpEntries() {
 export function findAll(groups, text, open = new Set()) {
   const words = normalize(text).split(" ").filter(Boolean);
   if (!words.length) return [];
-  return groups.map(({ id, entries }) => {
-    const found = id === "settings" ? searchSettings(entries, text)
-      : entries.map((item, order) => ({ item, order })).filter(({ item }) => words.every((word) => item.text.includes(word)))
+  const best = {};
+  const out = groups.map(({ id, entries }) => {
+    const ranked = id === "settings" ? null : entries.map((item, order) => ({ item, order })).filter(({ item }) => words.every((word) => item.text.includes(word)))
         .map((hit) => ({ ...hit, rank: wordRank(hit.item, words) }))
-        .sort((a, b) => a.rank - b.rank || a.order - b.order).map((hit) => hit.item);
+        .sort((a, b) => a.rank - b.rank || a.order - b.order);
+    const found = ranked ? ranked.map((hit) => hit.item) : searchSettings(entries, text);
+    if (ranked?.length) best[id] = ranked[0].rank;
     return { id, hits: open.has(id) ? found : found.slice(0, PER_GROUP), total: found.length };
   }).filter((group) => group.total);
+  // Beginnt ein Wort im Gerätenamen so, während eine Seite nur über ein Stichwort passt, stehen die Geräte vorn: Enter
+  // öffnet den ersten Treffer.
+  const devices = out.findIndex((group) => group.id === "devices");
+  if (devices > 0 && best.devices <= 0 && best.devices < (best.pages ?? Infinity)) out.unshift(...out.splice(devices, 1));
+  return out;
 }
 
 /**

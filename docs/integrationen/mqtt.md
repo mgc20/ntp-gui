@@ -119,6 +119,9 @@ Mit **Home-Assistant-Discovery** legt Home Assistant ein Gerät „ntp-gui“ an
 Abweichung, größten möglichen Fehler, Stratum, Referenz, Hinweise, GPS-Fix und Freilauf. Fällt ntp-gui weg, gelten
 alle Werte als nicht verfügbar.
 
+- Die Entitäten heißen z. B. `sensor.ntp_gui_offset_s` und `binary_sensor.ntp_gui_gps_fix`, in alten wie neuen
+  Versionen von Home Assistant. Schon angelegte Entitäten behalten ihren Namen. Nur wenn du sie löschst oder
+  die Discovery aus- und wieder einschaltest, vergibt Home Assistant ihn neu.
 - Für die Messwerte (Geräte, Anfragen pro Minute, CPU-Temperatur, erreichbare und genutzte Quellen, Frequenz) entsteht
   ein Sensor, sobald es den ersten Wert gibt. Fehlt er später, zeigt Home Assistant „unbekannt“.
 - Schaltest du die Discovery aus oder änderst Präfix oder Broker, löscht ntp-gui die alten Einträge.
@@ -135,6 +138,7 @@ mqtt:
       state_topic: "ntp-gui/state"
       value_template: "{{ value_json['offset_s'] }}"
       unit_of_measurement: "s"
+      state_class: measurement
       availability_topic: "ntp-gui/availability"
     - name: "Zeitserver Anfragen"
       state_topic: "ntp-gui/state"

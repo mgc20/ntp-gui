@@ -160,7 +160,51 @@ console.log(JSON.stringify({ none: m.scaleOf([null, null]), hi: s.hi, max: s.max
         self.assertEqual(out["runs"], [[0, 2], [3, 6]])
 
 
+class ZeitflussTest(NodeTest):
+    def test_leitungen_enden_auf_dem_ringrand(self):
+        out = self.run_js(f"""
+const f = await import({mod("flow.js")});
+const list = (n) => Array.from({{ length: n }}, (_, i) => ({{ name: `q${{i}}` }}));
+console.log(JSON.stringify([[1117, 540, 242], [700, 410, 164], [390, 360]].map(([w, h, R]) => f.lines(w, h, list(7), list(1)).map((l) => {{
+  const r = Math.hypot(l.x1 - w / 2, l.y1 - h / 2); const b = Math.hypot(l.bx - w / 2, l.by - h / 2);
+  // Abstand vom Ringrand, Abweichung vom rechten Winkel, Länge des Strichmusters
+  return [Math.abs(r - R) < 0.01, Math.abs((l.x1 - w / 2) * (l.by - h / 2) - (l.y1 - h / 2) * (l.bx - w / 2)) / (r * b) < 1e-6, b > r, l.dash.length];
+}}))));""")
+        self.assertEqual([len(x) for x in out], [8, 8, 0])
+        for line in out[0] + out[1]:
+            self.assertEqual(line, [True, True, True, 2])
+
+    def test_ereigniszeichen_ueberdecken_einander_nicht(self):
+        out = self.run_js(f"""
+const f = await import({mod("flow.js")});
+const minutes = Array.from({{ length: 288 }}, (_, i) => i * 5);
+const events = [[0, "info"], [1, "crit"], [2, "warn"], [287, "warn"], [72, "info"], [144, "warn"], [150, "info"]].map(([slot, level]) => ({{ slot, level }}));
+console.log(JSON.stringify([246, 100].map((r) => f.eventMarks({{ minutes, events }}, r))));""")
+        for r, marks in zip((246, 100), out):
+            self.assertEqual(sum(m["count"] for m in marks), 7)      # keines geht verloren
+            self.assertEqual(marks[0]["level"], "crit")              # das schwerste gibt Stelle und Farbe vor
+            for i, a in enumerate(marks):
+                for b in marks[i + 1:]:
+                    d = abs(a["minute"] - b["minute"])
+                    self.assertGreater(min(d, 1440 - d) / 1440 * 2 * 3.1416 * r, 10, (a, b))
+
+    def test_text_setzen_behaelt_den_textknoten(self):
+        out = self.run_js(f"""
+const m = await import({mod("motion.js")});
+let writes = 0; const data = {{ nodeType: 3, data: "a" }};
+const node = {{ childNodes: [data], firstChild: data, get textContent() {{ return data.data; }}, set textContent(v) {{ writes += 1; }} }};
+m.put(node, "a"); m.put(node, "b");
+console.log(JSON.stringify([data.data, writes]));""")
+        self.assertEqual(out, ["b", 0])
+
+
 class SeiteTest(NodeTest):
+    def test_ohne_container_abfragen_gelten_dieselben_regeln(self):
+        css = (ROOT / "app" / "static" / "app.css").read_text(encoding="utf-8")
+        modern = re.search(r"@container \(min-width: 640px\) \{[^\n]*\n(.*?)\n\}", css, re.S).group(1)
+        old = re.search(r"@supports not \(container-type: inline-size\) \{[^\n]*\n(.*?)\n\}", css, re.S).group(1)
+        self.assertEqual(old.replace(".flow-sides ", ""), modern)
+
     def test_hinweise_hoechstens_einer_offen(self):
         out = self.run_js(f"""
 const ov = await import({mod("pages/overview.js")});

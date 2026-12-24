@@ -1,7 +1,7 @@
 import { el, fmtSeconds, fmtDuration, fmtNumber, fmtIsoUtc, fmtDate, isNum, rich, apiPost, holdoverNote, fmtZoned, serverZone } from "../util.js";
 import { t as tr } from "../i18n.js";
 import { aloneNote } from "../restartwarn.js";
-import { card, statCard, kv, infoButton, badge, emptyState, errorState, loadingOr, toast, chartCard } from "../ui.js";
+import { card, statCard, statGroup, kv, infoButton, badge, emptyState, errorState, loadingOr, toast, chartCard } from "../ui.js";
 import { lineChart, skyPlot, snrBars } from "../charts.js";
 import { stateBadge, reasonCell, reasonDiffers, hasMeasurement } from "./sources.js";
 import { axisSeconds } from "../clockhistory.js";
@@ -416,7 +416,7 @@ export function render(ctx) {
   const gpsJitter = measured && isNum(gpsSource.std_dev) ? fmtSeconds(gpsSource.std_dev) : "–";
   const report = hardwareData(ctx);
 
-  const tiles = el("div", { class: "stat-row is-six" },
+  const tiles = statGroup([
     statCard({ label: "Fix", help: "fix", value: gps.running ? (gps.mode_label || "–") : "gpsd offline",
       tone: gps.has_fix ? "good" : gps.running ? "warn" : "crit", note: gps.device || "" }),
     statCard({ label: "Satelliten", help: "satellites", value: `${gps.satellites_used ?? 0} / ${gps.satellites_seen ?? 0}`,
@@ -430,7 +430,8 @@ export function render(ctx) {
     ppsTile(gps, cfg, report),
     statCard({ label: "In chrony", help: "gps_role", value: gpsSource ? ({ "*": "ausgewählt", "+": "kombiniert", "-": "beobachtet", x: "geht falsch", "?": "keine Daten" }[gpsSource.state] || gpsSource.state) : "–",
       tone: gpsSource ? ({ "*": "good", "+": "good", "-": "muted", x: "crit", "?": "crit" }[gpsSource.state] || "muted") : "muted",
-      note: gpsSource ? `Offset ${gpsOffset}` : "Refclock nicht aktiv" }));
+      note: gpsSource ? `Offset ${gpsOffset}` : "Refclock nicht aktiv" }),
+  ], { class: "stat-row is-six" });
 
   const chronyCard = card("GPS in chrony", { help: "gps_value", sub: "Wie chrony das GPS gerade bewertet." },
     gpsSource ? kv([

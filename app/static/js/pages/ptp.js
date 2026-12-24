@@ -1,5 +1,5 @@
 import { el, fmtNs, fmtNumber, isNum, rich } from "../util.js";
-import { card, statCard, kv, infoButton, badge, emptyState, chartCard, stackTable } from "../ui.js";
+import { card, statCard, statGroup, kv, infoButton, badge, emptyState, chartCard, stackTable } from "../ui.js";
 import { route } from "../routes.js";
 import { t as tr } from "../i18n.js";
 import { lineChart } from "../charts.js";
@@ -127,7 +127,7 @@ export function render(ctx) {
 
   if (ptp.enabled && ptp.running) {
     const metrics = ptp.log_metrics || {};
-    out.unshift(el("div", { class: "stat-row" },
+    out.unshift(statGroup([
       statCard({ label: "Rolle", help: "port_state", value: ptp.is_grandmaster ? "Grandmaster" : (ptp.portState || "–"),
         tone: ptp.synchronised ? "good" : "warn", note: ptp.port_state_label || "" }),
       statCard({ label: "Offset zum Master", help: "offset_from_master", value: ptp.is_grandmaster ? "–" : fmtNs(ptp.offset_ns),
@@ -135,7 +135,7 @@ export function render(ctx) {
       statCard({ label: "Laufzeit", help: "mean_path_delay", value: fmtNs(ptp.meanPathDelay ?? metrics.path_delay_ns), tone: "muted",
         note: "eine Richtung" }),
       statCard({ label: "Zeitstempel", help: "timestamping", value: ptp.time_stamping === "hardware" ? "Hardware" : "Software",
-        tone: ptp.time_stamping === "hardware" ? "good" : "warn", note: ptp.interface || "" })));
+        tone: ptp.time_stamping === "hardware" ? "good" : "warn", note: ptp.interface || "" })]));
 
     out.push(card("PTP im Detail", { help: "grandmaster" }, el("div", { class: "grid-2" },
       kv([

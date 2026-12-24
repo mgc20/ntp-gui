@@ -8,7 +8,7 @@
 import { el, isNum, fmtNumber, fmtRate, fmtSeconds, fmtPpm, fmtZoned, sourceLabel, serverTime, zoneOffset } from "./util.js";
 import { card, errorState, infoButton } from "./ui.js";
 import { cursorBus, linkCursor } from "./charts.js";
-import { scene, ticker, offscreen } from "./motion.js";
+import { scene, ticker, offscreen, discard, layer, put } from "./motion.js";
 import { t as tr, language } from "./i18n.js";
 import { icon } from "./icons.js";
 import { createFlow, flowSources } from "./flow.js";
@@ -151,7 +151,8 @@ function createDayCard(view) {
     const { x, w, h, colors: C } = f; const { model } = view;
     if (!model || !tracks.length) return;
     const X = (i) => (i / model.count) * w;
-    if (!image || image.model !== model || image.w !== w || image.h !== h || image.dpr !== f.dpr || image.colors !== C) {
+    if (!image?.node.width || image.model !== model || image.w !== w || image.h !== h || image.dpr !== f.dpr || image.colors !== C) {
+      discard(image?.node);
       image = { model, w, h, dpr: f.dpr, colors: C, node: offscreen(w, h, f.dpr, (o) => paintTracks(o, w, h, C, model, tracks)) };
     }
     const shown = w * f.grow;
@@ -208,11 +209,11 @@ function createDayCard(view) {
       const i = view.index ?? model.count - 1;
       for (const { track, now } of rows) {
         const { value, noFix } = trackValue(model, track.id, view.index, view.now);
-        now.textContent = noFix ? tr("pages.day.no_fix") : value === null ? "–" : track.format(value);
+        put(now, noFix ? tr("pages.day.no_fix") : value === null ? "–" : track.format(value));
       }
       if (view.index === null) held = null;
       back.hidden = held === null || Boolean(playing);
-      text.textContent = view.index === null ? view.live : sentence(model, i, view.names);
+      put(text, view.index === null ? view.live : sentence(model, i, view.names));
       range.value = String(i);
       range.setAttribute("aria-valuetext", view.index === null ? tr("pages.timeline.now") : text.textContent);
       draw?.invalidate();
@@ -297,13 +298,25 @@ function figureCard(help, id) {
 function createSpread(view, onSelect) {
   const frame = figureCard("overview_spread", "streuung");
   const canvas = el("canvas", { class: "figure-canvas spread-canvas", role: "img" });
-  let data = null; let from = null; let draw = null;
+  let data = null; let from = null; let draw = null; const still = layer();
   canvas.addEventListener("click", (event) => {
     const row = data?.rows[Math.floor((event.clientY - canvas.getBoundingClientRect().top) / SPREAD_ROW)];
     if (row) onSelect(row.name);
   });
+  // Kurven und Beschriftung liegen fest; mit der Zeitmarke wandert nur der Punkt je Quelle.
   const paint = (f) => {
-    const { x, w, colors: C, grow } = f;
+    const { x, w, colors: C } = f; const mid = w / 2; const half = w / 2 - 4;
+    still(f, [data, view.sources, view.selected], (o) => paintRows(o, w, C, f.grow));
+    data.rows.forEach((row, n) => {
+      const at = view.index === null ? view.sources.find((s) => s.name === row.name)?.offset : view.model.sources[row.name]?.offsets[view.index];
+      if (!isNum(at) || row.outside || !row.enough) return;
+      const base = (n + 1) * SPREAD_ROW - 5; const px = mid + Math.max(-1, Math.min(1, at / data.limit)) * half;
+      x.globalAlpha = view.selected && view.selected !== row.name ? 0.35 : 1;
+      x.fillStyle = C.surface; x.beginPath(); x.arc(px, base, 6, 0, 7); x.fill(); x.fillStyle = C.ink; x.beginPath(); x.arc(px, base, 4, 0, 7); x.fill();
+    });
+    x.globalAlpha = 1;
+  };
+  const paintRows = (x, w, C, grow) => {
     const font = getComputedStyle(canvas).fontFamily; const mid = w / 2; const half = w / 2 - 4;
     x.strokeStyle = C.border; x.lineWidth = 1; x.setLineDash([3, 4]); x.beginPath(); x.moveTo(mid, 14); x.lineTo(mid, data.rows.length * SPREAD_ROW); x.stroke(); x.setLineDash([]);
     data.rows.forEach((row, n) => {
@@ -317,11 +330,6 @@ function createSpread(view, onSelect) {
         x.beginPath(); row.curve.forEach((v, k) => { const px = mid - half + (k / (row.curve.length - 1)) * 2 * half; if (k) x.lineTo(px, base - v * tall); else x.moveTo(px, base - v * tall); });
         x.strokeStyle = color; x.lineWidth = chosen ? 2.6 : 1.8; x.stroke();
         x.lineTo(mid + half, base); x.lineTo(mid - half, base); x.closePath(); x.fillStyle = color; x.globalAlpha *= 0.22; x.fill(); x.globalAlpha = dim ? 0.35 : 1;
-      }
-      const at = view.index === null ? view.sources.find((s) => s.name === row.name)?.offset : view.model.sources[row.name]?.offsets[view.index];
-      if (isNum(at) && !row.outside && row.enough) {
-        const px = mid + Math.max(-1, Math.min(1, at / data.limit)) * half;
-        x.fillStyle = C.surface; x.beginPath(); x.arc(px, base, 6, 0, 7); x.fill(); x.fillStyle = C.ink; x.beginPath(); x.arc(px, base, 4, 0, 7); x.fill();
       }
       x.font = `600 13px ${font}`; x.textBaseline = "alphabetic"; x.fillStyle = C.ink; x.textAlign = "left";
       const value = !row.enough ? tr("pages.day.spread.few") : `± ${fmtSeconds(row.iqr / 2, 2)}`;
@@ -367,22 +375,29 @@ function fitText(x, text, room) {
 function createTemp(view) {
   const frame = figureCard("overview_temp", "waerme");
   const canvas = el("canvas", { class: "figure-canvas temp-canvas", role: "img" });
-  let link = null; let from = null; let draw = null; let sx = null; let sy = null;
+  let link = null; let from = null; let draw = null; let sx = null; let sy = null; const still = layer();
   const paint = (f) => {
-    const { x, w, h, colors: C, grow } = f; const L = 6; const T = 20; const W = w - 12; const H = h - 60;
-    const font = getComputedStyle(canvas).fontFamily;
+    const { x: top, w, h, colors: C, grow } = f; const L = 6; const T = 20; const W = w - 12; const H = h - 60;
     const X = (v) => L + 8 + Math.max(-0.02, Math.min(1.02, (v - sx.lo) / (sx.hi - sx.lo))) * (W - 16);
     const Y = (v) => T + H - 8 - Math.max(-0.02, Math.min(1.02, (v - sy.lo) / (sy.hi - sy.lo))) * (H - 16);
-    x.strokeStyle = C.border; x.lineWidth = 1; x.globalAlpha = 0.6;
-    for (let k = 0; k <= 4; k += 1) { x.beginPath(); x.moveTo(L, T + (H * k) / 4); x.lineTo(L + W, T + (H * k) / 4); x.stroke(); }
-    const n = Math.ceil(link.points.length * grow); x.fillStyle = C.hot;
-    for (let k = 0; k < n; k += 1) { x.globalAlpha = 0.34; x.beginPath(); x.arc(X(link.points[k].x), Y(link.points[k].y), 3.2, 0, 7); x.fill(); }
-    x.globalAlpha = 1;
-    if (link.state === "clear") {
-      const { slope, at, mx } = link.fit; x.strokeStyle = C.ink2; x.lineWidth = 1.8; x.setLineDash([6, 5]); x.beginPath();
-      for (const [k, v] of [sx.lo, sx.hi].entries()) { const y = Y(at + slope * (v - mx)); if (k) x.lineTo(X(v), y); else x.moveTo(X(v), y); }
-      x.stroke(); x.setLineDash([]);
-    }
+    still(f, [link], (x) => {   // Punkte, Gerade und Beschriftung liegen fest
+      x.strokeStyle = C.border; x.lineWidth = 1; x.globalAlpha = 0.6;
+      for (let k = 0; k <= 4; k += 1) { x.beginPath(); x.moveTo(L, T + (H * k) / 4); x.lineTo(L + W, T + (H * k) / 4); x.stroke(); }
+      const n = Math.ceil(link.points.length * grow); x.fillStyle = C.hot;
+      for (let k = 0; k < n; k += 1) { x.globalAlpha = 0.34; x.beginPath(); x.arc(X(link.points[k].x), Y(link.points[k].y), 3.2, 0, 7); x.fill(); }
+      x.globalAlpha = 1;
+      if (link.state === "clear") {
+        const { slope, at, mx } = link.fit; x.strokeStyle = C.ink2; x.lineWidth = 1.8; x.setLineDash([6, 5]); x.beginPath();
+        for (const [k, v] of [sx.lo, sx.hi].entries()) { const y = Y(at + slope * (v - mx)); if (k) x.lineTo(X(v), y); else x.moveTo(X(v), y); }
+        x.stroke(); x.setLineDash([]);
+      }
+      const font = getComputedStyle(canvas).fontFamily;
+      x.font = `500 12px ${font}`; x.fillStyle = C.muted; x.textBaseline = "alphabetic"; x.textAlign = "left"; x.fillText(celsius(sx.lo), L, h - 6);
+      x.textAlign = "right"; x.fillText(celsius(sx.hi), L + W, h - 6);
+      // Frequenz über und unter der Fläche, damit kein Messpunkt die Beschriftung verdeckt.
+      x.textAlign = "left"; x.fillText(fmtPpm(sy.hi, { digits: 3 }), L, T - 7); x.fillText(fmtPpm(sy.lo, { digits: 3 }), L, T + H + 15);
+    });
+    const x = top;
     // Weg der letzten 70 Minuten bis zur Zeitmarke
     const until = view.index ?? view.model.count - 1; const trail = link.points.filter((p) => p.i <= until && p.i > until - TRAIL);
     x.strokeStyle = C.ink; x.lineWidth = 2; x.lineCap = "round";
@@ -394,10 +409,6 @@ function createTemp(view) {
     // „Jetzt“ zählt nur ein aktuelles Wertepaar, sonst endet der Weg ohne Punkt.
     const last = view.index === null ? { x: view.now.temp, y: view.now.freq } : trail.find((p) => p.i === until);
     if (isNum(last?.x) && isNum(last?.y)) { x.fillStyle = C.surface; x.beginPath(); x.arc(X(last.x), Y(last.y), 8, 0, 7); x.fill(); x.fillStyle = C.ink; x.beginPath(); x.arc(X(last.x), Y(last.y), 5.5, 0, 7); x.fill(); }
-    x.font = `500 12px ${font}`; x.fillStyle = C.muted; x.textBaseline = "alphabetic"; x.textAlign = "left"; x.fillText(celsius(sx.lo), L, h - 6);
-    x.textAlign = "right"; x.fillText(celsius(sx.hi), L + W, h - 6);
-    // Frequenz über und unter der Fläche, damit kein Messpunkt die Beschriftung verdeckt.
-    x.textAlign = "left"; x.fillText(fmtPpm(sy.hi, { digits: 3 }), L, T - 7); x.fillText(fmtPpm(sy.lo, { digits: 3 }), L, T + H + 15);
   };
   return { node: frame.node,
     update() {
@@ -423,14 +434,20 @@ function createTemp(view) {
 function createHeat(view) {
   const frame = figureCard("overview_week", "wochenmuster");
   const canvas = el("canvas", { class: "figure-canvas heat-canvas", role: "img" });
-  let peak = null; let week = null; let draw = null; let hover = null;
+  let peak = null; let week = null; let draw = null; let hover = null; let marked = ""; const still = layer();
   const G = { left: 30, top: 6, bottom: 22 };
   const name = (row, style) => fmtZoned(Date.parse(`${week.days[row].date}T12:00:00Z`) / 1000, null, { weekday: style }, null, "toLocaleDateString");
   const paint = (f) => {
-    const { x, w, h, colors: C, grow } = f; const font = getComputedStyle(canvas).fontFamily;
+    const { x, w, h, colors: C } = f;
     const cw = (w - G.left) / 24; const ch = (h - G.top - G.bottom) / week.days.length; const gap = cw > 14 ? 3 : 1.5;
     const mark = view.index === null ? weekCell(week, view.model.end - 1) : weekCell(week, view.model.mid(view.index));
     x.fillStyle = C.band; x.beginPath(); box(x, G.left + mark.hour * cw - 1, G.top - 3, cw - gap + 2, h - G.top - G.bottom + 5, 5); x.fill();
+    still(f, [week], (o) => paintCells(o, w, h, C, f.grow, cw, ch, gap));   // darüber nur noch der Rahmen
+    const at = hover || mark;
+    if (at.row >= 0) { x.strokeStyle = C.ink; x.lineWidth = 2; x.beginPath(); box(x, G.left + at.hour * cw, G.top + at.row * ch, cw - gap, ch - gap, 4); x.stroke(); }
+  };
+  const paintCells = (x, w, h, C, grow, cw, ch, gap) => {
+    const font = getComputedStyle(canvas).fontFamily;
     week.days.forEach((day, row) => {
       day.hours.forEach((value, hour) => {
         const wave = Math.max(0, Math.min(1, grow * 2.2 - (row + hour) / 25)); const px = G.left + hour * cw; const py = G.top + row * ch;
@@ -439,8 +456,6 @@ function createHeat(view) {
         if (isNum(value)) { x.globalAlpha = 0.12 + 0.88 * (peak.best.value > 0 ? value / peak.best.value : 0); x.fillStyle = C.dev; x.fill(); }
         else { x.globalAlpha = 0.7; x.strokeStyle = C.border; x.lineWidth = 1; x.setLineDash([2, 2]); x.stroke(); x.setLineDash([]); }
         x.globalAlpha = 1;
-        const on = hover ? hover.row === row && hover.hour === hour : mark.row === row && mark.hour === hour;
-        if (on) { x.strokeStyle = C.ink; x.lineWidth = 2; x.beginPath(); box(x, px, py, bw, bh, 4); x.stroke(); }
       });
       x.font = `500 12px ${font}`; x.fillStyle = C.muted; x.textAlign = "left"; x.textBaseline = "middle"; x.fillText(name(row, "short").slice(0, 3), 0, G.top + row * ch + (ch - gap) / 2);
     });
@@ -472,9 +487,17 @@ function createHeat(view) {
       if (!peak.best) { week = null; setBox(frame.box, empty("clients", tr(model ? "pages.day.week.empty" : "pages.day.loading"))); frame.note.textContent = ""; return; }
       setBox(frame.box, canvas);
       canvas.setAttribute("aria-label", `${tr("pages.day.week.title")}. ${tr("pages.day.week.peak", { day: name(peak.best.row, "long"), hour: peak.best.hour, value: fmtRate(peak.best.value) })}`);
+      marked = "";
       draw = scene(canvas, { draw: paint });
     },
-    mark() { if (week) { frame.note.textContent = cellText(); draw?.invalidate(); } } };
+    // Beim Abspielen gilt eine Zelle zwölf Schritte lang: nur beim Wechsel neu zeichnen.
+    mark() {
+      if (!week) { marked = ""; return; }
+      const cell = weekCell(week, view.index === null ? view.model.end - 1 : view.model.mid(view.index));
+      const key = `${cell.row}:${cell.hour}:${view.index === null}`;
+      if (key === marked) return;
+      marked = key; put(frame.note, cellText()); draw?.invalidate();
+    } };
 }
 
 // --- Zusammenspiel --------------------------------------------------------------------------------------------

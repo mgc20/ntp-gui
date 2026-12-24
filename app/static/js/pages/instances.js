@@ -5,7 +5,7 @@
 // nur im Arbeitsspeicher des Servers) und Toleranzband je Gegenstelle; das Pseudonym (p1 …) steht so auch in
 // Ereignissen, Benachrichtigungen und /metrics.
 import { el, STATUS_EVENT, apiPost, fmtSeconds, fmtNumber, fmtTime, fmtDate, serverTime } from "../util.js";
-import { card, pageIntro, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice } from "../ui.js";
+import { card, pageIntro, infoButton, badge, kv, emptyState, toast, isPopoverOpen, notice, redrawTo } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
 import { allServersCard } from "../servermap.js";
@@ -247,7 +247,7 @@ export function editorCard(ctx, disabled) {
     el("div", { class: "button-row" },
       saveButton,
       el("button", { type: "button", class: "button", text: t("pages.instances.editor.cancel"),
-        onclick: () => { ui.peerDraft = null; ui.peerErrors = null; ctx.rerender(); } })));
+        onclick: () => { ui.peerDraft = null; ui.peerErrors = null; redrawTo(ctx, "[data-focus-key='peer-add']"); } })));
 }
 
 function emptyExplain() {
@@ -297,12 +297,12 @@ export function render(ctx) {
   out.push(pageIntro(t("pages.instances.sub"), { help: "instances", title: t("pages.instances.title") }));
   const failed = data === undefined ? ctx.dataError?.("peers", "/api/peers") : null;
   if (data === undefined && !failed) {
-    out.push(card(t("pages.instances.title"), {}, emptyState(t("pages.instances.loading"))));
+    out.push(card(t("pages.instances.list_title"), {}, emptyState(t("pages.instances.loading"))));
     return out;
   }
   if (failed || !data) {
     const error = failed ? { endpoint: "/api/peers", method: "GET", ...failed } : { code: "UNEXPECTED_RESPONSE", endpoint: "/api/peers" };
-    out.push(card(t("pages.instances.title"), {}, notice(error, { title: t("pages.instances.load_failed_title") })));
+    out.push(card(t("pages.instances.list_title"), {}, notice(error, { title: t("pages.instances.load_failed_title") })));
     return out;
   }
   if (ui.peerNotice) out.push(notice(ui.peerNotice));
@@ -316,8 +316,8 @@ export function render(ctx) {
   const overview = allServersCard(data, motion, fresh);
   out.push(overview);
   out.push(card(t("pages.instances.list_title"), { help: "instances_tile",
-    actions: ui.peerDraft ? null : el("button", { type: "button", class: "button primary", text: t("pages.instances.add"),
-      disabled: disabled || full ? true : null, onclick: () => { ui.peerDraft = blankDraft(); ui.peerErrors = null; ctx.rerender(); } }) }, box));
+    actions: ui.peerDraft ? null : el("button", { type: "button", class: "button primary", "data-focus-key": "peer-add", text: t("pages.instances.add"),
+      disabled: disabled || full ? true : null, onclick: () => { ui.peerDraft = blankDraft(); ui.peerErrors = null; redrawTo(ctx, "#peer-editor input"); } }) }, box));
   ctx.afterRender(() => {
     watch(ctx, box, overview);
     pulse(overview, [...motion.own(ctx.status), ...fresh], motion.lit);

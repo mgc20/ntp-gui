@@ -6,6 +6,34 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- **MQTT und Home Assistant ab 2026.4:** Neue Sensoren bekommen wieder feste Namen wie `sensor.ntp_gui_offset_s`, die
+  Warnung zu `object_id` ab 2025.10 entfällt. Schon angelegte Sensoren behalten ihren Namen.
+- **Zeitfluss:** Die Leitungen der Quellen und Geräte enden jetzt genau am Ring. Ereigniszeichen verdecken weder die
+  Stunden noch einander: Was zu dicht liegt, teilt sich ein Zeichen in der Farbe des schwersten Ereignisses.
+- **Namen im Zeitfluss:** Lange Namen stehen über zwei Zeilen, Gerätenamen behalten ihr Ende. Der Sammelknoten heißt
+  kurz „20 weitere“ und wird bei schmalem Fenster nicht mehr abgeschnitten.
+- **Übersicht drucken:** Ring und Kurven kommen unverzerrt aufs Papier, auch vom Handy, und Legende und Zeitleiste
+  behalten ihre Farben. Bei „mehr Kontrast“ sind die Leitungen kräftiger.
+- **Übersicht schont schwache Geräte:** Auf Geräten mit bis zu vier Kernen fordert sie in Ruhe nur noch halb so viele Bilder
+  an, „Tag abspielen“ stockt seltener.
+- **Seite eines Geräts und Steckbrief:** Oben steht zuerst, ob die Uhr richtig geht. Darunter folgen Zustand, Verlauf und
+  Einzelheiten. Eine falsch gehende Uhr im Browser ändert daran nichts. Geht das Gerät falsch
+  oder meldet es sich nicht mehr, führt ein Knopf direkt zur Suche nach der Ursache.
+- **Weniger ⓘ:** Kennzahlen teilen sich ein ⓘ je Gruppe. Es erklärt weiterhin jede einzelne. Lange Erklärungen öffnen
+  sich nicht mehr über den oberen Bildschirmrand hinaus.
+- **Ältere iPads und iPhones:** Mit iPadOS oder iOS 15 stehen die Namen der Quellen und Geräte wieder neben dem Ring.
+  Nicht mehr gebrauchte Zeichenflächen gibt das Dashboard sofort frei.
+- **Letzte Ereignisse:** Auch in der schmalen Karte neben PTP ist der Text ganz zu lesen.
+- **Suche:** Beginnt ein Gerätename mit dem Suchwort, steht das Gerät vor Seiten, die nur über ein Stichwort passen.
+- **Steckbrief und Bericht drucken:** Das Diagramm im Steckbrief ist auch aus dem dunklen Thema gut lesbar und passt aufs
+  Blatt. Vom Handy gedruckt entsteht kein leeres Blatt mehr.
+- **Tastatur:** Nach dem Schließen eines Dialogs landet der Fokus wieder dort, wo er war, auch wenn sich die Seite
+  inzwischen erneuert hat. „+ Server“, „+ Kanal“ und „Gerät eintragen“ setzen ihn ins neue Formular.
+- **Geräteliste und Diagnose:** Der Stift neben langen Namen und Adressen rutscht nicht mehr in eine eigene Zeile.
+  Namen in der Zeitleiste der Diagnose sind nicht mehr abgeschnitten.
+
 ## [1.18.0] – 2026-12-23
 
 Schwerpunkt: Neue Oberfläche – lebendige Übersicht, Seitenleiste und Suche über alles.

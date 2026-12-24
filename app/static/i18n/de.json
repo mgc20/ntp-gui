@@ -325,6 +325,8 @@
       "off_button": "PTP in den Einstellungen einschalten"
     },
     "terms_intro": "Begriffe in dieser Karte:",
+    "figures": "Kennzahlen",
+    "figures_intro": "Was die Kennzahlen bedeuten:",
     "gps": {
       "bound_badge": "wartet auf Neustart",
       "bound_pending": "gespeichert: {delay}, gilt ab dem nächsten Neustart von chronyd ({when})",
@@ -337,6 +339,17 @@
       }
     },
     "clients": {
+      "detail": {
+        "last": "zuletzt vor {time}",
+        "offset": "Abweichung {value}",
+        "stale": "ntp-gui hat das Gerät zuletzt vor {time} gemessen. chronyd hat es danach noch gesehen, die eigene Messung ist also aus oder ausgefallen.",
+        "find_cause": "Ursache suchen",
+        "state": "Zustand",
+        "history": "Verlauf",
+        "facts": "Einzelheiten",
+        "adjust": "Einstellen und messen",
+        "points": "Punkte"
+      },
       "area": {
         "label": "Bereiche der Geräteseite",
         "list": "Alle Geräte",
@@ -541,11 +554,11 @@
       "legend": "Spuren im Ring",
       "today": "heute",
       "yesterday": "gestern",
-      "more_sources_one": "{count} weitere Quelle",
-      "more_sources_other": "{count} weitere Quellen",
+      "more_sources_one": "{count} weitere",
+      "more_sources_other": "{count} weitere",
       "all_sources": "alle Quellen zeigen",
-      "more_devices_one": "{count} weiteres Gerät",
-      "more_devices_other": "{count} weitere Geräte",
+      "more_devices_one": "{count} weiteres",
+      "more_devices_other": "{count} weitere",
       "all_devices": "alle Geräte zeigen",
       "no_devices": "Noch kein Gerät fragt",
       "quiet": "fragt gerade nicht",

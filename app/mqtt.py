@@ -532,7 +532,11 @@ def _node(prefix: str) -> str:
 
 def discovery_messages(prefix: str, version: str, fields: Any = None) -> list[tuple[str, dict]]:
     """(Thema, Inhalt) je Sensor – nur feste Namen, das Präfix und die Version, keine Adressen. fields: nur diese
-    Felder (None = alle)."""
+    Felder (None = alle).
+
+    Den Vorschlag für die entity_id liest Home Assistant bis 2025.9 aus object_id, ab 2025.10 aus default_entity_id;
+    ab 2026.4 wirkt object_id nicht mehr. Beide Felder ergeben dieselbe entity_id, das jeweils unbekannte wird
+    übergangen. Angelegte Entitäten hängen an unique_id und Thema: beides nie ändern."""
     node = _node(prefix)
     device = {"identifiers": [node], "name": "ntp-gui" if prefix == DEFAULT_PREFIX else f"ntp-gui {prefix}",
               "manufacturer": "ntp-gui", "model": "Zeitserver", "sw_version": str(version or "")[:32]}
@@ -546,6 +550,7 @@ def discovery_messages(prefix: str, version: str, fields: Any = None) -> list[tu
             template = f"{{{{ value_json['{field}'] }}}}"
         config: dict[str, Any] = {
             "name": name, "unique_id": f"{node}_{field}", "object_id": f"{node}_{field}",
+            "default_entity_id": f"{component}.{node}_{field}",
             "state_topic": f"{prefix}/state", "value_template": template,
             "availability_topic": f"{prefix}/availability",
             "payload_available": AVAILABILITY_ONLINE, "payload_not_available": AVAILABILITY_OFFLINE,

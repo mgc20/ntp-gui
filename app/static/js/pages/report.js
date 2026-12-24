@@ -312,7 +312,7 @@ function eventsCard(data, zone) {
     : emptyState(t("pages.report.events_none"));
   const more = data.events_truncated
     ? el("p", { class: "field-help", text: t("pages.report.events_more", { shown: list.length, total: data.events_total }) }) : null;
-  return card(t("pages.report.events_title"), { class: "bericht-section bericht-break" }, body, more);
+  return card(t("pages.report.events_title"), { class: `bericht-section${list.length ? " bericht-break" : ""}` }, body, more);
 }
 
 // --- Kennzahlen -----------------------------------------------------------------------------------------------

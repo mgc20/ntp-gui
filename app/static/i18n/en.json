@@ -325,6 +325,8 @@
       "off_button": "Turn on PTP in the settings"
     },
     "terms_intro": "Terms on this card:",
+    "figures": "Key figures",
+    "figures_intro": "What these figures mean:",
     "gps": {
       "bound_badge": "waits for restart",
       "bound_pending": "saved: {delay}, applies after the next chronyd restart ({when})",
@@ -337,6 +339,17 @@
       }
     },
     "clients": {
+      "detail": {
+        "last": "last seen {time} ago",
+        "offset": "offset {value}",
+        "stale": "ntp-gui last measured this device {time} ago. chronyd has seen it since, so ntp-gui's own measurement is off or has failed.",
+        "find_cause": "Find the cause",
+        "state": "State",
+        "history": "History",
+        "facts": "Details",
+        "adjust": "Adjust and measure",
+        "points": "Points"
+      },
       "area": {
         "label": "Parts of the devices page",
         "list": "All devices",
@@ -541,11 +554,11 @@
       "legend": "Tracks in the ring",
       "today": "today",
       "yesterday": "yesterday",
-      "more_sources_one": "{count} more source",
-      "more_sources_other": "{count} more sources",
+      "more_sources_one": "{count} more",
+      "more_sources_other": "{count} more",
       "all_sources": "show all sources",
-      "more_devices_one": "{count} more device",
-      "more_devices_other": "{count} more devices",
+      "more_devices_one": "{count} more",
+      "more_devices_other": "{count} more",
       "all_devices": "show all devices",
       "no_devices": "No device asks yet",
       "quiet": "not asking right now",

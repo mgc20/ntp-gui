@@ -390,6 +390,58 @@ async function navChecks(browser) {
       await page.waitForTimeout(1200);
       const hit = await page.evaluate(() => ({ hash: location.hash, row: Boolean(document.querySelector("[id^='row-'].is-hit")) }));
       if (hit.hash !== "#/system/einstellungen?s=lan" || !hit.row) found.push(`globale Suche springt nicht zum Feld: ${JSON.stringify(hit)}`);
+      // Unter dem offenen Dialog baut sich die Live-Seite neu: Nach Esc hat trotzdem wieder dasselbe Bedienelement den Fokus.
+      await page.evaluate(() => { location.hash = "#/uhr/qualitaet"; });
+      await page.waitForSelector(".range[data-focus-key]", { timeout: 10000 });
+      const focusKey = await page.evaluate(() => { const node = window.__tourFocus = document.querySelector(".range[data-focus-key]"); node.focus(); return node.dataset.focusKey; });
+      await page.keyboard.press("?");
+      await page.waitForFunction(() => !window.__tourFocus.isConnected, null, { timeout: 30000 })
+        .catch(() => found.push("Seite unter dem Dialog nicht neu gezeichnet"));
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(200);
+      const focused = await page.evaluate(() => document.activeElement?.dataset?.focusKey || document.activeElement?.tagName);
+      if (focused !== focusKey) found.push(`Fokus nach dem Dialog: ${focused} statt ${focusKey}`);
+      // Kachelgruppen: ein sichtbares ⓘ, das alle Kacheln erklärt.
+      const group = await page.evaluate(() => ({ shown: [...document.querySelectorAll(".stat-group button.info")].filter((b) => !b.hidden).length,
+        tiles: document.querySelectorAll(".stat-group .stat").length }));
+      await page.click(".stat-group button.info:not([hidden])");
+      const terms = await page.evaluate(() => document.querySelectorAll(".popover .popover-terms details").length);
+      await page.keyboard.press("Escape");
+      if (group.shown !== 1 || terms !== group.tiles) found.push(`Kachelgruppe: ${JSON.stringify(group)}, ${terms} Erklärungen`);
+    }
+    // ⓘ-Fenster stehen ganz im Bild, auch aufgeklappt.
+    await page.evaluate(() => { location.hash = "#/uhr/qualitaet"; });
+    await page.waitForSelector("main button.info:not([hidden])", { timeout: 10000 });
+    await page.waitForTimeout(600);
+    const outside = await page.evaluate(async () => {
+      const bad = [];
+      for (let i = 0; ; i += 1) {
+        const button = [...document.querySelectorAll("main button.info")].filter((b) => b.offsetParent)[i];
+        if (!button) return i ? bad : ["kein ⓘ gefunden"];
+        button.scrollIntoView({ block: "center", behavior: "instant" });
+        button.click();
+        const node = document.querySelector(".popover");
+        for (const details of node?.querySelectorAll("details") || []) details.open = true;
+        await new Promise((r) => setTimeout(r, 50));
+        const box = node?.getBoundingClientRect();
+        if (!box || box.top < 0 || box.bottom > window.innerHeight) bad.push(`${button.getAttribute("aria-label")}: ${box ? `${Math.round(box.top)}–${Math.round(box.bottom)}` : "fehlt"}`);
+        document.body.click();
+      }
+    });
+    if (outside.length) found.push(`${width}: ⓘ-Fenster außerhalb des Bildes: ${outside.join(", ")}`);
+    // Ein neues Formular bekommt den Fokus, „Abbrechen“ gibt ihn an den Knopf zurück.
+    for (const [hash, key, editor] of [["#/system/instanzen", "peer-add", "peer-editor"], ["#/system/benachrichtigungen", "channel-add", "notify-editor"],
+      ["#/clients", "device-add", "device-editor"]]) {
+      await page.evaluate((h) => { location.hash = h; }, hash);
+      await page.waitForSelector(`[data-focus-key='${key}']`, { timeout: 10000 });
+      await page.focus(`[data-focus-key='${key}']`);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+      const inside = await page.evaluate((id) => Boolean(document.activeElement.closest(`#${id}`)) && document.activeElement.tagName, editor);
+      await page.click(`#${editor} button:has-text('Abbrechen')`);
+      await page.waitForTimeout(300);
+      const back = await page.evaluate(() => document.activeElement.dataset.focusKey || document.activeElement.tagName);
+      if (inside !== "INPUT" || back !== key) found.push(`${width} ${editor}: Fokus im Formular ${inside}, danach ${back}`);
     }
     if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);
     await page.close();
@@ -5586,12 +5638,15 @@ async function tabStateChecks(browser) {
   const logFile = path.join(tmp, "server.log");
   const up = async () => {
     for (let i = 0; i < 100; i += 1) {
+      if (server.exitCode !== null || server.signalCode !== null) return false;
       try { if ((await fetch(`${base}/healthz`)).status < 500) return true; } catch { /* startet noch */ }
       await new Promise((r) => setTimeout(r, 100));
     }
     return false;
   };
   const start = async () => {
+    // Belegter Port: Sonst antwortete ein fremder Server, während der eigene schon beendet ist.
+    if (await fetch(`${base}/healthz`).then(() => true, () => false)) throw new Error(`Port ${port} ist belegt (anderer Port: TOUR_TABSTATE_PORT)`);
     const log = fs.openSync(logFile, "a");
     server = spawn("python3", [path.join(root, "app/server.py")], { stdio: ["ignore", log, log], env: { ...process.env,
       NTPGUI_DATA_DIR: path.join(tmp, "data"), NTPGUI_RUN_DIR: path.join(tmp, "run"), CHRONY_CONF: path.join(tmp, "etc/chrony.conf"),
@@ -5605,6 +5660,7 @@ async function tabStateChecks(browser) {
     if (!server) return;
     const proc = server;
     server = null;
+    if (proc.exitCode !== null || proc.signalCode !== null) return;   // „exit“ käme nicht noch einmal
     const gone = new Promise((r) => proc.once("exit", r));
     proc.kill("SIGTERM");
     const timer = setTimeout(() => proc.kill("SIGKILL"), 5000);

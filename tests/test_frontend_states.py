@@ -309,6 +309,80 @@ console.log(JSON.stringify({{ only: render(detail), own: render(own) }}));
         self.assertIn("7 Anfragen", out["own"])                         # eigene Messung hat Vorrang
         self.assertNotIn("(laut chrony)", out["own"])
 
+    def test_detail_and_pass_start_with_the_answer(self):
+        """Antwort zuerst, mit demselben Zustand wie in der Liste; „Ursache suchen“ nur bei Auffälligem."""
+        out = self.run_js(f"""
+const cd = await import({mod("pages/clientdetail.js")});
+const cp = await import({mod("pages/clientpass.js")});
+const now = Date.now() / 1000;
+const make = (over, rest = {{}}) => ({{ address: "192.0.2.77", samples: [], generated: now, week: {{}}, month: {{}}, series: [],
+  software: {{}}, nts: {{}}, recommendations: [], quality: {{ text: "Satz zur Uhr" }}, measurable_reason: "Grund",
+  entry: {{ requests: 9, last_seen: now - 5, interval: 64, measurable: true, state: "ok", ewma: 0.001, ...over }}, ...rest }});
+const both = (d) => [text(cd.renderDetail(ctx({{ data: () => d }}), d.address)), text(cp.renderPass(ctx({{ data: () => d }}), d.address))];
+console.log(JSON.stringify({{ ok: both(make({{}})), wrong: both(make({{ ewma: 2, state: "falsche Uhr" }})),
+  silent: both(make({{}}, {{ silent: "seit über 24 h keine Anfrage" }})),
+  unknown: both(make({{ measurable: false, ewma: null, state: "verschleiert" }})) }}));
+""")
+        for key, word in ((k, f"pages.clients.state.{k}") for k in ("ok", "wrong", "silent", "unknown")):
+            for page in out[key]:
+                self.assertIn(word, page)
+                first = min(page.index(mark) for mark in ("Uhrgüte", "Abweichung jetzt") if mark in page)
+                self.assertLess(page.index(word), first, f"{key}: Antwort steht nicht vorn")
+        for key, shown in (("ok", False), ("wrong", True), ("silent", True), ("unknown", False)):
+            self.assertEqual("detail.find_cause" in out[key][0], shown, key)
+            self.assertNotIn("detail.find_cause", out[key][1])
+        self.assertIn("seit über 24 h keine Anfrage", out["silent"][1])
+        self.assertIn("Grund", out["unknown"][0])
+
+    def test_answer_uses_server_time_and_the_newer_of_both_sightings(self):
+        """Falsche Browseruhr ändert nichts; steht nur die eigene Messung, gilt das Gerät nicht als verstummt."""
+        out = self.run_js(f"""
+const u = await import({mod("util.js")});
+const cd = await import({mod("pages/clientdetail.js")});
+const cp = await import({mod("pages/clientpass.js")});
+const st = await import({mod("pages/clientstate.js")});
+const server = Date.now() / 1000 - 600;               // die Browseruhr geht 10 min vor
+u.noteServerClock({{ server, browser: Date.now() }});
+const make = (over, rest = {{}}) => ({{ address: "192.0.2.77", samples: [], generated: server, week: {{}}, month: {{}}, series: [],
+  software: {{}}, nts: {{}}, recommendations: [], quality: {{ text: "Satz zur Uhr" }},
+  entry: {{ requests: 9, last_seen: server - 20, interval: 64, measurable: true, state: "ok", ewma: 0.0021, ...over }}, ...rest }});
+const page = (d, extra) => ctx({{ data: (key) => (key === "clientoverview" ? extra : d) }});
+const both = (d, extra) => [text(cd.renderDetail(page(d, extra), d.address)), text(cp.renderPass(page(d, extra), d.address))];
+const old = {{ last_seen: server - 7200 }};
+const silent = {{ silent: "seit 2 h keine Anfrage" }};
+const chrony = (age) => ({{ chrony: {{ ntp_packets: 900, ntp_interval: 6, ntp_last_rx: age }} }});
+console.log(JSON.stringify({{ ahead: both(make({{}})), stale: both(make(old, {{ ...silent, ...chrony(12) }})),
+  gone: both(make(old, {{ ...silent, ...chrony(7200) }})), alone: both(make(old, silent)),
+  list: st.deviceState({{ entry: undefined, client: chrony(12).chrony, age: 12 }}),
+  chatty: both(make({{ ewma: 0.2 }}), {{ chatty: [{{ address: "192.0.2.77" }}] }}),
+  chattyBlind: both(make({{ ewma: null, measurable: false }}), {{ chatty: [{{ address: "192.0.2.77" }}] }}) }}));
+""")
+        for page in out["ahead"]:
+            self.assertIn("pages.clients.state.ok", page)
+            self.assertNotIn("find_cause", page)
+        self.assertEqual(out["list"], "unknown")
+        for page in out["stale"]:
+            self.assertIn("pages.clients.state.unknown", page)
+            self.assertIn("pages.clients.detail.stale", page)
+            self.assertIn("laut chrony", page)
+            self.assertNotIn("state.silent", page)
+            self.assertNotIn("seit 2 h keine Anfrage", page)
+        for page in out["gone"] + out["alone"]:
+            self.assertIn("pages.clients.state.silent", page)
+            self.assertIn("seit 2 h keine Anfrage", page)
+        for page in out["chatty"]:
+            self.assertIn("pages.clients.state.chatty", page)
+            self.assertIn("pages.clients.detail.offset", page)
+        for page in out["chattyBlind"]:
+            self.assertNotIn("pages.clients.detail.offset", page)
+
+    def test_popover_stays_in_the_window(self):
+        out = self.run_js(f"""
+const ui = await import({mod("ui.js")});
+console.log(JSON.stringify([[-155, 520, 900], [60, 200, 900], [800, 200, 900], [100, 990, 900]].map((a) => ui.popoverTop(...a))));
+""")
+        self.assertEqual(out, [8, 60, 692, 8])
+
     def test_pass_page_shows_chrony_counters(self):
         out = self.run_js(f"""
 const cp = await import({mod("pages/clientpass.js")});

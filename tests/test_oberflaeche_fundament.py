@@ -131,6 +131,24 @@ console.log(JSON.stringify({ both, paused, back, offscreen, done, watched: [...o
         self.assertTrue(out["paused"] and out["back"] and out["done"])
         self.assertEqual((out["offscreen"], out["watched"]), (0, 1))
 
+    def test_alte_zeichenflaechen_werden_freigegeben(self):
+        out = self.run_motion("""
+const made = []; const x = { setTransform() {}, clearRect() {}, scale() {}, drawImage() {} };
+document.createElement = () => { const c = { width: 0, height: 0, getContext: () => x }; made.push(c); return c; };
+const a = canvas(); const cache = m.layer(); let model = 1; const widths = () => made.map((c) => c.width);
+const s = m.scene(a, { draw: (f) => cache({ ...f, x }, [model], () => {}) });
+show(a, true); let n = 0; while (step() && n < 500) n += 1;
+s.invalidate(); step(); const same = widths();
+model = 2; s.invalidate(); step(); const renewed = widths();
+a.isConnected = false; m.releaseDetached(); const gone = [...widths(), a.width];
+a.isConnected = true; m.scene(a, { draw: (f) => cache({ ...f, grow: 1, x }, [model], () => {}) }); show(a, true); step(); const again = widths();
+console.log(JSON.stringify({ same, renewed, gone, again }));
+""")
+        self.assertEqual(out["same"], [200])
+        self.assertEqual(out["renewed"], [0, 200])
+        self.assertEqual(out["gone"], [0, 0, 0])
+        self.assertEqual(out["again"], [0, 0, 200], "nach der Rückkehr neu gebaut")
+
     def test_ein_bild_je_sekunde_ruht_dazwischen(self):
         out = self.run_motion("""
 let nap = null, delay = 0;
@@ -230,6 +248,25 @@ console.log(JSON.stringify({{ password: names(find("passwort")), nts: names(find
         self.assertFalse([name for name in out["nts"] if "Client" in name and "NTS" not in name], out["nts"])
         self.assertGreater(out["total"], out["limit"])
         self.assertEqual(out["open"], out["total"])
+
+    def test_geraetename_steht_vor_seite_mit_stichwort(self):
+        """Enter öffnet den ersten Treffer: Der Anfang eines Gerätenamens zählt mehr als ein Stichwort einer Seite."""
+        de = (STATIC / "i18n" / "de.json").read_text(encoding="utf-8")
+        out = run_node(f"""
+globalThis.document = {{ addEventListener() {{}}, createElement: () => ({{}}) }};
+globalThis.window = {{ addEventListener() {{}}, location: {{ hash: "" }} }};
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {de}, en: {{}} }}, "de");
+const g = await import({mod("globalsearch.js")});
+const groups = [{{ id: "pages", entries: g.pageEntries() }}, {{ id: "devices", entries: g.deviceEntries({{ monitor: {{ names:
+  {{ "192.0.2.34": "kamera-hof", "192.0.2.35": "gps-maus", "192.0.2.36": "Altkamera" }} }} }}) }}];
+const ids = (q, list = groups) => g.findAll(list, q).map((x) => x.id);
+console.log(JSON.stringify([ids("kamera"), ids("gps"), ids("kamera", [groups[0], {{ id: "devices", entries: groups[1].entries.slice(2) }}]), ids("hof")]));
+""")
+        self.assertEqual(out[0], ["devices", "pages"])
+        self.assertEqual(out[1][0], "pages")   # die Seite heißt genau so
+        self.assertEqual(out[2][0], "pages")   # nur mitten im Namen
+        self.assertEqual(out[3][0], "devices")
 
     def test_kein_html_aus_daten(self):
         source = (JS / "globalsearch.js").read_text(encoding="utf-8")

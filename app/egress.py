@@ -3066,9 +3066,9 @@ MQTT_METRICS: dict[str, tuple[float, float, int]] = {
 MQTT_EVENT_FIELDS: tuple = ("kind", "level", "text", "time")
 MQTT_AVAILABILITY = ("online", "offline")
 MQTT_DISCOVERY_KEYS = frozenset({
-    "name", "unique_id", "object_id", "state_topic", "value_template", "unit_of_measurement", "device_class",
-    "state_class", "icon", "availability_topic", "payload_available", "payload_not_available", "payload_on",
-    "payload_off", "entity_category", "suggested_display_precision", "device"})
+    "name", "unique_id", "object_id", "default_entity_id", "state_topic", "value_template", "unit_of_measurement",
+    "device_class", "state_class", "icon", "availability_topic", "payload_available", "payload_not_available",
+    "payload_on", "payload_off", "entity_category", "suggested_display_precision", "device"})
 MQTT_DISCOVERY_DEVICE_KEYS = frozenset({"identifiers", "name", "manufacturer", "model", "sw_version"})
 MQTT_MAX_PAYLOAD = 4096
 _MQTT_COARSE = ("offset_s", "error_bound_s")
@@ -3185,7 +3185,19 @@ def mqtt_discovery(config: dict) -> bytes:
         if not isinstance(value, str) or not _MQTT_ID_RE.match(value) \
                 or not any(value.endswith("_" + field) for field in (*MQTT_STATE_FIELDS, *MQTT_METRICS)):
             raise MqttRejected(f"MQTT: Discovery, Feld {key} hat nicht die feste Form")
-    return mqtt_payload(config, fixed)
+    if "default_entity_id" not in config:
+        return mqtt_payload(config, fixed)
+    # „sensor.ntp_gui_…“ sieht für die Schlussprüfung wie ein Rechnername aus. Statt sie zu lockern: Das Feld muss genau
+    # die Art und die object_id derselben Nachricht sein. Alles andere, auch die object_id, wird wie immer geprüft.
+    rest = {key: value for key, value in config.items() if key != "default_entity_id"}
+    if "object_id" not in rest or config["default_entity_id"] not in (
+            f"sensor.{rest['object_id']}", f"binary_sensor.{rest['object_id']}"):
+        raise MqttRejected("MQTT: Discovery, Feld default_entity_id hat nicht die feste Form")
+    mqtt_payload(rest, fixed)
+    data = json.dumps(config, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if len(data) > MQTT_MAX_PAYLOAD:
+        raise MqttRejected("MQTT: Nachricht zu groß")
+    return data
 
 
 # --- Bericht und CSV-Export (Zweck "report", 1.15) -----------------------------------------------------------
