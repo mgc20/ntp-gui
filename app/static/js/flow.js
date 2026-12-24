@@ -7,7 +7,7 @@
 import { el, isNum, sourceLabel, fmtSeconds, serverTime } from "./util.js";
 import { scene, offscreen, discard, put, isStill, isStale } from "./motion.js";
 import { t as tr } from "./i18n.js";
-import { answers, sourceLine, flowGap, flowParts, runsOf, scaleOf } from "./daymodel.js";
+import { answers, sourceLine, flowGap, flowParts, runsOf } from "./daymodel.js";
 import { clientHref, fmtOffset } from "./pages/clientdetail.js";
 import { hasMeasurement } from "./pages/sources.js";
 
@@ -23,6 +23,7 @@ const TAU = Math.PI * 2;
 const EVENT = 10;
 const LABEL = 21;
 const MARK = 5;        // halbe Breite eines Ereigniszeichens
+const INNER = 0.63;    // innerer Rand der Balken im Verhältnis zum Radius
 const angle = (minute) => (minute / 1440) * TAU - Math.PI / 2;
 const slow = () => (globalThis.navigator?.hardwareConcurrency || 8) <= 4;
 
@@ -30,13 +31,14 @@ function radius(w, h) {
   return Math.max(60, Math.min(h / 2 - 28, w / 2 - (w >= WIDE ? nodeWidth(w) + 60 : w >= SIDES ? nodeWidth(w) + 44 : LABEL + 10), 246));
 }
 
-/** Zeichnung des Rings (ohne Zeitmarke): fünf Spuren, von außen Zustand, GPS, Anfragen, Temperatur, Abweichung. */
-export function paintRing(x, w, h, C, model) {
+/** Zeichnung des Rings (ohne Zeitmarke): außen das Band für den Zustand, innen Balken für EINEN Messwert (track, siehe ringBars). */
+export function paintRing(x, w, h, C, model, track = null) {
   const cx = w / 2; const cy = h / 2; const R = radius(w, h);
   const step = TAU / 288;
-  const arc = (i, j, r, width, color, alpha = 1) => {
+  const arc = (i, j, r, width, color, alpha = 1, space = 0.004) => {
+    const gap = Math.min(space, (j - i) * step * 0.4);   // sonst liefe ein 5-Minuten-Balken einmal ganz herum
     x.globalAlpha = alpha; x.strokeStyle = color; x.lineWidth = width;
-    x.beginPath(); x.arc(cx, cy, r, angle(model.minutes[i]), angle(model.minutes[i]) + (j - i) * step - 0.004); x.stroke();
+    x.beginPath(); x.arc(cx, cy, r, angle(model.minutes[i]) + gap / 2, angle(model.minutes[i]) + (j - i) * step - gap / 2); x.stroke();
   };
   // Läufe nicht über die Zeitumstellung hinweg: Dort springt die Ortszeit.
   const jump = (i) => i > 0 && Math.abs(((model.minutes[i] - model.minutes[i - 1] + 1440) % 1440) - 5) > 1;
@@ -45,55 +47,32 @@ export function paintRing(x, w, h, C, model) {
     for (let i = from + 1; i < to; i += 1) if (jump(i)) cuts.push(i);
     return cuts.map((c, n) => [c, cuts[n + 1] ?? to]);
   });
-  const { snr, fix, rate, temp, offset } = model.series;
+  const inner = R * INNER; const outer = R - 18;
 
-  // Gerüst: feine Kreise und Stunden, damit auch ein fast leerer Ring lesbar ist.
+  // Gerüst: innerer Rand, Mitte und größter Wert, dazu ein Strich je Stunde.
   x.strokeStyle = C.border;
-  for (const r of [R - 1, R - 11, R * 0.7, R * 0.56]) { x.globalAlpha = 0.55; x.lineWidth = 1; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.stroke(); }
+  for (const [r, alpha] of [[inner, 1], [(inner + outer) / 2, 0.6], [outer, 0.6]]) { x.globalAlpha = alpha; x.lineWidth = 1; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.stroke(); }
   for (let hour = 0; hour < 24; hour += 1) {
-    const a = angle(hour * 60); const long = hour % 6 === 0;
-    x.globalAlpha = long ? 0.9 : 0.5; x.lineWidth = long ? 1.6 : 1; x.beginPath();
+    const a = angle(hour * 60); const long = hour % 3 === 0;
+    x.globalAlpha = 1; x.lineWidth = long ? 2 : 1; x.beginPath();
     x.moveTo(cx + Math.cos(a) * (R + 3), cy + Math.sin(a) * (R + 3));
     x.lineTo(cx + Math.cos(a) * (R + (long ? 9 : 6)), cy + Math.sin(a) * (R + (long ? 9 : 6))); x.stroke();
   }
 
-  // Zustand: dünn, wenn alles stimmt, dicker bei Abweichungen – nicht nur an der Farbe zu erkennen.
+  // Zustand: Abweichungen sind breiter – nicht nur an der Farbe zu erkennen.
+  x.globalAlpha = 1; x.strokeStyle = C.border; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, R - 4, 0, TAU); x.stroke();
   for (const code of "gwch") {
     const color = { g: C.good, w: C.warn, c: C.crit, h: C.info }[code];
-    for (const [i, j] of runs((n) => model.states[n] === code)) arc(i, j, R - 1, code === "g" ? 2 : 6, color, code === "g" && !C.strong ? 0.55 : 1);
+    for (const [i, j] of runs((n) => model.states[n] === code)) arc(i, j, code === "g" ? R - 4 : R - 6, code === "g" ? 7 : 12, color);
   }
-  if (fix.some(isNum)) {
-    const s = scaleOf(snr, { minSpan: 8 });
-    for (let i = 0; i < model.count; i += 1) {
-      if (fix[i] === 1) arc(i, i + 1, R - 12, 9, C.accent, s && isNum(snr[i]) ? 0.45 + 0.55 * clamp((snr[i] - s.lo) / (s.hi - s.lo)) : 0.45);
+  if (track) {
+    // Ältere Balken blasser: So ist zu sehen, wo der Tag beginnt.
+    for (const bar of track.bars) {
+      if (bar.value === null) continue;
+      const r = inner + Math.max(3, clamp((bar.value - track.lo) / (track.hi - track.lo)) * (outer - inner));
+      arc(bar.from, bar.to, (inner + r) / 2, r - inner, C[track.color], C.strong ? 1 : 0.5 + 0.5 * (bar.to / model.count), 0.022);
     }
-    for (const [i, j] of runs((n) => fix[n] === 0)) arc(i, j, R - 12, 2.5, C.warn);
-  }
-  const r = scaleOf(rate, { zero: true, minSpan: 1 });
-  if (r) {
-    const base = R * 0.71; const room = R - 22 - base;
-    x.strokeStyle = C.dev; x.lineWidth = Math.max(1.4, R * 0.0105); x.lineCap = "round";
-    for (let i = 0; i < model.count; i += 1) {
-      if (!isNum(rate[i])) continue;
-      const a = angle(model.minutes[i] + 2.5); const r1 = base + Math.max(1, clamp(rate[i] / r.hi) * room);
-      x.globalAlpha = 0.45 + 0.45 * clamp(rate[i] / r.hi);
-      x.beginPath(); x.moveTo(cx + Math.cos(a) * base, cy + Math.sin(a) * base); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
-    }
-    x.lineCap = "butt";
-  }
-  const heat = scaleOf(temp, { minSpan: 2 });
-  if (heat) for (let i = 0; i < model.count; i += 1) if (isNum(temp[i])) arc(i, i + 1, R * 0.66, 5, C.hot, 0.14 + 0.86 * clamp((temp[i] - heat.lo) / (heat.hi - heat.lo)));
-  const dev = scaleOf(offset.map((v) => (isNum(v) ? Math.abs(v) : null)), { zero: true });
-  if (dev) {
-    x.strokeStyle = C.ink; x.lineWidth = 1.7; x.lineJoin = "round"; x.globalAlpha = 0.95;
-    for (const [i, j] of runs((n) => isNum(offset[n]))) {
-      x.beginPath();
-      for (let n = i; n < j; n += 1) {
-        const a = angle(model.minutes[n] + 2.5); const at = R * (0.56 + 0.058 * Math.max(-1.15, Math.min(1.15, offset[n] / dev.hi)));
-        if (n === i) x.moveTo(cx + Math.cos(a) * at, cy + Math.sin(a) * at); else x.lineTo(cx + Math.cos(a) * at, cy + Math.sin(a) * at);
-      }
-      x.stroke();
-    }
+    if (track.id === "snr") for (const [i, j] of runs((n) => model.series.fix[n] === 0)) arc(i, j, inner + 3, 6, C.warn);
   }
   // Ereignisse: kleine Rauten am Rand, mit Saum gegen die Leitungen darunter.
   x.globalAlpha = 1; x.lineWidth = 3; x.lineJoin = "miter"; x.strokeStyle = C.bg;
@@ -163,15 +142,17 @@ export function createFlow({ onSelect }) {
   const hm = el("div", { class: "flow-time" });
   const sec = el("div", { class: "flow-seconds" });
   const say = el("div", { class: "flow-verdict" });
-  const legend = el("ul", { class: "flow-legend", "aria-label": tr("pages.flow.legend") });
+  // Welcher Messwert im Ring steht: ein Knopf je Messwert mit aktuellem Wert, darunter ein Satz zur Skala.
+  const picks = el("div", { class: "flow-picks", role: "group", "aria-label": tr("pages.flow.legend") });
+  const scale = el("p", { class: "flow-scale" });
+  const scaleText = el("span");
   const facts = el("div", { class: "flow-facts" });
-  const values = el("dl", { class: "flow-values" });
   const stage = el("div", { class: "flow-stage" }, base, top, left, right, el("div", { class: "flow-center" }, hm, sec, say));
   const node = el("section", { class: "flow", "aria-label": tr("pages.flow.title") },
     el("div", { class: "flow-cols", "aria-hidden": "true" }, el("span", { text: tr("pages.flow.from") }), el("span", { text: tr("pages.flow.to") })),
-    stage, values, facts, legend);
+    stage, facts, picks, scale);
 
-  let state = { model: null, sources: [], devices: [], index: null, selected: null, tone: "muted", verdict: "" };
+  let state = { model: null, track: null, sources: [], devices: [], index: null, selected: null, tone: "muted", verdict: "" };
   let ring = null;   // vorberechneter Ring und wofür er gilt
   let drawBase = null; let drawTop = null;
 
@@ -206,34 +187,30 @@ export function createFlow({ onSelect }) {
       x.strokeStyle = C.border; x.lineWidth = 9; x.beginPath(); x.arc(cx, cy, R - 12, 0, TAU); x.stroke();
       return;
     }
-    if (!ring?.image.width || ring.model !== model || ring.w !== w || ring.h !== h || ring.dpr !== f.dpr || ring.colors !== C) {
+    if (!ring?.image.width || ring.model !== model || ring.w !== w || ring.h !== h || ring.dpr !== f.dpr || ring.colors !== C || ring.track !== state.track) {
       discard(ring?.image);
-      ring = { model, w, h, dpr: f.dpr, colors: C, image: offscreen(w, h, f.dpr, (o) => paintRing(o, w, h, C, model)) };
+      ring = { model, w, h, dpr: f.dpr, colors: C, track: state.track, image: offscreen(w, h, f.dpr, (o) => paintRing(o, w, h, C, model, state.track)) };
     }
     const from = angle(model.minutes[0]);
     if (grow < 1) {   // Aufbau: vom ältesten Wert im Uhrzeigersinn bis jetzt
       x.save(); x.beginPath(); x.moveTo(cx, cy); x.arc(cx, cy, R + 24, from, from + TAU * grow); x.closePath(); x.clip();
       x.drawImage(ring.image, 0, 0, w, h); x.restore();
     } else x.drawImage(ring.image, 0, 0, w, h);
-    // Zeitmarke mit Schweif
+    // Zeitmarke
     const i = state.index ?? model.count - 1;
     const a = grow < 1 && state.index === null ? from + TAU * grow : angle(model.minutes[i] + 2.5);
-    if (!f.print && typeof x.createConicGradient === "function") {   // auf Papier käme der Schweif deckend an
-      const sweep = x.createConicGradient(a - 0.7, cx, cy);
-      sweep.addColorStop(0, "transparent"); sweep.addColorStop(0.7 / TAU, C.accent); sweep.addColorStop(0.7 / TAU + 0.0001, "transparent");
-      x.globalAlpha = 0.2; x.fillStyle = sweep; x.beginPath(); x.arc(cx, cy, R + 2, a - 0.7, a); x.arc(cx, cy, R * 0.5, a, a - 0.7, true); x.closePath(); x.fill();
-    }
     x.globalAlpha = 1; x.strokeStyle = C.ink; x.lineWidth = 3; x.lineCap = "round"; x.beginPath();
     x.moveTo(cx + Math.cos(a) * R * 0.5, cy + Math.sin(a) * R * 0.5); x.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); x.stroke();
     x.lineCap = "butt"; x.fillStyle = C.ink; x.beginPath(); x.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 5.5, 0, TAU); x.fill();
     if (w >= 330) {
-      x.font = `500 12px ${getComputedStyle(node).fontFamily}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = 4; x.lineJoin = "round";
-      for (const hour of [0, 6, 12, 18]) {
+      x.font = `600 13px ${getComputedStyle(node).fontFamily}`; x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = 4; x.lineJoin = "round";
+      for (let hour = 0; hour < 24; hour += w < SIDES ? 6 : 3) {
         const t = angle(hour * 60); const px = cx + Math.cos(t) * (R + LABEL + 3);   // seitlich braucht „18“ mehr Platz
         // Eine Leitung genau auf 6 oder 18 Uhr: Die Zahl steht darunter.
         const crossed = hour % 12 && geometry(w, h).some((line) => line.left === (hour === 18) && Math.abs(line.y1 - cy) < 12);
         const py = cy + Math.sin(t) * (R + LABEL) + (crossed ? 16 : 0);
-        x.strokeStyle = C.bg; x.strokeText(String(hour), px, py); x.fillStyle = C.muted; x.fillText(String(hour), px, py);
+        if (hour % 6 && geometry(w, h).some((line) => Math.hypot(line.x1 - px, line.y1 - py) < 34)) continue;   // Platz für die Leitung
+        x.strokeStyle = C.bg; x.strokeText(String(hour), px, py); x.fillStyle = C.ink2; x.fillText(String(hour), px, py);
       }
     }
   }
@@ -336,7 +313,7 @@ export function createFlow({ onSelect }) {
   }
 
   return {
-    node, facts, legend, values,
+    node, facts, picks, scale, scaleText,
     update(next) {
       state = { ...state, ...next };
       base.setAttribute("aria-label", state.summary || tr("pages.flow.title"));
@@ -349,6 +326,7 @@ export function createFlow({ onSelect }) {
       nodes(); center();
       drawBase?.invalidate();
     },
+    track(track) { state = { ...state, track }; drawBase?.invalidate(); },
     pick(name) { state = { ...state, selected: name }; nodes(); drawBase?.invalidate(); },
     start: beat,
   };

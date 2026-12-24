@@ -56,6 +56,33 @@ export function scaleOf(values, { minSpan = 0, zero = false } = {}) {
   return { lo, hi, min: sorted[0], max: sorted[sorted.length - 1] };
 }
 
+/**
+ * Balken im Ring: ein Messwert je halbe Stunde. Mittelwert, bei der Abweichung der größte Betrag. Abweichung und Anfragen
+ * beginnen bei 0, sonst liegt der innere Rand etwas unter dem kleinsten Wert. Rückgabe: { bars: [{ from, to, value }],
+ * lo, hi, peak: { value, slot } }; from/to sind Abschnitte. null ohne Werte.
+ */
+export function ringBars(model, id, { minSpan = 0, zero = false } = {}) {
+  const abs = id === "offset";
+  const values = (model?.series[id] || []).map((v) => (!isNum(v) ? null : abs ? Math.abs(v) : v));
+  const bars = [];
+  let half = null;
+  for (let i = 0; i < model.count; i += 1) {
+    const now = Math.floor(model.minutes[i] / 30);
+    if (now !== half) { bars.push({ from: i, to: i + 1 }); half = now; } else bars[bars.length - 1].to = i + 1;
+  }
+  let peak = null;
+  for (const bar of bars) {
+    const found = usable(values.slice(bar.from, bar.to));
+    bar.value = !found.length ? null : abs ? Math.max(...found) : found.reduce((a, b) => a + b, 0) / found.length;
+    if (bar.value !== null && (!peak || bar.value > peak.value)) peak = { value: bar.value, slot: bar.from };
+  }
+  if (!peak) return null;
+  const low = Math.min(...bars.filter((b) => b.value !== null).map((b) => b.value));
+  const span = Math.max(minSpan, peak.value - low, 1e-15);
+  const lo = zero || abs ? 0 : Math.min(low - span * 0.25, peak.value - span);
+  return { bars, lo, hi: Math.max(peak.value, lo + Math.max(minSpan, 1e-15)), peak };
+}
+
 /** Zusammenhängende Abschnitte, in denen test(i) wahr ist: [[von, bis[]. */
 export function runsOf(count, test) {
   const out = [];

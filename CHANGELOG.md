@@ -10,6 +10,8 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 - **MQTT und Home Assistant ab 2026.4:** Neue Sensoren bekommen wieder feste Namen wie `sensor.ntp_gui_offset_s`, die
   Warnung zu `object_id` ab 2025.10 entfällt. Schon angelegte Sensoren behalten ihren Namen.
+- **Ring leichter zu lesen:** Er zeigt jetzt einen Messwert statt vier auf einmal, mit kräftigen Balken je halbe Stunde und
+  mehr Uhrzeiten am Rand. Welcher Wert erscheint, wählst du darunter. Ein Satz nennt den höchsten Balken und seine Uhrzeit.
 - **Zeitfluss:** Die Leitungen der Quellen und Geräte enden jetzt genau am Ring. Ereigniszeichen verdecken weder die
   Stunden noch einander: Was zu dicht liegt, teilt sich ein Zeichen in der Farbe des schwersten Ereignisses.
 - **Namen im Zeitfluss:** Lange Namen stehen über zwei Zeilen, Gerätenamen behalten ihr Ende. Der Sammelknoten heißt

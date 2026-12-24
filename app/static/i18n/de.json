@@ -551,7 +551,7 @@
       "title": "Zeitfluss",
       "from": "Woher die Zeit kommt",
       "to": "Wer sie bekommt",
-      "legend": "Spuren im Ring",
+      "legend": "Messwert im Ring",
       "today": "heute",
       "yesterday": "gestern",
       "more_sources_one": "{count} weitere",
@@ -573,12 +573,12 @@
         "gone": "antwortet nicht",
         "unknown": "keine Daten"
       },
-      "ring": {
-        "snr": "GPS-Signal",
-        "rate": "Anfragen",
-        "temp": "Temperatur",
-        "offset": "Abweichung",
-        "event": "Ereignis"
+      "scale": {
+        "offset": "Je halbe Stunde die größte Abweichung. Höchster Balken: {value} ab {time} Uhr.",
+        "snr": "Je halbe Stunde die mittlere Signalstärke. Höchster Balken: {value} ab {time} Uhr.",
+        "rate": "Je halbe Stunde die mittlere Zahl der Anfragen. Höchster Balken: {value} ab {time} Uhr.",
+        "temp": "Je halbe Stunde die mittlere Temperatur. Höchster Balken: {value} ab {time} Uhr.",
+        "no_fix": "Orange: kein GPS-Fix."
       }
     },
     "day": {

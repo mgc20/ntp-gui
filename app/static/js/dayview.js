@@ -12,7 +12,7 @@ import { scene, ticker, offscreen, discard, layer, put } from "./motion.js";
 import { t as tr, language } from "./i18n.js";
 import { icon } from "./icons.js";
 import { createFlow, flowSources } from "./flow.js";
-import { answers, dayModel, scaleOf, runsOf, sourcesAt, tempLink, spreads, weekPeak, weekCell, flowDevices, quantile } from "./daymodel.js";
+import { answers, dayModel, scaleOf, runsOf, sourcesAt, tempLink, spreads, ringBars, weekPeak, weekCell, flowDevices, quantile } from "./daymodel.js";
 
 export const DAY_URL = "/api/overview/day";
 const PLAY_MS = 14000;
@@ -505,7 +505,47 @@ function createView() {
   const view = { model: null, index: null, selected: null, sources: [], names: {}, now: {}, live: "", lang: language() };
   let flow = null; let parts = []; let linked = null; let inputs = [null, null];
   let shown = { tone: "muted", title: "" };
+  // Auswahl unter dem Ring. Die Knöpfe bleiben stehen (Fokus), nur Werte und Zustand wechseln.
+  let buttons = null;
+  const choose = (id) => { view.track = id; showTracks(); };
+  function showTracks() {
+    const { model } = view;
+    // Auch ohne Verlauf (gerade gestartet) steht der aktuelle Wert da.
+    const known = (id) => model?.series[id]?.some(isNum) || false;
+    const tracks = TRACKS.filter((x) => x.id !== "freq" && (known(x.id) || isNum(view.now[x.id])));
+    const track = tracks.find((x) => x.id === view.track) || tracks[0] || null;
+    if (!buttons || [...buttons.keys()].join() !== tracks.map((x) => x.id).join()) {
+      buttons = new Map(tracks.map((x) => {
+        const value = el("span", { class: "flow-pick-value" });
+        const button = el("button", { type: "button", class: "flow-pick", "data-track": x.id, "data-focus-key": `flow-track:${x.id}`, onclick: () => choose(x.id) },
+          el("span", { class: "flow-pick-name", text: tr(`pages.day.track.${x.id}`) }), value);
+        return [x.id, { button, value, track: x }];
+      }));
+      flow.picks.replaceChildren(...[...buttons.values()].map((x) => x.button));
+      flow.scale.replaceChildren(flow.scaleText, " ", infoButton("overview_flow", tr("pages.flow.title")));
+    }
+    for (const [id, { button }] of buttons) button.setAttribute("aria-pressed", id === track?.id ? "true" : "false");
+    if (made.model !== model || made.id !== track?.id) {
+      const bars = model && track && ringBars(model, track.id, { minSpan: track.minSpan, zero: track.from0 });
+      made = { model, id: track?.id, bars: bars && { ...bars, id: track.id, color: track.color } };
+      if (bars) {
+        const plain = track.id === "offset" ? (v) => fmtSeconds(v, 2) : track.format;
+        put(flow.scaleText, [tr(`pages.flow.scale.${track.id}`, { value: plain(bars.peak.value), time: hhmm(model.start + bars.peak.slot * model.bucket) }),
+          track.id === "snr" && model.series.fix.includes(0) ? tr("pages.flow.scale.no_fix") : null].filter(Boolean).join(" "));
+      } else put(flow.scaleText, tr(model ? "pages.day.few" : "pages.day.loading"));
+      flow.track(made.bars);
+    }
+    showValues();
+  }
+  function showValues() {
+    for (const [id, { value, track }] of buttons) {
+      const { value: v, noFix } = trackValue(view.model, id, view.model ? view.index : null, view.now);
+      put(value, noFix ? tr("pages.day.no_fix") : v === null ? "–" : track.format(v));
+    }
+  }
+  let made = { id: null };   // wofür Balken und Satz gelten
   const refresh = () => {
+    showValues();
     const past = view.index !== null && view.model;
     const at = past ? sourcesAt(view.model, view.index) : null;
     flow.mark(view.index, past ? { tone: { g: "good", w: "warn", c: "crit", h: "info" }[view.model.states[view.index]] || "muted",
@@ -544,14 +584,7 @@ function createView() {
     const most = Math.max(1, ...devices.map((d) => d.requests || 0));
     for (const d of devices) d.share = (d.requests || 0) / most;
     flow.facts.replaceChildren(...facts.filter(Boolean));
-    flow.values.replaceChildren(...["offset", "snr", "rate", "temp"].filter((id) => isNum(now[id])).map((id) => {
-      const track = TRACKS.find((x) => x.id === id);
-      return el("div", {}, el("dt", { text: tr(`pages.day.track.${id}`) }), el("dd", { text: track.format(now[id]) }));
-    }));
-    const has = model && { snr: model.series.fix.some(isNum), rate: model.series.rate.some(isNum), temp: model.series.temp.some(isNum), offset: model.series.offset.some(isNum) };
-    flow.legend.replaceChildren(...["snr", "rate", "temp", "offset"].filter((id) => has?.[id]).map((id) => el("li", { "data-track": id, text: tr(`pages.flow.ring.${id}`) })),
-      ...(model?.events.length ? [el("li", { "data-track": "event", text: tr("pages.flow.ring.event") })] : []),
-      el("li", { class: "flow-info" }, infoButton("overview_flow", tr("pages.flow.title"))));
+    showTracks();
     const used = view.sources.filter((s) => "*+".includes(s.now)).map((s) => s.label);
     flow.update({ model, sources: view.sources, devices, index: view.index, selected: view.selected, clock: clockText, tone: verdict.tone, verdict: verdict.title,
       summary: tr("pages.flow.summary", { state: verdict.title, used: used.join(", ") || "–", count: fmtNumber(status.client_count ?? devices.length) }) });

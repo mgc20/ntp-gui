@@ -198,6 +198,34 @@ console.log(JSON.stringify([data.data, writes]));""")
         self.assertEqual(out, ["b", 0])
 
 
+class RingTest(NodeTest):
+    def test_balken_je_halbe_stunde(self):
+        out = self.run_js(f"""
+const m = await import({mod("daymodel.js")});
+const minutes = Array.from({{ length: 288 }}, (_, i) => (i * 5 + 610) % 1440);
+const model = (id, values) => ({{ count: 288, minutes, series: {{ [id]: values }} }});
+const off = minutes.map((_, i) => (i === 100 ? -5 : i >= 40 && i < 60 ? null : 1));
+const a = m.ringBars(model("offset", off), "offset"); const t = m.ringBars(model("temp", minutes.map((_, i) => 40 + (i > 200 ? 4 : 0))), "temp", {{ minSpan: 2 }});
+console.log(JSON.stringify({{ n: a.bars.length, sum: a.bars.reduce((s, b) => s + b.to - b.from, 0), lo: a.lo, hi: a.hi,
+  peak: a.peak.slot <= 100 && a.peak.slot > 94, gaps: a.bars.filter((b) => b.value === null).length, temp: [t.lo, t.hi],
+  none: m.ringBars(model("rate", minutes.map(() => null)), "rate") }}));""")
+        self.assertEqual((out["n"], out["sum"]), (49, 288), "erster und letzter Balken teilen sich die angebrochene halbe Stunde")
+        self.assertEqual((out["lo"], out["hi"], out["peak"], out["none"]), (0, 5, True, None))
+        self.assertGreaterEqual(out["gaps"], 2)      # Lücken bleiben Lücken
+        self.assertEqual(out["temp"], [39, 44])
+
+    def test_kurzer_balken_laeuft_nicht_rundherum(self):
+        out = self.run_js(f"""
+const f = await import({mod("flow.js")}); const arcs = [];
+const x = new Proxy({{}}, {{ get: (t, k) => t[k] ?? (k === "arc" ? (cx, cy, r, a, b) => arcs.push(b - a) : () => {{}}), set: (t, k, v) => {{ t[k] = v; return true; }} }});
+const C = new Proxy({{}}, {{ get: (t, k) => String(k) }});
+const minutes = Array.from({{ length: 288 }}, (_, i) => i * 5);
+f.paintRing(x, 800, 500, C, {{ minutes, count: 288, states: minutes.map(() => "n"), events: [], series: {{ fix: [] }} }},
+  {{ id: "rate", color: "dev", lo: 0, hi: 2, bars: [{{ from: 0, to: 1, value: 1 }}, {{ from: 1, to: 7, value: 2 }}] }});
+console.log(JSON.stringify(arcs.slice(-2)));""")
+        self.assertTrue(all(0 < a < 0.14 for a in out), out)
+
+
 class SeiteTest(NodeTest):
     def test_ohne_container_abfragen_gelten_dieselben_regeln(self):
         css = (ROOT / "app" / "static" / "app.css").read_text(encoding="utf-8")

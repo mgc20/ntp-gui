@@ -210,7 +210,7 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .toolbar-label { color: var(--ink-muted); font-size: 13px; }
 
 /* ---------- Übersicht: Zeitfluss und verbundene Diagramme ---------- */
-/* Knoten links und rechts erst ab 860 px eigener Breite (WIDE in flow.js), darunter vier Werte unter dem Ring. */
+/* Knoten links und rechts erst ab 860 px eigener Breite (WIDE in flow.js). */
 .flow { container-type: inline-size; width: 100%; max-width: 1280px; margin-inline: auto; min-width: 0; }
 .flow-cols { display: none; }
 .flow-stage { position: relative; height: 360px; }
@@ -239,20 +239,21 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .flow-nodes[data-rows="7"] .flow-name, .flow-value { display: block; white-space: nowrap; text-overflow: ellipsis; }
 .flow-value { overflow: hidden; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .flow-value:empty { display: none; }
-.flow-values { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 0; }
-.flow-values div { padding: 10px 14px; border-radius: 14px; background: var(--surface); min-width: 0; }
-.flow-values dt { font-size: 13px; color: var(--ink-muted); }
-.flow-values dd { margin: 0; font: 500 21px/1.3 var(--font-head); font-variant-numeric: tabular-nums; }
 .flow-facts { text-align: center; margin-top: 10px; }
 .flow-facts .verdict-facts { justify-content: center; }
-.flow-legend { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 18px; margin: 10px 0 0; padding: 0;
-  font-size: 13px; color: var(--ink-muted); }
-.flow-legend li[data-track] { display: inline-flex; align-items: center; gap: 7px; }
-.flow-legend li[data-track]::before { content: ""; width: 16px; height: 5px; border-radius: 2px; background: var(--accent); forced-color-adjust: none; }
-.flow-legend li[data-track="rate"]::before { width: 13px; height: 12px; border-radius: 0; background: repeating-linear-gradient(90deg, var(--dev) 0 2.5px, transparent 2.5px 5px); }
-.flow-legend li[data-track="temp"]::before { background: linear-gradient(90deg, color-mix(in srgb, var(--hot) 20%, transparent), var(--hot)); }
-.flow-legend li[data-track="offset"]::before { height: 2px; background: var(--ink); }
-.flow-legend li[data-track="event"]::before { width: 8px; height: 8px; border-radius: 1px; transform: rotate(45deg); background: var(--ink-2); }
+/* Auswahl des Messwerts im Ring: Knopf mit Farbe, Name und aktuellem Wert */
+.flow-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px auto 0; }
+.flow-pick { --tone: var(--ink); display: grid; gap: 2px; min-height: 58px; min-width: 0; padding: 8px 14px 8px 12px; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--tone); border-radius: 14px; transition: border-color .15s, background .15s; }
+.flow-pick[data-track="snr"] { --tone: var(--accent); }
+.flow-pick[data-track="rate"] { --tone: var(--dev); }
+.flow-pick[data-track="temp"] { --tone: var(--hot); }
+.flow-pick:hover { border-color: var(--tone); }
+.flow-pick[aria-pressed="true"] { border-color: var(--tone); box-shadow: inset 0 0 0 1px var(--tone); background: var(--surface-2); }
+.flow-pick-name { font-size: 13px; color: var(--ink-2); }
+.flow-pick[aria-pressed="true"] .flow-pick-name { color: var(--ink); font-weight: 600; }
+.flow-pick-value { font: 600 18px/1.25 var(--font-head); font-variant-numeric: tabular-nums; }
+.flow-scale { margin: 10px 0 0; text-align: center; font-size: 14px; color: var(--ink-2); }
 @container (min-width: 640px) {   /* Tablet und kleiner Laptop: schmalere Knoten, kleinerer Ring (flow.js, SIDES) */
   .flow-cols { display: flex; justify-content: space-between; font: 600 14px/1.4 var(--font-head); color: var(--ink-2); }
   .flow-stage { height: 410px; }
@@ -261,7 +262,8 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
   .flow-node { padding: 6px 8px; }
   .flow-name { font-size: 13px; }
   .flow-value { font-size: 12px; }
-  .flow-values { display: none; }
+  .flow-picks { display: flex; justify-content: center; }
+  .flow-pick { min-width: 150px; }
 }
 @container (min-width: 860px) {
   .flow-cols { font-size: 15px; }
@@ -283,7 +285,8 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
   .flow-sides .flow-node { padding: 6px 8px; }
   .flow-sides .flow-name { font-size: 13px; }
   .flow-sides .flow-value { font-size: 12px; }
-  .flow-sides .flow-values { display: none; }
+  .flow-sides .flow-picks { display: flex; justify-content: center; }
+  .flow-sides .flow-pick { min-width: 150px; }
 }
 @supports not (color: color-mix(in srgb, red, red)) {   /* vor iPadOS 16.2: deckend statt durchsichtig */
   .topbar { background: var(--bg); }
@@ -341,7 +344,7 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 @media (prefers-reduced-motion: reduce) { .flow-node { transition: none; } }
 @media print {
   .day-play, .day-range, .flow-canvas-top { display: none !important; }
-  .flow, .hint-row, .hint-summary, .timeline-track, .timeline-swatch, .flow-legend li::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .flow, .hint-row, .hint-summary, .timeline-track, .timeline-swatch { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 /* Kurz vor dem Druck (motion.js, beforeprint) schon in der Breite von A4 anordnen: Dann zeichnen sich die Diagramme in
    der Größe, in der sie aufs Papier kommen, statt vom Bildschirmformat verzerrt zu werden. */

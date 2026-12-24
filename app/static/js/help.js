@@ -27,9 +27,9 @@ export const HELP = {
   },
   overview_flow: {
     title: "Zeitfluss",
-    text: "Links die Quellen, rechts die Geräte, in der Mitte die letzten 24 Stunden als Uhr. Punkte fließen nur, wo "
-      + "wirklich gemessen oder gefragt wird, 40-mal schneller als in echt. Tippe auf eine Quelle, um sie "
-      + "hervorzuheben. Beim Blick zurück stehen die Geräte still: Für sie gibt es keinen Verlauf.",
+    text: "Links die Quellen, rechts die Geräte, in der Mitte die letzten 24 Stunden als Uhr. Außen der Zustand: grün "
+      + "in Ordnung, breiter und farbig bei Problemen. Innen je halbe Stunde ein Balken, ältere blasser. Rauten sind Ereignisse. "
+      + "Punkte fließen nur, wo wirklich gemessen oder gefragt wird, 40-mal schneller als in echt.",
   },
   overview_day: {
     title: "Ein Tag, alles im Zusammenhang",

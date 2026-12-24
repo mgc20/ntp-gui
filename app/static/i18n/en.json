@@ -551,7 +551,7 @@
       "title": "Time flow",
       "from": "Where the time comes from",
       "to": "Who gets it",
-      "legend": "Tracks in the ring",
+      "legend": "Value shown in the ring",
       "today": "today",
       "yesterday": "yesterday",
       "more_sources_one": "{count} more",
@@ -573,12 +573,12 @@
         "gone": "not answering",
         "unknown": "no data"
       },
-      "ring": {
-        "snr": "GPS signal",
-        "rate": "Requests",
-        "temp": "Temperature",
-        "offset": "Offset",
-        "event": "Event"
+      "scale": {
+        "offset": "Largest offset per half hour. Tallest bar: {value} from {time}.",
+        "snr": "Average signal strength per half hour. Tallest bar: {value} from {time}.",
+        "rate": "Average number of requests per half hour. Tallest bar: {value} from {time}.",
+        "temp": "Average temperature per half hour. Tallest bar: {value} from {time}.",
+        "no_fix": "Orange: no GPS fix."
       }
     },
     "day": {

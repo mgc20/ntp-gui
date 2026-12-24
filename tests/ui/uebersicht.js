@@ -70,6 +70,14 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
         await page.click(".flow-left button >> nth=1");
         check(`${tag}: Quelle hervorgehoben`, (await page.getAttribute(".flow-left button >> nth=1", "aria-pressed")) === "true");
         await page.click(".flow-left button >> nth=1");
+        // Messwert im Ring wählen: anderes Bild, anderer Satz, die Wahl übersteht den Neuaufbau.
+        const ringShot = () => page.evaluate(() => [document.querySelector(".flow-canvas").toDataURL().length, document.querySelector(".flow-scale").textContent]);
+        const first = await ringShot();
+        await page.click('.flow-pick[data-track="rate"]');
+        await page.waitForTimeout(6000);
+        const second = await ringShot();
+        const pressed = await page.$$eval('.flow-pick[aria-pressed="true"]', (list) => list.map((n) => n.dataset.track));
+        check(`${tag}: Messwert im Ring gewählt`, first[0] !== second[0] && first[1] !== second[1] && pressed.join() === "rate", [first, second, pressed]);
       }
       // Abspielen: rund 14 s für den Tag, Anhalten lässt die Zeitmarke stehen, der nächste Klick spielt dort weiter.
       await page.click(".day-play");
