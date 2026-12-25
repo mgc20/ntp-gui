@@ -6,6 +6,15 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- **Falsche Geräte auf einen Blick:** Unter dem Ring steht, welches Gerät falsch geht und um wie viel. Ein Tipp öffnet das
+  Gerät, bei mehreren die passende Liste. „9 Geräte“ führt jetzt zur Geräteseite.
+- **Uhr dieses Geräts:** Die Übersicht vergleicht die Uhr deines Handys oder Rechners mit dem Server und sagt, ob sie passt.
+  Der Wert bleibt im Browser.
+- **Diagramme der Übersicht leichter lesbar:** Uhrzeiten stehen bei 0, 6, 12 und 18 Uhr, auf dem Handy steht der höchste Wert
+  in jeder Kurve. Streuung und Temperatur nennen das Ergebnis in einem Satz, das Wochenmuster hat eine Farbskala.
+
 ### Behoben
 
 - **MQTT und Home Assistant ab 2026.4:** Neue Sensoren bekommen wieder feste Namen wie `sensor.ntp_gui_offset_s`, die

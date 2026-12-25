@@ -125,7 +125,7 @@ export const CORE_DE = {
       "syncing_pill_short": "sync …",
       "warn_title": "Synchron – mit Hinweisen",
       "synced": "Synchron",
-      "time_ok": "Die Zeit stimmt",
+      "time_ok": "Die Serverzeit stimmt",
       "time_ok_text": "Die Uhr ist synchron.",
       "good_title": "Alles in Ordnung",
       "good_text": "Die Uhr ist synchron, alle Dienste laufen."

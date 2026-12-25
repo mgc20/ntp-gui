@@ -20,10 +20,9 @@ export const HELP = {
   // ---------------------------------------------------------------- Übersicht und Diagramme
   overview_verdict: {
     title: "Gesamtzustand",
-    text: "Fasst den Zustand des Zeitservers zusammen. **Grün**: Die Uhr ist synchron, nichts zu tun. **Gelb**: "
-      + "noch nicht synchron, Inselbetrieb oder ein Hinweis zum Prüfen. **Rot**: chronyd antwortet nicht, oder "
-      + "eine Störung betrifft die Clients. Die Kennzahlen und Verläufe der Uhr stehen unter **Uhr & Hardware → "
-      + "Uhrqualität**.",
+    text: "**Grün**: Die Uhr des Servers stimmt. **Gelb**: noch nicht synchron, Inselbetrieb oder ein Hinweis zum "
+      + "Prüfen. **Rot**: Der Zeitdienst antwortet nicht oder ist gestört. **Dieses Gerät** vergleicht die Uhr deines "
+      + "Geräts mit dem Server, der Wert bleibt im Browser. Einzelwerte stehen unter **Uhr & Hardware → Uhrqualität**.",
   },
   overview_flow: {
     title: "Zeitfluss",
@@ -34,18 +33,19 @@ export const HELP = {
   overview_day: {
     title: "Ein Tag, alles im Zusammenhang",
     text: "Alle Kurven und der Ring zeigen denselben Zeitpunkt. Zieh den Regler, fahr über eine Kurve oder tippe auf "
-      + "**Tag abspielen**. Lücken heißen: keine Messung. Senkrechte Striche sind Ereignisse, eine gestrichelte "
-      + "Grundlinie beim GPS-Signal heißt: kein Fix.",
+      + "**Tag abspielen**. Lücken heißen: keine Messung. Gepunktete Striche sind Ereignisse, der "
+      + "durchgehende ist Mitternacht. Eine gestrichelte Grundlinie beim GPS-Signal heißt: kein Fix.",
   },
   overview_spread: {
     title: "Streuung je Quelle",
-    text: "Je schmaler der Hügel, desto gleichmäßiger misst die Quelle. „±“ nennt die halbe Breite, in der die mittlere "
+    text: "Messwerte der letzten 24 Stunden. Je schmaler der Hügel, desto gleichmäßiger misst die Quelle. „±“ nennt die halbe Breite, in der die mittlere "
       + "Hälfte der Werte liegt. Liegt eine Quelle weit neben den anderen, steht statt des Hügels ein Pfeil mit dem Wert.",
   },
   overview_temp: {
     title: "Temperatur und Gang",
-    text: "Jeder Punkt sind 5 Minuten. Ein Quarz läuft je nach Wärme etwas schneller oder langsamer. Von einem "
-      + "Zusammenhang spricht ntp-gui erst ab 12 Stunden Messwerten, 2 Grad Unterschied und einer Korrelation ab 0,7.",
+    text: "Jeder Punkt sind 5 Minuten: waagerecht die Temperatur, senkrecht der Gang in ppm. 0,01 ppm je Grad sind bei 10 Grad "
+      + "Unterschied rund 9 ms am Tag. Einen Zusammenhang nennt ntp-gui erst ab 12 Stunden Messwerten, 2 Grad Unterschied "
+      + "und einer Korrelation ab 0,7.",
   },
   overview_week: {
     title: "Anfragen je Stunde",

@@ -8,6 +8,7 @@
 import { el, apiGet, fmtSeconds, fmtNumber, fmtZoned, serverZone, isNum } from "./util.js";
 import { card, kv, badge, emptyState, errorState, loadingOr } from "./ui.js";
 import { clusterMarkers, markerButtons, markerFilterControl, visibleMarkers, markerGlyph, cursorBus, linkCursor } from "./charts.js";
+import { hourMarks, axisMarks } from "./daymodel.js";
 import { t as tr } from "./i18n.js";
 
 const STATE_NAMES = { g: "good", w: "warn", c: "crit", h: "holdover", n: "none" };
@@ -241,12 +242,14 @@ function band(ctx, data) {
       stamp: (t) => clock(t, zone),
       onActivate: (cluster) => openMoment(cluster.t, zone, `marker:timeline:${cluster.t}`) });
   });
-  const hours = [0, 6, 12, 18, 24].map((h) => {
-    const label = el("span", { class: "timeline-hour", text: h === 24 ? tr("pages.timeline.now") : clock(start + h * 3600, zone) });
-    label.style.left = `${(h / 24) * 100}%`;
+  // Dieselben Uhrzeiten wie in der Tageskarte; welche passen, zeigt erst die Breite.
+  const axis = el("div", { class: "timeline-axis", "aria-hidden": "true" }, el("span", { class: "timeline-hour timeline-now", text: tr("pages.timeline.now") }));
+  ctx.afterRender(() => axis.prepend(...axisMarks(hourMarks(start, end, zone), host.clientWidth || width).map((mark) => {
+    const label = el("span", { class: "timeline-hour", text: clock(mark.t, zone) });
+    label.style.left = `${mark.part * 100}%`;
     return label;
-  });
-  return el("div", { class: "timeline" }, host, el("div", { class: "timeline-axis", "aria-hidden": "true" }, hours),
+  })));
+  return el("div", { class: "timeline" }, host, axis,
     el("span", { class: "sr-only", id: "timeline-hint", text: tr("pages.timeline.band_hint") }));
 }
 

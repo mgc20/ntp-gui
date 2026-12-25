@@ -101,7 +101,7 @@
       "syncing_pill_short": "sync …",
       "warn_title": "Synchronised – with notes",
       "synced": "Synchronised",
-      "time_ok": "The time is right",
+      "time_ok": "The server time is right",
       "time_ok_text": "The clock is synchronised.",
       "good_title": "All good",
       "good_text": "The clock is synchronised and all services are running."
@@ -563,6 +563,18 @@
       "no_devices": "No device asks yet",
       "quiet": "not asking right now",
       "asks": "asks for the time",
+      "wrong": {
+        "ahead": "1 device is wrong: {name}, {value} fast",
+        "behind": "1 device is wrong: {name}, {value} slow",
+        "many": "{count} devices are wrong"
+      },
+      "device": {
+        "ok": "This device: clock is right",
+        "ahead": "This device is {value} fast",
+        "behind": "This device is {value} slow",
+        "unsure": "This device: cannot be measured precisely right now",
+        "fix": "Set its time to automatic."
+      },
       "summary": "{state}. Sources in use: {used}. Devices: {count}. The ring shows the last 24 hours.",
       "source": {
         "lead": "leading",
@@ -590,6 +602,7 @@
       "back": "Back to now",
       "range": "Point in the last 24 hours",
       "at": "{time}:",
+      "clock": "{time}",
       "lead": "{source} leads",
       "no_lead": "no source leads",
       "no_data": "no data",
@@ -604,6 +617,10 @@
       },
       "span": "{from} … {to}",
       "no_fix": "no fix",
+      "legend": {
+        "event": "Dotted: event",
+        "no_fix": "Orange dashed: no GPS fix"
+      },
       "canvas": "Last 24 hours: {list}. The values are in the table below.",
       "gps_effect": "{hours} h without GPS fix: the offset was then typically {without}, with a fix {with}.",
       "few": "Not enough history yet. The first curves appear here after about 15 minutes.",
@@ -617,20 +634,23 @@
       "spread": {
         "title": "The narrower, the steadier",
         "sub": "Spread of the measurements per source, last 24 h.",
+        "clear": "{calm} is the steadiest, {wild} varies the most.",
+        "same": "All sources are about equally steady.",
         "few": "not enough data",
         "empty": "Not enough measurements yet. After about an hour you see here how steady each source is.",
-        "axis": "Axis: ± {limit} around the middle (0). The dot is the value at the time marker.",
+        "dot": "Dot: {time}",
         "row": "{name}: middle {middle}, spread ± {spread}."
       },
       "temp": {
         "title": "Temperature and drift",
         "title_clear": "Heat shifts the clock",
-        "clear": "Each degree changes the drift by {slope}. chrony corrects this.",
+        "clear": "10 degrees more change the drift by about {value} a day. chrony corrects this.",
         "weak": "No clear relation in the last 24 h.",
         "few": "Not enough data for a conclusion yet.",
         "none": "No temperature sensor. With one, you see here whether heat shifts the clock.",
         "empty": "No matching values of temperature and frequency yet.",
-        "axes": "Temperature across, frequency up. The line shows the last 70 minutes.",
+        "line": "Dashed: relation.",
+        "trail": "Solid: last 70 minutes.",
         "label": "Scatter plot: temperature {from} to {to}, frequency {low} to {high}."
       },
       "week": {

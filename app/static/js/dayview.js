@@ -12,12 +12,16 @@ import { scene, ticker, offscreen, discard, layer, put } from "./motion.js";
 import { t as tr, language } from "./i18n.js";
 import { icon } from "./icons.js";
 import { createFlow, flowSources } from "./flow.js";
-import { answers, dayModel, scaleOf, runsOf, sourcesAt, tempLink, spreads, ringBars, weekPeak, weekCell, flowDevices, quantile } from "./daymodel.js";
+import { best, fromResponse, deviceDrift } from "./clocksync.js";
+import { clientHref } from "./pages/clientdetail.js";
+import { answers, dayModel, scaleOf, runsOf, sourcesAt, tempLink, tenDegrees, spreads, spreadRank, ringBars, weekPeak, weekCell, deviceList,
+  flowDevices, axisMarks, quantile } from "./daymodel.js";
 
 export const DAY_URL = "/api/overview/day";
 const PLAY_MS = 14000;
 const TRAIL = 14;
 const SPREAD_ROW = 52;
+const SPREAD_AXIS = 20;   // Platz für die Beschriftung der Achse
 
 const pad = (n) => String(n).padStart(2, "0");
 /** Uhrzeit „HH:MM:SS“ in Ortszeit des Servers. */
@@ -70,6 +74,70 @@ export function gpsEffect(model) {
   return { hours: (size[0].length * model.bucket) / 3600, without: mid(size[0]), with: mid(size[1]) };
 }
 
+/** Abstand einer Uhr in Alltagsgenauigkeit: „0,3 s“, „1,6 s“, „5 min 20 s“. */
+const gapText = (seconds) => (seconds < 1 ? `${fmtNumber(seconds, 1)} s` : fmtSeconds(seconds, 1));
+
+/** Zeile zu Geräten, die falsch gehen (aus deviceList): { text, href, all }; null ohne. Positiv = geht vor. */
+export function wrongLine(devices) {
+  const list = devices.filter((d) => d.bad);
+  if (!list.length) return null;
+  if (list.length > 1) return { text: tr("pages.flow.wrong.many", { count: fmtNumber(list.length) }), href: "#/clients", all: true };
+  const [d] = list;
+  return { text: tr(`pages.flow.wrong.${d.offset > 0 ? "ahead" : "behind"}`, { name: d.name, value: gapText(Math.abs(d.offset)) }),
+    href: clientHref(d.address), all: false };
+}
+
+/** Satz zur Uhr des Geräts, auf dem die Seite läuft. sync: beste Messung aus clocksync.js (positiv = geht nach) oder null. */
+export function deviceLine(sync) {
+  const drift = sync ? deviceDrift(sync.offset, sync.accuracy) : null;
+  if (!drift || drift.dir === "uncertain") return tr("pages.flow.device.unsure");
+  if (drift.tone === "good") return tr("pages.flow.device.ok");
+  const text = tr(`pages.flow.device.${drift.dir}`, { value: gapText(drift.abs / 1000) });
+  return drift.tone === "crit" ? `${text}. ${tr("pages.flow.device.fix")}` : text;
+}
+
+const PROBES = 5;
+const PROBE_GAP_MS = 250;
+const PROBE_EVERY_MS = 300_000;
+const PROBE_TIMEOUT_MS = 4000;
+
+async function probe() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  // Datum aus Date.now(), Dauer aus performance.now() (feiner als 1 ms), wie clock.js.
+  const wall = Date.now(); const from = performance.now();
+  try {
+    const response = await fetch("/api/v1/time", { cache: "no-store", credentials: "same-origin", signal: controller.signal, headers: { Accept: "application/json" } });
+    const took = performance.now() - from;
+    return response.ok ? fromResponse(wall, await response.json(), wall + took) : null;
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+/**
+ * Uhr dieses Geräts gegen den Server: fünf Proben beim Öffnen, danach alle 5 Minuten. Angestoßen wird das vom Neuaufbau
+ * der Seite, der bei verborgenem Tab ruht. Der Wert bleibt hier im Speicher.
+ */
+function createDevice() {
+  const node = el("p", { class: "flow-device" });
+  let last = null; let shift = 0; let busy = false; let wanted = false;
+  const visible = () => wanted && node.isConnected && !document.hidden;
+  // Uhr gestellt oder Gerät aus dem Schlaf geholt: Der alte Wert gilt nicht mehr.
+  const due = () => last === null || performance.now() - last >= PROBE_EVERY_MS || Math.abs(Date.now() - performance.now() - shift) > 500;
+  async function run() {
+    if (busy || !visible() || !due()) return;
+    busy = true; last = performance.now(); shift = Date.now() - last;
+    const list = [];
+    for (let i = 0; i < PROBES && visible(); i += 1) {
+      if (i) await new Promise((resolve) => { setTimeout(resolve, PROBE_GAP_MS); });
+      if (visible()) list.push(await probe());
+    }
+    busy = false;
+    if (list.length < PROBES) { last = null; return; }   // Seite verlassen: beim nächsten Mal von vorn
+    put(node, deviceLine(best(list)));
+  }
+  return { node, run, want(on) { wanted = on; node.hidden = !on; } };
+}
+
 const empty = (name, text) => el("div", { class: "empty-figure" }, icon(name, 30), el("p", { text }));
 
 function setBox(host, node) {
@@ -88,8 +156,9 @@ function createDayCard(view) {
   const button = el("button", { type: "button", class: "button day-play", "data-focus-key": "day-play", "aria-pressed": "false" });
   const table = el("details", { class: "day-table" });
   const grid = el("div", { class: "day-grid" }, values, el("div", { class: "day-plot" }, canvas, range, axis));
+  const legend = el("p", { class: "day-legend" });
   const body = el("div", { class: "day-body" });
-  const content = el("div", {}, grid, effect, table);
+  const content = el("div", {}, grid, legend, effect, table);
   const back = el("button", { type: "button", class: "link day-back", "data-focus-key": "day-back", hidden: true, text: tr("pages.day.back") });
   const node = card(tr("pages.day.title"), { help: "overview_day", id: "tag", class: "day-card", actions: button }, el("div", { class: "day-say" }, text, back), body);
   let held = null;   // festgehaltener Zeitpunkt (angehalten, Regler): Die Maus darüber verschiebt ihn nur vorübergehend.
@@ -150,10 +219,13 @@ function createDayCard(view) {
   function paint(f) {
     const { x, w, h, colors: C } = f; const { model } = view;
     if (!model || !tracks.length) return;
+    placeAxis(model, w);
     const X = (i) => (i / model.count) * w;
-    if (!image?.node.width || image.model !== model || image.w !== w || image.h !== h || image.dpr !== f.dpr || image.colors !== C) {
+    // Schmal fehlt die Spalte „von … bis“: Dann steht der höchste Wert in jeder Kurve. Auf Papier bleibt sie (app.css).
+    const font = !f.print && narrow() ? getComputedStyle(canvas).fontFamily : null;
+    if (!image?.node.width || image.model !== model || image.w !== w || image.h !== h || image.dpr !== f.dpr || image.colors !== C || image.font !== font) {
       discard(image?.node);
-      image = { model, w, h, dpr: f.dpr, colors: C, node: offscreen(w, h, f.dpr, (o) => paintTracks(o, w, h, C, model, tracks)) };
+      image = { model, w, h, dpr: f.dpr, colors: C, font, node: offscreen(w, h, f.dpr, (o) => paintTracks(o, w, h, C, model, tracks, font)) };
     }
     const shown = w * f.grow;
     x.save(); x.beginPath(); x.rect(0, 0, shown, h); x.clip(); x.drawImage(image.node, 0, 0, w, h); x.restore();
@@ -163,10 +235,20 @@ function createDayCard(view) {
     tracks.forEach((track, n) => {
       const { value, noFix } = trackValue(model, track.id, view.index, view.now);
       if (value === null || noFix || !track.scale) return;
-      const y = trackY(track, n, h / tracks.length, value); const dot = Math.max(7, Math.min(w - 7, px));   // am Rand ganz sichtbar
+      const y = trackY(track, n, h / tracks.length, value, font ? HEAD : undefined); const dot = Math.max(7, Math.min(w - 7, px));   // am Rand ganz sichtbar
       x.fillStyle = C.surface; x.beginPath(); x.arc(dot, y, 7, 0, 7); x.fill();
       x.fillStyle = C[track.color]; x.beginPath(); x.arc(dot, y, 4.5, 0, 7); x.fill();
     });
+  }
+
+  // Uhrzeiten unter der Karte; welche passen, hängt von der Breite ab.
+  let placed = null;
+  function placeAxis(model, w) {
+    if (placed?.model === model && placed.w === w) return;
+    placed = { model, w };
+    axis.replaceChildren(...axisMarks(model.hours, w).map((mark) => {
+      const label = el("span", { text: hhmm(mark.t) }); label.style.left = `${mark.part * 100}%`; return label;
+    }), el("span", { class: "day-now", text: tr("pages.timeline.now") }));
   }
 
   return {
@@ -193,9 +275,7 @@ function createDayCard(view) {
       });
       values.replaceChildren(...rows.map((r) => r.li));
       range.max = String(model.count - 1);
-      axis.replaceChildren(...[0, 6, 12, 18].map((n) => {
-        const label = el("span", { text: hhmm(model.start + (n * 3600)) }); label.style.left = `${(n / 24) * 100}%`; return label;
-      }), el("span", { class: "day-now", text: tr("pages.timeline.now") }));
+      legend.textContent = [tr("pages.day.legend.event"), model.series.fix.includes(0) ? tr("pages.day.legend.no_fix") : null].filter(Boolean).join(" · ");
       const e = gpsEffect(model);
       effect.hidden = !e;
       if (e) effect.textContent = tr("pages.day.gps_effect", { hours: fmtNumber(e.hours, 1), without: fmtSeconds(e.without), with: fmtSeconds(e.with) });
@@ -221,18 +301,35 @@ function createDayCard(view) {
   };
 }
 
-function trackY(track, n, height, v) {
+const HEAD = 24;   // Platz über der Kurve für den höchsten Wert (px)
+const narrow = () => globalThis.window?.matchMedia?.("(max-width: 760px)")?.matches === true;
+
+function trackY(track, n, height, v, head = 11) {
   const { lo, hi } = track.scale;
   const part = Math.max(-0.06, Math.min(1.06, (v - lo) / (hi - lo)));
-  return n * height + height - 9 - part * (height - 20);
+  return n * height + height - 9 - part * (height - 9 - head);
 }
 
-function paintTracks(x, w, h, C, model, tracks) {
+// Höchster Wert über seiner Stelle in der Kurve; der Hintergrund hält Ereignisstriche fern.
+function paintPeak(x, w, C, model, track, top, font) {
+  const text = track.format(track.scale.max); const at = model.series[track.id].indexOf(track.scale.max);
+  x.font = `600 11.5px ${font}`; x.textAlign = "left"; x.textBaseline = "middle";
+  const wide = x.measureText(text).width + 8;
+  const left = Math.max(0, Math.min(w - wide - 4, ((at + 0.5) / model.count) * w - wide / 2));
+  x.fillStyle = C.surface; x.fillRect(left, top + 3, wide, 15);
+  x.fillStyle = C.ink2; x.fillText(text, left + 4, top + 11);
+}
+
+/** font: Schrift für den höchsten Wert je Kurve, null = ohne. */
+function paintTracks(x, w, h, C, model, tracks, font) {
+  const Y = (track, n, height, v) => trackY(track, n, height, v, font ? HEAD : undefined);
   const height = h / tracks.length; const X = (i) => ((i + 0.5) / model.count) * w;
   for (const [i, j] of runsOf(model.count, (n) => "wc".includes(model.states[n]))) {
     x.globalAlpha = 0.1; x.fillStyle = model.states[i] === "c" ? C.crit : C.warn; x.fillRect((i / model.count) * w, 0, ((j - i) / model.count) * w, h);
   }
-  x.globalAlpha = 1; x.setLineDash([2, 5]); x.lineWidth = 1.2;
+  x.globalAlpha = 1; x.strokeStyle = C.border; x.lineWidth = 1;   // Mitternacht
+  for (const { hour, part } of model.hours) if (hour === 0) { x.beginPath(); x.moveTo(part * w, 0); x.lineTo(part * w, h); x.stroke(); }
+  x.setLineDash([2, 5]); x.lineWidth = 1.2;
   for (const event of model.events) {
     x.strokeStyle = event.level === "warn" ? C.warn : event.level === "crit" ? C.crit : C.muted;
     x.beginPath(); x.moveTo(X(event.slot), 0); x.lineTo(X(event.slot), h); x.stroke();
@@ -249,23 +346,24 @@ function paintTracks(x, w, h, C, model, tracks) {
     }
     if (!track.scale) return;
     if (track.zero && track.scale.lo < 0 && track.scale.hi > 0) {
-      x.strokeStyle = C.border; x.setLineDash([3, 4]); x.beginPath(); x.moveTo(0, trackY(track, n, height, 0)); x.lineTo(w, trackY(track, n, height, 0)); x.stroke(); x.setLineDash([]);
+      x.strokeStyle = C.border; x.setLineDash([3, 4]); x.beginPath(); x.moveTo(0, Y(track, n, height, 0)); x.lineTo(w, Y(track, n, height, 0)); x.stroke(); x.setLineDash([]);
     }
     if (track.bars) {
       x.fillStyle = C[track.color]; x.globalAlpha = 0.75; const step = w / model.count;
-      values.forEach((v, i) => { if (isNum(v)) { const y = trackY(track, n, height, v); x.fillRect(i * step, y, Math.max(1, step - 0.7), Math.max(1, floor - y)); } });
+      values.forEach((v, i) => { if (isNum(v)) { const y = Y(track, n, height, v); x.fillRect(i * step, y, Math.max(1, step - 0.7), Math.max(1, floor - y)); } });
       x.globalAlpha = 1;
       return;
     }
     x.strokeStyle = C[track.color]; x.fillStyle = C[track.color]; x.lineWidth = 2; x.lineJoin = "round"; x.lineCap = "round";
     for (const [i, j] of runsOf(model.count, (k) => isNum(values[k]))) {
-      const line = () => { for (let k = i; k < j; k += 1) { const y = trackY(track, n, height, values[k]); if (k === i) x.moveTo(X(k), y); else x.lineTo(X(k), y); } };
+      const line = () => { for (let k = i; k < j; k += 1) { const y = Y(track, n, height, values[k]); if (k === i) x.moveTo(X(k), y); else x.lineTo(X(k), y); } };
       x.beginPath(); line();
-      if (j - i === 1) x.lineTo(X(i) + 0.1, trackY(track, n, height, values[i]));
+      if (j - i === 1) x.lineTo(X(i) + 0.1, Y(track, n, height, values[i]));
       x.stroke();
       if (track.fill && j - i > 1) { x.lineTo(X(j - 1), floor); x.lineTo(X(i), floor); x.closePath(); x.globalAlpha = 0.13; x.fill(); x.globalAlpha = 1; }
     }
   });
+  if (font) tracks.forEach((track, n) => { if (track.scale) paintPeak(x, w, C, model, track, n * height, font); });
 }
 
 // Dieselben Werte als Tabelle, stundenweise (Mittel der Abschnitte).
@@ -303,6 +401,7 @@ function createSpread(view, onSelect) {
     const row = data?.rows[Math.floor((event.clientY - canvas.getBoundingClientRect().top) / SPREAD_ROW)];
     if (row) onSelect(row.name);
   });
+  const gone = (name) => view.sources.find((s) => s.name === name)?.now === "?";
   // Kurven und Beschriftung liegen fest; mit der Zeitmarke wandert nur der Punkt je Quelle.
   const paint = (f) => {
     const { x, w, colors: C } = f; const mid = w / 2; const half = w / 2 - 4;
@@ -322,26 +421,38 @@ function createSpread(view, onSelect) {
     data.rows.forEach((row, n) => {
       const base = (n + 1) * SPREAD_ROW - 5; const chosen = view.selected === row.name; const dim = view.selected && !chosen;
       const state = view.sources.find((s) => s.name === row.name)?.now || "?";
-      const color = "*+".includes(state) ? C.accent : C.dev;
+      const color = "*+".includes(state) ? C.accent : C.dev; const curve = dim || state === "?" ? 0.35 : 1;
       x.globalAlpha = dim ? 0.35 : 1;
       x.strokeStyle = C.border; x.lineWidth = 1; x.beginPath(); x.moveTo(4, base); x.lineTo(w - 4, base); x.stroke();
       if (row.curve) {
+        x.globalAlpha = curve;
         const tall = (SPREAD_ROW - 24) * grow;
         x.beginPath(); row.curve.forEach((v, k) => { const px = mid - half + (k / (row.curve.length - 1)) * 2 * half; if (k) x.lineTo(px, base - v * tall); else x.moveTo(px, base - v * tall); });
         x.strokeStyle = color; x.lineWidth = chosen ? 2.6 : 1.8; x.stroke();
-        x.lineTo(mid + half, base); x.lineTo(mid - half, base); x.closePath(); x.fillStyle = color; x.globalAlpha *= 0.22; x.fill(); x.globalAlpha = dim ? 0.35 : 1;
+        x.lineTo(mid + half, base); x.lineTo(mid - half, base); x.closePath(); x.fillStyle = color; x.globalAlpha *= 0.22; x.fill();
       }
-      x.font = `600 13px ${font}`; x.textBaseline = "alphabetic"; x.fillStyle = C.ink; x.textAlign = "left";
-      const value = !row.enough ? tr("pages.day.spread.few") : `± ${fmtSeconds(row.iqr / 2, 2)}`;
+      x.globalAlpha = dim ? 0.35 : 1;
+      x.font = `600 13px ${font}`; x.textBaseline = "alphabetic"; x.fillStyle = state === "?" ? C.muted : C.ink; x.textAlign = "left";
+      const value = state === "?" ? tr("pages.flow.source.gone") : !row.enough ? tr("pages.day.spread.few") : `± ${fmtSeconds(row.iqr / 2, 2)}`;
       x.font = `500 12.5px ${font}`; const room = w - x.measureText(value).width - 20;
       x.font = `600 13px ${font}`; x.fillText(fitText(x, view.names[row.name] || row.name, room), 4, base - SPREAD_ROW + 18);
-      x.font = `500 12.5px ${font}`; x.fillStyle = C.ink2; x.textAlign = "right"; x.fillText(value, w - 4, base - SPREAD_ROW + 18);
+      x.font = `500 12.5px ${font}`; x.fillStyle = state === "?" ? C.muted : C.ink2; x.textAlign = "right"; x.fillText(value, w - 4, base - SPREAD_ROW + 18);
       if (row.outside) {   // Mitte liegt außerhalb der Achse: Pfeil und Wert statt einer Kurve
         x.textAlign = row.outside > 0 ? "right" : "left"; x.fillStyle = C.warn;
         x.fillText(row.outside > 0 ? `${fmtSeconds(row.median, 2, true)} →` : `← ${fmtSeconds(row.median, 2, true)}`, row.outside > 0 ? w - 4 : 4, base - 8);
       }
     });
-    x.globalAlpha = 1;
+    x.globalAlpha = 1; x.font = `500 12px ${font}`; x.fillStyle = C.muted;
+    const foot = data.rows.length * SPREAD_ROW + SPREAD_AXIS - 5;
+    for (const [value, px, align] of [[-data.limit, 4, "left"], [0, mid, "center"], [data.limit, w - 4, "right"]]) {
+      x.textAlign = align; x.fillText(value ? fmtSeconds(value, 1, true) : "0", px, foot);
+    }
+  };
+  const say = () => {
+    // Wer gerade nicht antwortet, wird nicht beurteilt.
+    const rank = spreadRank(data.rows.filter((r) => !gone(r.name)));
+    return rank.state === "few" ? tr("pages.day.spread.sub")
+      : tr(`pages.day.spread.${rank.state}`, { calm: view.names[rank.calm] || rank.calm, wild: view.names[rank.wild] || rank.wild });
   };
   return { node: frame.node,
     update() {
@@ -350,15 +461,20 @@ function createSpread(view, onSelect) {
       if (!model) { setBox(frame.box, empty("sources", tr("pages.day.loading"))); frame.note.textContent = ""; return; }
       if (from !== model || !data) { from = model; data = spreads(model, view.sources.filter((s) => !s.more && model.sources[s.name]).map((s) => s.name)); }
       if (!data.limit) { setBox(frame.box, empty("sources", tr("pages.day.spread.empty"))); frame.note.textContent = ""; return; }
-      canvas.style.height = `${data.rows.length * SPREAD_ROW + 4}px`;
+      canvas.style.height = `${data.rows.length * SPREAD_ROW + SPREAD_AXIS}px`;
+      frame.line.textContent = say();
       setBox(frame.box, canvas);
-      frame.note.textContent = tr("pages.day.spread.axis", { limit: fmtSeconds(data.limit, 1) });
-      canvas.setAttribute("aria-label", `${tr("pages.day.spread.title")}. ${data.rows.map((r) => (r.enough
+      canvas.setAttribute("aria-label", `${tr("pages.day.spread.title")}. ${data.rows.map((r) => (gone(r.name)
+        ? `${view.names[r.name] || r.name}: ${tr("pages.flow.source.gone")}.` : r.enough
         ? tr("pages.day.spread.row", { name: view.names[r.name] || r.name, middle: fmtSeconds(r.median, 2, true), spread: fmtSeconds(r.iqr / 2, 2) })
         : `${view.names[r.name] || r.name}: ${tr("pages.day.spread.few")}`)).join(" ")}`);
       draw = scene(canvas, { draw: paint });
     },
-    mark() { if (data?.limit) draw?.invalidate(); } };
+    mark() {
+      if (!view.model || !data?.limit) return;
+      put(frame.note, tr("pages.day.spread.dot", { time: view.index === null ? tr("pages.timeline.now") : tr("pages.day.clock", { time: hhmm(view.model.mid(view.index)) }) }));
+      draw?.invalidate();
+    } };
 }
 
 // Abgerundetes Rechteck; ältere Tablets kennen roundRect nicht.
@@ -370,6 +486,12 @@ function fitText(x, text, room) {
   let out = text;
   while (out.length > 4 && x.measureText(out).width > room) out = `${out.slice(0, -2).trimEnd()}…`;
   return out;
+}
+
+/** „16 ms“: so viel ändert sich der Gang am Tag bei 10 Grad Unterschied. */
+export function perDay(slope) {
+  const ms = tenDegrees(slope);
+  return `${fmtNumber(ms, ms < 1 ? 1 : 0)} ms`;
 }
 
 function createTemp(view) {
@@ -422,8 +544,8 @@ function createTemp(view) {
         frame.line.textContent = ""; frame.note.textContent = "";
         setBox(frame.box, empty("hardware", tr(!model ? "pages.day.loading" : link.state === "none" ? "pages.day.temp.none" : "pages.day.temp.empty"))); return;
       }
-      frame.line.textContent = link.state === "clear" ? tr("pages.day.temp.clear", { slope: fmtPpm(link.fit.slope, { digits: 3, signed: true }) }) : tr(`pages.day.temp.${link.state}`);
-      frame.note.textContent = tr("pages.day.temp.axes");
+      frame.line.textContent = link.state === "clear" ? tr("pages.day.temp.clear", { value: perDay(link.fit.slope) }) : tr(`pages.day.temp.${link.state}`);
+      frame.note.textContent = [link.state === "clear" ? tr("pages.day.temp.line") : null, tr("pages.day.temp.trail")].filter(Boolean).join(" ");
       setBox(frame.box, canvas);
       canvas.setAttribute("aria-label", tr("pages.day.temp.label", { from: celsius(sx.min), to: celsius(sx.max), low: fmtPpm(sy.min, { digits: 3 }), high: fmtPpm(sy.max, { digits: 3 }) }));
       draw = scene(canvas, { draw: paint });
@@ -435,7 +557,8 @@ function createHeat(view) {
   const frame = figureCard("overview_week", "wochenmuster");
   const canvas = el("canvas", { class: "figure-canvas heat-canvas", role: "img" });
   let peak = null; let week = null; let draw = null; let hover = null; let marked = ""; const still = layer();
-  const G = { left: 30, top: 6, bottom: 22 };
+  const G = { left: 30, top: 6, bottom: 48 };
+  const shade = (part) => 0.12 + 0.88 * part;   // Deckkraft: 0 = nichts, 1 = höchster Wert
   const name = (row, style) => fmtZoned(Date.parse(`${week.days[row].date}T12:00:00Z`) / 1000, null, { weekday: style }, null, "toLocaleDateString");
   const paint = (f) => {
     const { x, w, h, colors: C } = f;
@@ -453,14 +576,25 @@ function createHeat(view) {
         const wave = Math.max(0, Math.min(1, grow * 2.2 - (row + hour) / 25)); const px = G.left + hour * cw; const py = G.top + row * ch;
         const bw = cw - gap; const bh = ch - gap;
         x.beginPath(); box(x, px + (bw * (1 - wave)) / 2, py + (bh * (1 - wave)) / 2, bw * wave, bh * wave, Math.min(4, bw / 3));
-        if (isNum(value)) { x.globalAlpha = 0.12 + 0.88 * (peak.best.value > 0 ? value / peak.best.value : 0); x.fillStyle = C.dev; x.fill(); }
+        if (isNum(value)) { x.globalAlpha = shade(peak.best.value > 0 ? value / peak.best.value : 0); x.fillStyle = C.dev; x.fill(); }
         else { x.globalAlpha = 0.7; x.strokeStyle = C.border; x.lineWidth = 1; x.setLineDash([2, 2]); x.stroke(); x.setLineDash([]); }
         x.globalAlpha = 1;
       });
       x.font = `500 12px ${font}`; x.fillStyle = C.muted; x.textAlign = "left"; x.textBaseline = "middle"; x.fillText(name(row, "short").slice(0, 3), 0, G.top + row * ch + (ch - gap) / 2);
     });
     x.textBaseline = "alphabetic";
-    for (const hour of [0, 6, 12, 18]) x.fillText(String(hour), G.left + hour * cw, h - 5);
+    for (const hour of [0, 6, 12, 18]) x.fillText(String(hour), G.left + hour * cw, h - G.bottom + 17);
+    // Farbskala, dazu das gestrichelte Kästchen, wenn es solche gibt.
+    const y = h - 5; let px = G.left; const most = `${fmtRate(peak.best.value)}/min`;
+    x.fillText("0", px, y); px += x.measureText("0").width + 6;
+    x.fillStyle = C.dev;
+    for (let k = 0; k < 24; k += 1) { x.globalAlpha = shade(k / 23); x.fillRect(px + k * 3, y - 10, 3, 11); }
+    x.globalAlpha = 1; x.fillStyle = C.muted; px += 78;
+    x.fillText(most, px, y); px += x.measureText(most).width + 18;
+    if (week.days.some((day) => day.hours.some((v) => !isNum(v)))) {
+      x.strokeStyle = C.muted; x.lineWidth = 1; x.setLineDash([2, 2]); x.beginPath(); box(x, px + 0.5, y - 10.5, 14, 12, 3); x.stroke(); x.setLineDash([]);
+      x.fillText(tr("pages.day.no_data"), px + 21, y);
+    }
   };
   const cellText = () => {
     const cell = hover || (view.index === null ? null : weekCell(week, view.model.mid(view.index)));
@@ -560,15 +694,21 @@ function createView() {
   const day = createDayCard(view);
   parts = [day, createSpread(view, select), createTemp(view), createHeat(view)];
   view.root = flow.node;
+  const device = createDevice();
+  const wrong = el("a", { class: "flow-wrong", href: "#/clients", "data-focus-key": "flow-wrong", hidden: true });
+  let showWrong = false;
+  let ui = null;
+  wrong.addEventListener("click", () => { if (showWrong) Object.assign(ui, { clientShow: "wrong", clientFilter: "" }); });
+  flow.notes.append(wrong, device.node);
   const figures = el("div", { class: "day-figures" }, parts.slice(1).map((part) => part.node));
 
-  view.update = (ctx, { verdict, facts, now, afterFlow = [] }) => {
+  view.update = (ctx, { verdict, facts, now, synced = false, afterFlow = [] }) => {
     if (!flow.node.isConnected) { day.stop(); view.index = null; }   // zurück auf der Seite: neu anfangen
     const { status } = ctx;
     view.nodes = [flow.node, ...afterFlow, day.node, figures];
     const payload = ctx.data("overview-day", DAY_URL, 30);
     const timeline = ctx.data("timeline", "/api/timeline", 60);
-    const monitor = ctx.data("clientoffsets", "/api/clients/offsets", 15);
+    const monitor = status.clientmon || ctx.data("clientoffsets", "/api/clients/offsets", 15);   // wie die Geräteseite
     if (inputs[0] !== payload || inputs[1] !== timeline || !view.model) { inputs = [payload, timeline]; view.model = dayModel(payload, timeline); }
     const { model } = view;
     view.names = Object.fromEntries((status.sources || []).map((s) => [s.name, sourceLabel(s)]));
@@ -583,6 +723,10 @@ function createView() {
     const devices = flowDevices(status.clients, monitor, serverTime());
     const most = Math.max(1, ...devices.map((d) => d.requests || 0));
     for (const d of devices) d.share = (d.requests || 0) / most;
+    const line = wrongLine(deviceList(status.clients, monitor, serverTime()));
+    ui = ctx.uiState; showWrong = Boolean(line?.all); wrong.hidden = !line;
+    if (line) { put(wrong, line.text); wrong.setAttribute("href", line.href); }
+    device.want(synced);
     flow.facts.replaceChildren(...facts.filter(Boolean));
     showTracks();
     const used = view.sources.filter((s) => "*+".includes(s.now)).map((s) => s.label);
@@ -601,7 +745,7 @@ function createView() {
     const t = cursorBus.time();
     view.index = t === null || !model ? null : model.at(t);
     refresh();
-    ctx.afterRender(() => flow.start());
+    ctx.afterRender(() => { flow.start(); device.run(); });
   };
   return view;
 }

@@ -146,11 +146,12 @@ export function createFlow({ onSelect }) {
   const picks = el("div", { class: "flow-picks", role: "group", "aria-label": tr("pages.flow.legend") });
   const scale = el("p", { class: "flow-scale" });
   const scaleText = el("span");
+  const notes = el("div", { class: "flow-notes" });   // falsch gehende Geräte und dieses Gerät (dayview.js)
   const facts = el("div", { class: "flow-facts" });
   const stage = el("div", { class: "flow-stage" }, base, top, left, right, el("div", { class: "flow-center" }, hm, sec, say));
   const node = el("section", { class: "flow", "aria-label": tr("pages.flow.title") },
     el("div", { class: "flow-cols", "aria-hidden": "true" }, el("span", { text: tr("pages.flow.from") }), el("span", { text: tr("pages.flow.to") })),
-    stage, facts, picks, scale);
+    stage, notes, facts, picks, scale);
 
   let state = { model: null, track: null, sources: [], devices: [], index: null, selected: null, tone: "muted", verdict: "" };
   let ring = null;   // vorberechneter Ring und wofür er gilt
@@ -313,7 +314,7 @@ export function createFlow({ onSelect }) {
   }
 
   return {
-    node, facts, picks, scale, scaleText,
+    node, notes, facts, picks, scale, scaleText,
     update(next) {
       state = { ...state, ...next };
       base.setAttribute("aria-label", state.summary || tr("pages.flow.title"));

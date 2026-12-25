@@ -101,7 +101,7 @@
       "syncing_pill_short": "sync …",
       "warn_title": "Synchron – mit Hinweisen",
       "synced": "Synchron",
-      "time_ok": "Die Zeit stimmt",
+      "time_ok": "Die Serverzeit stimmt",
       "time_ok_text": "Die Uhr ist synchron.",
       "good_title": "Alles in Ordnung",
       "good_text": "Die Uhr ist synchron, alle Dienste laufen."
@@ -563,6 +563,18 @@
       "no_devices": "Noch kein Gerät fragt",
       "quiet": "fragt gerade nicht",
       "asks": "fragt die Zeit ab",
+      "wrong": {
+        "ahead": "1 Gerät geht falsch: {name}, {value} vor",
+        "behind": "1 Gerät geht falsch: {name}, {value} nach",
+        "many": "{count} Geräte gehen falsch"
+      },
+      "device": {
+        "ok": "Dieses Gerät: Uhr passt",
+        "ahead": "Dieses Gerät geht {value} vor",
+        "behind": "Dieses Gerät geht {value} nach",
+        "unsure": "Dieses Gerät: gerade nicht genau messbar",
+        "fix": "Stell die Uhrzeit auf automatisch."
+      },
       "summary": "{state}. Genutzte Quellen: {used}. Geräte: {count}. Der Ring zeigt die letzten 24 Stunden.",
       "source": {
         "lead": "führt",
@@ -590,6 +602,7 @@
       "back": "Zurück zu jetzt",
       "range": "Zeitpunkt der letzten 24 Stunden",
       "at": "{time} Uhr:",
+      "clock": "{time} Uhr",
       "lead": "{source} führt",
       "no_lead": "keine Quelle führt",
       "no_data": "keine Daten",
@@ -604,6 +617,10 @@
       },
       "span": "{from} … {to}",
       "no_fix": "kein Fix",
+      "legend": {
+        "event": "Gepunktet: Ereignis",
+        "no_fix": "Orange gestrichelt: kein GPS-Fix"
+      },
       "canvas": "Verlauf der letzten 24 Stunden: {list}. Die Werte stehen in der Tabelle darunter.",
       "gps_effect": "{hours} h ohne GPS-Fix: Die Abweichung lag dann meist bei {without}, mit Fix bei {with}.",
       "few": "Noch zu wenig Verlauf. Nach etwa 15 Minuten erscheinen hier die ersten Kurven.",
@@ -617,20 +634,23 @@
       "spread": {
         "title": "Je schmaler, desto ruhiger",
         "sub": "Streuung der Messwerte je Quelle, letzte 24 h.",
+        "clear": "{calm} misst am ruhigsten, {wild} schwankt am stärksten.",
+        "same": "Alle Quellen messen ähnlich ruhig.",
         "few": "zu wenig Daten",
         "empty": "Noch zu wenig Messwerte. Nach etwa einer Stunde siehst du hier, wie ruhig jede Quelle misst.",
-        "axis": "Achse: ± {limit} um die Mitte (0). Der Punkt ist der Wert zur Zeitmarke.",
+        "dot": "Punkt: {time}",
         "row": "{name}: Mitte {middle}, Streuung ± {spread}."
       },
       "temp": {
         "title": "Temperatur und Gang",
         "title_clear": "Wärme verstellt die Uhr",
-        "clear": "Je Grad ändert sich der Gang um {slope}. chrony gleicht das aus.",
+        "clear": "10 Grad mehr verändern den Gang um rund {value} am Tag. chrony gleicht das aus.",
         "weak": "Kein klarer Zusammenhang in den letzten 24 h.",
         "few": "Noch zu wenig Daten für eine Aussage.",
         "none": "Kein Temperatursensor. Mit Sensor siehst du hier, ob Wärme die Uhr verstellt.",
         "empty": "Noch keine gemeinsamen Werte von Temperatur und Frequenz.",
-        "axes": "Waagerecht Temperatur, senkrecht Frequenz. Die Linie zeigt die letzten 70 Minuten.",
+        "line": "Gestrichelt: Zusammenhang.",
+        "trail": "Durchgezogen: letzte 70 Minuten.",
         "label": "Streudiagramm: Temperatur {from} bis {to}, Frequenz {low} bis {high}."
       },
       "week": {

@@ -239,7 +239,12 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .flow-nodes[data-rows="7"] .flow-name, .flow-value { display: block; white-space: nowrap; text-overflow: ellipsis; }
 .flow-value { overflow: hidden; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .flow-value:empty { display: none; }
-.flow-facts { text-align: center; margin-top: 10px; }
+.flow-notes { display: grid; justify-items: center; gap: 4px; margin-top: 8px; text-align: center; }
+.flow-wrong { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 6px 16px; border: 1px solid var(--warn); border-radius: 14px;
+  background: var(--warn-soft); color: var(--warn-ink); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.flow-wrong::before { content: "!"; font-weight: 700; }
+.flow-device { margin: 0; min-height: 1.5em; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.flow-facts { text-align: center; margin-top: 6px; }
 .flow-facts .verdict-facts { justify-content: center; }
 /* Auswahl des Messwerts im Ring: Knopf mit Farbe, Name und aktuellem Wert */
 .flow-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px auto 0; }
@@ -317,8 +322,8 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .day-range { display: block; width: calc(100% + 20px); margin: 0 -10px; height: 44px; accent-color: var(--accent); cursor: pointer; touch-action: pan-y; }
 .day-axis { position: relative; height: 18px; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .day-axis span { position: absolute; left: 0; transform: translateX(-50%); }
-.day-axis span:first-child { transform: none; }
 .day-axis .day-now { left: auto; right: 0; transform: none; }
+.day-legend { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-muted); }
 .day-effect { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); color: var(--ink-2); font-size: 14.5px; }
 .day-table { margin-top: 12px; }
 .day-table .table-wrap { max-height: 420px; overflow: auto; }
@@ -330,6 +335,7 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 .figure-note { margin: 10px 0 0; color: var(--ink-2); font-size: 13.5px; min-height: 1.5em; }
 .figure-canvas { display: block; width: 100%; height: 236px; touch-action: pan-y; }
 .spread-canvas { cursor: pointer; }
+.heat-canvas { height: 262px; }
 .empty-figure { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 180px; padding: 18px; text-align: center; color: var(--ink-muted);
   border: 1.5px dashed var(--border); border-radius: 14px; }
 .empty-figure .icon { color: var(--accent); }
@@ -337,7 +343,7 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 @media (max-width: 1240px) { .day-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } .day-figures > :first-child { grid-column: 1 / -1; } }
 @media (max-width: 760px) {
   .day-figures { grid-template-columns: minmax(0, 1fr); }
-  .day-card { --row: 66px; }
+  .day-card { --row: 76px; }
   .day-grid { grid-template-columns: 96px minmax(0, 1fr); gap: 0 10px; }
   .day-value { font-size: 16px; }
   .day-span { display: none; }
@@ -360,13 +366,15 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
   :root[data-print] .day-card { --row: 84px; }
   :root[data-print] :is(.day-card, .day-figure) { padding-inline: 16px; }
   :root[data-print] .day-grid { grid-template-columns: 146px minmax(0, 1fr); gap: 0 16px; }
+  :root[data-print] .day-span { display: block; }
 }
 
 /* ---------- Übersicht: Hinweise; Uhrqualität: Kennzahlen ---------- */
 .verdict-sub { margin: 3px 0 0; color: var(--ink-2); font-size: 14px; }
 .verdict-facts { margin: 6px 0 0; color: var(--ink-muted); font-size: 12.5px; font-variant-numeric: tabular-nums;
-  display: flex; flex-wrap: wrap; gap: 0 5px; }
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
 .verdict-facts .fact { white-space: nowrap; }
+.verdict-facts .fact a { display: inline-block; min-height: 24px; min-width: 24px; line-height: 24px; }
 .clock-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .clock-kpis .stat { display: flex; flex-direction: column; }
 /* 1.6.1: Die Sparkline steht direkt unter Wert und Notiz – nicht am unteren Rand einer gestreckten Kachel. */
@@ -1712,8 +1720,7 @@ details.explain-more[open] > summary { margin-bottom: 8px; }
 .timeline-axis { position: relative; height: 18px; margin-top: 4px; font-size: 11.5px; color: var(--ink-muted);
   font-variant-numeric: tabular-nums; }
 .timeline-hour { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-.timeline-hour:first-child { transform: none; }
-.timeline-hour:last-child { transform: translateX(-100%); }
+.timeline-now { left: 100%; transform: translateX(-100%); }
 .timeline-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px;
   font-size: 12.5px; color: var(--ink-2); }
 .timeline-legend li { display: inline-flex; align-items: center; gap: 6px; }

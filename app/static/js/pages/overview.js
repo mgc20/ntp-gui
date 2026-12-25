@@ -82,14 +82,17 @@ export function verdict(status, insights) {
 // Hinweise anderer Bereiche, die an der Uhrzeit selbst zweifeln lassen.
 const DOUBT = /^(minsources|dns_loop|loop_.*|gps_falseticker|gnss_.*|leap_list)$/;
 
+/** Hat der Server gerade selbst eine verlässliche Zeit? */
+const isSynced = (status) => Boolean(status.chrony_running && status.tracking?.synchronised && !isIsland(status.tracking)
+  && (status.sources || []).some(answers));
+
 /**
  * Urteil in der Mitte des Rings: Zuerst zählt, ob die Zeit stimmt. Warnungen zu anderen Bereichen (eine von mehreren
  * Quellen antwortet nicht, Sicherung fehlt) färben die Uhr nicht um; sie stehen schon im Hinweis darüber und in der
  * Kopfzeile. Antwortet gar keine Quelle oder spricht ein Hinweis gegen die Uhrzeit, bleibt es beim allgemeinen Urteil.
  */
 export function clockVerdict(status, insights, v = verdict(status, insights)) {
-  const synced = status.chrony_running && status.tracking?.synchronised && !isIsland(status.tracking)
-    && (status.sources || []).some(answers);
+  const synced = isSynced(status);
   const clock = insights.some((i) => (i.level === "warn" || i.level === "crit") && (panelOf(i) === "clock" || DOUBT.test(String(i.key || ""))));
   if (v.tone !== "warn" || !synced || clock) return v;
   return { ...v, tone: "good", title: tr("overview.verdict.time_ok"), text: tr("overview.verdict.time_ok_text") };
@@ -564,15 +567,17 @@ export function render(ctx) {
     t.stratum ? tr("overview.verdict.stratum", { n: t.stratum }) : null,
     ref ? tr("overview.facts.via", { source: sourceLabel(ref) }) : t.local_reference ? tr("overview.facts.local_clock") : null,
     tr("overview.facts.sources_used", { used: sources.filter((s) => s.state === "*" || s.state === "+").length, total: sources.length }),
-    tr("overview.facts.clients", { count: clientCount, n: fmtNumber(clientCount) }),
+    // Der Link meint alle Geräte: Ein früher gewählter Filter und eine alte Suche der Geräteseite gelten dann nicht mehr.
+    el("a", { href: "#/clients", "data-focus-key": "fact:clients", onclick: () => { Object.assign(ctx.uiState, { clientShow: "all", clientFilter: "" }); },
+      text: tr("overview.facts.clients", { count: clientCount, n: fmtNumber(clientCount) }) }),
   ].filter(Boolean) : null;
   const gps = status.gps || {};
   const note = versionNote(ctx, status.ui?.version_change);
   const noteFirst = note?.getAttribute("data-level") === "warn";
-  const day = dayView(ctx, { verdict: v,
+  const day = dayView(ctx, { verdict: v, synced: isSynced(status),
     facts: [
       el("p", { class: "verdict-sub" }, el("span", { text: v.text }), " ", infoButton("overview_verdict", tr("overview.band_label"))),
-      facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact", text: i ? `· ${f}` : f }))) : null,
+      facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact" }, i ? "· " : null, f))) : null,
       // Nur mit eingetragenen Servern.
       groupLine(ctx.data("overview-peers", "/api/peers", 30))],
     now: { offset: status.chrony_running ? t.system_time_offset : null, snr: gps.has_fix ? gps.snr_avg : null,
