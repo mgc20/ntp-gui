@@ -6,6 +6,10 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.19.0] – 2026-12-25
+
+Schwerpunkt: Antworten statt Zahlen – falsche Geräte auf einen Blick, kürzere Wege, verlässliche Warnungen.
+
 ### Hinzugefügt
 
 - **Falsche Geräte auf einen Blick:** Unter dem Ring steht, welches Gerät falsch geht und um wie viel. Ein Tipp öffnet das
@@ -3037,6 +3041,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.19.0]: https://github.com/mgc20/ntp-gui/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/mgc20/ntp-gui/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/mgc20/ntp-gui/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/mgc20/ntp-gui/compare/v1.16.0...v1.16.1

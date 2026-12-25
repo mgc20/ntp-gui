@@ -47,7 +47,7 @@ So geht es nie an ein falsches Ziel.
 ```json
 {"schema_version":1,"verdict":"good","state":"good","hints":0,"stratum":1,
  "offset_s":2.5e-06,"error_bound_s":3.5e-05,"reference":"GPS","gps_fix":true,
- "holdover":false,"version":"1.18.0","generated":1790000000,
+ "holdover":false,"version":"1.19.0","generated":1790000000,
  "clients":14,"requests_per_min":22.4,"cpu_temp_c":47.3,"sources_reachable":5,
  "sources_used":3,"frequency_ppm":-11.482,"ready":true,"problem":false}
 ```
