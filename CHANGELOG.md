@@ -25,6 +25,8 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   oder meldet es sich nicht mehr, führt ein Knopf direkt zur Suche nach der Ursache.
 - **Weniger ⓘ:** Kennzahlen teilen sich ein ⓘ je Gruppe. Es erklärt weiterhin jede einzelne. Lange Erklärungen öffnen
   sich nicht mehr über den oberen Bildschirmrand hinaus.
+- **Kein leeres Dashboard mehr:** Startet die Oberfläche nicht, etwa in einem zu alten Browser, steht dort der Grund statt
+  einer leeren Seite mit „verbinde …“.
 - **Ältere iPads und iPhones:** Mit iPadOS oder iOS 15 stehen die Namen der Quellen und Geräte wieder neben dem Ring.
   Nicht mehr gebrauchte Zeichenflächen gibt das Dashboard sofort frei.
 - **Letzte Ereignisse:** Auch in der schmalen Karte neben PTP ist der Text ganz zu lesen.

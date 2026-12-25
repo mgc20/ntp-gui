@@ -78,6 +78,11 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
         const second = await ringShot();
         const pressed = await page.$$eval('.flow-pick[aria-pressed="true"]', (list) => list.map((n) => n.dataset.track));
         check(`${tag}: Messwert im Ring gewählt`, first[0] !== second[0] && first[1] !== second[1] && pressed.join() === "rate", [first, second, pressed]);
+        const chosen = () => page.getAttribute('.flow-pick[data-track="rate"]', "aria-pressed");
+        await page.click("#lang-toggle"); await page.waitForTimeout(800);
+        const english = [await page.textContent(".flow-scale"), await chosen()];
+        await page.click("#lang-toggle"); await page.waitForTimeout(800);
+        check(`${tag}: Auswahl übersteht den Sprachwechsel`, english[0] !== second[1] && english[1] === "true" && (await chosen()) === "true", english);
       }
       // Abspielen: rund 14 s für den Tag, Anhalten lässt die Zeitmarke stehen, der nächste Klick spielt dort weiter.
       await page.click(".day-play");
@@ -175,6 +180,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       return [...list.querySelectorAll(".event-title")].filter((n) => n.scrollWidth > n.clientWidth + 1 || n.clientWidth < 200).map((n) => n.textContent); });
     check("Ereignisse in schmaler Karte lesbar", cut.length === 0, cut);
     await context.close();
+  }
+  // Startkontrolle (boot.js): Fehlt eine Datei, steht der Grund da statt einer leeren Seite.
+  {
+    const page = await browser.newPage();
+    await page.route("**/js/flow.js", (request) => request.fulfill({ contentType: "text/javascript", body: "export const a = ;" }));
+    await page.goto(base);
+    const text = await page.textContent("#boot-error", { timeout: 10000 }).catch(() => "");
+    check("Startfehler wird erklärt", /flow\.js:1/.test(text) && /Neu laden/.test(text), text);
+    await page.close();
   }
   const still = await open(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const top = await still.page.$eval(".flow-canvas-top", (n) => [...n.getContext("2d").getImageData(0, 0, n.width, n.height).data].some(Boolean));

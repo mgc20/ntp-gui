@@ -67,6 +67,23 @@ class SchriftenTest(unittest.TestCase):
                 self.assertRegex(block, token + r": #[0-9a-f]{6}", f"{theme} {token}")
 
 
+class StartkontrolleTest(unittest.TestCase):
+    """boot.js muss auch dort laufen, wo app.js nicht einmal gelesen werden kann."""
+    BOOT = (ROOT / "app" / "static" / "js" / "boot.js").read_text(encoding="utf-8")
+
+    def test_laeuft_vor_dem_dashboard_und_ohne_neue_syntax(self):
+        page = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertLess(page.index('<script src="/static/js/boot.js">'), page.index('src="/static/js/app.js"'))
+        code = re.sub(r'//[^\n]*|"[^"\n]*"', "", self.BOOT)
+        self.assertNotRegex(code, r"=>|`|\b(?:let|const|class|import|export|await|async)\b|\?\.|\?\?")
+        self.assertNotRegex(code, r"innerHTML|fetch|XMLHttpRequest|sendBeacon")
+
+    def test_app_meldet_den_start(self):
+        app = (ROOT / "app" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertLess(app.index("\nrender();\n"), app.index("dataset.started"))
+        self.assertIn('"data-started"', self.BOOT)
+
+
 MOTION_ENV = """
 let now = 1000, nextFrame = null, asked = 0;
 const on = {}, observers = [];

@@ -291,6 +291,10 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
 @supports not (color: color-mix(in srgb, red, red)) {   /* vor iPadOS 16.2: deckend statt durchsichtig */
   .topbar { background: var(--bg); }
   :root .tooltip { background: var(--surface); }
+  :root .timeline-seg[data-state="good"], :root .timeline-swatch[data-state="good"] { background: var(--good); }
+  :root .hint-row[data-level], :root .insight[data-level], :root .notice, :root .card-alert, :root .reach-bits .bit { border-color: var(--border); }
+  :root .range.is-active, :root .chip[aria-pressed="true"] { border-color: var(--accent); }
+  :root .agree-bar { background: var(--tone); }
 }
 .day-card { --row: 84px; }
 .day-card .card-head { margin-bottom: 4px; }
@@ -484,6 +488,8 @@ body.is-stale main { opacity: .55; transition: opacity .2s; }
   .event-title { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
 }
 .section-head { margin-top: 6px; }
+.boot-error { max-width: 640px; margin: 24px auto; display: grid; gap: 12px; justify-items: start; overflow-wrap: anywhere; }
+.boot-error p { margin: 0; }
 .section-title { font-size: 15px; margin-right: auto; }
 @media (min-width: 1800px) {
   .clock-kpis .spark { height: 40px; }

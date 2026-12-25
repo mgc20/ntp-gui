@@ -794,4 +794,5 @@ buildNav();
 initTheme();
 initLanguage();
 render();
+document.documentElement.dataset.started = "";   // boot.js
 refresh();

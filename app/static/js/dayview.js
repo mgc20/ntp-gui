@@ -610,7 +610,11 @@ function createView() {
  * afterFlow: Knoten, die zwischen Zeitfluss und Tageskarte stehen. */
 export function dayView(ctx, input) {
   const ui = ctx.uiState;
-  if (!ui.dayView || ui.dayView.lang !== language()) ui.dayView = createView();
+  if (!ui.dayView || ui.dayView.lang !== language()) {
+    const track = ui.dayView?.track;
+    ui.dayView = createView();
+    ui.dayView.track = track;   // Die Auswahl im Ring übersteht den Sprachwechsel.
+  }
   ui.dayView.update(ctx, input);
   return ui.dayView.nodes;
 }
