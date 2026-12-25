@@ -6,6 +6,81 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.19.0] – 2026-12-25
+
+Schwerpunkt: Antworten statt Zahlen – falsche Geräte auf einen Blick, kürzere Wege, verlässliche Warnungen.
+
+### Hinzugefügt
+
+- **Falsche Geräte auf einen Blick:** Unter dem Ring steht, welches Gerät falsch geht und um wie viel. Ein Tipp öffnet das
+  Gerät, bei mehreren die passende Liste. „9 Geräte“ führt jetzt zur Geräteseite.
+- **Uhr dieses Geräts:** Die Übersicht vergleicht die Uhr deines Handys oder Rechners mit dem Server und sagt, ob sie passt.
+  Der Wert bleibt im Browser.
+- **Diagramme der Übersicht leichter lesbar:** Uhrzeiten stehen bei 0, 6, 12 und 18 Uhr, auf dem Handy steht der höchste Wert
+  in jeder Kurve. Streuung und Temperatur nennen das Ergebnis in einem Satz, das Wochenmuster hat eine Farbskala.
+- **GPS auf einen Blick:** Ein Satz sagt, wie viele Satelliten genutzt werden und wie viele davon gutes Signal haben. Sie tragen
+  jetzt die üblichen Kürzel wie G12 oder E5, die Balken sind mit „gut“, „brauchbar“ und „schwach“ beschriftet. Wählst du einen
+  Satelliten, leuchten Punkt und Balken gemeinsam auf.
+- **Bild der Geräte mit Fazit:** Darunter steht, welches Gerät wie weit vor- oder nachgeht und wie viele richtig laufen. Falsch
+  gehende und verstummte Geräte tragen ihren Namen auch dann, wenn es eng wird.
+- **Bericht mit Urteil:** Unter der Überschrift steht in einem Satz, ob die Uhr durchgehend synchron war, auch im Ausdruck. Der
+  Anteil je Tag steht jetzt am Streifen des Tages statt in einem eigenen Diagramm, der Jahreskalender zählt die Tage.
+- **Suche:** „Was möchtest du tun?“ führt mit Alltagsworten wie „Fritzbox“ oder „Quelle löschen“ direkt zum Formular.
+- **Zeitquellen:** „Quellen bearbeiten“ und „Ändern oder entfernen“ führen von der Seite Quellen zum passenden Eintrag.
+- **Links zu einer Einstellung:** `#/system/einstellungen?s=…&f=…` springt zum Feld und hebt es hervor.
+- **ntfy:** „Thema würfeln“ erfindet ein Thema, das niemand errät.
+- **Speicher im Blick:** ntp-gui warnt, bevor der Datenträger voll ist, und meldet, wenn er nur noch lesbar ist, etwa bei
+  einer defekten SD-Karte. Den freien Platz zeigt die Hardware-Seite, dazu gibt es zwei Metriken mit Alarmregeln. Die
+  Benachrichtigung geht auch hinaus, wenn sich nichts mehr speichern lässt.
+- **Home Assistant über MQTT:** Neue Sensoren „Zeit bereit“, „Problem“ und, mit Update-Hinweis, „Update verfügbar“. Ist die
+  Discovery schon an, erscheinen sie von selbst.
+- **Alarmregeln für eigene Geräte:** Prometheus meldet jetzt auch, wenn ein eigenes Gerät nicht erreichbar ist, einem anderen
+  Zeitserver folgt oder mehr als 10 ms danebenliegt.
+
+### Geändert
+
+- **Neuer Kanal:** Zuerst nur das Nötige, der Rest unter „Mehr Einstellungen“. „Anlegen und Test senden“ prüft den Kanal
+  gleich. „Entprellen“ heißt jetzt „Pause für dieselbe Meldung“.
+- **Lebenszeichen und MQTT:** Ist es aus, führt „Einrichten“ direkt zum Feld.
+- **Handy und Tablet:** Knöpfe, Chips, Haken und ⓘ lassen sich leichter treffen. Mit der Maus bleibt alles, wie es war.
+
+### Behoben
+
+- Zwei Sicherungen direkt nacheinander herunterladen klappt jetzt zuverlässig. Bisher kam manchmal „läuft schon“.
+- Du kannst eine Sicherung auch dann herunterladen, wenn der Speicher nur noch lesbar ist.
+- **PTP, Rolle „Grandmaster“:** Die Warnung vor einem zweiten Grandmaster im Netz kommt jetzt wirklich, und genau einmal. Die
+  PTP-Seite zeigt sein Kürzel.
+- **Sicherung einspielen:** Die Vorschau sagt jetzt auch, dass „Eigene Geräte“ nie in der Sicherung stehen.
+- **MQTT und Home Assistant ab 2026.4:** Neue Sensoren bekommen wieder feste Namen wie `sensor.ntp_gui_offset_s`, die
+  Warnung zu `object_id` ab 2025.10 entfällt. Schon angelegte Sensoren behalten ihren Namen.
+- **Ring leichter zu lesen:** Er zeigt jetzt einen Messwert statt vier auf einmal, mit kräftigen Balken je halbe Stunde und
+  mehr Uhrzeiten am Rand. Welcher Wert erscheint, wählst du darunter. Ein Satz nennt den höchsten Balken und seine Uhrzeit.
+- **Zeitfluss:** Die Leitungen der Quellen und Geräte enden jetzt genau am Ring. Ereigniszeichen verdecken weder die
+  Stunden noch einander: Was zu dicht liegt, teilt sich ein Zeichen in der Farbe des schwersten Ereignisses.
+- **Namen im Zeitfluss:** Lange Namen stehen über zwei Zeilen, Gerätenamen behalten ihr Ende. Der Sammelknoten heißt
+  kurz „20 weitere“ und wird bei schmalem Fenster nicht mehr abgeschnitten.
+- **Übersicht drucken:** Ring und Kurven kommen unverzerrt aufs Papier, auch vom Handy, und Legende und Zeitleiste
+  behalten ihre Farben. Bei „mehr Kontrast“ sind die Leitungen kräftiger.
+- **Übersicht schont schwache Geräte:** Auf Geräten mit bis zu vier Kernen fordert sie in Ruhe nur noch halb so viele Bilder
+  an, „Tag abspielen“ stockt seltener.
+- **Seite eines Geräts und Steckbrief:** Oben steht zuerst, ob die Uhr richtig geht. Darunter folgen Zustand, Verlauf und
+  Einzelheiten. Eine falsch gehende Uhr im Browser ändert daran nichts. Geht das Gerät falsch
+  oder meldet es sich nicht mehr, führt ein Knopf direkt zur Suche nach der Ursache.
+- **Weniger ⓘ:** Kennzahlen teilen sich ein ⓘ je Gruppe. Es erklärt weiterhin jede einzelne. Lange Erklärungen öffnen
+  sich nicht mehr über den oberen Bildschirmrand hinaus.
+- **Kein leeres Dashboard mehr:** Startet die Oberfläche nicht, etwa in einem zu alten Browser, steht dort der Grund statt
+  einer leeren Seite mit „verbinde …“.
+- **Ältere iPads und iPhones:** Mit iPadOS oder iOS 15 stehen die Namen der Quellen und Geräte wieder neben dem Ring.
+  Nicht mehr gebrauchte Zeichenflächen gibt das Dashboard sofort frei.
+- **Letzte Ereignisse:** Auch in der schmalen Karte neben PTP ist der Text ganz zu lesen.
+- **Suche:** Beginnt ein Gerätename mit dem Suchwort, steht das Gerät vor Seiten, die nur über ein Stichwort passen.
+- **Steckbrief und Bericht drucken:** Das Diagramm im Steckbrief ist auch aus dem dunklen Thema gut lesbar und passt aufs
+  Blatt. Vom Handy gedruckt entsteht kein leeres Blatt mehr.
+- **Tastatur:** Nach dem Schließen eines Dialogs landet der Fokus wieder dort, wo er war, auch wenn sich die Seite
+  inzwischen erneuert hat. „+ Server“, „+ Kanal“ und „Gerät eintragen“ setzen ihn ins neue Formular.
+- **Geräteliste und Diagnose:** Der Stift neben langen Namen und Adressen rutscht nicht mehr in eine eigene Zeile.
+  Namen in der Zeitleiste der Diagnose sind nicht mehr abgeschnitten.
+
 ## [1.18.0] – 2026-12-23
 
 Schwerpunkt: Neue Oberfläche – lebendige Übersicht, Seitenleiste und Suche über alles.
@@ -2966,6 +3041,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.19.0]: https://github.com/mgc20/ntp-gui/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/mgc20/ntp-gui/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/mgc20/ntp-gui/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/mgc20/ntp-gui/compare/v1.16.0...v1.16.1

@@ -176,6 +176,70 @@ def log_tail(lines: int = 40, max_bytes: int = 65536) -> list[str]:
     return tail[-lines:]
 
 
+# ---------------------------------------------------------------------------
+# Rolle „Grandmaster“: sendet noch jemand Announce-Nachrichten?
+# ---------------------------------------------------------------------------
+#
+# Mit serverOnly 1 folgt ptp4l nie einem anderen – grandmasterIdentity bleibt also immer die eigene. Einen zweiten
+# Grandmaster verraten nur zwei Spuren, und keine reicht allein:
+#   * PORT_STATS_NP, rx_Announce: zählt alle empfangenen Announce-Nachrichten, AUCH die anderer Domains.
+#   * Log „new foreign master <Kennung>“: nur bei gleicher Domain, aber nur einmal je Lauf von ptp4l.
+# Darum merkt sich dieser Prozess die Kennung (die Zeile fällt später aus dem gelesenen Logende), und statewatch warnt
+# nur, wenn eine Kennung bekannt ist und der Zähler weiter steigt.
+# Grenze: Senden gleichzeitig andere Domains, steigt der Zähler auch nach dem Ende des fremden Grandmasters weiter –
+# die Entwarnung kommt dann erst später. Ist er weg und sendet danach jemand in einer anderen Domain, sieht das aus wie seine
+# Rückkehr (ptp4l meldet auch die nicht noch einmal): Die Warnung kommt dann erneut.
+
+_FOREIGN_RE = re.compile(r"port \d+ \([^)]*\): new foreign master (?P<ident>[0-9A-Fa-f]{6}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{6})-\d+")
+_START_RE = re.compile(r"port \d+ \([^)]*\): INITIALIZING to ")
+_FOREIGN_FIRST_BYTES = 1024 * 1024   # beim ersten Lesen weiter zurück: Die Zeile kann vor Stunden gekommen sein
+_FOREIGN: dict[str, Any] = {"ident": None, "rx": None, "at": None, "process": None, "read": False}
+
+
+def foreign_masters(lines: list[str], own: str | None = None) -> list[str]:
+    """Fremde Kennungen aus „new foreign master“ seit der letzten Startzeile von ptp4l, älteste zuerst."""
+    found: list[str] = []
+    for line in lines:
+        if _START_RE.search(line):
+            found.clear()
+            continue
+        match = _FOREIGN_RE.search(line)
+        if match:
+            ident = match.group("ident").lower()
+            if ident != str(own or "").lower() and ident not in found:
+                found.append(ident)
+    return found
+
+
+def _foreign_reset() -> None:
+    _FOREIGN.update(ident=None, rx=None, at=None, process=None, read=False)
+
+
+def _foreign_update(own: Any) -> None:
+    """Zähler und fremde Kennung auffrischen (nur Rolle „Grandmaster“). Ohne Antwort bleibt alles, wie es war."""
+    try:
+        rx = int(_query("PORT_STATS_NP")["rx_Announce"])
+    except (KeyError, ValueError):
+        _FOREIGN["at"] = None
+        return
+    process = _ptp4l_identity()
+    if (_FOREIGN["rx"] is not None and rx < _FOREIGN["rx"]) or process != _FOREIGN["process"]:
+        _FOREIGN.update(ident=None, read=False)   # ptp4l lief neu an: was es vorher gehört hat, gilt nicht mehr
+    lines = log_tail(400) if _FOREIGN["read"] else log_tail(1_000_000, _FOREIGN_FIRST_BYTES)
+    known = foreign_masters(lines, own if isinstance(own, str) else None)
+    _FOREIGN.update(rx=rx, at=time.monotonic(), process=process, read=True,
+                    ident=known[-1] if known else _FOREIGN["ident"])
+
+
+def foreign_state() -> dict[str, Any]:
+    """Für die PTP-Spur (statewatch): fremde Kennung, Zähler und Zeitpunkt der Abfrage. Nur im Prozess benutzen –
+    die Kennung ist eine Clock-ID und steht deshalb nicht in status(). Leer, wenn nichts abgefragt wurde."""
+    with _LOCK:
+        if _FOREIGN["at"] is None:
+            return {}
+        return {"foreign_ident": _FOREIGN["ident"], "rx_announce": _FOREIGN["rx"], "rx_at": _FOREIGN["at"]}
+
+
 _CACHE: dict[str, Any] = {}
 _CACHE_TIME = 0.0
 try:
@@ -188,6 +252,8 @@ _LOCK = threading.Lock()
 def status() -> dict[str, Any]:
     """Aggregated PTP state; ``running`` is False when ptp4l is not answering."""
     if not enabled():
+        with _LOCK:
+            _foreign_reset()
         return {"enabled": False, "running": False}
 
     with _LOCK:
@@ -245,6 +311,12 @@ def _collect() -> dict[str, Any]:
     state["offset_ns"] = None if state["is_grandmaster"] else offset
     state["log"] = log_tail()
     state["log_metrics"] = parse_log_metrics(log_tail(lines=400))
+    if cfg["ptp_mode"] != "master":
+        _foreign_reset()
+    elif answered:
+        _foreign_update(state.get("clockIdentity"))
+    else:
+        _FOREIGN["at"] = None
     return state
 
 

@@ -10,6 +10,7 @@
 //       f.grow     0 … 1, weich auslaufender Aufbau über 1,5 s; 1 bei „weniger Bewegung“
 //       f.still    true: Standbild zeichnen (keine Teilchen, kein Puls)
 //       f.dpr      Auflösung der Fläche, für offscreen()
+//       f.print    true: für den Ausdruck zeichnen
 //       f.colors   Farben des Themas, siehe colors()
 //     animate: false (Standard) = statisch: neu gezeichnet nur nach invalidate(), bei neuer Größe, Themenwechsel und
 //       bis der Aufbau (grow) fertig ist. true = jedes Bild, solange die Fläche sichtbar ist. fps begrenzt (Standard 60),
@@ -23,9 +24,13 @@
 //     es sichtbar ist. Läuft auch bei „weniger Bewegung“: Wer hier etwas abspielt, hat ausdrücklich darum gebeten.
 //
 //   colors()            Farben des aktuellen Themas als Objekt (bg, surface, surface2, surface3, border, ink, ink2, muted,
-//                       accent, onAccent, good, warn, crit, info, dev, hot, band); gemerkt bis zum nächsten Themenwechsel.
+//                       accent, onAccent, good, warn, crit, info, dev, hot, band; strong: true bei „mehr Kontrast“); gemerkt bis zum nächsten Themenwechsel.
 //   offscreen(w, h, dpr, paint) → Canvas zum Vorberechnen: paint(x, w, h) einmal, dann f.x.drawImage(bild, 0, 0, f.w, f.h).
 //                       Neu bauen, wenn sich Daten, Größe, dpr oder f.colors (neues Objekt) ändern.
+//   layer()             → draw(f, keys, paint): dasselbe mit Gedächtnis – baut das Bild nur neu, wenn sich Größe, Auflösung, Farben
+//                       oder ein Eintrag aus keys ändert, und zeichnet es auf f.x. Während des Aufbaus (grow) direkt.
+//   put(node, text)     Text nur setzen, wenn er sich ändert: Sonst rechnet der Browser jedes Mal das Layout neu.
+//                       Der Textknoten bleibt dabei stehen: Ein neuer weckte jedes Mal die Beobachter der Seite (app.js).
 //   isStill()           „weniger Bewegung“ im System eingestellt?
 //   isStale()           Verbindung zum Server weg (app.js setzt body.is-stale)? Dann keine Teilchen, kein Puls.
 //
@@ -45,7 +50,9 @@ let watching = false;
 let sight = null;           // IntersectionObserver
 let sizes = null;           // ResizeObserver
 let palette = null;
+let painting = null;         // Szene, die gerade zeichnet
 let printing = false;
+let scrolled = 0;           // Stelle der Seite vor dem Drucken
 const calm = globalThis.window?.matchMedia?.("(prefers-reduced-motion: reduce)") || { matches: false };
 
 export function isStill() {
@@ -60,6 +67,7 @@ export function colors() {
   if (!palette) {
     const style = getComputedStyle(document.documentElement);
     palette = Object.fromEntries(Object.entries(TOKENS).map(([name, token]) => [name, style.getPropertyValue(token).trim()]));
+    palette.strong = window.matchMedia?.("(prefers-contrast: more)")?.matches === true;
   }
   return palette;
 }
@@ -71,7 +79,31 @@ export function offscreen(w, h, dpr, paint) {
   const x = canvas.getContext("2d");
   x.scale(dpr, dpr);
   paint(x, w, h);
+  painting?.images.add(canvas);
   return canvas;
+}
+
+/** Fläche sofort freigeben. iPads und iPhones begrenzen den Speicher aller Zeichenflächen und räumen alte erst spät weg. */
+export function discard(canvas) {
+  if (!canvas) return;
+  for (const entry of scenes.values()) entry.images.delete(canvas);
+  canvas.width = 0; canvas.height = 0;
+}
+
+export function layer() {
+  let last = null;
+  return (f, keys, paint) => {
+    if (f.grow < 1) { paint(f.x, f.w, f.h); return; }
+    const all = [f.w, f.h, f.dpr, f.colors, ...keys];
+    if (!last?.image.width || last.all.some((v, i) => v !== all[i])) { discard(last?.image); last = { all, image: offscreen(f.w, f.h, f.dpr, paint) }; }
+    f.x.drawImage(last.image, 0, 0, f.w, f.h);
+  };
+}
+
+export function put(node, text) {
+  if (node.textContent === text) return;
+  const only = node.childNodes?.length === 1 ? node.firstChild : null;
+  if (only?.nodeType === 3) only.data = text; else node.textContent = text;
 }
 
 // Neu zeichnen; auch ein Diagramm, das zuletzt an einem Fehler scheiterte, bekommt wieder eine Chance.
@@ -101,6 +133,9 @@ function watch() {
     const root = document.documentElement;
     const theme = root.dataset.theme;
     palette = null;
+    // Schon hier so anordnen wie auf Papier (app.css, [data-print]): Danach kann kein Diagramm mehr nachgezeichnet werden.
+    scrolled = window.scrollY;
+    root.dataset.print = "";
     root.dataset.theme = "light";
     palette = colors();
     if (theme === undefined) delete root.dataset.theme; else root.dataset.theme = theme;
@@ -108,7 +143,7 @@ function watch() {
     const now = performance.now();
     for (const entry of scenes.values()) { entry.grown = true; guard(() => paint(entry, now), () => { entry.failed = true; }); }
   });
-  window.addEventListener("afterprint", () => { printing = false; recolor(); });
+  window.addEventListener("afterprint", () => { printing = false; delete document.documentElement.dataset.print; window.scrollTo(0, scrolled); recolor(); });
   // Anderer Bildschirm oder Zoom: gleiche CSS-Größe, andere Auflösung.
   window.addEventListener("resize", redrawAll);
   // Ohne IntersectionObserver (sehr alte Browser) gilt alles als sichtbar.
@@ -140,30 +175,38 @@ function wake() {
   if (raf || document.hidden) return;
   const now = performance.now();
   let wait = Infinity;
-  for (const entry of scenes.values()) if (wantsFrame(entry, now)) wait = Math.min(wait, entry.dirty ? 0 : entry.last + 1000 / entry.fps - now);
-  for (const entry of tickers) if (entry.visible) wait = Math.min(wait, entry.last + 1000 / entry.fps - now);
+  for (const entry of scenes.values()) if (wantsFrame(entry, now)) wait = Math.min(wait, entry.dirty ? 0 : entry.wall + 1000 / entry.fps - now);
+  for (const entry of tickers) if (entry.visible) wait = Math.min(wait, entry.wall + 1000 / entry.fps - now);
   if (wait === Infinity) return;
-  // Langsame Diagramme (1 Bild je Sekunde): schlafen statt 60-mal je Sekunde nachzusehen.
-  if (wait > 50) nap = setTimeout(wake, wait - 20);
+  // Bis kurz vor das fällige Bild schlafen statt 60-mal je Sekunde nachzusehen: Jede angemeldete Bildanfrage kostet den
+  // Browser einen ganzen Durchlauf samt Übergabe der Flächen, auch wenn nichts gezeichnet wird.
+  if (wait > 20) nap = setTimeout(wake, wait - 3);
   else raf = requestAnimationFrame(frame);
 }
 
-function due(entry, now) {
-  // Halbes Bild Spielraum, sonst fielen bei 30 von 60 Bildern je Sekunde immer wieder welche aus.
-  return now - entry.last >= 1000 / entry.fps - 4;
+// Fällig nach Bildzeit oder nach Uhr: Nach einer Pause liefert der Browser noch das angebrochene Bild mit älterer Zeit.
+// early: Ist ohnehin etwas zu zeichnen, zieht mit, was bald fällig wäre – sonst liefen zwei Takte versetzt mit doppelt so
+// vielen Bildern.
+function due(entry, now, wall, early = false) {
+  const every = 1000 / entry.fps;
+  // 4 ms Spielraum, sonst fielen bei 30 von 60 Bildern je Sekunde immer wieder welche aus.
+  return Math.max(now - entry.last, wall - entry.wall) >= (early ? every * 0.6 : every - 4);
 }
 
 function frame(now) {
   raf = 0;
   if (document.hidden) return;   // visibilitychange weckt wieder
+  const wall = performance.now();
+  const work = [...tickers].some((entry) => entry.visible && due(entry, now, wall))
+    || [...scenes.values()].some((entry) => wantsFrame(entry, now) && (entry.dirty || due(entry, now, wall)));
   for (const entry of [...tickers]) {
-    if (!entry.visible || !due(entry, now)) continue;
-    const dt = entry.last ? Math.min(250, now - entry.last) : 0;
-    entry.last = now;
+    if (!entry.visible || !due(entry, now, wall, work)) continue;
+    const dt = entry.last ? Math.max(0, Math.min(250, now - entry.last)) : 0;
+    entry.last = now; entry.wall = wall;
     guard(() => entry.fn(now, dt), () => tickers.delete(entry));
   }
   for (const entry of [...scenes.values()]) {
-    if (!wantsFrame(entry, now) || (!entry.dirty && !due(entry, now))) continue;
+    if (!wantsFrame(entry, now) || (!entry.dirty && !due(entry, now, wall, work))) continue;
     guard(() => paint(entry, now), () => { entry.failed = true; });
   }
   wake();
@@ -176,9 +219,11 @@ function guard(run, off) {
 
 function paint(entry, now) {
   const { element: canvas } = entry;
+  entry.fit?.();
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   entry.last = now;
+  entry.wall = performance.now();
   entry.dirty = false;
   if (!w || !h) return;   // zugeklappt: ResizeObserver meldet sich beim Aufklappen
   const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
@@ -194,15 +239,16 @@ function paint(entry, now) {
   const age = still ? Infinity : now - entry.born;
   const part = entry.grown ? 1 : Math.min(1, age / GROW_MS);
   if (part >= 1) entry.grown = true;
-  entry.draw({ x, w, h, dpr, now: still ? 0 : now, age, grow: 1 - (1 - part) ** 3, still, colors: colors() });
+  painting = entry;
+  try { entry.draw({ x, w, h, dpr, now: still ? 0 : now, age, grow: 1 - (1 - part) ** 3, still, print: printing, colors: colors() }); } finally { painting = null; }
 }
 
-export function scene(canvas, { draw, animate = false, fps = 60 }) {
+export function scene(canvas, { draw, animate = false, fps = 60, fit = null }) {
   watch();
   let entry = scenes.get(canvas);
-  if (entry) Object.assign(entry, { draw, animate, fps });
+  if (entry) Object.assign(entry, { draw, animate, fps, fit });
   else {
-    entry = { element: canvas, draw, animate, fps, dirty: true, failed: false, born: null, grown: false, last: 0, visible: !sight };
+    entry = { element: canvas, draw, animate, fps, fit, images: new Set(), dirty: true, failed: false, born: null, grown: false, last: 0, wall: 0, visible: !sight };
     scenes.set(canvas, entry);
     sight?.observe(canvas);
     sizes?.observe(canvas);
@@ -218,14 +264,16 @@ export function scene(canvas, { draw, animate = false, fps = 60 }) {
 }
 
 function release(canvas) {
+  const entry = scenes.get(canvas);
   scenes.delete(canvas);
   if (![...tickers].some((entry) => entry.element === canvas)) sight?.unobserve(canvas);
   sizes?.unobserve(canvas);
+  if (!canvas.isConnected) for (const image of [...(entry?.images || []), canvas]) discard(image);
 }
 
 export function ticker(fn, { element = null, fps = 60 } = {}) {
   watch();
-  const entry = { fn, element, fps, last: 0, visible: !(element && sight) };
+  const entry = { fn, element, fps, last: 0, wall: 0, visible: !(element && sight) };
   tickers.add(entry);
   // Schon beobachtet (Canvas einer Szene): Ein neuer Auftrag meldet den Stand sofort noch einmal.
   if (element && sight) { sight.unobserve(element); sight.observe(element); }

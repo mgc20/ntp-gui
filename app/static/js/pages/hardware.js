@@ -407,6 +407,14 @@ function temperatureCard(report) {
     explainLine(note, { class: "hw-note" }));
 }
 
+function storageValue(storage) {
+  if (storage.readonly) return badge("nur lesbar", "crit");
+  if (!isNum(storage.free_mb)) return "–";
+  const size = (mb) => (mb < 1000 ? `${fmtNumber(mb, 0)} MB` : `${fmtNumber(mb / 1000, 1)} GB`);
+  const text = `${size(storage.free_mb)} von ${size(storage.total_mb)} frei`;
+  return storage.level === "warn" || storage.level === "crit" ? badge(text, storage.level) : text;
+}
+
 function headCard(report, ctx) {
   const plat = report.platform || {};
   const board = plat.board || {};
@@ -422,6 +430,7 @@ function headCard(report, ctx) {
       ["Board / Modell", model, "hw_board"],
       ["Architektur", plat.arch || "–", "hw_arch"],
       ["Virtualisierung", plat.hypervisor || (plat.docker_desktop ? "Docker Desktop (VM)" : plat.wsl ? "WSL2 (VM)" : missing(report.platform) ? "unbekannt" : "keine erkannt"), "hw_hypervisor"],
+      report.storage ? ["Speicher", storageValue(report.storage), "hw_storage"] : null,
     ]),
     (report.warnings || []).length ? el("div", { class: "hw-warnings" },
       el("h3", { class: "mini-head" }, "Auffälligkeiten ", infoButton("hw_warnings", "Auffälligkeiten")),

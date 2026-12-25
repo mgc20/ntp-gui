@@ -31,7 +31,22 @@
       "place_enforce": "Enforce the time server",
       "place_owndevices": "My own devices",
       "place_clock": "Full-screen clock",
+      "task": {
+        "source": "Add or remove a source",
+        "device": "Set up a device",
+        "router": "Set up the router",
+        "wrong": "A device shows the wrong time",
+        "no_time": "A device gets no time",
+        "phone": "Notifications on your phone",
+        "email": "Email when something fails",
+        "peer": "Connect a second server",
+        "backup": "Download a backup",
+        "password": "Set a password",
+        "gps": "Turn on GPS",
+        "homeassistant": "Connect Home Assistant"
+      },
       "group": {
+        "tasks": "What would you like to do?",
         "pages": "Pages",
         "devices": "Devices",
         "settings": "Settings",
@@ -101,8 +116,7 @@
       "syncing_pill_short": "sync …",
       "warn_title": "Synchronised – with notes",
       "synced": "Synchronised",
-      "time_ok": "The time is right",
-      "time_ok_text": "The clock is synchronised.",
+      "time_ok": "The server time is right",
       "good_title": "All good",
       "good_text": "The clock is synchronised and all services are running."
     },
@@ -163,6 +177,7 @@
     }
   },
   "settings": {
+    "source_note": "Comes from a pool entry or a server name.",
     "setup_link": "Setup assistant",
     "section": {
       "ntp": {
@@ -325,7 +340,29 @@
       "off_button": "Turn on PTP in the settings"
     },
     "terms_intro": "Terms on this card:",
+    "figures": "Key figures",
+    "figures_intro": "What these figures mean:",
     "gps": {
+      "legend": "Satellite systems",
+      "zone": {
+        "good": "good",
+        "usable": "usable",
+        "weak": "weak"
+      },
+      "verdict": {
+        "used": "{used} of {seen} satellites used, {good} of them with a good signal.",
+        "used_weak": "{used} of {seen} satellites used, none of them with a good signal.",
+        "used_plain": "{used} of {seen} satellites used.",
+        "no_fix_one": "No fix yet. Only one satellite received.",
+        "no_fix_other": "No fix yet. {count} satellites received, {good} of them with a good signal.",
+        "no_fix_weak_one": "No fix yet. Only one satellite received, without a good signal.",
+        "no_fix_weak_other": "No fix yet. {count} satellites received, none of them with a good signal.",
+        "no_fix_seen_one": "No fix yet. Only one satellite reported.",
+        "no_fix_seen_other": "No fix yet. {count} satellites reported.",
+        "no_signal": "No fix yet. The receiver hears no satellite.",
+        "unnamed": "The receiver reports no satellites right now.",
+        "offline": "No data from the receiver right now."
+      },
       "bound_badge": "waits for restart",
       "bound_pending": "saved: {delay}, applies after the next chronyd restart ({when})",
       "bound_when": {
@@ -337,6 +374,17 @@
       }
     },
     "clients": {
+      "detail": {
+        "last": "last seen {time} ago",
+        "offset": "offset {value}",
+        "stale": "ntp-gui last measured this device {time} ago. chronyd has seen it since, so ntp-gui's own measurement is off or has failed.",
+        "find_cause": "Find the cause",
+        "state": "State",
+        "history": "History",
+        "facts": "Details",
+        "adjust": "Adjust and measure",
+        "points": "Points"
+      },
       "area": {
         "label": "Parts of the devices page",
         "list": "All devices",
@@ -365,6 +413,25 @@
         "unknown": "time unknown"
       },
       "radar": {
+        "verdict": {
+          "fast": "ahead",
+          "slow": "behind",
+          "wrong": "{name} is {value} {dir}.",
+          "wrong_pair": "{name} is {value} {dir}, {name2} {value2} {dir2}.",
+          "wrong_more_one": "{name} is {value} {dir}, {name2} {value2} {dir2}, and one more is wrong.",
+          "wrong_more_other": "{name} is {value} {dir}, {name2} {value2} {dir2}, and {count} more are wrong.",
+          "silent_one": "{name} went silent.",
+          "silent_other": "{count} devices went silent.",
+          "all_ok_one": "The device runs right.",
+          "all_ok_other": "All {count} run right.",
+          "ok_one": "{count} of {total} runs right.",
+          "ok_other": "{count} of {total} run right.",
+          "none_ok": "None of {total} runs right.",
+          "single_off": "The device stands out. Details are in the list.",
+          "unknown_one": "The time of one is unknown.",
+          "unknown_other": "The time of {count} is unknown.",
+          "all_unknown": "No device's time is known."
+        },
         "title": "Your devices around the server",
         "center": "Server",
         "legend": "The further out, the more wrong the clock. A moving dot means the device has just asked.",
@@ -451,6 +518,10 @@
       }
     },
     "sources": {
+      "edit": "Edit sources",
+      "edit_entry": "Change or remove",
+      "edit_gps": "GPS settings",
+      "edit_ptp": "PTP settings",
       "brief": "{type} · stratum {stratum} · every {poll}",
       "agree": {
         "title": "How well your sources agree",
@@ -538,18 +609,30 @@
       "title": "Time flow",
       "from": "Where the time comes from",
       "to": "Who gets it",
-      "legend": "Tracks in the ring",
+      "legend": "Value shown in the ring",
       "today": "today",
       "yesterday": "yesterday",
-      "more_sources_one": "{count} more source",
-      "more_sources_other": "{count} more sources",
+      "more_sources_one": "{count} more",
+      "more_sources_other": "{count} more",
       "all_sources": "show all sources",
-      "more_devices_one": "{count} more device",
-      "more_devices_other": "{count} more devices",
+      "more_devices_one": "{count} more",
+      "more_devices_other": "{count} more",
       "all_devices": "show all devices",
       "no_devices": "No device asks yet",
       "quiet": "not asking right now",
       "asks": "asks for the time",
+      "wrong": {
+        "ahead": "1 device is wrong: {name}, {value} fast",
+        "behind": "1 device is wrong: {name}, {value} slow",
+        "many": "{count} devices are wrong"
+      },
+      "device": {
+        "ok": "This device: clock is right",
+        "ahead": "This device is {value} fast",
+        "behind": "This device is {value} slow",
+        "unsure": "This device: cannot be measured precisely right now",
+        "fix": "Set its time to automatic."
+      },
       "summary": "{state}. Sources in use: {used}. Devices: {count}. The ring shows the last 24 hours.",
       "source": {
         "lead": "leading",
@@ -560,12 +643,12 @@
         "gone": "not answering",
         "unknown": "no data"
       },
-      "ring": {
-        "snr": "GPS signal",
-        "rate": "Requests",
-        "temp": "Temperature",
-        "offset": "Offset",
-        "event": "Event"
+      "scale": {
+        "offset": "Largest offset per half hour. Tallest bar: {value} from {time}.",
+        "snr": "Average signal strength per half hour. Tallest bar: {value} from {time}.",
+        "rate": "Average number of requests per half hour. Tallest bar: {value} from {time}.",
+        "temp": "Average temperature per half hour. Tallest bar: {value} from {time}.",
+        "no_fix": "Orange: no GPS fix."
       }
     },
     "day": {
@@ -577,6 +660,7 @@
       "back": "Back to now",
       "range": "Point in the last 24 hours",
       "at": "{time}:",
+      "clock": "{time}",
       "lead": "{source} leads",
       "no_lead": "no source leads",
       "no_data": "no data",
@@ -591,6 +675,10 @@
       },
       "span": "{from} … {to}",
       "no_fix": "no fix",
+      "legend": {
+        "event": "Dotted: event",
+        "no_fix": "Orange dashed: no GPS fix"
+      },
       "canvas": "Last 24 hours: {list}. The values are in the table below.",
       "gps_effect": "{hours} h without GPS fix: the offset was then typically {without}, with a fix {with}.",
       "few": "Not enough history yet. The first curves appear here after about 15 minutes.",
@@ -604,20 +692,23 @@
       "spread": {
         "title": "The narrower, the steadier",
         "sub": "Spread of the measurements per source, last 24 h.",
+        "clear": "{calm} is the steadiest, {wild} varies the most.",
+        "same": "All sources are about equally steady.",
         "few": "not enough data",
         "empty": "Not enough measurements yet. After about an hour you see here how steady each source is.",
-        "axis": "Axis: ± {limit} around the middle (0). The dot is the value at the time marker.",
+        "dot": "Dot: {time}",
         "row": "{name}: middle {middle}, spread ± {spread}."
       },
       "temp": {
         "title": "Temperature and drift",
         "title_clear": "Heat shifts the clock",
-        "clear": "Each degree changes the drift by {slope}. chrony corrects this.",
+        "clear": "10 degrees more change the drift by about {value} a day. chrony corrects this.",
         "weak": "No clear relation in the last 24 h.",
         "few": "Not enough data for a conclusion yet.",
         "none": "No temperature sensor. With one, you see here whether heat shifts the clock.",
         "empty": "No matching values of temperature and frequency yet.",
-        "axes": "Temperature across, frequency up. The line shows the last 70 minutes.",
+        "line": "Dashed: relation.",
+        "trail": "Solid: last 70 minutes.",
         "label": "Scatter plot: temperature {from} to {to}, frequency {low} to {high}."
       },
       "week": {
@@ -785,7 +876,7 @@
     "heartbeat": {
       "title": "Heartbeat",
       "sub": "Reports regularly to your watchdog. If the report stops, it raises an alarm. This way you also learn about a power failure. Uptime Kuma and Healthchecks are suitable, for example. ntp-gui reports faults to it as well.",
-      "off": "Off. Without an address nothing is sent.",
+      "off": "Off. When on, ntp-gui reports to your watchdog, which raises an alarm if it goes quiet.",
       "never": "none yet",
       "interval": "every {seconds} s",
       "row": {
@@ -874,7 +965,7 @@
     "mqtt": {
       "title": "MQTT",
       "sub": "Sends the status and a few readings to your own MQTT broker, e.g. for Home Assistant. ntp-gui accepts no commands.",
-      "off": "Off. ntp-gui opens no connection.",
+      "off": "Off. When on, status and readings go to your MQTT broker, e.g. for Home Assistant.",
       "never": "nothing yet",
       "on": "on",
       "off_short": "off",
@@ -1038,6 +1129,18 @@
     },
     "report": {
       "title": "Report",
+      "verdict": {
+        "good": "Synchronised throughout, never more than {max} off.",
+        "good_plain": "Synchronised throughout.",
+        "nearly": "Synchronised almost throughout, never more than {max} off.",
+        "nearly_plain": "Synchronised almost throughout.",
+        "bad_one": "Not synchronised throughout on one of {days} days: on {day} ({pct}).",
+        "bad_other": "Not synchronised throughout on {count} of {days} days, worst on {day} ({pct}).",
+        "single_bad": "Not synchronised throughout ({pct}).",
+        "gaps_one": "One day without enough data.",
+        "gaps_other": "{count} days without enough data.",
+        "too_little": "Too little data for a verdict."
+      },
       "kind": "Operations report",
       "sub": "A week or a month at a glance, to print, as PDF or CSV. Nothing leaves the server.",
       "presets": "Period",
@@ -1075,14 +1178,11 @@
         "holdover_note_other": "{count} times"
       },
       "chart_offset": "Offset per hour",
-      "chart_offset_sub": "Largest offset per hour, logarithmic. Lines at 1 ms and 10 ms.",
+      "chart_offset_sub": "Largest offset per hour. Each line up is ten times more. Dashed: below 1 ms is very good, below 10 ms good for home devices.",
       "chart_offset_label": "Chart: largest offset per hour, logarithmic axis",
-      "chart_daily": "Synchronised per day",
-      "chart_daily_sub": "Share of time with a selected source and an offset below 50 ms.",
-      "chart_daily_label": "Chart: share synchronised per day",
       "no_data": "no data",
       "band_title": "State per day",
-      "band_sub": "One strip per day, from 0 to 24 h. Colours as on the overview.",
+      "band_sub": "One strip per day, from 0 to 24 h. On the right: how much of it was synchronised.",
       "band_day_label": "State on {day}",
       "daily_title": "Values per day",
       "col": {
@@ -1131,6 +1231,14 @@
       "calendar": {
         "title": "Year calendar",
         "sub": "Applies to this server. The calendar fills up over time.",
+        "recorded_one": "One day recorded",
+        "recorded_other": "{count} days recorded",
+        "count": {
+          "good": "good",
+          "limited": "limited",
+          "bad": "bad",
+          "none": "without enough data"
+        },
         "grid_label": "Year calendar, one cell per day",
         "legend_label": "Levels",
         "level": {
@@ -1322,7 +1430,33 @@
       "troubleshoot": "Troubleshooting “My device gets no time”",
       "own_unknown": "This server does not know its own address. Enter it under “Own devices” so the check can recognise it."
     },
+    "notify_editor": {
+      "names": {
+        "ntfy": "Phone (ntfy)",
+        "gotify": "Phone (Gotify)",
+        "webhook": "Webhook",
+        "apprise": "Apprise",
+        "email": "Email"
+      },
+      "more": "More settings",
+      "sum": {
+        "kinds": "{count} kinds",
+        "rate": "at most {count} per hour",
+        "pause": "pause {count} min",
+        "no_pause": "no pause",
+        "unresolved": "without “resolved”",
+        "disabled": "switched off"
+      },
+      "pause": "Pause for the same message",
+      "pause_label": "Pause for the same message in minutes",
+      "dice": "Random topic",
+      "topic_hint": "Subscribe to exactly this topic in the ntfy app. Anyone who knows it can read along.",
+      "create_test": "Create and send test",
+      "create": "Create only",
+      "created": "Channel created"
+    },
     "notify_ways": {
+      "setup": "Set up",
       "label": "All ways of reporting at a glance",
       "channels": "Channels",
       "none": "none",

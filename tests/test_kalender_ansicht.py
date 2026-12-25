@@ -311,6 +311,20 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(rows[4], ["03.12.2026", "schlecht", f"89,9{NB}%", f"40{NB}%", f"97,5{NB}%", "120 ms"])
         self.assertEqual(out["again"], 365, "auch schmal das ganze Jahr, und offen geblieben")
 
+    def test_satz_zaehlt_aufgezeichnete_tage(self):
+        out = self.run_js("""
+          const row = (coverage_pct, synced_pct) => ({ coverage_pct, synced_pct });
+          const day = (r) => ({ level: cal.dayLevel(r), row: r });
+          const good = Array.from({ length: 22 }, () => day(row(100, 100)));
+          out({ many: cal.countText([...good, day(row(20, 100)), day(undefined), day(row(0, null))]), one: cal.countText([day(row(100, 80))]),
+            mixed: cal.countText([day(row(100, 99)), day(row(100, 95)), day(row(100, 10))]), none: cal.countText([day(undefined)]),
+            card: text(cal.calendarView(D.week, { state: {} })) });""", week=WEEK)
+        self.assertEqual(out["many"], "23 Tage aufgezeichnet: 22 gut, 1 ohne genug Daten.")
+        self.assertEqual(out["one"], "Ein Tag aufgezeichnet: 1 schlecht.")
+        self.assertEqual(out["mixed"], "3 Tage aufgezeichnet: 1 gut, 1 eingeschränkt, 1 schlecht.")
+        self.assertEqual(out["none"], "")
+        self.assertRegex(out["card"], r"\d Tage aufgezeichnet: ")
+
     def test_english(self):
         out = self.run_js("""
           const root = cal.calendarView(D.week, { state: { calendarTable: true } });
@@ -329,6 +343,8 @@ class TextTest(unittest.TestCase):
         calls = " ".join(re.findall(r"\btr\(([^`]*?)[,)]", source))   # auch tr(row ? "a" : "b", …)
         used = set(re.findall(r'"(\w+)"', calls))
         used |= {f"{group}.{level}" for group in ("level", "legend") for level in ("good", "limited", "bad", "none")}
+        used |= {f"count.{level}" for level in ("good", "limited", "bad", "none")}
+        used = (used - {"recorded"}) | {"recorded_one", "recorded_other"}   # Einzahl und Mehrzahl
         for lang, data in catalogs().items():
             with self.subTest(lang=lang):
                 keys = dict(flat(data["pages"]["report"]["calendar"]))

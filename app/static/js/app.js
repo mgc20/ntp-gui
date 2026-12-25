@@ -734,7 +734,11 @@ function chooseHit(item) {
   if (!item.href.startsWith("#")) { window.location.href = item.href; return; }
   if (item.setting) settings.showEntry(state.uiState, item.setting);
   state.uiState.helpQuery = "";
-  if (window.location.hash === item.href) render(); else window.location.hash = item.href;
+  if (window.location.hash === item.href) {   // schon dort: wie ein neues Betreten, der Sprung geht noch einmal
+    state.uiState.scrolled = false;
+    state.uiState.visit = (state.uiState.visit || 0) + 1;
+    render();
+  } else window.location.hash = item.href;
   if (!item.setting) main.focus({ preventScroll: true });
 }
 
@@ -794,4 +798,5 @@ buildNav();
 initTheme();
 initLanguage();
 render();
+document.documentElement.dataset.started = "";   // boot.js
 refresh();

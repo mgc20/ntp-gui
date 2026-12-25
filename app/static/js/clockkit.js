@@ -1006,42 +1006,8 @@ export function signalExpiry({ state = "off", rev = "", until = null, now = 0 } 
   return until.rev === rev && Number.isFinite(until.at) && until.at > now ? until.at : null;
 }
 
-// --- „Wie falsch geht dein Gerät?“ -------------------------------------------------------
-// Versatz aus clocksync.js: positiv = die Browseruhr geht nach. Bleibt im Browser (nie gespeichert/gesendet).
-export const DEVICE_GOOD_MS = 100;
-export const DEVICE_WARN_MS = 1000;
-
-/**
- * { tone: good|warn|crit|unknown, dir: behind|ahead|exact|uncertain, abs (ms) } – exact, wenn innerhalb der
- * Messgenauigkeit. Grün nur, wenn auch der ungünstigste Wert (|Versatz| + Genauigkeit) unter DEVICE_GOOD_MS
- * liegt. Kann der echte Versatz auf beiden Seiten von DEVICE_GOOD_MS liegen (|Versatz| < DEVICE_GOOD_MS, oder
- * |Versatz| ≤ Genauigkeit), lässt sich kein Urteil belegen: uncertain/unknown (grau). Liegt |Versatz| sicher
- * außerhalb der Genauigkeit und ab DEVICE_GOOD_MS, gilt die Ampel nach dem gemessenen Wert.
- */
-export function deviceDrift(offsetMs, accuracyMs = 0) {
-  if (!Number.isFinite(offsetMs)) return null;
-  const abs = Math.abs(offsetMs);
-  const acc = Number.isFinite(accuracyMs) ? Math.abs(accuracyMs) : 0;
-  const dir = abs <= acc ? "exact" : (offsetMs > 0 ? "behind" : "ahead");
-  if (abs + acc < DEVICE_GOOD_MS) return { tone: "good", dir, abs };
-  if (abs < DEVICE_GOOD_MS || dir === "exact") return { tone: "unknown", dir: "uncertain", abs };
-  const tone = abs < DEVICE_WARN_MS ? "warn" : "crit";
-  return { tone, dir, abs };
-}
-
-/** Betrag lesbar ohne Vorzeichen: „42 ms“, „3,2 s“, „2 min 5 s“ (gewählte Sprache über fmtNumber). */
-export function fmtDrift(absMs) {
-  if (!Number.isFinite(absMs)) return "–";
-  const v = Math.abs(absMs);
-  if (v < 1000) return `${fmtNumber(v, 0, { group: false })} ms`;
-  // Unter 10 s mit einer Nachkommastelle (9 950 ms ergäben „10,0 s“, daher die Grenze davor).
-  if (v < 9_950) return `${fmtNumber(v / 1000, 1, { group: false })} s`;
-  // Erst auf ganze Sekunden runden, dann aufteilen: sonst „60 s“ oder „1 min 60 s“ an den Grenzen.
-  const total = Math.round(v / 1000);
-  if (total < 60) return `${fmtNumber(total, 0, { group: false })} s`;
-  const minutes = Math.floor(total / 60);
-  return `${fmtNumber(minutes, 0, { group: false })} min ${fmtNumber(total % 60, 0, { group: false })} s`;
-}
+// „Wie falsch geht dein Gerät?“ rechnet clocksync.js: Auch die Übersicht braucht das, ohne die ganze Werkstatt zu laden.
+export { DEVICE_GOOD_MS, DEVICE_WARN_MS, deviceDrift, fmtDrift } from "./clocksync.js";
 
 // --- Osterei: Schaltsekunde --------------------------------------------------------------
 /**

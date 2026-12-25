@@ -2,7 +2,7 @@
 // zu 5 Minuten, Werte zu einem Zeitpunkt, Skalen, Streuung und Zusammenhang. Daten: GET /api/overview/day (dayview.py)
 // und /api/timeline. Fehlende Werte sind null und bleiben es – nichts wird aufgefüllt.
 import { isNum, zoneOffset } from "./util.js";
-import { isSilent } from "./pages/clientstate.js";
+import { deviceState } from "./pages/clientstate.js";
 
 export const USED = "*+";
 /** So viel schneller als in echt laufen die Teilchen: Bei 64 s Abfrageabstand kommt alle 1,6 s eines. */
@@ -26,11 +26,32 @@ export function dayModel(payload, timeline = null) {
   return { start, bucket, count, end: start + count * bucket, mid, at, states, events, series: day.series,
     sources: day.sources || {}, measured: day.measured || 0, week: payload.week || null,
     // Minute des Tages in Ortszeit des Servers, auch an Tagen mit Zeitumstellung.
-    minutes: Array.from({ length: count }, (_, i) => minuteOfDay(start + i * bucket)) };
+    minutes: Array.from({ length: count }, (_, i) => minuteOfDay(start + i * bucket)),
+    hours: hourMarks(start, start + count * bucket) };
 }
 
 export function minuteOfDay(t) {
   return (((t + zoneOffset(t)) % 86400 + 86400) % 86400) / 60;
+}
+
+/**
+ * Marken für 0, 6, 12 und 18 Uhr Ortszeit des Servers zwischen start und end: [{ t, hour, part }], part = Lage 0 … 1.
+ * Jede Viertelstunde wird mit ihrem eigenen Abstand zu UTC geprüft (alle Zeitzonen gehen darin auf): So sitzen die
+ * Marken auch an Tagen mit Zeitumstellung richtig.
+ */
+export function hourMarks(start, end, zone = null) {
+  const out = [];
+  for (let t = Math.ceil(start / 900) * 900; t < end; t += 900) {
+    const local = ((t + zoneOffset(t, zone)) % 86400 + 86400) % 86400;
+    if (local % 21600 === 0) out.push({ t, hour: local / 3600, part: (t - start) / (end - start) });
+  }
+  return out;
+}
+
+/** Marken, die auf eine Achse von width px passen: eine Textbreite Abstand zum Rand und zum Wort „jetzt“ (now px) am rechten Ende. */
+export function axisMarks(marks, width, text = 38, now = 28) {
+  const fits = marks.filter((m) => m.part * width >= text && (1 - m.part) * width >= text + now);
+  return width / 4 < text + 6 ? fits.filter((m) => m.hour % 12 === 0) : fits;
 }
 
 const usable = (values) => (values || []).filter(isNum);
@@ -54,6 +75,33 @@ export function scaleOf(values, { minSpan = 0, zero = false } = {}) {
   const missing = Math.max(minSpan, Math.abs(hi) * 1e-6, 1e-15) - (hi - lo);
   if (missing > 0) { hi += zero ? missing : missing / 2; lo -= zero ? 0 : missing / 2; }
   return { lo, hi, min: sorted[0], max: sorted[sorted.length - 1] };
+}
+
+/**
+ * Balken im Ring: ein Messwert je halbe Stunde. Mittelwert, bei der Abweichung der größte Betrag. Abweichung und Anfragen
+ * beginnen bei 0, sonst liegt der innere Rand etwas unter dem kleinsten Wert. Rückgabe: { bars: [{ from, to, value }],
+ * lo, hi, peak: { value, slot } }; from/to sind Abschnitte. null ohne Werte.
+ */
+export function ringBars(model, id, { minSpan = 0, zero = false } = {}) {
+  const abs = id === "offset";
+  const values = (model?.series[id] || []).map((v) => (!isNum(v) ? null : abs ? Math.abs(v) : v));
+  const bars = [];
+  let half = null;
+  for (let i = 0; i < model.count; i += 1) {
+    const now = Math.floor(model.minutes[i] / 30);
+    if (now !== half) { bars.push({ from: i, to: i + 1 }); half = now; } else bars[bars.length - 1].to = i + 1;
+  }
+  let peak = null;
+  for (const bar of bars) {
+    const found = usable(values.slice(bar.from, bar.to));
+    bar.value = !found.length ? null : abs ? Math.max(...found) : found.reduce((a, b) => a + b, 0) / found.length;
+    if (bar.value !== null && (!peak || bar.value > peak.value)) peak = { value: bar.value, slot: bar.from };
+  }
+  if (!peak) return null;
+  const low = Math.min(...bars.filter((b) => b.value !== null).map((b) => b.value));
+  const span = Math.max(minSpan, peak.value - low, 1e-15);
+  const lo = zero || abs ? 0 : Math.min(low - span * 0.25, peak.value - span);
+  return { bars, lo, hi: Math.max(peak.value, lo + Math.max(minSpan, 1e-15)), peak };
 }
 
 /** Zusammenhängende Abschnitte, in denen test(i) wahr ist: [[von, bis[]. */
@@ -116,6 +164,27 @@ export function tempLink(series) {
 
 export const SPREAD_MIN = 12;   // Abschnitte mit Messung (1 h), ab denen eine Streuung etwas sagt
 
+/** Nächste runde Zahl 1, 2 oder 5 mal Zehnerpotenz, nie kleiner als value (> 0). */
+export function roundUp(value) {
+  const power = Math.floor(Math.log10(value));
+  for (const digit of [1, 2, 5, 10, 20]) { const n = Number(`${digit}e${power}`); if (n >= value) return n; }
+  return value;
+}
+
+/**
+ * Ruhigste und unruhigste Quelle: { state: „few“ } unter zwei auswertbaren, „same“ unter dem Doppelten, sonst
+ * { state: „clear“, calm, wild } mit den Namen. rows wie aus spreads().
+ */
+export function spreadRank(rows) {
+  const list = rows.filter((r) => r.enough).sort((a, b) => a.iqr - b.iqr);
+  if (list.length < 2) return { state: "few" };
+  const calm = list[0]; const wild = list[list.length - 1];
+  return wild.iqr > 0 && wild.iqr >= 2 * calm.iqr ? { state: "clear", calm: calm.name, wild: wild.name } : { state: "same" };
+}
+
+/** Gangänderung in ms am Tag bei 10 Grad Unterschied; slope in ppm je Grad (1 ppm = 86,4 ms am Tag). */
+export const tenDegrees = (slope) => Math.abs(slope) * 10 * 86.4;
+
 /**
  * Streuung je Quelle (24 h, 5-Minuten-Mittel): [{ name, median, iqr, n, curve, outside }] auf gemeinsamer Achse ±limit.
  * curve: Dichte 0 … 1 an `steps` Stellen, gemeinsam skaliert (schmal = hoch). Die Achse passt für die Mehrheit; eine
@@ -134,7 +203,7 @@ export function spreads(model, names, steps = 160) {
   // Von der mittleren Quelle aus nach oben, solange kein Sprung um mehr als das 8-Fache kommt.
   let widest = reaches[Math.floor(reaches.length / 2)];
   for (const reach of reaches) if (reach > widest && reach <= 8 * widest) widest = reach;
-  const limit = Math.max(1e-9, 1.3 * widest);
+  const limit = roundUp(Math.max(1e-9, 1.3 * widest));
   let peak = 0;
   for (const row of rows) {
     row.outside = row.enough && Math.abs(row.median) > limit ? Math.sign(row.median) : 0;
@@ -202,29 +271,34 @@ export function sourceLine(state) {
   return { tone: "border", width: 1.5, flows: false, dash: true, state: "unknown" };
 }
 
-/**
- * Geräte für die rechte Seite: höchstens `max` Plätze, Auffällige zuerst, dann nach Zahl der Anfragen; der Rest steht
- * als { more } am Ende. clients: Liste von chrony, monitor: /api/clients/offsets.
- */
-export function flowDevices(clients, monitor, now, max = 6) {
+/** Alle Geräte mit Zustand wie auf der Geräteseite (deviceState). clients: Liste von chrony, monitor: /api/clients/offsets. */
+export function deviceList(clients, monitor, now) {
   const list = new Map();
   const chrony = new Map((clients || []).map((c) => [c?.address, c]));
   for (const c of clients || []) {
     if (!c?.address || !(c.ntp_packets > 0)) continue;
-    list.set(c.address, { address: c.address, requests: c.ntp_packets, interval: isNum(c.ntp_interval) ? 2 ** c.ntp_interval : null,
-      age: isNum(c.ntp_last_rx) ? c.ntp_last_rx : null, offset: null });
+    list.set(c.address, { address: c.address, requests: c.ntp_packets, interval: isNum(c.ntp_interval) ? 2 ** c.ntp_interval : null, offset: null });
   }
   for (const [address, entry] of Object.entries(monitor?.clients || {})) {
     if (!entry || !(entry.requests > 0)) continue;
-    const known = list.get(address) || { address, requests: 0, interval: null, age: null };
+    const known = list.get(address) || { address, requests: 0, interval: null };
     list.set(address, { ...known, requests: Math.max(known.requests, entry.requests), interval: entry.interval ?? known.interval,
-      age: isNum(entry.last_seen) ? Math.max(0, now - entry.last_seen) : known.age,
       offset: entry.measurable && isNum(entry.ewma) ? entry.ewma : null });
   }
-  const all = [...list.values()].map((d) => ({ ...d, name: monitor?.names?.[d.address] || d.address,
-    // „still“: dieselbe Regel wie auf der Geräteseite.
-    quiet: isSilent(monitor?.clients?.[d.address], chrony.get(d.address), d.age),
-    bad: isNum(d.offset) && Math.abs(d.offset) >= 0.5 }));
+  return [...list.values()].map((d) => {
+    const entry = monitor?.clients?.[d.address]; const client = chrony.get(d.address);
+    const age = isNum(client?.ntp_last_rx) ? client.ntp_last_rx : isNum(entry?.last_seen) ? Math.max(0, now - entry.last_seen) : null;
+    const state = deviceState({ entry, client, age });
+    return { ...d, age, name: monitor?.names?.[d.address] || d.address, state, quiet: state === "silent", bad: state === "wrong" };
+  });
+}
+
+/**
+ * Geräte für die rechte Seite: höchstens `max` Plätze, Auffällige zuerst, dann nach Zahl der Anfragen; der Rest steht
+ * als { more } am Ende.
+ */
+export function flowDevices(clients, monitor, now, max = 6) {
+  const all = deviceList(clients, monitor, now);
   all.sort((a, b) => Number(b.bad) - Number(a.bad) || Number(a.quiet) - Number(b.quiet) || b.requests - a.requests
     || a.address.localeCompare(b.address, "en", { numeric: true }));
   if (all.length <= max) return all;

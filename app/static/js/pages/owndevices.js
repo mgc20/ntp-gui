@@ -4,7 +4,7 @@
 // hier im lokalen Dashboard – Ereignisse, Benachrichtigungen und /metrics kennen nur das Pseudonym (d1 …).
 // Alles vom Server landet nur per textContent im DOM.
 import { el, apiPost, fmtSeconds, fmtNumber, fmtDate } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, toast, notice, copyButton, rangePicker } from "../ui.js";
+import { card, infoButton, badge, kv, emptyState, toast, notice, copyButton, rangePicker, redrawTo } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
 
@@ -230,7 +230,7 @@ function editor(ctx, data, disabled, range) {
     el("div", { class: "button-row" },
       saveButton,
       el("button", { type: "button", class: "button", text: t("pages.owndevices.editor.cancel"),
-        onclick: () => { ui.deviceDraft = null; ui.deviceErrors = null; ctx.rerender(); } })));
+        onclick: () => { ui.deviceDraft = null; ui.deviceErrors = null; redrawTo(ctx, "[data-focus-key='device-add']"); } })));
 }
 
 function configRow(ctx, data, disabled, range, suggested) {
@@ -289,8 +289,8 @@ export function ownDevicesCard(ctx, suggested) {
   jumpHere(ctx);
   const list = data.devices;
   const full = list.length >= ((data.limits || {}).devices || 64);
-  const add = ui.deviceDraft ? null : el("button", { type: "button", class: "button primary", text: t("pages.owndevices.add"),
-    disabled: disabled || full ? true : null, onclick: () => { ui.deviceDraft = blankDraft(); ui.deviceErrors = null; ctx.rerender(); } });
+  const add = ui.deviceDraft ? null : el("button", { type: "button", class: "button primary", "data-focus-key": "device-add", text: t("pages.owndevices.add"),
+    disabled: disabled || full ? true : null, onclick: () => { ui.deviceDraft = blankDraft(); ui.deviceErrors = null; redrawTo(ctx, "#device-editor :is(input, select)"); } });
   const picker = list.length ? rangePicker({ value: range, options: RANGES.map((s) => [s, s > 86400 ? t("pages.owndevices.range_7d") : t("pages.owndevices.range_24h")]),
     label: t("pages.owndevices.range_label"), focusKey: "device-range",
     onChange: (seconds) => { ui.deviceRange = seconds; ctx.rerender(); } }) : null;

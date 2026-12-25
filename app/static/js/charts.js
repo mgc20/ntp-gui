@@ -1288,8 +1288,28 @@ export function sparkline(points, opts = {}) {
   return svg;
 }
 
-/** Himmelskarte: Mitte = Zenit, Rand = Horizont, Norden oben. */
-export function skyPlot(container, satellites) {
+// Übliche Kürzel der Satellitensysteme (Namen wie in gps.py).
+export const SAT_LETTERS = { GPS: "G", Galileo: "E", GLONASS: "R", BeiDou: "C", SBAS: "S", QZSS: "J", NavIC: "I" };
+export const SNR_GOOD = 35;      // dB-Hz, dieselben Schwellen wie die Kachel „Signal“
+export const SNR_USABLE = 25;
+const SKY_DOT = 10;              // Radius eines Satelliten in der Himmelskarte
+
+/** Kürzel wie „G12“ aus System und Nummer im System; null, wenn eins davon fehlt (GLONASS meldet 255 für „unbekannt“). */
+export function satCode(sat) {
+  const letter = Object.prototype.hasOwnProperty.call(SAT_LETTERS, sat.system) ? SAT_LETTERS[sat.system] : null;
+  return letter && Number.isInteger(sat.svid) && sat.svid > 0 && sat.svid < 255 ? `${letter}${sat.svid}` : null;
+}
+
+const satLabel = (sat) => satCode(sat) ?? String(sat.prn ?? "");
+const satSystem = (sat) => (sat.system && sat.system !== "?" ? sat.system : "GNSS");
+const satTitle = (sat) => `${satSystem(sat)} ${satCode(sat) ?? `PRN ${sat.prn ?? "–"}`}`;
+const satSignal = (sat, none) => (isNum(sat.snr) ? `${fmtNumber(sat.snr, 1)} dB-Hz` : none);
+
+/**
+ * Himmelskarte: Mitte = Zenit, Rand = Horizont, Norden oben. Rückgabe { mark(sat) } hebt einen Satelliten hervor
+ * (null = keinen); opts.onPick(sat) meldet, welchen jemand gerade gewählt hat.
+ */
+export function skyPlot(container, satellites, opts = {}) {
   const size = 300;
   const c = size / 2;
   const r = c - 26;
@@ -1323,48 +1343,73 @@ export function skyPlot(container, satellites) {
   }
   svg.append(svgEl("circle", { cx: c, cy: c, r: 5, class: "sky-home" }));
   const tooltip = el("div", { class: "tooltip", hidden: true });
-  for (const sat of satellites) {
-    if (!isNum(sat.elevation) || !isNum(sat.azimuth) || sat.elevation < 0) continue;
-    const dist = r * (1 - sat.elevation / 90);
-    const angle = (sat.azimuth * Math.PI) / 180;
-    const x = c + dist * Math.sin(angle);
-    const y = c - dist * Math.cos(angle);
+  const groups = new Map();
+  // Wichtige zuerst: genutzt vor ungenutzt, stark vor schwach. Liegen Punkte übereinander, trägt nur der erste sein
+  // Kürzel; gezeichnet wird er zuletzt, damit ihn keiner verdeckt.
+  const spots = satellites.filter((s) => isNum(s.elevation) && isNum(s.azimuth) && s.elevation >= 0)
+    .sort((a, b) => Number(Boolean(b.used)) - Number(Boolean(a.used)) || (b.snr ?? -1) - (a.snr ?? -1))
+    .map((sat) => {
+      const dist = r * (1 - sat.elevation / 90);
+      const angle = (sat.azimuth * Math.PI) / 180;
+      return { sat, x: c + dist * Math.sin(angle), y: c - dist * Math.cos(angle) };
+    });
+  spots.forEach((spot, i) => {
+    spot.named = !spots.slice(0, i).some((o) => o.named && Math.hypot(o.x - spot.x, o.y - spot.y) < 2 * SKY_DOT);
+  });
+  const mark = (sat) => groups.forEach((group, item) => group.classList.toggle("is-active", item === sat));
+  for (const { sat, x, y, named } of spots.reverse()) {
     const group = svgEl("g", { class: `sky-sat${sat.used ? " used" : ""}`, tabindex: 0, role: "img",
-      "aria-label": `${sat.system || "GNSS"} PRN ${sat.prn}, Elevation ${sat.elevation}°, Azimut ${sat.azimuth}°, `
-        + `Signal ${isNum(sat.snr) ? `${sat.snr} dB-Hz` : "unbekannt"}, ${sat.used ? "genutzt" : "nicht genutzt"}` });
-    group.append(svgEl("circle", { cx: x, cy: y, r: 9, class: "sky-dot" }));
-    const text = svgEl("text", { x, y: y + 3.5, "text-anchor": "middle", class: "sky-prn" });
-    text.textContent = sat.prn ?? "";
-    group.append(text);
+      "data-focus-key": `sky:${satTitle(sat)}`,
+      "aria-label": `${satTitle(sat)}, Elevation ${fmtNumber(sat.elevation, 0)}°, Azimut ${fmtNumber(sat.azimuth, 0)}°, `
+        + `Signal ${satSignal(sat, "unbekannt")}, ${sat.used ? "genutzt" : "nicht genutzt"}` });
+    group.append(svgEl("circle", { cx: x, cy: y, r: SKY_DOT, class: "sky-dot" }));
+    if (named) {
+      const text = svgEl("text", { x, y: y + 3, "text-anchor": "middle", class: "sky-prn" });
+      text.textContent = satLabel(sat);
+      group.append(text);
+    }
+    groups.set(sat, group);
     const show = () => {
       tooltip.replaceChildren(
-        el("div", { class: "tt-time", text: `${sat.system} · PRN ${sat.prn}` }),
+        el("div", { class: "tt-time", text: satTitle(sat) }),
         el("div", { class: "tt-row" }, el("span", { class: "tt-label", text: "Elevation / Azimut" }),
-          el("b", { text: `${sat.elevation}° / ${sat.azimuth}°` })),
+          el("b", { text: `${fmtNumber(sat.elevation, 0)}° / ${fmtNumber(sat.azimuth, 0)}°` })),
         el("div", { class: "tt-row" }, el("span", { class: "tt-label", text: "Signal" }),
-          el("b", { text: isNum(sat.snr) ? `${sat.snr} dB-Hz` : "–" })),
+          el("b", { text: satSignal(sat, "–") })),
         el("div", { class: "tt-row" }, el("span", { class: "tt-label", text: "Status" }),
           el("b", { text: sat.used ? "genutzt" : "sichtbar, nicht genutzt" })));
       tooltip.style.left = `${(x / size) * 100}%`;
       tooltip.style.top = `${(y / size) * 100}%`;
-      tooltip.style.transform = "translate(12px, -50%)";
+      // In der rechten Hälfte nach links, sonst ragt der Hinweis am Handy aus der Karte.
+      tooltip.style.transform = x > c ? "translate(calc(-100% - 12px), -50%)" : "translate(12px, -50%)";
       tooltip.hidden = false;
+      mark(sat);
+      opts.onPick?.(sat);
+    };
+    const hide = () => {
+      if (!svg.isConnected) return;   // beim Neuzeichnen entfernt: Auswahl behalten
+      tooltip.hidden = true;
+      mark(null);
+      opts.onPick?.(null);
     };
     group.addEventListener("pointerenter", show);
+    group.addEventListener("pointerdown", show);
     group.addEventListener("focus", show);
-    group.addEventListener("pointerleave", () => { tooltip.hidden = true; });
-    group.addEventListener("blur", () => { tooltip.hidden = true; });
+    // Beim Finger bleibt die Auswahl nach dem Antippen stehen.
+    group.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") hide(); });
+    group.addEventListener("blur", hide);
     svg.append(group);
   }
   container.replaceChildren(el("div", { class: "chart-wrap sky-wrap" }, svg, tooltip));
+  return { mark };
 }
 
-/** Säulen für die Signalstärke je Satellit, mit Schwellen 25/35 dB-Hz. Maus, Touch und Pfeiltasten. */
-export function snrBars(container, satellites) {
+/** Säulen für die Signalstärke je Satellit, mit Zonen ab 25 und 35 dB-Hz. Maus, Touch und Pfeiltasten. mark, onPick wie oben. */
+export function snrBars(container, satellites, opts = {}) {
   const sats = satellites.filter((s) => isNum(s.snr) || s.used).slice(0, 32);
   const width = Math.max(320, container.clientWidth || 600);
   const height = 200;
-  const pad = { top: 12, right: 8, bottom: 34, left: 36 };
+  const pad = { top: 22, right: 64, bottom: 34, left: 32 };
   const max = 50;
   const used = sats.filter((s) => s.used).length;
   const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, width: "100%", height, class: "chart-svg",
@@ -1373,33 +1418,51 @@ export function snrBars(container, satellites) {
   if (!sats.length) {
     emptyState(svg, width, height, "Keine Satellitendaten");
     container.replaceChildren(el("div", { class: "chart-wrap" }, svg));
-    return;
+    return { mark: () => {} };
   }
   const pw = width - pad.left - pad.right;
   const ph = height - pad.top - pad.bottom;
   const Y = (v) => pad.top + ph - (Math.min(v, max) / max) * ph;
-  for (const v of [0, 25, 35, 50]) {
+  const axisLabel = (x, y, text, anchor) => {
+    const node = svgEl("text", { x, y, "text-anchor": anchor, class: "chart-label" });
+    node.textContent = text;
+    svg.append(node);
+  };
+  axisLabel(0, 10, "dB-Hz", "start");
+  for (const [zone, from, to] of [["good", SNR_GOOD, max], ["usable", SNR_USABLE, SNR_GOOD], ["weak", 0, SNR_USABLE]]) {
+    axisLabel(width - pad.right + 6, (Y(from) + Y(to)) / 2 + 4, tr(`pages.gps.zone.${zone}`), "start");
+  }
+  for (const v of [0, SNR_USABLE, SNR_GOOD, max]) {
     svg.append(svgEl("line", { x1: pad.left, x2: width - pad.right, y1: Y(v), y2: Y(v),
-      class: v === 25 || v === 35 ? "chart-zero" : "chart-grid" }));
+      class: v === SNR_USABLE || v === SNR_GOOD ? "chart-zero" : "chart-grid" }));
     const label = svgEl("text", { x: pad.left - 6, y: Y(v) + 4, "text-anchor": "end", class: "chart-label" });
     label.textContent = v;
     svg.append(label);
   }
   const slot = pw / Math.max(sats.length, 1);
-  const barW = Math.max(4, Math.min(22, slot - 4));
+  const barW = Math.max(3, Math.min(22, slot - 4));
+  // Wird es eng, stehen die Kürzel senkrecht, bei sehr vielen Satelliten nur jedes zweite.
+  const upright = slot >= 30;
+  const every = upright || slot >= 11 ? 1 : 2;
   const tooltip = el("div", { class: "tooltip", hidden: true, "aria-hidden": "true" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
   const rects = [];
   let index = -1;
-  const describe = (sat) => `${sat.system} PRN ${sat.prn}: Signal ${isNum(sat.snr) ? `${sat.snr} dB-Hz` : "unbekannt"}, ${sat.used ? "genutzt" : "nicht genutzt"}`;
+  let marked = -1;
+  const mark = (sat) => {
+    marked = sats.indexOf(sat);
+    rects.forEach((r, n) => r.classList.toggle("is-active", n === marked));
+  };
+  const describe = (sat) => `${satTitle(sat)}: Signal ${satSignal(sat, "unbekannt")}, ${sat.used ? "genutzt" : "nicht genutzt"}`;
   const show = (i, announce = false) => {
     index = Math.max(0, Math.min(sats.length - 1, i));
     const sat = sats[index];
     const x = pad.left + index * slot + (slot - barW) / 2;
-    rects.forEach((r, n) => r.classList.toggle("is-active", n === index));
-    tooltip.replaceChildren(el("div", { class: "tt-time", text: `${sat.system} · PRN ${sat.prn}` }),
+    mark(sat);
+    opts.onPick?.(sat);
+    tooltip.replaceChildren(el("div", { class: "tt-time", text: satTitle(sat) }),
       el("div", { class: "tt-row" }, el("span", { class: "tt-label", text: "Signal" }),
-        el("b", { text: isNum(sat.snr) ? `${sat.snr} dB-Hz` : "–" })),
+        el("b", { text: satSignal(sat, "–") })),
       el("div", { class: "tt-row" }, el("span", { class: "tt-label", text: "Status" }),
         el("b", { text: sat.used ? "genutzt" : "nicht genutzt" })));
     tooltip.style.left = `${((x + barW / 2) / width) * 100}%`;
@@ -1408,7 +1471,7 @@ export function snrBars(container, satellites) {
     tooltip.hidden = false;
     if (announce) live.textContent = describe(sat);
   };
-  const hide = () => { index = -1; tooltip.hidden = true; rects.forEach((r) => r.classList.remove("is-active")); };
+  const hide = () => { index = -1; tooltip.hidden = true; mark(null); opts.onPick?.(null); };
   sats.forEach((sat, i) => {
     const x = pad.left + i * slot + (slot - barW) / 2;
     const v = isNum(sat.snr) ? sat.snr : 0;
@@ -1419,14 +1482,17 @@ export function snrBars(container, satellites) {
     rect.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") hide(); });
     rects.push(rect);
     svg.append(rect);
-    const label = svgEl("text", { x: x + barW / 2, y: height - pad.bottom + 14, "text-anchor": "middle",
-      class: "chart-label" });
-    label.textContent = sat.prn ?? "";
+    if (i % every) return;
+    const mid = x + barW / 2;
+    const base = height - pad.bottom;
+    const label = svgEl("text", upright ? { x: mid, y: base + 14, "text-anchor": "middle", class: "chart-label" }
+      : { x: mid + 4, y: base + 5, "text-anchor": "end", transform: `rotate(-90 ${mid + 4} ${base + 5})`, class: "chart-label" });
+    label.textContent = satLabel(sat);
     svg.append(label);
   });
   svg.setAttribute("tabindex", "0");
   svg.dataset.focusKey = "chart:snr";
-  svg.addEventListener("focus", () => { if (index < 0) show(0, true); });
+  svg.addEventListener("focus", () => { if (index < 0) show(Math.max(0, marked), true); });
   svg.addEventListener("blur", () => setTimeout(() => { if (svg.isConnected && document.activeElement !== svg) hide(); }, 0));
   svg.addEventListener("keydown", (event) => {
     const moves = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: sats.length - 1 };
@@ -1436,6 +1502,7 @@ export function snrBars(container, satellites) {
   svg.setAttribute("aria-describedby", hint);
   container.replaceChildren(el("div", { class: "chart-wrap" }, svg, tooltip, live,
     el("span", { class: "sr-only", id: hint, text: "Pfeiltasten: Satelliten durchgehen." })));
+  return { mark };
 }
 
 export { css };

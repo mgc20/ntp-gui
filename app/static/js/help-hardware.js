@@ -24,6 +24,11 @@ export const HELP_HARDWARE = {
     text: "Bauart des Prozessors, etwa `x86_64` (PC) oder `aarch64` (Raspberry Pi mit 64 Bit). Das Image gibt es "
       + "für beide.",
   },
+  hw_storage: {
+    title: "Speicher",
+    text: "Freier Platz dort, wo ntp-gui Verlauf und Einstellungen ablegt. ntp-gui warnt, bevor er voll ist. "
+      + "„nur lesbar“ heißt oft: Die SD-Karte ist defekt. Lade dann sofort eine Sicherung herunter.",
+  },
   hw_hypervisor: {
     title: "Virtualisierung",
     text: "Zeigt, ob das System in einer VM läuft. Netzwerkkarten sind dort meist nachgebildet und können kein "
@@ -440,6 +445,12 @@ export const HELP_HARDWARE = {
     text: "Eindeutige Kennung dieser PTP-Uhr, meist aus der MAC-Adresse gebildet. Ist sie gleich der "
       + "Grandmaster-Kennung, gibt dieser Server die Zeit vor.",
   },
+  ptp_foreign_gm: {
+    title: "Fremder Grandmaster",
+    text: "Hier steht das Kürzel eines Geräts, das in derselben Domain ebenfalls PTP-Zeit verteilt. Dieser Server "
+      + "folgt ihm nicht, andere Geräte vielleicht schon. Schalt dort die Grandmaster-Rolle ab oder wähl eine andere "
+      + "Domain. Ist es weg, ändert sich die Anzeige nach etwa 5 Minuten.",
+  },
   ptp_time_traceable: {
     title: "Zeit rückverfolgbar",
     text: "„ja“ heißt: Die Zeit des Grandmasters stammt laut seiner Meldung von einer echten Referenz wie GPS. "
@@ -487,7 +498,7 @@ export const HELP_GROUP_HARDWARE = {
   id: "hardware",
   title: "Hardware-Check",
   keys: [
-    "hw_check", "hw_refresh", "hw_platform", "hw_board", "hw_arch", "hw_hypervisor", "hw_container",
+    "hw_check", "hw_refresh", "hw_platform", "hw_board", "hw_arch", "hw_hypervisor", "hw_storage", "hw_container",
     "hw_matrix", "hw_fix", "hw_accuracy", "hw_ladder", "hw_ntp_server", "hw_clock_control", "hw_nts",
     "hw_gps_usb", "hw_gps_pps", "hw_ptp_hw", "hw_ptp_sw", "hw_ptp_to_ntp", "hw_gps_to_ptp", "hw_warnings",
     "hw_receiver", "hw_verdict", "hw_interface", "hw_tty_driver", "hw_device_path", "hw_stable_path",
@@ -500,7 +511,7 @@ export const HELP_GROUP_HARDWARE = {
     "pi_fan", "hw_pi_power",
     "gps_receiver_card", "gps_device", "gps_baud", "gpsd_version", "gps_time", "gps_leapseconds",
     "gps_position", "gps_samples", "gps_source_state", "gps_select_reason",
-    "ptp_interface", "ptp_clock_identity", "ptp_time_traceable", "ptp_grandmaster_flow", "nic_driver",
+    "ptp_interface", "ptp_clock_identity", "ptp_foreign_gm", "ptp_time_traceable", "ptp_grandmaster_flow", "nic_driver",
     "nic_state", "nic_hw_timestamps", "nic_suitability", "ptp_chk_network", "ptp_chk_clients",
   ],
 };

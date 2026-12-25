@@ -38,6 +38,18 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       const tag = `${width} ${scheme}`;
       check(`${tag}: kein Überlauf`, (await overflow(page)) <= 0, await overflow(page));
       check(`${tag}: höchstens ein Hinweis offen`, (await page.$$(".hero-hints li.hint-row")).length <= 1);
+      // Unter dem Ring: was falsch geht und ob die Uhr dieses Geräts stimmt.
+      const rows = await page.evaluate(() => { const box = (q) => document.querySelector(q).getBoundingClientRect(); const wrong = document.querySelector(".flow-wrong");
+        return { wrong: wrong.textContent, href: wrong.getAttribute("href"), device: document.querySelector(".flow-device").textContent,
+          gap: box(".flow-wrong").top - box(".flow-stage").bottom, order: box(".flow-device").top - box(".flow-wrong").bottom, facts: box(".flow-facts").top - box(".flow-device").bottom,
+          height: box(".flow-wrong").height, end: box(".flow-device").bottom - window.innerHeight }; });
+      check(`${tag}: falsches Gerät und dieses Gerät unter dem Ring`, rows.wrong === "1 Gerät geht falsch: kamera-hof, 1,6 s vor" && rows.href === "#/clients/192.0.2.34"
+        && rows.device === "Dieses Gerät: Uhr passt" && rows.gap >= 0 && rows.gap < 20 && rows.order >= 0 && rows.facts >= 0 && rows.height >= 44 && rows.end <= 0, rows);
+      const axis = await page.evaluate(() => ["day-axis", "timeline-axis"].map((name) => { const list = [...document.querySelectorAll(`.${name} span`)];
+        const boxes = list.map((n) => n.getBoundingClientRect()); const host = document.querySelector(`.${name}`).getBoundingClientRect();
+        return { texts: list.map((n) => n.textContent), free: boxes.every((b, i) => b.left >= host.left - 1 && b.right <= host.right + 1 && (!i || b.left > boxes[i - 1].right + 2)) }; }));
+      const plain = axis[1].texts.slice(0, -1);
+      check(`${tag}: Uhrzeitmarken bei 0, 6, 12, 18 Uhr`, axis[1].free && plain.length >= 2 && plain.every((x) => /^(00|06|12|18):00$/.test(x)) && axis[1].texts.at(-1) === "jetzt", axis);
       if (shots) {   // einmal durchs Bild: Diagramme zeichnen erst, wenn sie sichtbar werden
         for (let y = 0; y < await page.evaluate(() => document.body.scrollHeight); y += 700) { await page.evaluate((top) => window.scrollTo(0, top), y); await page.waitForTimeout(1700); }
         await page.waitForTimeout(1600);
@@ -70,6 +82,19 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
         await page.click(".flow-left button >> nth=1");
         check(`${tag}: Quelle hervorgehoben`, (await page.getAttribute(".flow-left button >> nth=1", "aria-pressed")) === "true");
         await page.click(".flow-left button >> nth=1");
+        // Messwert im Ring wählen: anderes Bild, anderer Satz, die Wahl übersteht den Neuaufbau.
+        const ringShot = () => page.evaluate(() => [document.querySelector(".flow-canvas").toDataURL().length, document.querySelector(".flow-scale").textContent]);
+        const first = await ringShot();
+        await page.click('.flow-pick[data-track="rate"]');
+        await page.waitForTimeout(6000);
+        const second = await ringShot();
+        const pressed = await page.$$eval('.flow-pick[aria-pressed="true"]', (list) => list.map((n) => n.dataset.track));
+        check(`${tag}: Messwert im Ring gewählt`, first[0] !== second[0] && first[1] !== second[1] && pressed.join() === "rate", [first, second, pressed]);
+        const chosen = () => page.getAttribute('.flow-pick[data-track="rate"]', "aria-pressed");
+        await page.click("#lang-toggle"); await page.waitForTimeout(800);
+        const english = [await page.textContent(".flow-scale"), await chosen()];
+        await page.click("#lang-toggle"); await page.waitForTimeout(800);
+        check(`${tag}: Auswahl übersteht den Sprachwechsel`, english[0] !== second[1] && english[1] === "true" && (await chosen()) === "true", english);
       }
       // Abspielen: rund 14 s für den Tag, Anhalten lässt die Zeitmarke stehen, der nächste Klick spielt dort weiter.
       await page.click(".day-play");
@@ -138,6 +163,109 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       check("Außerhalb des Bildes ruht die Schleife", frames < 20, frames);
     }
     await context.close();
+  }
+  // Schmale Fläche mit vielen Knoten: kein gekürzter Sammelknoten, die Schleife fragt nur nach Bildern, die sie zeichnet.
+  {
+    const { context, page } = await open(browser, { viewport: { width: 1024, height: 900 } });
+    const cut = await page.$$eval(".flow-node span:not(.sr-only)", (list) => list.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent));
+    check("1024: Knoten ungekürzt", cut.length === 0, cut);
+    // Druck: Diagramme in der Größe des Papiers, danach wieder wie zuvor.
+    const before = await page.evaluate(() => { window.scrollTo(0, 300); window.dispatchEvent(new Event("beforeprint")); const n = document.querySelector(".flow-canvas"); return [n.width, n.clientWidth]; });
+    // Auf A4 (12 mm Rand: 703 px) haben die Karten dieselbe Größe wie beim Zeichnen, sonst wären Schrift und Punkte verzerrt.
+    const sizes = () => page.$$eval(".flow-canvas:not(.flow-canvas-top), .day-canvas, .figure-canvas", (list) => list.map((n) => [n.className, n.clientWidth, n.clientHeight]));
+    const drawn = await sizes();
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 703, height: 1000 });
+    const paper = await sizes();
+    check("Druck: Spalte „von … bis“ steht auch auf A4 da", await page.$$eval(".day-span", (list) => list.length > 0 && list.every((n) => n.getClientRects().length > 0
+      && n.getBoundingClientRect().left + n.scrollWidth <= document.querySelector(".day-canvas").getBoundingClientRect().left)));
+    check("Druck: Diagramme unverzerrt", drawn.length === 5 && drawn.every(([, w, h], i) => Math.abs(paper[i][1] / w - 1) < 0.03 && paper[i][2] === h), [drawn, paper]);
+    await page.emulateMedia({ media: null });
+    await page.setViewportSize({ width: 1024, height: 900 });
+    const after = await page.evaluate(() => { window.scrollTo(0, 0); window.dispatchEvent(new Event("afterprint")); return [document.documentElement.hasAttribute("data-print"), window.scrollY]; });
+    check("Druck: Ring in Papierbreite", before[0] === 700 && before[1] === 700, before);
+    check("Druck: danach wie zuvor", after[0] === false && after[1] === 300, after);
+    await context.close();
+  }
+  // Schmale Ereigniskarte (vier Karten nebeneinander): Der Text bleibt ganz lesbar.
+  {
+    const { context, page } = await open(browser, { viewport: { width: 1440, height: 900 } });
+    const cut = await page.evaluate(() => { const list = document.querySelector(".event-list"); list.style.width = "234px";
+      return [...list.querySelectorAll(".event-title")].filter((n) => n.scrollWidth > n.clientWidth + 1 || n.clientWidth < 200).map((n) => n.textContent); });
+    check("Ereignisse in schmaler Karte lesbar", cut.length === 0, cut);
+    await context.close();
+  }
+  // Uhr dieses Geräts: Server 3 s voraus. Fünf Proben beim Öffnen, im verborgenen Tab keine, danach alle 5 Minuten; sonst keine neue Anfrage.
+  {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    const seen = [];
+    page.on("request", (r) => seen.push(new URL(r.url()).pathname));
+    const probes = () => seen.filter((x) => x === "/api/v1/time").length;
+    await page.addInitScript(() => {
+      window.skip = 0; window.away = false;
+      const now = performance.now.bind(performance); performance.now = () => now() + window.skip;
+      const date = Date.now.bind(Date); Date.now = () => date() + window.skip;   // die Zeit vergeht für beide Uhren
+      Object.defineProperty(document, "hidden", { get: () => window.away });
+    });
+    let shift = 3000;
+    await page.route("**/api/v1/time", async (route) => { const t = Date.now() / 1000 + shift / 1000; await route.fulfill({ json: { t1: t, t2: t } }); });
+    await page.goto(`${base}/#/`);
+    await page.waitForFunction(() => /geht/.test(document.querySelector(".flow-device")?.textContent));
+    const text = await page.textContent(".flow-device");
+    check("Dieses Gerät: 3 s nach, mit Rat", text === "Dieses Gerät geht 3 s nach. Stell die Uhrzeit auf automatisch.", text);
+    await page.waitForTimeout(6000);
+    check("Fünf Zeitproben beim Öffnen", probes() === 5, probes());
+    const known = ["/api/status", "/api/history", "/api/v1/time", "/api/overview/day", "/api/timeline", "/api/timeline/markers", "/api/clients/offsets", "/api/peers", "/api/events", "/api/setup", "/api/instance"];
+    const extra = [...new Set(seen)].filter((x) => x.startsWith("/api/") && !known.includes(x));
+    console.log(`Anfragen der Übersicht: ${[...new Set(seen)].filter((x) => x.startsWith("/api/")).join(", ")}`);
+    check("Keine weiteren Endpunkte", extra.length === 0, extra);
+    const flip = (away, skip) => page.evaluate(([a, b]) => { window.away = a; window.skip += b; document.dispatchEvent(new Event("visibilitychange")); }, [away, skip]);
+    shift = 301000;   // 301 s sind vergangen, das Gerät stimmt wieder
+    await flip(true, 301000);
+    await page.waitForTimeout(6000);
+    check("Verborgener Tab: keine Zeitproben", probes() === 5, probes());
+    await flip(false, 0);
+    await page.waitForTimeout(6000);
+    const later = await page.textContent(".flow-device");
+    check("Nach 5 Minuten neue Messung", probes() === 10 && later === "Dieses Gerät: Uhr passt", [probes(), later]);
+    await context.close();
+  }
+  // Mehrere falsche Geräte: Die Zeile öffnet die passende Liste, „Geräte“ in den Fakten alle.
+  {
+    const { context, page } = await open(browser, { viewport: { width: 390, height: 844 } });
+    await page.unroute("**/api/clients/offsets*");
+    await page.route("**/api/clients/offsets*", (route) => route.fulfill({ json: { available: true, running: true, names: {},
+      clients: Object.fromEntries(DEVICES.map(([ip, , requests, interval], i) => [ip, { state: "ok", measurable: true, ewma: i < 3 ? 2 + i : 0.06, requests, interval, last_seen: Date.now() / 1000 - 20 }])) } }));
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector(".flow-wrong")?.textContent === "3 Geräte gehen falsch", null, { timeout: 15000 });
+    // Eine alte Suche der Geräteseite darf die gemeinten Geräte nicht verstecken.
+    const search = async () => {
+      await page.goto(`${base}/#/clients`);
+      await page.fill('[data-focus-key="client-filter"]', "gibt es nicht");
+      await page.goto(`${base}/#/`);
+      await page.waitForSelector(".flow-wrong:not([hidden])");
+    };
+    await search();
+    await page.click(".flow-wrong");
+    await page.waitForSelector('[data-focus-key="client-show:wrong"]');
+    const list = await page.evaluate(() => [document.querySelector('[data-focus-key="client-show:wrong"]').getAttribute("aria-pressed"), document.querySelectorAll(".client-card").length]);
+    check("Zeile öffnet die Liste der falschen Geräte", list[0] === "true" && list[1] === 3, list);
+    await search();
+    await page.click(".fact a");
+    await page.waitForSelector('[data-focus-key="client-show:all"]');
+    check("„Geräte“ öffnet alle", (await page.getAttribute('[data-focus-key="client-show:all"]', "aria-pressed")) === "true"
+      && (await page.inputValue('[data-focus-key="client-filter"]')) === "" && (await page.$$(".client-card")).length > 3);
+    await context.close();
+  }
+  // Startkontrolle (boot.js): Fehlt eine Datei, steht der Grund da statt einer leeren Seite.
+  {
+    const page = await browser.newPage();
+    await page.route("**/js/flow.js", (request) => request.fulfill({ contentType: "text/javascript", body: "export const a = ;" }));
+    await page.goto(base);
+    const text = await page.textContent("#boot-error", { timeout: 10000 }).catch(() => "");
+    check("Startfehler wird erklärt", /flow\.js:1/.test(text) && /Neu laden/.test(text), text);
+    await page.close();
   }
   const still = await open(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const top = await still.page.$eval(".flow-canvas-top", (n) => [...n.getContext("2d").getImageData(0, 0, n.width, n.height).data].some(Boolean));

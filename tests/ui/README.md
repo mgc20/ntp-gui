@@ -267,6 +267,14 @@ die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die T
 dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
 `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
 
+## Kurze Wege (wege.sh)
+
+`tests/ui/wege.sh [Port]` (Standard 20440, belegt auch den Port darüber) startet einen Testserver mit Pool-Mitgliedern und
+einen mit Leserechten. `wege.js` prüft den Sprung zu einem Feld (`?f=`, auch mit unbekannten und bösartigen Werten), die Wege
+von einer Quelle zu ihrem Eintrag, das Anlegen eines ntfy-Kanals gegen einen eigenen Empfänger auf 127.0.0.1 (genau eine
+Testnachricht, „Nur anlegen“ sendet nichts) und mit Finger bei 390 und 820 px alle Tippflächen (mindestens 40 px, keine
+Überlappung). `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos ab.
+
 ## Lebenszeichen empfangen (lebenszeichen.sh)
 
 `tests/ui/lebenszeichen.sh [Port]` (Standard 20345) startet einen Testserver. `lebenszeichen.js` legt auf **Meldungen**
@@ -310,10 +318,10 @@ Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen
 an (Freilauf jeden fünften Tag, GPS ohne Fix jeden siebten, eine Netzquelle nachts aus). `bericht.js` prüft
 `/api/v1/report`, den CSV-Export mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je Zeile), `403` für einen
 Schlüssel mit Recht `summary`, die Seite Diagnose → Bericht bei 1440 und 390 px, hell und dunkel (Vorgabe „30 Tage“,
-Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite),
+Kennzahlen, Urteil in einem Satz, Diagramm, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite),
 den Jahreskalender (`/api/v1/history/days`, ein Feld je Tag, Pfeiltaste und Enter öffnen den Bericht des Tages, Tabelle)
-und den Druck aus dem dunklen Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
-A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht.pdf` (A4) ab.
+und den Druck aus hellem und dunklem Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
+A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht_<Thema>.pdf` (A4) ab.
 
 ## Verlauf im Raster (verlauf.sh)
 

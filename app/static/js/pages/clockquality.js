@@ -320,8 +320,6 @@ export function render(ctx) {
   // 1.14: chronyd antwortet nicht → eine Meldung mit Code oben auf der Seite (Holdover, Allan und Uhr brauchen ihn).
   const down = chronyFailure(ctx.status, ui);
   return [
-    el("div", { class: "toolbar section-head" },
-      el("h2", { class: "section-title" }, "Uhrqualität ", infoButton("uq_page", "Uhrqualität"))),
     down ? notice(down) : null,
     ...clockHistory(ctx),
     holdoverCard(ctx, { reason: (check) => holdoverReason(check, ctx.status) }),

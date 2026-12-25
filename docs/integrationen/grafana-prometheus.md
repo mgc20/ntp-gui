@@ -120,6 +120,7 @@ Panels zu ausgeschalteten Funktionen bleiben leer.
 | `ntpgui_notify_deliveries_total{type=…,result=ok\|failed}`, `ntpgui_notify_dropped_total{type=…}` | Zustellversuche und verworfene Meldungen |
 | `ntpgui_notify_running` | 1 = Versand läuft |
 | `ntpgui_backup_nightly_enabled`, `_stored`, `_age_seconds`, `_failed` | nächtliche Sicherung: an, Anzahl, Alter der neuesten, 1 = letzter Versuch fehlgeschlagen |
+| `ntpgui_data_free_bytes`, `ntpgui_data_readonly` | freier Platz im Datenverzeichnis (alle 15 min gelesen), 1 = nur lesbar |
 | `ntpgui_events_total{kind=…,level=…}` | Ereignisse je Art und Stufe |
 | `ntpgui_heartbeat_enabled`, `_consecutive_failures`, `_last_success_timestamp_seconds`, `_reported_down` | Lebenszeichen: an, Fehlschläge in Folge, letzter Erfolg, 1 = zuletzt Störung gemeldet |
 | `ntpgui_mqtt_enabled`, `ntpgui_mqtt_connected`, `ntpgui_mqtt_last_publish_timestamp_seconds` | MQTT: an, verbunden, zuletzt gesendet |

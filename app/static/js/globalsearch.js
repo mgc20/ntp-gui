@@ -1,7 +1,9 @@
-// Globale Suche („/“): Seiten, Geräte, Einstellungen und Hilfe in einem Feld.
+// Globale Suche („/“): Aufgaben, Seiten, Geräte, Einstellungen und Hilfe in einem Feld.
 //
+//   taskEntries()   „Was möchtest du tun?“: je Aufgabe ein Sprung zum Formular oder Feld; Füllwörter dürfen fehlen
 //   pageEntries() / deviceEntries() / settingEntries() / helpEntries()   Einträge je Bereich (ohne DOM, in Node getestet)
-//   findAll(groups, text, open)   Treffer je Bereich, beste zuerst, höchstens PER_GROUP; Bereiche in open ganz
+//   findAll(groups, text, open)   Treffer je Bereich, beste zuerst, höchstens PER_GROUP; Bereiche in open ganz. Geräte vor
+//                                 Seiten und Aufgaben, wenn nur ihr Name so beginnt
 //   createSearch(options)   Dialog; open() öffnet ihn. Gerätenamen und Adressen erscheinen nur als Text.
 //
 // Einstellungen und Geräte holt der Dialog erst beim Öffnen. Gelingt das nicht, sucht er im Rest weiter.
@@ -36,9 +38,53 @@ const PLACES = [
   { titleKey: "app.search.place_clock", href: "/clock", nav: "uhr", words: "studiouhr wandmonitor tablet clock" },
 ];
 
+// „Was möchtest du tun?“ – Alltagsworte führen zum passenden Formular. key: app.search.task.<key>; start: ohne Eingabe zu sehen.
+export const TASKS = [
+  { key: "source", start: true, href: route("settings", "", "s=quellen&f=ntp_sources"), icon: "sources",
+    words: "quellen zeitquelle zeitquellen server zeitserver ntp pool hinzufügen eintragen anlegen ändern bearbeiten löschen entfernen add remove delete source time" },
+  { key: "device", start: true, href: "#/clients/einrichten", icon: "clients",
+    words: "geräte client pc windows linux mac computer drucker kamera nas zeitserver eintragen einstellen anleitung set up device" },
+  { key: "router", href: "#/clients/einrichten/router", icon: "router",
+    words: "fritzbox fritz!box fritz-box fritz box dhcp option 42 opnsense openwrt unifi speedport einrichten verteilen set up" },
+  { key: "wrong", href: "#/clients/probleme?s=fehlersuche", icon: "clients",
+    words: "uhr uhrzeit zeit stimmt nicht falsche vor nach pc handy abweichung prüfen device wrong time clock" },
+  { key: "no_time", start: true, href: "#/clients/probleme?s=fehlersuche", icon: "clients",
+    words: "uhr hat synchronisiert nicht geht antwort erreicht server firewall port 123 fehlersuche device has no time" },
+  { key: "phone", start: true, href: route("notify", "", "neu=ntfy"), icon: "notify",
+    words: "meldungen benachrichtigung benachrichtigungen benachrichtigen push ntfy smartphone telefon iphone android alarm nachricht phone notification" },
+  { key: "email", href: route("notify", "", "neu=email"), icon: "notify",
+    words: "email mail mails smtp problem benachrichtigung meldung alarm schicken alert" },
+  { key: "peer", href: route("instances", "", "neu"), icon: "instances",
+    words: "zweiter weiterer weiteren anderen eigenen server zeitserver instanz verbund hinzufügen vergleichen meine second add connect" },
+  { key: "backup", href: route("settings", "", "s=sichern&f=backup"), icon: "settings",
+    words: "backup datensicherung sichern speichern export wiederherstellen umzug sd-karte download" },
+  { key: "password", href: route("settings", "", "s=zugang&f=auth"), icon: "settings",
+    words: "kennwort zugang schutz schützen login anmeldung ändern sperren set access" },
+  { key: "gps", href: route("settings", "", "s=gps&f=gps_enable"), icon: "gps",
+    words: "gnss empfänger maus usb antenne satellit aktivieren anschließen einrichten enable turn on receiver" },
+  { key: "homeassistant", href: route("settings", "", "s=zugang&f=mqtt_enable"), icon: "settings",
+    words: "homeassistant home-assistant hass mqtt mosquitto broker smarthome smart einrichten anbinden connect" },
+];
+// Fehlt eins davon in einer Aufgabe, passt sie trotzdem („ich möchte eine neue Quelle hinzufügen“).
+const FILLERS = new Set(normalize("ich du mir mich mein meine meinen meinem meiner ein eine einen einem einer der die das den dem des neu neue neuen neues "
+  + "möchte will kann soll muss wie wo was bitte im in am an auf aufs aus bei für mit per über von vom zu zum zur und oder es ist wird werden bekommen "
+  + "how to do i can want my the a an on for with please new").split(" "));
+
 // words: Suchwörter (zählen fast wie der Name), body: weiterer Text.
 const entry = (title, where, href, name, words = "", body = "") => ({ title, where, href, icon: name,
   name: normalize(title), keys: normalize(words), text: normalize(`${title} ${where} ${words} ${body}`) });
+
+export function taskEntries(start = false) {
+  return TASKS.filter((task) => !start || task.start)
+    .map((task) => ({ ...entry(t(`app.search.task.${task.key}`), "", task.href, task.icon, task.words), task: true }));
+}
+
+// Muss jedes Wort vorkommen? Bei Aufgaben nicht die Füllwörter, solange ein anderes Wort übrig ist.
+function needed(item, words) {
+  if (!item.task) return words;
+  const rest = words.filter((word) => !FILLERS.has(word) || item.text.includes(word));
+  return rest.some((word) => !FILLERS.has(word)) ? rest : words;
+}
 
 export function pageEntries() {
   const pages = PAGES.filter((page) => !page.dev).map((page) => {
@@ -87,13 +133,24 @@ export function helpEntries() {
 export function findAll(groups, text, open = new Set()) {
   const words = normalize(text).split(" ").filter(Boolean);
   if (!words.length) return [];
-  return groups.map(({ id, entries }) => {
-    const found = id === "settings" ? searchSettings(entries, text)
-      : entries.map((item, order) => ({ item, order })).filter(({ item }) => words.every((word) => item.text.includes(word)))
-        .map((hit) => ({ ...hit, rank: wordRank(hit.item, words) }))
-        .sort((a, b) => a.rank - b.rank || a.order - b.order).map((hit) => hit.item);
+  const best = {};
+  const out = groups.map(({ id, entries }) => {
+    const ranked = id === "settings" ? null : entries.map((item, order) => ({ item, order, words: needed(item, words) }))
+        .filter((hit) => hit.words.every((word) => hit.item.text.includes(word)))
+        .map((hit) => ({ ...hit, rank: wordRank(hit.item, hit.words) }))
+        .sort((a, b) => a.rank - b.rank || a.order - b.order);
+    const found = ranked ? ranked.map((hit) => hit.item) : searchSettings(entries, text);
+    if (ranked?.length) best[id] = ranked[0].rank;
     return { id, hits: open.has(id) ? found : found.slice(0, PER_GROUP), total: found.length };
   }).filter((group) => group.total);
+  // Beginnt der Name einer Seite mindestens so gut, steht sie vor den Aufgaben: Wer „GPS“ tippt, will meist dorthin.
+  const at = (id) => out.findIndex((group) => group.id === id);
+  if (at("tasks") === 0 && at("pages") === 1 && best.pages <= 0 && best.pages <= best.tasks) out.unshift(...out.splice(1, 1));
+  // Beginnt ein Wort im Gerätenamen so, während eine Seite nur über ein Stichwort passt, stehen die Geräte vorn: Enter
+  // öffnet den ersten Treffer.
+  const devices = at("devices");
+  if (devices > 0 && best.devices <= 0 && best.devices < (best.pages ?? Infinity)) out.unshift(...out.splice(devices, 1));
+  return out;
 }
 
 /**
@@ -141,9 +198,9 @@ export function createSearch({ load, choose }) {
   const draw = () => {
     shown = [];
     const text = input.value.trim();
-    // Ohne Eingabe: die Seiten der Navigation zum schnellen Springen.
+    // Ohne Eingabe: vier Aufgaben und die Seiten der Navigation zum schnellen Springen.
     const found = text ? findAll(groups, text, full)
-      : [{ id: "pages", hits: NAV.map((n) => entry(t(n.titleKey), "", n.href, n.id)), total: 0 }];
+      : [{ id: "tasks", hits: taskEntries(true), total: 0 }, { id: "pages", hits: NAV.map((n) => entry(t(n.titleKey), "", n.href, n.id)), total: 0 }];
     list.replaceChildren(...found.map(({ id, hits, total }) => el("div", { class: "gsearch-group", role: "group", "aria-label": t(`app.search.group.${id}`) },
       el("div", { class: "gsearch-group-title", "aria-hidden": "true", text: t(`app.search.group.${id}`) }), hits.map(row),
       total > hits.length ? row({ more: id, icon: "many", title: t("app.search.more", { count: total - hits.length }) }) : null)));
@@ -169,7 +226,7 @@ export function createSearch({ load, choose }) {
     open() {
       if (dialog.open) return;
       const turn = opened += 1;
-      groups = [{ id: "pages", entries: pageEntries() }, { id: "help", entries: helpEntries() }];
+      groups = [{ id: "tasks", entries: taskEntries() }, { id: "pages", entries: pageEntries() }, { id: "help", entries: helpEntries() }];
       input.value = "";
       full = new Set();
       draw();
@@ -177,7 +234,7 @@ export function createSearch({ load, choose }) {
       input.focus();
       Promise.resolve(load()).then(({ fields, devices }) => {
         if (turn !== opened || !dialog.open) return;
-        groups = [groups[0], { id: "devices", entries: deviceEntries(devices) },
+        groups = [groups[0], groups[1], { id: "devices", entries: deviceEntries(devices) },
           { id: "settings", entries: settingEntries(fields) }, groups[groups.length - 1]];
         if (input.value.trim()) draw();
       }).catch(() => {});

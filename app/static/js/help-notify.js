@@ -29,7 +29,7 @@ export const HELP_NOTIFY = {
     title: "Adresse",
     text: "Hierhin geht die Nachricht, mit `http://` oder `https://`. Das Token gehört ins eigene Feld. "
       + "Weiterleitungen folgt ntp-gui nicht. Wähle bei ntfy.sh ein schwer zu erratendes **Thema**, sonst "
-      + "kann jeder mitlesen. Den eigenen Rechner erreichst du nur mit `OUTBOUND_TARGETS=loopback`.",
+      + "kann jeder mitlesen; **Thema würfeln** erfindet eins. Den eigenen Rechner erreichst du nur mit `OUTBOUND_TARGETS=loopback`.",
   },
   notify_secret: {
     title: "Token",
@@ -44,9 +44,9 @@ export const HELP_NOTIFY = {
       + "Problem vorher gemeldet wurde und „Behoben“ eingeschaltet ist.",
   },
   notify_debounce: {
-    title: "Entprellen",
+    title: "Pause für dieselbe Meldung",
     text: "Dieselbe Meldung kommt höchstens einmal in dieser Zeit (Standard 15 min). Wiederholungen werden "
-      + "gezählt. Besteht das Problem danach noch, kommt eine neue Nachricht. Wird es kritisch, kommt sie "
+      + "gezählt, 0 schaltet die Pause aus. Besteht das Problem danach noch, kommt eine neue Nachricht. Wird es kritisch, kommt sie "
       + "sofort. Ein kurzer Neustart ändert daran nichts. War ntp-gui etwa einen Tag aus, beginnt alles neu.",
   },
   notify_rate: {

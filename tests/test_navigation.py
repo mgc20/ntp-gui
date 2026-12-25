@@ -260,7 +260,7 @@ console.log(JSON.stringify(Object.fromEntries(links.map((h) => [h, r.resolve(h).
             for _number, line in code_lines(path):
                 targets |= set(re.findall(r"#/(?:system/)?einstellungen\?s=([a-z]+)", line))
                 targets |= set(re.findall(r"""route\("settings",\s*"",\s*["'`]s=([a-z]+)""", line))
-        self.assertTrue({"gps", "web", "ptp"} <= targets, targets)
+        self.assertTrue({"gps", "zugang", "ptp"} <= targets, targets)
         legacy = {"ntp": "quellen", "nts": "quellen", "dns": "quellen", "lan": "lan", "gps": "gps", "ptp": "ptp",
                   "web": "zugang", "auth": "zugang", "api": "zugang", "backup": "sichern"}
         out = run_node(f"""

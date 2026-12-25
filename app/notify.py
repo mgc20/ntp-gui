@@ -126,6 +126,7 @@ TIMEOUT = 10.0
 MAX_RESPONSE = 64 * 1024
 POLL_SECONDS = 2.0
 BATCH = 200
+UNSAVED_MAX = 1000   # mehr als events.py zurückhält
 ROUTER_STATE_PREFIX = "router:"       # notify_meta: Zustand je Kanal (offene Probleme, Entprellen)
 ROUTER_STATE_KEYS = 500               # höchstens so viele Betreffe je Kanal sichern
 ROUTER_STATE_EVERY = 10.0             # s – Zustand höchstens so oft schreiben (außer beim Beenden)
@@ -640,7 +641,7 @@ def validate(data: dict, existing: dict | None = None) -> dict:
             clean.append(text)
     out["kinds"] = clean
     out["debounce_min"] = _int_in(data.get("debounce_min", base.get("debounce_min", DEFAULT_DEBOUNCE_MIN)),
-                                  0, 1440, "Entprellen")
+                                  0, 1440, "Pause für dieselbe Meldung")
     out["rate_per_hour"] = _int_in(data.get("rate_per_hour", base.get("rate_per_hour", DEFAULT_RATE_PER_HOUR)),
                                    1, 600, "Höchstens je Stunde")
     for key, default in (("enabled", True), ("resolved", True)):
@@ -2062,6 +2063,7 @@ class Notifier:
         self.version = ""
         self.deliver_fn = deliver
         self._dirty = True
+        self.unsaved: dict[tuple, None] = {}  # schon verteilte Ereignisse, die noch nicht in der Datenbank stehen
         self.batch_full = False
         self.stopped = False
         self.saved_states: dict[str, SavedState] = {}
@@ -2239,11 +2241,23 @@ class Notifier:
         count = 0
         batch = events.after_id(self.last_id, BATCH)
         self.batch_full = len(batch) >= BATCH
+        batch += events.pending()
         with self.lock:
             routers = list(self.routers.items())
         for event in batch:
-            with self.id_lock:
-                self.last_id = max(self.last_id, int(event["id"]))
+            key = (event.get("t"), event.get("kind"), event.get("title"))
+            if event["id"] is None:
+                if key in self.unsaved:
+                    continue
+                self.unsaved[key] = None
+                while len(self.unsaved) > UNSAVED_MAX:
+                    del self.unsaved[next(iter(self.unsaved))]
+            else:
+                with self.id_lock:
+                    self.last_id = max(self.last_id, int(event["id"]))
+                if key in self.unsaved:   # ging schon hinaus, als es sich noch nicht speichern ließ
+                    del self.unsaved[key]
+                    continue
             if now - float(event.get("t") or now) > BACKLOG_SECONDS:
                 continue  # zu alt (z. B. nach einem Neustart) – nicht nachträglich alarmieren
             for cid, router in routers:

@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import certwatch
+import diskwatch
 import numfmt
 import sharedtime
 
@@ -457,6 +458,20 @@ def shared_time_insights(cfg: dict[str, Any], entries: list[dict]) -> list[dict[
     texts = [_SHARED_TIME_TEXTS[kind].format(alias=alias) for kind, alias in found]
     return [{"level": "warn", "title": "Reihenfolge der Server prüfen", "action": "settings", "key": "shared_time_order",
              "text": "Für die gemeinsame Zeit braucht jeder Server einen eigenen Platz. " + " ".join(texts)}]
+
+
+def storage_insights(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Datenverzeichnis fast voll oder nur noch lesbar (diskwatch.WATCH.snapshot). Ohne Messung kein Hinweis."""
+    out: list[dict[str, Any]] = []
+    if state.get("readonly"):
+        out.append({"level": "crit", "title": diskwatch.TITLE_READONLY, "text": diskwatch.TEXT_READONLY,
+                    "action": "hardware", "key": "storage_readonly"})
+    if state.get("free_bytes") is not None and state.get("level") in ("warn", "crit"):
+        left = diskwatch.left(state["free_bytes"])
+        out.append({"level": state["level"], "title": diskwatch.TITLE_FULL,
+                    "text": f"{left[0].upper()}{left[1:]}. Ist er voll, gehen Verlauf und "
+                            "Einstellungen verloren.", "action": "hardware", "key": "storage_low"})
+    return out
 
 
 def _ago(seconds: float) -> str:

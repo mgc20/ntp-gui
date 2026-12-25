@@ -1,0 +1,122 @@
+[
+[
+"homeassistant/sensor/ntp_gui/verdict/config",
+"{\"name\":\"Gesamturteil\",\"unique_id\":\"ntp_gui_verdict\",\"object_id\":\"ntp_gui_verdict\",\"default_entity_id\":\"sensor.ntp_gui_verdict\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['verdict'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"}}"
+],
+[
+"homeassistant/sensor/ntp_gui/state/config",
+"{\"name\":\"Zustand\",\"unique_id\":\"ntp_gui_state\",\"object_id\":\"ntp_gui_state\",\"default_entity_id\":\"sensor.ntp_gui_state\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['state'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"}}"
+],
+[
+"homeassistant/sensor/ntp_gui/offset_s/config",
+"{\"name\":\"Abweichung\",\"unique_id\":\"ntp_gui_offset_s\",\"object_id\":\"ntp_gui_offset_s\",\"default_entity_id\":\"sensor.ntp_gui_offset_s\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['offset_s'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"s\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/error_bound_s/config",
+"{\"name\":\"Max. Fehler\",\"unique_id\":\"ntp_gui_error_bound_s\",\"object_id\":\"ntp_gui_error_bound_s\",\"default_entity_id\":\"sensor.ntp_gui_error_bound_s\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['error_bound_s'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"s\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/stratum/config",
+"{\"name\":\"Stratum\",\"unique_id\":\"ntp_gui_stratum\",\"object_id\":\"ntp_gui_stratum\",\"default_entity_id\":\"sensor.ntp_gui_stratum\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['stratum'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/reference/config",
+"{\"name\":\"Referenz\",\"unique_id\":\"ntp_gui_reference\",\"object_id\":\"ntp_gui_reference\",\"default_entity_id\":\"sensor.ntp_gui_reference\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['reference'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"}}"
+],
+[
+"homeassistant/sensor/ntp_gui/hints/config",
+"{\"name\":\"Hinweise\",\"unique_id\":\"ntp_gui_hints\",\"object_id\":\"ntp_gui_hints\",\"default_entity_id\":\"sensor.ntp_gui_hints\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['hints'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/binary_sensor/ntp_gui/gps_fix/config",
+"{\"name\":\"GPS-Fix\",\"unique_id\":\"ntp_gui_gps_fix\",\"object_id\":\"ntp_gui_gps_fix\",\"default_entity_id\":\"binary_sensor.ntp_gui_gps_fix\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ 'ON' if value_json['gps_fix'] == true else 'OFF' }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"payload_on\":\"ON\",\"payload_off\":\"OFF\"}"
+],
+[
+"homeassistant/binary_sensor/ntp_gui/holdover/config",
+"{\"name\":\"Freilauf\",\"unique_id\":\"ntp_gui_holdover\",\"object_id\":\"ntp_gui_holdover\",\"default_entity_id\":\"binary_sensor.ntp_gui_holdover\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ 'ON' if value_json['holdover'] == true else 'OFF' }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"payload_on\":\"ON\",\"payload_off\":\"OFF\",\"device_class\":\"problem\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/clients/config",
+"{\"name\":\"Geräte\",\"unique_id\":\"ntp_gui_clients\",\"object_id\":\"ntp_gui_clients\",\"default_entity_id\":\"sensor.ntp_gui_clients\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['clients'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/requests_per_min/config",
+"{\"name\":\"Anfragen pro Minute\",\"unique_id\":\"ntp_gui_requests_per_min\",\"object_id\":\"ntp_gui_requests_per_min\",\"default_entity_id\":\"sensor.ntp_gui_requests_per_min\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['requests_per_min'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"/min\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/cpu_temp_c/config",
+"{\"name\":\"CPU-Temperatur\",\"unique_id\":\"ntp_gui_cpu_temp_c\",\"object_id\":\"ntp_gui_cpu_temp_c\",\"default_entity_id\":\"sensor.ntp_gui_cpu_temp_c\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['cpu_temp_c'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"°C\",\"device_class\":\"temperature\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/sources_reachable/config",
+"{\"name\":\"Erreichbare Quellen\",\"unique_id\":\"ntp_gui_sources_reachable\",\"object_id\":\"ntp_gui_sources_reachable\",\"default_entity_id\":\"sensor.ntp_gui_sources_reachable\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['sources_reachable'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/sources_used/config",
+"{\"name\":\"Genutzte Quellen\",\"unique_id\":\"ntp_gui_sources_used\",\"object_id\":\"ntp_gui_sources_used\",\"default_entity_id\":\"sensor.ntp_gui_sources_used\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['sources_used'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui/frequency_ppm/config",
+"{\"name\":\"Frequenz\",\"unique_id\":\"ntp_gui_frequency_ppm\",\"object_id\":\"ntp_gui_frequency_ppm\",\"default_entity_id\":\"sensor.ntp_gui_frequency_ppm\",\"state_topic\":\"ntp-gui/state\",\"value_template\":\"{{ value_json['frequency_ppm'] }}\",\"availability_topic\":\"ntp-gui/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui\"],\"name\":\"ntp-gui\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"ppm\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/verdict/config",
+"{\"name\":\"Gesamturteil\",\"unique_id\":\"ntp_gui_haus_zeit_server_verdict\",\"object_id\":\"ntp_gui_haus_zeit_server_verdict\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_verdict\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['verdict'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"}}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/state/config",
+"{\"name\":\"Zustand\",\"unique_id\":\"ntp_gui_haus_zeit_server_state\",\"object_id\":\"ntp_gui_haus_zeit_server_state\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_state\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['state'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"}}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/offset_s/config",
+"{\"name\":\"Abweichung\",\"unique_id\":\"ntp_gui_haus_zeit_server_offset_s\",\"object_id\":\"ntp_gui_haus_zeit_server_offset_s\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_offset_s\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['offset_s'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"s\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/error_bound_s/config",
+"{\"name\":\"Max. Fehler\",\"unique_id\":\"ntp_gui_haus_zeit_server_error_bound_s\",\"object_id\":\"ntp_gui_haus_zeit_server_error_bound_s\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_error_bound_s\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['error_bound_s'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"s\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/stratum/config",
+"{\"name\":\"Stratum\",\"unique_id\":\"ntp_gui_haus_zeit_server_stratum\",\"object_id\":\"ntp_gui_haus_zeit_server_stratum\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_stratum\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['stratum'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/reference/config",
+"{\"name\":\"Referenz\",\"unique_id\":\"ntp_gui_haus_zeit_server_reference\",\"object_id\":\"ntp_gui_haus_zeit_server_reference\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_reference\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['reference'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"}}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/hints/config",
+"{\"name\":\"Hinweise\",\"unique_id\":\"ntp_gui_haus_zeit_server_hints\",\"object_id\":\"ntp_gui_haus_zeit_server_hints\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_hints\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['hints'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/binary_sensor/ntp_gui_haus_zeit_server/gps_fix/config",
+"{\"name\":\"GPS-Fix\",\"unique_id\":\"ntp_gui_haus_zeit_server_gps_fix\",\"object_id\":\"ntp_gui_haus_zeit_server_gps_fix\",\"default_entity_id\":\"binary_sensor.ntp_gui_haus_zeit_server_gps_fix\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ 'ON' if value_json['gps_fix'] == true else 'OFF' }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"payload_on\":\"ON\",\"payload_off\":\"OFF\"}"
+],
+[
+"homeassistant/binary_sensor/ntp_gui_haus_zeit_server/holdover/config",
+"{\"name\":\"Freilauf\",\"unique_id\":\"ntp_gui_haus_zeit_server_holdover\",\"object_id\":\"ntp_gui_haus_zeit_server_holdover\",\"default_entity_id\":\"binary_sensor.ntp_gui_haus_zeit_server_holdover\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ 'ON' if value_json['holdover'] == true else 'OFF' }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"payload_on\":\"ON\",\"payload_off\":\"OFF\",\"device_class\":\"problem\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/clients/config",
+"{\"name\":\"Geräte\",\"unique_id\":\"ntp_gui_haus_zeit_server_clients\",\"object_id\":\"ntp_gui_haus_zeit_server_clients\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_clients\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['clients'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/requests_per_min/config",
+"{\"name\":\"Anfragen pro Minute\",\"unique_id\":\"ntp_gui_haus_zeit_server_requests_per_min\",\"object_id\":\"ntp_gui_haus_zeit_server_requests_per_min\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_requests_per_min\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['requests_per_min'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"/min\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/cpu_temp_c/config",
+"{\"name\":\"CPU-Temperatur\",\"unique_id\":\"ntp_gui_haus_zeit_server_cpu_temp_c\",\"object_id\":\"ntp_gui_haus_zeit_server_cpu_temp_c\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_cpu_temp_c\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['cpu_temp_c'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"°C\",\"device_class\":\"temperature\",\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/sources_reachable/config",
+"{\"name\":\"Erreichbare Quellen\",\"unique_id\":\"ntp_gui_haus_zeit_server_sources_reachable\",\"object_id\":\"ntp_gui_haus_zeit_server_sources_reachable\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_sources_reachable\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['sources_reachable'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/sources_used/config",
+"{\"name\":\"Genutzte Quellen\",\"unique_id\":\"ntp_gui_haus_zeit_server_sources_used\",\"object_id\":\"ntp_gui_haus_zeit_server_sources_used\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_sources_used\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['sources_used'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"state_class\":\"measurement\"}"
+],
+[
+"homeassistant/sensor/ntp_gui_haus_zeit_server/frequency_ppm/config",
+"{\"name\":\"Frequenz\",\"unique_id\":\"ntp_gui_haus_zeit_server_frequency_ppm\",\"object_id\":\"ntp_gui_haus_zeit_server_frequency_ppm\",\"default_entity_id\":\"sensor.ntp_gui_haus_zeit_server_frequency_ppm\",\"state_topic\":\"haus/zeit-server/state\",\"value_template\":\"{{ value_json['frequency_ppm'] }}\",\"availability_topic\":\"haus/zeit-server/availability\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",\"device\":{\"identifiers\":[\"ntp_gui_haus_zeit_server\"],\"name\":\"ntp-gui haus/zeit-server\",\"manufacturer\":\"ntp-gui\",\"model\":\"Zeitserver\",\"sw_version\":\"1.18.0\"},\"unit_of_measurement\":\"ppm\",\"state_class\":\"measurement\"}"
+]
+]

@@ -622,6 +622,17 @@ def _sha256(path: str) -> str:
     return digest.hexdigest()
 
 
+def _attach_source(conn: sqlite3.Connection, source: str) -> None:
+    """Quelldatenbank nur lesend als „src“ anhängen. Auf einem nur lesbaren Datenträger kann SQLite die Hilfsdateien
+    einer WAL-Datenbank nicht anlegen; dort ändert auch niemand die Datei, also liest sie „immutable“ ohne sie."""
+    try:
+        conn.execute("ATTACH DATABASE ? AS src", (_uri(source, "ro"),))   # liest den Kopf, scheitert also schon hier
+    except sqlite3.OperationalError:
+        if os.access(source, os.W_OK):
+            raise
+        conn.execute("ATTACH DATABASE ? AS src", (_uri(source, "ro") + "&immutable=1",))
+
+
 def write_dump(dest: str, source: str | None = None) -> dict[str, int]:
     """Neue Datei dest mit den Tabellen der Allowlist aus der Datenbank source. Gibt Zeilen je Tabelle."""
     source = source or store.path()
@@ -636,7 +647,7 @@ def write_dump(dest: str, source: str | None = None) -> dict[str, int]:
         for table in ALLOWLIST:
             conn.execute(create_sql(table))
         if os.path.exists(source):
-            conn.execute("ATTACH DATABASE ? AS src", (_uri(source, "ro"),))
+            _attach_source(conn, source)
             present = {row[0] for row in conn.execute("SELECT name FROM src.sqlite_master WHERE type='table'")}
             present_cols = {t: {row[1] for row in conn.execute(f'PRAGMA src.table_info("{t}")')}
                             for t in ALLOWLIST if t in present}
@@ -1424,14 +1435,33 @@ def cleanup_staging(now: float | None = None, keep: str | None = None) -> None:
                 shutil.rmtree(os.path.join(staging_root(), name), ignore_errors=True)
 
 
+DOWNLOAD_TMP_PREFIX = "ntp-gui-herunterladen-"
 DOWNLOAD_DIR = ".herunterladen"         # unter DATA_DIR: Sicherung für GET /api/backup, danach gelöscht
 
 
 def download_path() -> str:
     """Pfad für eine Sicherung, die gleich heruntergeladen wird (eigener Ordner, eindeutiger Name)."""
     folder = os.path.join(settings.DATA_DIR, DOWNLOAD_DIR)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    return os.path.join(folder, f"sicherung-{secrets.token_hex(8)}.tar.gz")
+    name = f"sicherung-{secrets.token_hex(8)}.tar.gz"
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        with open(os.path.join(folder, name), "xb"):
+            pass
+    except OSError as exc:
+        if exc.errno != errno.EROFS:
+            raise
+        # Datenträger nur lesbar: Gerade dann wird die Sicherung gebraucht. Eigener Ordner (0700) im Temp-Verzeichnis.
+        folder = tempfile.mkdtemp(prefix=DOWNLOAD_TMP_PREFIX)
+    return os.path.join(folder, name)
+
+
+def drop_download(path: str) -> None:
+    """Datei von download_path() löschen, samt ihrem Ordner im Temp-Verzeichnis."""
+    with contextlib.suppress(OSError):
+        os.unlink(path)
+    folder = os.path.dirname(path)
+    if os.path.basename(folder).startswith(DOWNLOAD_TMP_PREFIX):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def cleanup_downloads(max_age: float = 3600.0) -> None:
@@ -2224,6 +2254,7 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                      "security": settings_plan["security"], "changes": settings_plan["changes"]},
         "peers": {"note": _peers_note()},
         "pings": {"note": _pings_note()},
+        "devices_own": {"note": _own_devices_note()},
     }
 
 
@@ -2251,6 +2282,19 @@ def _pings_note() -> str:
         return "" if pingwatch.count() else PINGS_REENTER
     except Exception:  # noqa: BLE001 – ein Hinweis darf die Vorschau nicht verhindern
         return PINGS_REENTER
+
+
+OWN_DEVICES_REENTER = ("Eigene Geräte stehen nie in der Sicherung. "
+                       "Trag sie bei Bedarf neu ein")
+
+
+def _own_devices_note() -> str:
+    """Fester Hinweis für die Vorschau, solange hier kein eigenes Gerät eingetragen ist – sonst leer."""
+    try:
+        import owndevices
+        return "" if owndevices.count() else OWN_DEVICES_REENTER
+    except Exception:  # noqa: BLE001 – ein Hinweis darf die Vorschau nicht verhindern
+        return OWN_DEVICES_REENTER
 
 
 class RestoreBusy(RestoreError):
@@ -2840,6 +2884,8 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
             reenter.append(PEERS_REENTER)
         if _pings_note():
             reenter.append(PINGS_REENTER)
+        if _own_devices_note():
+            reenter.append(OWN_DEVICES_REENTER)
         return {"ok": True, "created": created, "rows": counts, "before": before,
                 "changed": result.get("changed") or [], "restart": bool(result.get("restart")),
                 "reenter": reenter, "notes": plan["notes"]}

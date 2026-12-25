@@ -2,7 +2,7 @@
 // chrony über die eigene Uhr meldet. Gezeigt auf „Uhr & Hardware → Uhrqualität“ (pages/clockquality.js); die Übersicht
 // nutzt nur die Hilfsfunktionen zur Anfragenrate.
 import { el, fmtSeconds, fmtNumber, fmtFixed, fmtRate, fmtDuration, fmtPpm, fmtDate, isNum, sourceLabel, serverZone } from "./util.js";
-import { card, statCard, kv, badge, rangeButtons, chartCard } from "./ui.js";
+import { card, statCard, statGroup, kv, badge, rangeButtons, chartCard } from "./ui.js";
 import { lineChart, sparkline, stepDecimals } from "./charts.js";
 import { t as tr } from "./i18n.js";
 import { timelineCard } from "./timeline.js";
@@ -137,7 +137,7 @@ export function clockHistory(ctx) {
   const offsets = series("offset");
   const freq = series("freq");
   const offTone = offsetTone(t.system_time_offset);
-  const kpis = el("div", { class: "clock-kpis" },
+  const kpis = statGroup([
     statCard({ label: tr("overview.kpi.offset"), help: "system_offset", value: fmtSeconds(t.system_time_offset, 3, true), tone: offTone,
       note: TONE_WORD_KEY[offTone] ? el("span", {}, badge(tr(TONE_WORD_KEY[offTone]), offTone), ` RMS ${fmtSeconds(t.rms_offset)}`) : `RMS ${fmtSeconds(t.rms_offset)}`,
       spark: sparkline(offsets, { zero: true, ...span }) }),
@@ -147,7 +147,8 @@ export function clockHistory(ctx) {
       tone: "muted", note: `Skew ${fmtPpm(t.skew_ppm, { digits: 3 })}`, spark: sparkline(freq, span) }),
     statCard({ label: tr("overview.kpi.requests"), help: "served_rate", value: fmtRate(lastRate), unit: "/min",
       tone: "muted", note: tr("overview.kpi.requests_note", { count: clientCount, n: fmtNumber(clientCount) }),
-      spark: sparkline(rate, { min: 0, ...span }) }));
+      spark: sparkline(rate, { min: 0, ...span }) }),
+  ], { title: "Uhrqualität", help: "uq_page", class: "clock-kpis" });
   const charts = el("div", { class: "charts-grid" });
   const chartCards = [
     ["Abweichung der Systemuhr", "system_offset", "Negativ heißt: Die Systemuhr geht vor.",

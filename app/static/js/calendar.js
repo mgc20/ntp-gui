@@ -78,6 +78,25 @@ export function calendarDays(data, narrow = false) {
   return { start, first, last, days };
 }
 
+/** Zahl der aufgezeichneten Tage je Stufe. Tage ganz ohne Aufzeichnung zählen nicht mit. */
+export function countLevels(days) {
+  const out = { total: 0, good: 0, limited: 0, bad: 0, none: 0 };
+  for (const { level, row } of days) {
+    if (!row || !(row.coverage_pct > 0)) continue;
+    out.total += 1;
+    out[level] += 1;
+  }
+  return out;
+}
+
+/** „23 Tage aufgezeichnet: 22 gut, 1 ohne genug Daten.“ für die gezeigten Tage, leer ohne Aufzeichnung. */
+export function countText(days) {
+  const count = countLevels(days);
+  if (!count.total) return "";
+  const parts = LEVELS.filter((level) => count[level]).map((level) => `${fmtNumber(count[level], 0)} ${tr(`count.${level}`)}`);
+  return `${tr("recorded", { count: count.total })}: ${parts.join(", ")}.`;
+}
+
 /** Zieltag einer Taste, null bei Tasten ohne Bedeutung. Pfeile bleiben am Rand stehen. */
 export function moveDay(day, key, first, last) {
   if (key === "Home") return first;
@@ -278,6 +297,7 @@ export function calendarView(data, opts = {}) {
     cells.get(target).focus();
   });
 
-  return el("div", { class: "kalender" }, board, detail, status, legend(),
+  const counted = countText(view.days);
+  return el("div", { class: "kalender" }, board, counted ? el("p", { class: "kalender-count", text: counted }) : null, detail, status, legend(),
     el("p", { class: "field-help no-print", id: "kalender-hint", text: tr("hint") }), tableBox(data, state));
 }

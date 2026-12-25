@@ -505,7 +505,7 @@ def client_id() -> str:
 # ---------------------------------------------------------------------------
 
 # (Komponente, Feld, Name, Einheit, Geräteklasse, Zustandsklasse)
-# Felder aus egress.MQTT_METRICS legt der Publisher erst an, wenn es einen Wert gab (kein Sensor ohne Messung).
+# Felder aus egress.MQTT_METRICS und egress.MQTT_FLAGS legt der Publisher erst an, wenn es einen Wert gab (kein Sensor ohne Messung).
 DISCOVERY_SENSORS = (
     ("sensor", "verdict", "Gesamturteil", None, None, None),
     ("sensor", "state", "Zustand", None, None, None),
@@ -522,6 +522,9 @@ DISCOVERY_SENSORS = (
     ("sensor", "sources_reachable", "Erreichbare Quellen", None, None, "measurement"),
     ("sensor", "sources_used", "Genutzte Quellen", None, None, "measurement"),
     ("sensor", "frequency_ppm", "Frequenz", "ppm", None, "measurement"),
+    ("binary_sensor", "ready", "Zeit bereit", None, None, None),
+    ("binary_sensor", "problem", "Problem", None, "problem", None),
+    ("binary_sensor", "update_available", "Update verfügbar", None, "update", None),
 )
 
 
@@ -532,7 +535,11 @@ def _node(prefix: str) -> str:
 
 def discovery_messages(prefix: str, version: str, fields: Any = None) -> list[tuple[str, dict]]:
     """(Thema, Inhalt) je Sensor – nur feste Namen, das Präfix und die Version, keine Adressen. fields: nur diese
-    Felder (None = alle)."""
+    Felder (None = alle).
+
+    Den Vorschlag für die entity_id liest Home Assistant bis 2025.9 aus object_id, ab 2025.10 aus default_entity_id;
+    ab 2026.4 wirkt object_id nicht mehr. Beide Felder ergeben dieselbe entity_id, das jeweils unbekannte wird
+    übergangen. Angelegte Entitäten hängen an unique_id und Thema: beides nie ändern."""
     node = _node(prefix)
     device = {"identifiers": [node], "name": "ntp-gui" if prefix == DEFAULT_PREFIX else f"ntp-gui {prefix}",
               "manufacturer": "ntp-gui", "model": "Zeitserver", "sw_version": str(version or "")[:32]}
@@ -540,12 +547,17 @@ def discovery_messages(prefix: str, version: str, fields: Any = None) -> list[tu
     for component, field, name, unit, device_class, state_class in DISCOVERY_SENSORS:
         if fields is not None and field not in fields:
             continue
-        if component == "binary_sensor":
+        if field in egress.MQTT_FLAGS:
+            # „None“ zeigt Home Assistant als „unbekannt“ – null darf nicht wie „aus“ aussehen.
+            template = (f"{{{{ 'ON' if value_json['{field}'] == true else "
+                        f"'OFF' if value_json['{field}'] == false else 'None' }}}}")
+        elif component == "binary_sensor":
             template = f"{{{{ 'ON' if value_json['{field}'] == true else 'OFF' }}}}"
         else:
             template = f"{{{{ value_json['{field}'] }}}}"
         config: dict[str, Any] = {
             "name": name, "unique_id": f"{node}_{field}", "object_id": f"{node}_{field}",
+            "default_entity_id": f"{component}.{node}_{field}",
             "state_topic": f"{prefix}/state", "value_template": template,
             "availability_topic": f"{prefix}/availability",
             "payload_available": AVAILABILITY_ONLINE, "payload_not_available": AVAILABILITY_OFFLINE,
@@ -680,7 +692,8 @@ class Publisher:
                  opener: Callable[..., Connection] = Connection.open, clock: Callable[[], float] = time.monotonic,
                  wall: Callable[[], float] = time.time, events_after: Callable = _events_after,
                  events_max: Callable = _events_max, known: Callable = _known_names,
-                 metrics: Callable[[], dict] | None = None) -> None:
+                 metrics: Callable[[], dict] | None = None,
+                 flags: Callable[[dict], dict] | None = None) -> None:
         self.config = config
         self.summary = summary
         self.version = version
@@ -691,7 +704,9 @@ class Publisher:
         self.events_max = events_max
         self.known = known
         self.metrics = metrics if metrics is not None else Metrics()
-        self.seen: set[str] = set()        # Messwerte, die es schon gab – nur sie bekommen einen Sensor
+        self.flags = flags                 # Kurzzustand → Angaben aus egress.MQTT_FLAGS
+        self.seen: set[str] = set()        # Messwerte und Angaben, die es schon gab – nur sie bekommen einen Sensor
+        self.dropped: set[str] = set()     # Angaben, deren Sensor in dieser Verbindung schon gelöscht ist
         self.io = threading.RLock()        # Verbindung: tick, shutdown und test nacheinander
         self.lock = threading.Lock()       # Zustand für status()
         self.conn: Connection | None = None
@@ -816,16 +831,19 @@ class Publisher:
             return
         try:
             state = {**self.summary(), **self._metrics()}
+            state.update(self._flags(state))
             data = egress.mqtt_state(state)
         except egress.MqttRejected:
             self._withheld()
             return
         except Exception:  # noqa: BLE001 – Zustand nicht ermittelbar: diesmal nichts senden
             return
-        new = {key for key in egress.MQTT_METRICS if state.get(key) is not None} - self.seen
+        new = {key for key in (*egress.MQTT_METRICS, *egress.MQTT_FLAGS)
+               if state.get(key) is not None} - self.seen
         self.seen |= new
         if new and self.discovery_prefix is not None:
             self._announce(self.discovery_prefix, new)
+        self._drop_missing(state)
         self._publish(f"{cfg['prefix']}/state", data, retain=True)
         with self.lock:
             if self.result["error"] == "leak":
@@ -838,6 +856,27 @@ class Publisher:
             return dict(self.metrics())
         except Exception:  # noqa: BLE001
             return dict.fromkeys(egress.MQTT_METRICS)
+
+    def _flags(self, state: dict) -> dict:
+        """Ja/Nein-Angaben – scheitern sie, sind alle unbekannt (null). Eine Angabe, die ganz fehlt (ausgeschalteter
+        Update-Hinweis), bekommt keinen Sensor."""
+        if self.flags is None:
+            return {}
+        try:
+            return dict(self.flags(state))
+        except Exception:  # noqa: BLE001
+            return dict.fromkeys(egress.MQTT_FLAGS)
+
+    def _drop_missing(self, state: dict) -> None:
+        """Den Sensor einer Angabe löschen, die es nicht (mehr) gibt – auch einen aus einem früheren Lauf, von dem
+        dieser Prozess nichts weiß. Einmal je Verbindung."""
+        if self.flags is None or self.discovery_prefix is None:
+            return
+        gone = {key for key in egress.MQTT_FLAGS if key not in state} - self.dropped
+        for topic, _config in discovery_messages(self.discovery_prefix, self.version, gone):
+            self._publish(topic, b"", retain=True)
+        self.seen -= gone
+        self.dropped = (self.dropped | gone) - set(state)
 
     def _announce(self, prefix: str, fields: set) -> None:
         for topic, config in discovery_messages(prefix, self.version, fields):
@@ -885,6 +924,7 @@ class Publisher:
         if cfg.get("discovery"):
             if self.discovery_prefix == prefix:
                 return
+            self.dropped = set()
             self._announce(prefix, {*egress.MQTT_STATE_FIELDS, *self.seen})
             self.discovery_prefix = prefix
         elif self.discovery_prefix is not None:
@@ -1002,8 +1042,11 @@ _WAKE = threading.Event()
 _STOP = threading.Event()
 
 
-def configure(summary: Callable[[], dict] | None = None, version: str = "") -> Publisher:
+def configure(summary: Callable[[], dict] | None = None, version: str = "",
+              flags: Callable[[dict], dict] | None = None) -> Publisher:
     pub = publisher()
+    if flags is not None:
+        pub.flags = flags
     if summary is not None:
         pub.summary = summary
     if version:
@@ -1075,9 +1118,10 @@ def ensure_running() -> bool:
         return True
 
 
-def start(summary: Callable[[], dict] | None = None, version: str = "") -> bool:
+def start(summary: Callable[[], dict] | None = None, version: str = "",
+          flags: Callable[[dict], dict] | None = None) -> bool:
     """Beim Start des Servers: nur eingeschaltet ein Thread – sonst keine Verbindung, keine DNS-Abfrage."""
-    configure(summary, version)
+    configure(summary, version, flags)
     return ensure_running()
 
 

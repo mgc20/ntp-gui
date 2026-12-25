@@ -102,7 +102,7 @@ const source = {{ key: "unreach:192.0.2.9", action: "sources", level: "warn", ti
 console.log(JSON.stringify([v(ok, [source]), v({{ ...ok, tracking: {{ synchronised: false }} }}, [source]), v({{ ...ok, chrony_running: false }}, [source]),
   v(ok, [{{ ...source, key: "no_clock_control" }}]), v(ok, [source], {{ ...base, tone: "crit" }}),
   v({{ ...ok, sources: [{{ reach_percent: 0 }}] }}, [source]), v(ok, [{{ ...source, key: "gps_falseticker" }}]), v(ok, [{{ ...source, key: "dns_loop" }}])]));""")
-        self.assertEqual(out[0], ["good", "Die Zeit stimmt"])
+        self.assertEqual(out[0], ["good", "Die Serverzeit stimmt"])
         for other in out[1:3] + out[5:]:
             self.assertEqual(other[0], "warn")
         self.assertEqual(out[3], ["warn", "Synchron – mit Hinweisen"])
@@ -160,7 +160,184 @@ console.log(JSON.stringify({ none: m.scaleOf([null, null]), hi: s.hi, max: s.max
         self.assertEqual(out["runs"], [[0, 2], [3, 6]])
 
 
+class AntwortenTest(NodeTest):
+    """Zeilen unter dem Ring, Uhrzeitmarken und Sätze der Karten."""
+
+    def js(self, body):
+        de = (JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")
+        return self.run_js(f"""
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {de}, en: {{}} }}, "de");
+const m = await import({mod("daymodel.js")}); const v = await import({mod("dayview.js")}); const u = await import({mod("util.js")});
+{body}
+""")
+
+    def test_falsch_heisst_ueberall_dasselbe(self):
+        out = self.js(f"""
+const {{ deviceState }} = await import({mod("pages/clientstate.js")});
+const now = 1783000200;
+const entries = [0.06, -0.06, 0.49, 0.5, -1.6, 90000].map((ewma) => ({{ measurable: true, ewma, requests: 50, interval: 64, last_seen: now - 20 }}));
+entries.push({{ measurable: true, ewma: 0.06, state: "falsche Uhr", requests: 50, interval: 64, last_seen: now - 20 }},
+  {{ measurable: false, ewma: 3, requests: 50, interval: 64, last_seen: now - 20 }}, {{ measurable: true, ewma: 3, requests: 50, interval: 64, last_seen: now - 9000 }});
+console.log(JSON.stringify(entries.map((entry) => [m.flowDevices([], {{ clients: {{ "192.0.2.9": entry }} }}, now)[0].bad,
+  deviceState({{ entry, age: now - entry.last_seen }}) === "wrong"])));""")
+        self.assertEqual([a for a, _ in out], [b for _, b in out])
+        # 60 ms weichen etwas ab, falsch geht ein Gerät ab einer halben Sekunde; verstummt oder nicht messbar zählt nicht.
+        self.assertEqual([a for a, _ in out], [False, False, False, True, True, True, True, False, False])
+
+    def test_alter_wie_auf_der_geraeteseite(self):
+        # Beide kennen das Gerät: Es gilt die Angabe von chrony, wie in der Liste der Geräte.
+        out = self.js("""
+const now = 1783000200; const entry = { measurable: true, ewma: 2, requests: 50, interval: 64, last_seen: now - 9000 };
+console.log(JSON.stringify(m.deviceList([{ address: "192.0.2.9", ntp_packets: 60, ntp_interval: 6, ntp_last_rx: 12 }], { clients: { "192.0.2.9": entry } }, now)
+  .map((d) => [d.age, d.state])));""")
+        self.assertEqual(out, [[12, "wrong"]])
+
+    def test_zeile_zu_falschen_geraeten(self):
+        out = self.js("""
+const now = 1783000200; const names = { "192.0.2.1": "kamera-hof" };
+const line = (...list) => v.wrongLine(m.deviceList([], { names, clients: Object.fromEntries(list.map((ewma, i) =>
+  [`192.0.2.${i + 1}`, { measurable: true, ewma, requests: 50, interval: 64, last_seen: now - 20 }])) }, now));
+console.log(JSON.stringify([line(), line(0.06, 0.001), line(1.62), line(-0.7, 0.002), line(2, -3, 0.001, 400)]));""")
+        self.assertEqual(out[:2], [None, None])
+        self.assertEqual(out[2], {"text": "1 Gerät geht falsch: kamera-hof, 1,6 s vor", "href": "#/clients/192.0.2.1", "all": False})
+        self.assertEqual(out[3]["text"], "1 Gerät geht falsch: kamera-hof, 0,7 s nach")
+        self.assertEqual(out[4], {"text": "3 Geräte gehen falsch", "href": "#/clients", "all": True})
+        # Dieselbe Richtung nennt die Hilfe: positiv = geht vor.
+        self.assertIn("**Positiv**: Sie geht vor", (JS / "help-clients.js").read_text(encoding="utf-8"))
+
+    def test_dieses_geraet(self):
+        out = self.js(f"""
+const c = await import({mod("clocksync.js")});
+// Server 10 s nach dem Beginn der Zählung, 4 ms Laufzeit: Die Browseruhr steht um shift ms daneben.
+const at = (shift, rtt = 4) => c.fromResponse(10000 + shift, {{ t1: (10000 + rtt / 2) / 1000, t2: (10000 + rtt / 2) / 1000 }}, 10000 + rtt + shift);
+console.log(JSON.stringify([at(0), at(-300), at(300), at(-3200), at(3200), at(80, 100), at(500, 1400), null].map((x) => v.deviceLine(x))));""")
+        fix = "Stell die Uhrzeit auf automatisch."
+        unsure = "Dieses Gerät: gerade nicht genau messbar"
+        self.assertEqual(out, ["Dieses Gerät: Uhr passt", "Dieses Gerät geht 0,3 s nach", "Dieses Gerät geht 0,3 s vor",
+                               f"Dieses Gerät geht 3,2 s nach. {fix}", f"Dieses Gerät geht 3,2 s vor. {fix}", unsure, unsure, unsure])
+
+    def test_dieses_geraet_laedt_die_werkstatt_nicht(self):
+        for name in ("dayview.js", "daymodel.js", "flow.js", "pages/overview.js", "clocksync.js"):
+            self.assertNotIn("clockkit.js", re.sub(r"//.*", "", (JS / name).read_text(encoding="utf-8")), name)
+
+    def test_uhrzeitmarken_auch_bei_zeitumstellung(self):
+        out = self.js("""
+u.noteServerZone({ tz_name: "Europe/Berlin" });
+const marks = (iso) => { const start = Date.parse(iso) / 1000; return m.hourMarks(start, start + 86400).map((x) => [x.hour, (x.t - start) / 3600, x.part]); };
+const model = m.dayModel({ day: { start: Date.parse("2026-07-01T13:10:00Z") / 1000, bucket: 300, count: 288, series: {} } });
+console.log(JSON.stringify({ normal: marks("2026-07-01T13:10:00Z"), spring: marks("2026-03-28T17:00:00Z"), autumn: marks("2026-10-24T16:00:00Z"),
+  model: model.hours.map((x) => x.hour), zone: ((a) => m.hourMarks(a, a + 86400, { tz_name: "Asia/Kathmandu" }).map((x) => [x.hour, (x.t - a) / 3600]))(Date.parse("2026-01-10T00:00:00Z") / 1000) }));""")
+        self.assertEqual([h for h, _, _ in out["normal"]], [18, 0, 6, 12])
+        self.assertAlmostEqual(out["normal"][1][1], 8 + 50 / 60)            # 15:10 Uhr bis Mitternacht
+        self.assertAlmostEqual(out["normal"][1][2], (8 + 50 / 60) / 24)
+        self.assertEqual([x[:2] for x in out["spring"]], [[18, 0], [0, 6], [6, 11], [12, 17], [18, 23]])   # die Nacht hat nur 5 h
+        self.assertEqual([x[:2] for x in out["autumn"]], [[18, 0], [0, 6], [6, 13], [12, 19]])           # und hier 7 h
+        self.assertEqual(out["model"], [18, 0, 6, 12])
+        self.assertEqual(out["zone"], [[6, 0.25], [12, 6.25], [18, 12.25], [0, 18.25]])
+
+    def test_marken_mit_abstand_zum_rand_und_zu_jetzt(self):
+        out = self.js("""
+const marks = [0.05, 0.3, 0.55, 0.8].map((part, i) => ({ part, hour: [6, 12, 18, 0][i] }));
+console.log(JSON.stringify([1000, 240, 150].map((w) => m.axisMarks(marks, w).map((x) => x.hour))));""")
+        self.assertEqual(out, [[6, 12, 18, 0], [12, 18], [12]])
+
+    def test_achse_der_streuung_rund_und_nie_enger(self):
+        out = self.js("""
+const list = [1e-9, 1.3e-9, 2e-6, 2.0001e-6, 4.9e-5, 5e-5, 7.1e-4, 9.99e-4, 1e-3, 0.03, 1, 6.5, 1234];
+let ok = true; for (let i = 1; i < 4000; i += 1) { const x = 1.0137 ** i * 1e-10; const r = m.roundUp(x); if (!(r >= x && r <= 2.5 * x * (1 + 1e-9))) ok = false; }
+const wave = (width) => Array.from({ length: 288 }, (_, i) => width * Math.sin(i * 1.7));
+console.log(JSON.stringify({ list: list.map(m.roundUp), ok, limit: m.spreads({ sources: { a: { offsets: wave(3.3e-4) } } }, ["a"]).limit }));""")
+        self.assertEqual(out["list"], [1e-9, 2e-9, 2e-6, 5e-6, 5e-5, 5e-5, 1e-3, 1e-3, 1e-3, 0.05, 1, 10, 2000])
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["limit"], 5e-4)
+
+    def test_ruhigste_quelle_erst_ab_dem_doppelten(self):
+        out = self.js("""
+const rank = (...list) => m.spreadRank(list.map((iqr, i) => ({ name: "abc"[i], iqr, enough: iqr !== null })));
+console.log(JSON.stringify([rank(), rank(1), rank(1, null), rank(1, 1.99), rank(2, 5, 1), rank(1, 2), rank(0, 0), rank(0, 1)]));""")
+        few, same = {"state": "few"}, {"state": "same"}
+        self.assertEqual(out, [few, few, few, same, {"state": "clear", "calm": "c", "wild": "b"}, {"state": "clear", "calm": "a", "wild": "b"},
+                               same, {"state": "clear", "calm": "a", "wild": "b"}])
+
+    def test_temperatur_in_millisekunden_am_tag(self):
+        out = self.js("console.log(JSON.stringify([0.018, -0.018, 0.0004].map(v.perDay)));")
+        self.assertEqual(out, ["16 ms", "16 ms", "0,3 ms"])
+
+
+class ZeitflussTest(NodeTest):
+    def test_leitungen_enden_auf_dem_ringrand(self):
+        out = self.run_js(f"""
+const f = await import({mod("flow.js")});
+const list = (n) => Array.from({{ length: n }}, (_, i) => ({{ name: `q${{i}}` }}));
+console.log(JSON.stringify([[1117, 540, 242], [700, 410, 164], [390, 360]].map(([w, h, R]) => f.lines(w, h, list(7), list(1)).map((l) => {{
+  const r = Math.hypot(l.x1 - w / 2, l.y1 - h / 2); const b = Math.hypot(l.bx - w / 2, l.by - h / 2);
+  // Abstand vom Ringrand, Abweichung vom rechten Winkel, Länge des Strichmusters
+  return [Math.abs(r - R) < 0.01, Math.abs((l.x1 - w / 2) * (l.by - h / 2) - (l.y1 - h / 2) * (l.bx - w / 2)) / (r * b) < 1e-6, b > r, l.dash.length];
+}}))));""")
+        self.assertEqual([len(x) for x in out], [8, 8, 0])
+        for line in out[0] + out[1]:
+            self.assertEqual(line, [True, True, True, 2])
+
+    def test_ereigniszeichen_ueberdecken_einander_nicht(self):
+        out = self.run_js(f"""
+const f = await import({mod("flow.js")});
+const minutes = Array.from({{ length: 288 }}, (_, i) => i * 5);
+const events = [[0, "info"], [1, "crit"], [2, "warn"], [287, "warn"], [72, "info"], [144, "warn"], [150, "info"]].map(([slot, level]) => ({{ slot, level }}));
+console.log(JSON.stringify([246, 100].map((r) => f.eventMarks({{ minutes, events }}, r))));""")
+        for r, marks in zip((246, 100), out):
+            self.assertEqual(sum(m["count"] for m in marks), 7)      # keines geht verloren
+            self.assertEqual(marks[0]["level"], "crit")              # das schwerste gibt Stelle und Farbe vor
+            for i, a in enumerate(marks):
+                for b in marks[i + 1:]:
+                    d = abs(a["minute"] - b["minute"])
+                    self.assertGreater(min(d, 1440 - d) / 1440 * 2 * 3.1416 * r, 10, (a, b))
+
+    def test_text_setzen_behaelt_den_textknoten(self):
+        out = self.run_js(f"""
+const m = await import({mod("motion.js")});
+let writes = 0; const data = {{ nodeType: 3, data: "a" }};
+const node = {{ childNodes: [data], firstChild: data, get textContent() {{ return data.data; }}, set textContent(v) {{ writes += 1; }} }};
+m.put(node, "a"); m.put(node, "b");
+console.log(JSON.stringify([data.data, writes]));""")
+        self.assertEqual(out, ["b", 0])
+
+
+class RingTest(NodeTest):
+    def test_balken_je_halbe_stunde(self):
+        out = self.run_js(f"""
+const m = await import({mod("daymodel.js")});
+const minutes = Array.from({{ length: 288 }}, (_, i) => (i * 5 + 610) % 1440);
+const model = (id, values) => ({{ count: 288, minutes, series: {{ [id]: values }} }});
+const off = minutes.map((_, i) => (i === 100 ? -5 : i >= 40 && i < 60 ? null : 1));
+const a = m.ringBars(model("offset", off), "offset"); const t = m.ringBars(model("temp", minutes.map((_, i) => 40 + (i > 200 ? 4 : 0))), "temp", {{ minSpan: 2 }});
+console.log(JSON.stringify({{ n: a.bars.length, sum: a.bars.reduce((s, b) => s + b.to - b.from, 0), lo: a.lo, hi: a.hi,
+  peak: a.peak.slot <= 100 && a.peak.slot > 94, gaps: a.bars.filter((b) => b.value === null).length, temp: [t.lo, t.hi],
+  none: m.ringBars(model("rate", minutes.map(() => null)), "rate") }}));""")
+        self.assertEqual((out["n"], out["sum"]), (49, 288), "erster und letzter Balken teilen sich die angebrochene halbe Stunde")
+        self.assertEqual((out["lo"], out["hi"], out["peak"], out["none"]), (0, 5, True, None))
+        self.assertGreaterEqual(out["gaps"], 2)      # Lücken bleiben Lücken
+        self.assertEqual(out["temp"], [39, 44])
+
+    def test_kurzer_balken_laeuft_nicht_rundherum(self):
+        out = self.run_js(f"""
+const f = await import({mod("flow.js")}); const arcs = [];
+const x = new Proxy({{}}, {{ get: (t, k) => t[k] ?? (k === "arc" ? (cx, cy, r, a, b) => arcs.push(b - a) : () => {{}}), set: (t, k, v) => {{ t[k] = v; return true; }} }});
+const C = new Proxy({{}}, {{ get: (t, k) => String(k) }});
+const minutes = Array.from({{ length: 288 }}, (_, i) => i * 5);
+f.paintRing(x, 800, 500, C, {{ minutes, count: 288, states: minutes.map(() => "n"), events: [], series: {{ fix: [] }} }},
+  {{ id: "rate", color: "dev", lo: 0, hi: 2, bars: [{{ from: 0, to: 1, value: 1 }}, {{ from: 1, to: 7, value: 2 }}] }});
+console.log(JSON.stringify(arcs.slice(-2)));""")
+        self.assertTrue(all(0 < a < 0.14 for a in out), out)
+
+
 class SeiteTest(NodeTest):
+    def test_ohne_container_abfragen_gelten_dieselben_regeln(self):
+        css = (ROOT / "app" / "static" / "app.css").read_text(encoding="utf-8")
+        modern = re.search(r"@container \(min-width: 640px\) \{[^\n]*\n(.*?)\n\}", css, re.S).group(1)
+        old = re.search(r"@supports not \(container-type: inline-size\) \{[^\n]*\n(.*?)\n\}", css, re.S).group(1)
+        self.assertEqual(old.replace(".flow-sides ", ""), modern)
+
     def test_hinweise_hoechstens_einer_offen(self):
         out = self.run_js(f"""
 const ov = await import({mod("pages/overview.js")});

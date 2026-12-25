@@ -2,7 +2,7 @@
 // Zeigt alle Bausteine aus ui.js und die Zahlenformate aus util.js mit festen Beispielwerten,
 // damit neue Seiten und Änderungen an den Bausteinen an einer Stelle geprüft werden können.
 import { el, fmtSeconds, fmtDuration, fmtNumber, fmtPpm, fmtDate, fmtRate } from "../util.js";
-import { card, statCard, kv, kvRow, badge, infoButton, rangePicker, emptyState, errorState, chartCard, notice } from "../ui.js";
+import { card, statCard, statGroup, kv, kvRow, badge, infoButton, rangePicker, emptyState, errorState, chartCard, notice } from "../ui.js";
 import { lineChart } from "../charts.js";
 import { axisSeconds } from "../clockhistory.js";
 
@@ -50,11 +50,11 @@ export function render(ctx) {
   return [
     card("Musterseite", { sub: "Alle Bausteine aus `ui.js` mit Beispielwerten – nur mit `?dev=1` erreichbar." },
       emptyState("Neue Seiten bauen aus diesen Teilen. Zahlen und Zeiten laufen immer über `fmt*` aus `util.js`.")),
-    el("div", { class: "stat-row" },
+    statGroup([
       statCard({ label: "Abweichung", help: "system_offset", value: fmtSeconds(0.000012, 3, true), tone: "good", note: "statCard mit Ton „good“" }),
       statCard({ label: "Maximaler Fehler", help: "uncertainty", value: `± ${fmtSeconds(0.00042)}`, note: "ohne Ton" }),
       statCard({ label: "Frequenzfehler", help: "frequency", value: fmtNumber(-12.345, 3, { group: false }), unit: "ppm", tone: "warn" }),
-      statCard({ label: "Anfragen", help: "served_rate", value: fmtRate(42), unit: "/min", tone: "crit", note: badge("Beispiel", "crit") })),
+      statCard({ label: "Anfragen", help: "served_rate", value: fmtRate(42), unit: "/min", tone: "crit", note: badge("Beispiel", "crit") })]),
     el("div", { class: "grid-2" },
       card("kv und kvRow", { help: "reference" },
         kv([

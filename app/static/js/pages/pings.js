@@ -2,7 +2,7 @@
 // geheime Adresse auf, bleibt der Aufruf aus, warnt ntp-gui. Die Adresse kommt vom Server nur beim Anlegen und bei
 // „Neue Adresse erzeugen“, sie steht danach nirgends mehr. Namen landen nur per textContent im DOM.
 import { el, apiPost, fmtDate, fmtDuration } from "../util.js";
-import { card, infoButton, badge, kv, emptyState, toast, copyButton, notice } from "../ui.js";
+import { card, infoButton, badge, kv, emptyState, toast, copyButton, notice, redrawTo } from "../ui.js";
 import { t } from "../i18n.js";
 
 export const STATE_TONE = { waiting: "muted", ok: "good", late: "warn", failed: "warn", unclear: "muted" };
@@ -24,14 +24,6 @@ function draftFrom(entry) {
   return { id: entry.id || null, name: entry.name || "", interval: splitSeconds(entry.interval_s), grace: splitSeconds(entry.grace_s) };
 }
 
-/** Neu zeichnen und dorthin springen, wo es weitergeht (sonst fiele der Fokus mit dem Knopf weg). */
-function redraw(ctx, target) {
-  ctx.rerender();
-  const node = target && document.querySelector(target);
-  if (!node) return;
-  node.scrollIntoView({ block: "nearest" });
-  node.focus({ preventScroll: true });
-}
 const EDITOR = "#ping-editor input";
 const ADDRESS = "#ping-address";
 
@@ -54,7 +46,7 @@ function addressBlock(ctx) {
     el("div", { class: "apikey-token" }, code, copyButton(url, code)),
     el("p", { text: t("pages.pings.token.how") }),
     el("button", { type: "button", class: "button", text: t("pages.pings.token.done"),
-      onclick: () => { ui.pingAddress = null; redraw(ctx, "#pings .card-actions .button"); } }));
+      onclick: () => { ui.pingAddress = null; redrawTo(ctx, "#pings .card-actions .button"); } }));
 }
 
 function pingTile(ctx, entry, disabled) {
@@ -67,7 +59,7 @@ function pingTile(ctx, entry, disabled) {
     try { target = done(await apiPost(path, { id: entry.id })); } catch (error) { ui.pingNotice = error; }
     ui.pingBusy = false;
     ctx.expire("pings");
-    redraw(ctx, target);
+    redrawTo(ctx, target);
   };
   const renew = () => act("/api/pings/token", "pages.pings.renew_confirm", ({ ping }) => {
     ui.pingAddress = { id: ping.id, name: ping.name, path: ping.path };
@@ -93,7 +85,7 @@ function pingTile(ctx, entry, disabled) {
     ]),
     el("div", { class: "button-row" },
       el("button", { type: "button", class: "button", text: t("pages.pings.edit"), disabled,
-        onclick: () => { ui.pingDraft = draftFrom(entry); ui.pingErrors = null; redraw(ctx, EDITOR); } }),
+        onclick: () => { ui.pingDraft = draftFrom(entry); ui.pingErrors = null; redrawTo(ctx, EDITOR); } }),
       el("button", { type: "button", class: "button", text: t("pages.pings.renew"), disabled, onclick: renew }),
       el("button", { type: "button", class: "button", text: t("pages.pings.delete"), disabled, onclick: remove })));
 }
@@ -133,7 +125,7 @@ function editorCard(ctx, disabled) {
       target = "#ping-editor .notice-copy";
     }
     ui.pingBusy = false;
-    redraw(ctx, target);
+    redrawTo(ctx, target);
   };
   const saveButton = el("button", { type: "button", class: "button primary", disabled: disabled || ui.pingBusy ? true : null,
     text: t(d.id ? "pages.pings.editor.save" : "pages.pings.editor.create"), onclick: save });
@@ -148,7 +140,7 @@ function editorCard(ctx, disabled) {
     el("div", { class: "button-row" },
       saveButton,
       el("button", { type: "button", class: "button", text: t("pages.pings.editor.cancel"),
-        onclick: () => { ui.pingDraft = null; ui.pingErrors = null; redraw(ctx, "#pings .card-actions .button"); } })));
+        onclick: () => { ui.pingDraft = null; ui.pingErrors = null; redrawTo(ctx, "#pings .card-actions .button"); } })));
 }
 
 /** Karte samt Editor (falls offen) für die Seite „Benachrichtigungen“. */
@@ -162,7 +154,7 @@ export function pingCards(ctx, disabled) {
   }
   const list = data.pings || [];
   const full = list.length >= (data.limits?.pings || 16);
-  const add = () => { ui.pingDraft = draftFrom(data.defaults); ui.pingErrors = null; redraw(ctx, EDITOR); };
+  const add = () => { ui.pingDraft = draftFrom(data.defaults); ui.pingErrors = null; redrawTo(ctx, EDITOR); };
   return [
     card(t("pages.pings.title"), { id: "pings", help: "pings", sub: t("pages.pings.sub"),
       actions: ui.pingDraft ? null : el("button", { type: "button", class: "button primary", text: t("pages.pings.add"),

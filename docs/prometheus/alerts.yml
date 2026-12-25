@@ -287,3 +287,51 @@ groups:
         annotations:
           summary: "Tagesgrenze automatischer Neustarts erreicht ({{ $labels.instance }})"
           description: "Eine automatische Änderung (GPS-Kalibrierung oder größter möglicher Fehler) wartet seit über einer Stunde, weil chronyd schon 4-mal in 24 h automatisch neu gestartet wurde – bis dahin gilt die bisherige Einstellung. Meist pendelt etwas: GPS-Seite und Ereignisprotokoll (Art „reload“) prüfen."
+
+      - alert: NtpGuiDataFull
+        # 100 MB: fest, weil /metrics die Gesamtgröße nicht nennt. Ist dein Datenträger kleiner als 1 GB, nimm weniger.
+        expr: ntpgui_data_free_bytes < 100e6
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Speicher fast voll ({{ $labels.instance }})"
+          description: "Im Datenverzeichnis sind weniger als 100 MB frei. Ist es voll, gehen Verlauf und Einstellungen verloren. Platz schaffen oder größeren Datenträger nehmen."
+
+      - alert: NtpGuiDataReadonly
+        expr: ntpgui_data_readonly == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Speicher nur lesbar ({{ $labels.instance }})"
+          description: "ntp-gui kann nichts mehr speichern. Die SD-Karte ist vielleicht defekt: jetzt eine Sicherung herunterladen, dann die Karte tauschen."
+
+      - alert: NtpGuiOwnDeviceDown
+        expr: ntpgui_own_device_up == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Eigenes Gerät {{ $labels.device }} nicht erreichbar ({{ $labels.instance }})"
+          description: "Das eingetragene Gerät (Pseudonym {{ $labels.device }}) beantwortet die Prüfung seit 15 Minuten nicht. Welches es ist und warum, steht unter „Eigene Geräte“."
+
+      - alert: NtpGuiOwnDeviceNotFollowing
+        expr: ntpgui_own_device_follows == 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Eigenes Gerät {{ $labels.device }} folgt einem anderen Zeitserver ({{ $labels.instance }})"
+          description: "Das Gerät holt seine Zeit seit 30 Minuten weder hier noch von einem deiner anderen Server. Zeitserver am Gerät prüfen."
+
+      - alert: NtpGuiOwnDeviceOffset
+        # Feste Schwelle: 10 ms passt für Geräte am Kabel. Im WLAN oder bei einfachen Geräten eher 0.05 nehmen. Die
+        # Schwelle, die du je Gerät im Dashboard einstellst, kennt diese Regel nicht.
+        expr: abs(ntpgui_own_device_offset_seconds) > 0.01
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uhr von {{ $labels.device }} weicht um {{ $value | humanizeDuration }} ab ({{ $labels.instance }})"
+          description: "Die Uhr des eigenen Geräts liegt seit 15 Minuten mehr als 10 ms daneben. Verlauf unter „Eigene Geräte“."

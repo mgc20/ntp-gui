@@ -31,7 +31,22 @@
       "place_enforce": "Zeitserver erzwingen",
       "place_owndevices": "Eigene Geräte",
       "place_clock": "Vollbild-Uhr",
+      "task": {
+        "source": "Quelle hinzufügen oder entfernen",
+        "device": "Gerät einrichten",
+        "router": "Router einstellen",
+        "wrong": "Gerät geht falsch",
+        "no_time": "Gerät bekommt keine Zeit",
+        "phone": "Meldung aufs Handy",
+        "email": "E-Mail bei Problemen",
+        "peer": "Zweiten Server verbinden",
+        "backup": "Sicherung herunterladen",
+        "password": "Passwort setzen",
+        "gps": "GPS einschalten",
+        "homeassistant": "Home Assistant verbinden"
+      },
       "group": {
+        "tasks": "Was möchtest du tun?",
         "pages": "Seiten",
         "devices": "Geräte",
         "settings": "Einstellungen",
@@ -101,8 +116,7 @@
       "syncing_pill_short": "sync …",
       "warn_title": "Synchron – mit Hinweisen",
       "synced": "Synchron",
-      "time_ok": "Die Zeit stimmt",
-      "time_ok_text": "Die Uhr ist synchron.",
+      "time_ok": "Die Serverzeit stimmt",
       "good_title": "Alles in Ordnung",
       "good_text": "Die Uhr ist synchron, alle Dienste laufen."
     },
@@ -163,6 +177,7 @@
     }
   },
   "settings": {
+    "source_note": "Kommt aus einem Pool-Eintrag oder einem Servernamen.",
     "setup_link": "Einrichtungs-Assistent",
     "section": {
       "ntp": {
@@ -325,7 +340,29 @@
       "off_button": "PTP in den Einstellungen einschalten"
     },
     "terms_intro": "Begriffe in dieser Karte:",
+    "figures": "Kennzahlen",
+    "figures_intro": "Was die Kennzahlen bedeuten:",
     "gps": {
+      "legend": "Satellitensysteme",
+      "zone": {
+        "good": "gut",
+        "usable": "brauchbar",
+        "weak": "schwach"
+      },
+      "verdict": {
+        "used": "{used} von {seen} Satelliten genutzt, {good} davon mit gutem Signal.",
+        "used_weak": "{used} von {seen} Satelliten genutzt, keiner davon mit gutem Signal.",
+        "used_plain": "{used} von {seen} Satelliten genutzt.",
+        "no_fix_one": "Noch kein Fix. Nur ein Satellit empfangen.",
+        "no_fix_other": "Noch kein Fix. {count} Satelliten empfangen, {good} davon mit gutem Signal.",
+        "no_fix_weak_one": "Noch kein Fix. Nur ein Satellit empfangen, ohne gutes Signal.",
+        "no_fix_weak_other": "Noch kein Fix. {count} Satelliten empfangen, keiner davon mit gutem Signal.",
+        "no_fix_seen_one": "Noch kein Fix. Nur ein Satellit gemeldet.",
+        "no_fix_seen_other": "Noch kein Fix. {count} Satelliten gemeldet.",
+        "no_signal": "Noch kein Fix. Der Empfänger hört keinen Satelliten.",
+        "unnamed": "Der Empfänger nennt gerade keine Satelliten.",
+        "offline": "Vom Empfänger kommen gerade keine Daten."
+      },
       "bound_badge": "wartet auf Neustart",
       "bound_pending": "gespeichert: {delay}, gilt ab dem nächsten Neustart von chronyd ({when})",
       "bound_when": {
@@ -337,6 +374,17 @@
       }
     },
     "clients": {
+      "detail": {
+        "last": "zuletzt vor {time}",
+        "offset": "Abweichung {value}",
+        "stale": "ntp-gui hat das Gerät zuletzt vor {time} gemessen. chronyd hat es danach noch gesehen, die eigene Messung ist also aus oder ausgefallen.",
+        "find_cause": "Ursache suchen",
+        "state": "Zustand",
+        "history": "Verlauf",
+        "facts": "Einzelheiten",
+        "adjust": "Einstellen und messen",
+        "points": "Punkte"
+      },
       "area": {
         "label": "Bereiche der Geräteseite",
         "list": "Alle Geräte",
@@ -365,6 +413,25 @@
         "unknown": "Uhrzeit unbekannt"
       },
       "radar": {
+        "verdict": {
+          "fast": "vor",
+          "slow": "nach",
+          "wrong": "{name} geht {value} {dir}.",
+          "wrong_pair": "{name} geht {value} {dir}, {name2} {value2} {dir2}.",
+          "wrong_more_one": "{name} geht {value} {dir}, {name2} {value2} {dir2}, und ein weiteres geht falsch.",
+          "wrong_more_other": "{name} geht {value} {dir}, {name2} {value2} {dir2}, und {count} weitere gehen falsch.",
+          "silent_one": "{name} meldet sich nicht mehr.",
+          "silent_other": "{count} Geräte melden sich nicht mehr.",
+          "all_ok_one": "Das Gerät läuft richtig.",
+          "all_ok_other": "Alle {count} laufen richtig.",
+          "ok_one": "{count} von {total} läuft richtig.",
+          "ok_other": "{count} von {total} laufen richtig.",
+          "none_ok": "Keins von {total} läuft richtig.",
+          "single_off": "Das Gerät fällt auf. Einzelheiten stehen in der Liste.",
+          "unknown_one": "Bei einem ist die Uhrzeit unbekannt.",
+          "unknown_other": "Bei {count} ist die Uhrzeit unbekannt.",
+          "all_unknown": "Bei keinem Gerät ist die Uhrzeit bekannt."
+        },
         "title": "Deine Geräte rund um den Server",
         "center": "Server",
         "legend": "Je weiter außen, desto falscher geht die Uhr. Läuft ein Punkt, hat das Gerät gerade gefragt.",
@@ -451,6 +518,10 @@
       }
     },
     "sources": {
+      "edit": "Quellen bearbeiten",
+      "edit_entry": "Ändern oder entfernen",
+      "edit_gps": "GPS einstellen",
+      "edit_ptp": "PTP einstellen",
       "brief": "{type} · Stratum {stratum} · alle {poll}",
       "agree": {
         "title": "So einig sind sich deine Quellen",
@@ -538,18 +609,30 @@
       "title": "Zeitfluss",
       "from": "Woher die Zeit kommt",
       "to": "Wer sie bekommt",
-      "legend": "Spuren im Ring",
+      "legend": "Messwert im Ring",
       "today": "heute",
       "yesterday": "gestern",
-      "more_sources_one": "{count} weitere Quelle",
-      "more_sources_other": "{count} weitere Quellen",
+      "more_sources_one": "{count} weitere",
+      "more_sources_other": "{count} weitere",
       "all_sources": "alle Quellen zeigen",
-      "more_devices_one": "{count} weiteres Gerät",
-      "more_devices_other": "{count} weitere Geräte",
+      "more_devices_one": "{count} weiteres",
+      "more_devices_other": "{count} weitere",
       "all_devices": "alle Geräte zeigen",
       "no_devices": "Noch kein Gerät fragt",
       "quiet": "fragt gerade nicht",
       "asks": "fragt die Zeit ab",
+      "wrong": {
+        "ahead": "1 Gerät geht falsch: {name}, {value} vor",
+        "behind": "1 Gerät geht falsch: {name}, {value} nach",
+        "many": "{count} Geräte gehen falsch"
+      },
+      "device": {
+        "ok": "Dieses Gerät: Uhr passt",
+        "ahead": "Dieses Gerät geht {value} vor",
+        "behind": "Dieses Gerät geht {value} nach",
+        "unsure": "Dieses Gerät: gerade nicht genau messbar",
+        "fix": "Stell die Uhrzeit auf automatisch."
+      },
       "summary": "{state}. Genutzte Quellen: {used}. Geräte: {count}. Der Ring zeigt die letzten 24 Stunden.",
       "source": {
         "lead": "führt",
@@ -560,12 +643,12 @@
         "gone": "antwortet nicht",
         "unknown": "keine Daten"
       },
-      "ring": {
-        "snr": "GPS-Signal",
-        "rate": "Anfragen",
-        "temp": "Temperatur",
-        "offset": "Abweichung",
-        "event": "Ereignis"
+      "scale": {
+        "offset": "Je halbe Stunde die größte Abweichung. Höchster Balken: {value} ab {time} Uhr.",
+        "snr": "Je halbe Stunde die mittlere Signalstärke. Höchster Balken: {value} ab {time} Uhr.",
+        "rate": "Je halbe Stunde die mittlere Zahl der Anfragen. Höchster Balken: {value} ab {time} Uhr.",
+        "temp": "Je halbe Stunde die mittlere Temperatur. Höchster Balken: {value} ab {time} Uhr.",
+        "no_fix": "Orange: kein GPS-Fix."
       }
     },
     "day": {
@@ -577,6 +660,7 @@
       "back": "Zurück zu jetzt",
       "range": "Zeitpunkt der letzten 24 Stunden",
       "at": "{time} Uhr:",
+      "clock": "{time} Uhr",
       "lead": "{source} führt",
       "no_lead": "keine Quelle führt",
       "no_data": "keine Daten",
@@ -591,6 +675,10 @@
       },
       "span": "{from} … {to}",
       "no_fix": "kein Fix",
+      "legend": {
+        "event": "Gepunktet: Ereignis",
+        "no_fix": "Orange gestrichelt: kein GPS-Fix"
+      },
       "canvas": "Verlauf der letzten 24 Stunden: {list}. Die Werte stehen in der Tabelle darunter.",
       "gps_effect": "{hours} h ohne GPS-Fix: Die Abweichung lag dann meist bei {without}, mit Fix bei {with}.",
       "few": "Noch zu wenig Verlauf. Nach etwa 15 Minuten erscheinen hier die ersten Kurven.",
@@ -604,20 +692,23 @@
       "spread": {
         "title": "Je schmaler, desto ruhiger",
         "sub": "Streuung der Messwerte je Quelle, letzte 24 h.",
+        "clear": "{calm} misst am ruhigsten, {wild} schwankt am stärksten.",
+        "same": "Alle Quellen messen ähnlich ruhig.",
         "few": "zu wenig Daten",
         "empty": "Noch zu wenig Messwerte. Nach etwa einer Stunde siehst du hier, wie ruhig jede Quelle misst.",
-        "axis": "Achse: ± {limit} um die Mitte (0). Der Punkt ist der Wert zur Zeitmarke.",
+        "dot": "Punkt: {time}",
         "row": "{name}: Mitte {middle}, Streuung ± {spread}."
       },
       "temp": {
         "title": "Temperatur und Gang",
         "title_clear": "Wärme verstellt die Uhr",
-        "clear": "Je Grad ändert sich der Gang um {slope}. chrony gleicht das aus.",
+        "clear": "10 Grad mehr verändern den Gang um rund {value} am Tag. chrony gleicht das aus.",
         "weak": "Kein klarer Zusammenhang in den letzten 24 h.",
         "few": "Noch zu wenig Daten für eine Aussage.",
         "none": "Kein Temperatursensor. Mit Sensor siehst du hier, ob Wärme die Uhr verstellt.",
         "empty": "Noch keine gemeinsamen Werte von Temperatur und Frequenz.",
-        "axes": "Waagerecht Temperatur, senkrecht Frequenz. Die Linie zeigt die letzten 70 Minuten.",
+        "line": "Gestrichelt: Zusammenhang.",
+        "trail": "Durchgezogen: letzte 70 Minuten.",
         "label": "Streudiagramm: Temperatur {from} bis {to}, Frequenz {low} bis {high}."
       },
       "week": {
@@ -785,7 +876,7 @@
     "heartbeat": {
       "title": "Lebenszeichen",
       "sub": "Meldet sich regelmäßig bei deinem Wächter. Bleibt die Meldung aus, schlägt er Alarm. So erfährst du auch von einem Stromausfall. Geeignet sind z. B. Uptime Kuma und Healthchecks. Störungen meldet ntp-gui ihm ebenfalls.",
-      "off": "Aus. Ohne Adresse wird nichts gesendet.",
+      "off": "Aus. Eingeschaltet meldet sich ntp-gui bei deinem Wächter, der bei Stille Alarm schlägt.",
       "never": "noch keins",
       "interval": "alle {seconds} s",
       "row": {
@@ -874,7 +965,7 @@
     "mqtt": {
       "title": "MQTT",
       "sub": "Sendet Status und wenige Messwerte an deinen eigenen MQTT-Broker, z. B. für Home Assistant. ntp-gui nimmt keine Befehle an.",
-      "off": "Aus. ntp-gui baut keine Verbindung auf.",
+      "off": "Aus. Eingeschaltet gehen Status und Messwerte an deinen MQTT-Broker, etwa für Home Assistant.",
       "never": "noch nichts",
       "on": "an",
       "off_short": "aus",
@@ -1038,6 +1129,18 @@
     },
     "report": {
       "title": "Bericht",
+      "verdict": {
+        "good": "Durchgehend synchron, nie mehr als {max} daneben.",
+        "good_plain": "Durchgehend synchron.",
+        "nearly": "Fast durchgehend synchron, nie mehr als {max} daneben.",
+        "nearly_plain": "Fast durchgehend synchron.",
+        "bad_one": "An einem von {days} Tagen nicht durchgehend synchron: am {day} ({pct}).",
+        "bad_other": "An {count} von {days} Tagen nicht durchgehend synchron, am schlechtesten am {day} ({pct}).",
+        "single_bad": "Nicht durchgehend synchron ({pct}).",
+        "gaps_one": "Ein Tag ohne genug Daten.",
+        "gaps_other": "{count} Tage ohne genug Daten.",
+        "too_little": "Zu wenig Daten für ein Urteil."
+      },
       "kind": "Betriebsbericht",
       "sub": "Woche oder Monat auf einen Blick, zum Drucken, als PDF oder CSV. Nichts verlässt den Server.",
       "presets": "Zeitraum",
@@ -1075,14 +1178,11 @@
         "holdover_note_other": "{count}-mal"
       },
       "chart_offset": "Abweichung je Stunde",
-      "chart_offset_sub": "Größte Abweichung je Stunde, logarithmisch. Linien bei 1 ms und 10 ms.",
+      "chart_offset_sub": "Größte Abweichung je Stunde. Jede Linie nach oben ist zehnmal mehr. Gestrichelt: Unter 1 ms ist sehr gut, unter 10 ms für Heimgeräte gut.",
       "chart_offset_label": "Diagramm: größte Abweichung je Stunde, logarithmische Achse",
-      "chart_daily": "Synchron je Tag",
-      "chart_daily_sub": "Anteil der Zeit mit ausgewählter Quelle und Abweichung unter 50 ms.",
-      "chart_daily_label": "Diagramm: Anteil synchron je Tag",
       "no_data": "keine Daten",
       "band_title": "Zustand je Tag",
-      "band_sub": "Ein Streifen je Tag, von 0 bis 24 Uhr. Farben wie auf der Übersicht.",
+      "band_sub": "Ein Streifen je Tag, von 0 bis 24 Uhr. Rechts steht, wie viel davon synchron war.",
       "band_day_label": "Zustand am {day}",
       "daily_title": "Werte je Tag",
       "col": {
@@ -1131,6 +1231,14 @@
       "calendar": {
         "title": "Jahreskalender",
         "sub": "Gilt für diesen Server. Der Kalender füllt sich mit der Zeit.",
+        "recorded_one": "Ein Tag aufgezeichnet",
+        "recorded_other": "{count} Tage aufgezeichnet",
+        "count": {
+          "good": "gut",
+          "limited": "eingeschränkt",
+          "bad": "schlecht",
+          "none": "ohne genug Daten"
+        },
         "grid_label": "Jahreskalender, ein Feld je Tag",
         "legend_label": "Stufen",
         "level": {
@@ -1322,7 +1430,33 @@
       "troubleshoot": "Fehlersuche „Mein Gerät bekommt keine Zeit“",
       "own_unknown": "Dieser Server kennt seine eigene Adresse nicht. Trag sie unter „Eigene Geräte“ ein, damit die Prüfung sie erkennt."
     },
+    "notify_editor": {
+      "names": {
+        "ntfy": "Handy (ntfy)",
+        "gotify": "Handy (Gotify)",
+        "webhook": "Webhook",
+        "apprise": "Apprise",
+        "email": "E-Mail"
+      },
+      "more": "Mehr Einstellungen",
+      "sum": {
+        "kinds": "{count} Arten",
+        "rate": "höchstens {count} je Stunde",
+        "pause": "Pause {count} min",
+        "no_pause": "ohne Pause",
+        "unresolved": "ohne „Behoben“",
+        "disabled": "ausgeschaltet"
+      },
+      "pause": "Pause für dieselbe Meldung",
+      "pause_label": "Pause für dieselbe Meldung in Minuten",
+      "dice": "Thema würfeln",
+      "topic_hint": "Abonnier in der ntfy-App genau dieses Thema. Wer es kennt, liest mit.",
+      "create_test": "Anlegen und Test senden",
+      "create": "Nur anlegen",
+      "created": "Kanal angelegt"
+    },
     "notify_ways": {
+      "setup": "Einrichten",
       "label": "Alle Meldewege auf einen Blick",
       "channels": "Kanäle",
       "none": "keine",

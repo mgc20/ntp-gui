@@ -319,6 +319,19 @@ def federation_rows(entries: list[dict] | None) -> list[Row]:
     return up + offsets
 
 
+def storage_rows(state: dict | None) -> list[Row]:
+    """Datenverzeichnis: freier Platz und Schreibschutz – ohne Labels, nie Pfad oder Gerätename."""
+    state = state if isinstance(state, dict) else {}
+    rows: list[Row] = []
+    if _num(state.get("free_bytes")) is not None:
+        rows.append(("ntpgui_data_free_bytes", state["free_bytes"],
+                     "Free space of the data directory in bytes (read every 15 min)", "gauge", ""))
+    if isinstance(state.get("readonly"), bool):
+        rows.append(("ntpgui_data_readonly", 1 if state["readonly"] else 0,
+                     "1 when the data directory is mounted read-only", "gauge", ""))
+    return rows
+
+
 def own_device_rows(entries: list[dict] | None) -> list[Row]:
     """Eigene Geräte (1.16): je Gerät erreichbar ja/nein, Abweichung und „folgt ntp-gui“. Label nur das Pseudonym
     (d1 … d64) – nie Name, Adresse oder IP des Geräts."""
@@ -363,6 +376,7 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
     import clientinfo
     import clientmon
     import clients3
+    import diskwatch
     import events
     import heartbeat
     import holdover
@@ -395,6 +409,7 @@ def collect(cfg: dict, state_watch: Any = None) -> list[Row]:
     _part(rows, clients_part)
     _part(rows, lambda: notify_rows(notify.metrics_summary(), notify.NOTIFIER.running()))
     _part(rows, lambda: backup_rows(backup.nightly_metrics(bool(cfg.get("backup_nightly")))))
+    _part(rows, lambda: storage_rows(diskwatch.WATCH.snapshot()))
     _part(rows, lambda: event_rows(events.counts(), events.KINDS))
     _part(rows, lambda: holdover_rows(holdover.TEST.last_result()))
     if cfg.get("gps_enable"):

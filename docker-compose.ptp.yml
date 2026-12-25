@@ -14,8 +14,8 @@
 services:
   ntp-gui:
     build: .
-    # Version festhalten statt „:latest“: „:1.18“ bleibt auf 1.18.x (nur
-    # Fehlerbehebungen), „:1.18.0“ bleibt fest auf genau dieser Version.
+    # Version festhalten statt „:latest“: „:1.19“ bleibt auf 1.19.x (nur
+    # Fehlerbehebungen), „:1.19.0“ bleibt fest auf genau dieser Version.
     # Gilt für das geladene Image – mit „build: .“ (docker compose build bzw.
     # up --build) baust du stattdessen den lokalen Stand unter diesem Namen.
     # Umgezogen: Die frühere Registry-Adresse ist veraltet – dort kommen

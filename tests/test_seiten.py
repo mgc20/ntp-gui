@@ -185,6 +185,56 @@ console.log(JSON.stringify({json.dumps(groups)}.map((g) => Object.fromEntries(ch
         self.assertEqual(out[3], {"x1.a.org": "x1", "y1.a.org": "y1"})
 
 
+class KurzeWegeTest(NodeTest):
+    """Sprung zu einem Feld, von der Quelle zu ihrem Eintrag, Vorgaben eines neuen Kanals."""
+
+    def run_js(self, body: str, mobile: bool = False):
+        de = (STATIC / "i18n" / "de.json").read_text(encoding="utf-8")
+        return super().run_js(f'(await import({mod("i18n.js")}))._setCatalogs({{ de: {de}, en: {{}} }}, "de");\n{body}', mobile)
+
+    def test_nur_bekannte_felder_und_eindeutige_eintraege(self):
+        out = self.run_js(f"""
+const s = await import({mod("pages/settings.js")});
+const q = await import({mod("pages/sources.js")});
+const index = s.searchIndex([{{ key: "ntp_sources", label: "Zeitquellen", section: "ntp", advanced: false }}], {{}});
+const field = (query) => s.fieldFromQuery(query, index)?.key ?? null;
+const items = [{{ type: "server", host: "192.0.2.1" }}, {{ type: "server", host: "NTP.example.org" }}, {{ type: "pool", host: "pool.example.org" }},
+  {{ type: "server", host: "203.0.113.9" }}, {{ type: "server", host: "203.0.113.9" }}, {{ type: "server", host: "2001:db8::1" }}];
+const at = (host) => s.sourceIndex(items, host);
+const members = [{{ mode: "^", name: "192.0.2.21", hostname: "pool.example.org" }}, {{ mode: "^", name: "192.0.2.22", hostname: "pool.example.org" }}];
+console.log(JSON.stringify({{
+  fields: [field("s=quellen&f=ntp_sources"), field("f=gibtsnicht"), field("f=__proto__"), field("f=%22%5D%3Cimg%20src%3Dx%3E"), field("s=quellen"), field("")],
+  rows: [at("192.0.2.1"), at("ntp.example.org"), at("pool.example.org"), at("203.0.113.9"), at("2001:db8::1"), at('"]<b>'), at("")],
+  net: q.sourceSettings({{ mode: "^", name: "192.0.2.1", hostname: "a&f=b" }}),
+  pool: q.sourceSettings(members[0], members).note,
+  clocks: ["GPS", "PPS", "PHC0"].map((name) => q.sourceSettings({{ mode: "#", name }}).href),
+}}));
+""")
+        self.assertEqual(out["fields"], ["ntp_sources", None, None, None, None, None])
+        self.assertEqual(out["rows"], [0, 1, -1, -1, 5, -1, -1])
+        self.assertEqual(out["net"]["href"], "#/system/einstellungen?s=quellen&f=ntp_sources&q=a%26f%3Db")
+        self.assertIsNone(out["net"]["note"])
+        self.assertEqual(out["pool"], "Kommt aus einem Pool-Eintrag oder einem Servernamen.")
+        self.assertEqual(out["clocks"], ["#/system/einstellungen?s=gps"] * 2 + ["#/system/einstellungen?s=ptp"])
+
+    def test_neuer_kanal_vorgaben_und_thema(self):
+        out = self.run_js(f"""
+const n = await import({mod("pages/notify.js")});
+const cfg = {{ defaults: {{ min_level: "warn", debounce_min: 15, rate_per_hour: 30 }}, kinds: [], channels: [{{ name: "Handy (ntfy)" }}, {{ name: "Handy (ntfy) 2" }}] }};
+const base = n.blankDraft(cfg);
+const topics = Array.from({{ length: 50 }}, () => n.randomTopic());
+console.log(JSON.stringify({{ name: base.name, mail: n.blankDraft(cfg, "email").name, sum: n.moreSummary(base, cfg), same: n.differsFromDefaults(base, cfg),
+  other: [{{ kinds: ["gps"] }}, {{ debounce_min: 0 }}, {{ rate_per_hour: 5 }}, {{ resolved: false }}, {{ enabled: false }}].map((x) => n.differsFromDefaults({{ ...base, ...x }}, cfg)),
+  off: n.moreSummary({{ ...base, debounce_min: 0, resolved: false, enabled: false }}, cfg),
+  topics: topics.every((x) => /^[a-km-np-z2-9]{{18}}$/.test(x)), unique: new Set(topics).size }}));
+""")
+        self.assertEqual((out["name"], out["mail"]), ("Handy (ntfy) 3", "E-Mail"))
+        self.assertEqual(out["sum"], "Handy (ntfy) 3, alle Arten, höchstens 30 je Stunde, Pause 15 min")
+        self.assertEqual(out["off"], "Handy (ntfy) 3, alle Arten, höchstens 30 je Stunde, ohne Pause, ohne „Behoben“, ausgeschaltet")
+        self.assertEqual((out["same"], out["other"]), (False, [True] * 5))
+        self.assertEqual((out["topics"], out["unique"]), (True, 50))   # 18 Zeichen aus 32 = 90 Bit
+
+
 class ClientsTest(NodeTest):
     STATUS = {"system": {"time": 1783000000}, "serverstats": {},
               "clients": [{"address": "192.0.2.10", "ntp_packets": 50, "ntp_dropped": 0, "ntp_interval": 6, "ntp_last_rx": 3},

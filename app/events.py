@@ -197,8 +197,7 @@ def emit(kind: str, level: str, title: str, data: dict | None = None,
             _write(rows)
             _PENDING.clear()
         except Exception:
-            _PENDING.append(row)
-            return
+            _PENDING.append(row)   # auch das weckt notify.py: Gerade ein defekter Datenträger soll gemeldet werden
     _notify_listeners()
 
 
@@ -401,6 +400,16 @@ def after_id(last_id: int, limit: int = 200) -> list[dict]:
         out.append({"id": ident, "t": t, "kind": kind, "level": lvl, "title": title,
                     "data": parsed, "source": source})
     return out
+
+
+def pending() -> list[dict]:
+    """Noch nicht gespeicherte Ereignisse (Datenbank gesperrt, Datenträger voll oder nur lesbar), älteste zuerst.
+    Sie haben keine id. Nach dem Speichern kommen sie mit derselben Zeit über after_id()."""
+    with _LOCK:
+        rows = list(_PENDING)
+    return [{"id": None, "t": t, "kind": kind, "level": level, "title": title,
+             "data": json.loads(data) if data else None, "source": source}
+            for t, kind, level, title, data, source in rows]
 
 
 def max_id() -> int:

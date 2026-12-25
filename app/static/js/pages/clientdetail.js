@@ -2,10 +2,13 @@
 // Verlauf der Abweichung, Abstand/Poll, Zustand mit Grund, vermutete Software, Name/Notiz,
 // „Aktiv nachmessen“. Alles kommt aus /api/clients/detail; geschrieben wird nur über
 // /api/clients/meta und /api/clients/probe (Admin).
-import { el, apiPost, fmtDuration, fmtNumber, fmtSeconds, fmtTime, fmtLogInterval, fmtPpm, fmtDate, isNum, rich } from "../util.js";
-import { card, statCard, infoButton, badge, kv, emptyState, toast, rangePicker, chartCard, explainLine } from "../ui.js";
+import { el, apiPost, fmtDuration, fmtNumber, fmtSeconds, fmtTime, fmtLogInterval, fmtPpm, fmtDate, isNum, rich, serverTime } from "../util.js";
+import { card, statCard, statGroup, infoButton, badge, kv, emptyState, toast, rangePicker, chartCard, explainLine } from "../ui.js";
 import { lineChart } from "../charts.js";
 import { axisSeconds } from "../clockhistory.js";
+import { t as tr } from "../i18n.js";
+import { STATES, deviceState, isSilent } from "./clientstate.js";
+import { run as findCause } from "./troubleshoot.js";
 
 // --- Gemeinsame Helfer (auch für die Client-Liste) -----------------------------
 export const STATE_TONE = { ok: "good", "falsche Uhr": "crit", verschleiert: "muted", "ohne Zeitstempel": "muted" };
@@ -171,14 +174,20 @@ function qualityCard(detail) {
     ["Streuung", isNum(q.jitter) ? `± ${fmtOffset(q.jitter).replace(/^[+−]/, "")}` : "–", "client_quality_parts"],
     ["Messungen ausgewertet", fmtNumber(q.n || 0), "client_quality"],
   ]),
+  parts.length ? el("h3", { class: "mini-head" }, tr("pages.clients.detail.points"), " ", infoButton("client_quality_parts", tr("pages.clients.detail.points"))) : null,
   parts.length ? el("ul", { class: "quality-parts", "aria-label": "Bestandteile der Uhrgüte" }, parts.map((c) =>
     el("li", {},
       el("span", { class: "quality-part-label", text: c.label }),
       el("span", { class: "quality-part-bar", "aria-hidden": "true" },
         el("span", { class: "quality-part-fill", style: `width:${(c.points / c.max) * 100}%` })),
       el("span", { class: "quality-part-points", text: `${c.points}/${c.max}` }),
-      el("span", { class: "field-help", text: c.text })))) : null,
-  parts.length ? el("p", { class: "field-help" }, "Wie die Punkte entstehen: ", infoButton("client_quality_parts")) : null);
+      el("span", { class: "field-help", text: c.text })))) : null);
+}
+
+// Das ⓘ bleibt beim letzten Wort und rutscht am Handy nie allein in die nächste Zeile.
+function withInfo(label, help) {
+  const cut = label.lastIndexOf(" ") + 1;
+  return [label.slice(0, cut), el("span", { class: "explain-tail" }, label.slice(cut), " ", infoButton(help, label))];
 }
 
 function numberInput(value, attrs) {
@@ -225,7 +234,7 @@ function rulesCard(ctx, ip, detail) {
     }
   };
   const field = (label, help, control, note) => el("div", { class: "field" },
-    el("div", { class: "field-head" }, el("span", { class: "field-label" }, el("span", { text: label }), " ", infoButton(help, label))),
+    el("div", { class: "field-head" }, el("span", { class: "field-label" }, ...withInfo(label, help))),
     control, note ? el("p", { class: "field-help", text: note }) : null);
   const open = [rule.silent_alarm ? "„fragt nicht mehr“ ist gemeldet" : null,
     rule.offset_alarm ? "„weicht ab“ ist gemeldet" : null].filter(Boolean);
@@ -271,16 +280,22 @@ export function ownKnown(detail) {
 }
 
 // Kennt nur chrony das Gerät, kommen „Zuletzt“ und „Anfragen“ aus chronyd – sonst widerspräche die
-// Kachelreihe („0 Anfragen“) der Karte „Laut chrony“ darunter.
-export function seenFacts(detail, now = Date.now() / 1000) {
+// Kachelreihe („0 Anfragen“) der Karte „Laut chrony“ darunter. Sonst gilt wie in der Liste chronys Alter vor dem eigenen.
+// stale: Die eigene Messung steht (aus oder ausgefallen), chronyd hat das Gerät aber danach noch gesehen. Dann ist es nicht
+// verstummt, und der letzte Messwert sagt nichts mehr über jetzt. now: Serverzeit, denn damit ist last_seen gestempelt.
+export function seenFacts(detail, now = serverTime()) {
   const entry = detail.entry || {};
   const c = !ownKnown(detail) && detail.chrony ? detail.chrony : null;
   if (c) {
     return { age: isNum(c.ntp_last_rx) ? Math.max(0, c.ntp_last_rx) : null, requests: isNum(c.ntp_packets) ? c.ntp_packets : 0,
-      lastText: "laut chrony", source: "chrony" };
+      lastText: "laut chrony", source: "chrony", silent: null, stale: false, ownAge: null };
   }
-  return { age: isNum(entry.last_seen) ? Math.max(0, now - entry.last_seen) : null, requests: entry.requests || 0,
-    lastText: fmtDate(entry.last_seen), source: "own" };
+  const ownAge = isNum(entry.last_seen) ? Math.max(0, now - entry.last_seen) : null;
+  const rx = isNum(detail.chrony?.ntp_last_rx) ? Math.max(0, detail.chrony.ntp_last_rx) : null;
+  const stale = rx !== null && ownAge !== null && rx + 60 < ownAge && !isSilent(entry, detail.chrony, rx)
+    && Boolean(detail.silent || isSilent(entry, null, ownAge));
+  return { age: rx ?? ownAge, requests: entry.requests || 0, lastText: stale ? "laut chrony" : fmtDate(entry.last_seen),
+    source: "own", silent: stale ? null : detail.silent || null, stale, ownAge };
 }
 
 export function chronyCard(detail) {
@@ -298,7 +313,48 @@ export function chronyCard(detail) {
       + "Abweichung, Verlauf und Software leer. Die Zähler oben kommen von chronyd.", { class: "field-help", title: "Laut chrony", max: 90 }));
 }
 
+// --- Antwort: Geht die Uhr richtig? ----------------------------------------------------
+/**
+ * Erste Zeile der Detailseite und des Steckbriefs: derselbe Zustand wie in der Liste (clientstate.js), ein Satz dazu
+ * und bei Auffälligem der Weg zur Ursache. detail: Antwort von /api/clients/detail oder /pass, seen: seenFacts().
+ */
+export function deviceAnswer(ctx, detail, seen, { actions = true } = {}) {
+  const entry = detail.entry || {};
+  const current = seen.stale ? { ...entry, measurable: false } : entry;
+  const chatty = (ctx.data("clientoverview", "/api/clients/overview", 15)?.chatty || []).some((item) => item.address === detail.address);
+  const state = seen.silent ? "silent" : deviceState({ entry: current, client: detail.chrony, age: seen.age, chatty });
+  const { tone, shape } = STATES[state];
+  const last = isNum(seen.age) ? tr("pages.clients.detail.last", { time: fmtDuration(seen.age) }) : "";
+  const offset = current.measurable && isNum(entry.ewma) ? fmtOffset(entry.ewma) : "";
+  // „fragt sehr oft“ sagt nichts über die Uhr: Die Abweichung steht deshalb mit ihrem Namen dabei.
+  const value = { wrong: offset, off: offset, ok: offset, silent: last,
+    chatty: offset && tr("pages.clients.detail.offset", { value: offset }) }[state];
+  const why = state === "silent" ? seen.silent
+    : seen.stale ? tr("pages.clients.detail.stale", { time: fmtDuration(seen.ownAge) })
+    : state === "unknown" ? detail.measurable_reason || entry.state_text : detail.quality?.text;
+  const search = () => {
+    window.location.hash = "#/clients/probleme";
+    findCause(ctx, detail.address);
+  };
+  return el("section", { class: "card device-answer", "data-tone": tone },
+    el("span", { class: "state-mark", "data-shape": shape, "data-tone": tone, "aria-hidden": "true" }),
+    el("div", { class: "device-answer-text" },
+      el("h2", {}, el("span", { class: "device-answer-state", text: tr(`pages.clients.state.${state}`) }), value ? el("span", { class: "device-answer-value", text: value }) : null),
+      why ? el("p", { text: why }) : null),
+    actions && tone !== "good" && state !== "off" && state !== "unknown"
+      ? el("button", { type: "button", class: "button primary no-print", text: tr("pages.clients.detail.find_cause"), onclick: search }) : null);
+}
+
 // --- Seite --------------------------------------------------------------------------
+function sectionHead(title) {
+  return el("div", { class: "toolbar section-head" }, el("h2", { class: "section-title", text: title }));
+}
+
+/** Zwei Spalten mit Karten in natürlicher Höhe – keine leeren Flächen neben hohen Karten. */
+function columns(...sides) {
+  return el("div", { class: "grid-2 grid-natural" }, sides.map((cards) => el("div", { class: "card-column" }, cards)));
+}
+
 export function renderDetail(ctx, ip) {
   const range = ctx.uiState.clientRange || 86400;
   const url = `/api/clients/detail?ip=${encodeURIComponent(ip)}&range=${range}`;
@@ -325,6 +381,7 @@ export function renderDetail(ctx, ip) {
   const seen = seenFacts(detail);
   const age = seen.age;
   const viaChrony = seen.source === "chrony";
+  const known = ownKnown(detail);
   const end = ctx.status.system?.time;
 
   const offsets = samples.filter((s) => isNum(s[1])).map((s) => [s[0], s[1]]);
@@ -332,8 +389,8 @@ export function renderDetail(ctx, ip) {
   const polls = samples.filter((s) => isNum(s[2]) && s[2] > 0 && s[2] <= 17).map((s) => [s[0], 2 ** s[2]]);
   const offsetSeries = [{ id: "offset", label: "Abweichung", color: "var(--accent)", points: offsets }];
   const intervalSeries = [
-    { id: "interval", label: "Abstand der Anfragen", points: intervals },
-    { id: "poll", label: "Poll-Feld (2^poll)", points: polls },
+    { id: "interval", label: "Abstand", points: intervals },
+    { id: "poll", label: "Poll-Feld", points: polls },
   ];
   const offsetEmpty = entry.measurable === false ? "Nicht messbar: Das Gerät schickt keine echte Uhrzeit" : "Noch zu wenige Messwerte";
   const setRange = (seconds) => { ctx.uiState.clientRange = seconds; ctx.rerender(); };
@@ -351,12 +408,13 @@ export function renderDetail(ctx, ip) {
       detail.rdns ? el("span", { class: "mono client-sub", text: detail.rdns }) : null,
       el("a", { class: "button client-pass-link", href: `${clientHref(detail.address)}/pass`, text: "Steckbrief" }),
       infoButton("client_pass", "Steckbrief")),
-    el("div", { class: "stat-row" },
-      statCard({ label: "Uhr geht falsch um", help: "client_offset", value: entry.measurable ? fmtOffset(entry.ewma) : "–",
-        tone: entry.measurable ? offsetTone(entry.ewma) : "muted",
+    deviceAnswer(ctx, detail, seen),
+    statGroup([
+      statCard({ label: "Abweichung", help: "client_offset", value: entry.measurable ? fmtOffset(entry.ewma) : "–",
+        tone: entry.measurable && !seen.stale ? offsetTone(entry.ewma) : "muted",
         note: entry.measurable && isNum(entry.min) ? `${fmtOffset(entry.min)} … ${fmtOffset(entry.max)}` : (entry.state_text || (viaChrony ? "noch nicht gemessen" : "noch keine Anfrage")) }),
       statCard({ label: "Zuletzt", help: "client_seen", value: isNum(age) ? `vor ${fmtDuration(age)}` : "–",
-        tone: detail.silent ? "warn" : "muted", note: detail.silent || seen.lastText }),
+        tone: seen.silent ? "warn" : "muted", note: seen.silent || seen.lastText }),
       statCard({ label: "Typischer Abstand", help: "client_typical_interval", value: fmtInterval(entry.interval),
         tone: isNum(entry.interval) && entry.interval < 8 ? "warn" : "muted",
         note: isNum(entry.poll) ? `Poll-Feld ${entry.poll}${entry.poll === 0 ? " (nicht gesetzt)" : ""}` : "Poll-Feld unbekannt" }),
@@ -365,8 +423,11 @@ export function renderDetail(ctx, ip) {
       statCard({ label: "Uhrgüte", help: "client_quality", value: isNum(detail.quality?.score) ? String(detail.quality.score) : "–",
         unit: isNum(detail.quality?.score) ? "/100" : null, tone: detail.quality?.tone || "muted",
         note: isNum(detail.quality?.drift_ppm) || isNum(detail.quality?.drift_bound_ppm)
-          ? `${detail.quality.grade} · ${fmtDrift(detail.quality)}` : (detail.quality?.grade || "–") })),
-    chronyCard(detail),
+          ? `${detail.quality.grade} · ${fmtDrift(detail.quality)}` : (detail.quality?.grade || "–") }),
+    ], { title: tr("pages.clients.detail.state") }),
+    // Kennt nur chrony das Gerät, steht seine Karte vorn: Mehr weiß ntp-gui noch nicht.
+    known ? null : chronyCard(detail),
+    sectionHead(tr("pages.clients.detail.history")),
     // chartCard: ohne Messwerte eine Zeile statt einer leeren Fläche; gleichbleibend → „stabil um …“.
     chartCard(ctx, { title: "Abweichung über die Zeit", help: "client_offset_chart", key: `client-offset:${ip}`,
       actions: rangeGroup(range, setRange), series: offsetSeries, format: fmtOffset, flatAbs: 0.0005,
@@ -390,8 +451,8 @@ export function renderDetail(ctx, ip) {
         },
         ariaLabel: `Abstand der Anfragen und Poll-Feld von ${title}`, emptyText: "Noch zu wenige Anfragen",
       }) }),
-    el("div", { class: "grid-2" },
-      card("Gerät", { help: "client_detail" },
+    sectionHead(tr("pages.clients.detail.facts")),
+    columns([card("Gerät", { help: "client_detail" },
         kv([
           ["Adresse", el("span", { class: "mono", text: detail.address }), "client_address"],
           ["Name aus dem DNS", detail.rdns || (detail.rdns_skipped ? "nicht abgefragt" : "kein Eintrag"), "client_rdns"],
@@ -400,16 +461,15 @@ export function renderDetail(ctx, ip) {
           ["VLAN", isNum(entry.vlan) ? String(entry.vlan) : "–", "client_vlan"],
           ["Gruppe", detail.group ? `${detail.group.name} (${detail.group.network})` : "ohne Gruppe", "client_group"],
           ["Zuerst gesehen", fmtDate(entry.first_seen), "client_seen"],
-          ["Zuletzt gesehen", fmtDate(entry.last_seen), "client_seen"],
+          ["Zuletzt gesehen", seen.stale ? `vor ${fmtDuration(age)} (laut chrony)` : fmtDate(entry.last_seen), "client_seen"],
           ["Anfragen", `${fmtNumber(seen.requests)}${viaChrony ? " (laut chrony)" : ""}`, "client_packets"],
           ["Messbar", stateBadge, "client_measurable"],
         ]),
         explainLine([detail.measurable_reason, detail.rdns_skipped ? `DNS: ${detail.rdns_skipped}` : ""].filter(Boolean).join(" "),
           { class: "field-help", title: "Gerät", max: 120 })),
-      softwareCard(detail)),
-    el("div", { class: "grid-2" }, qualityCard(detail), ntsCard(detail)),
-    el("div", { class: "grid-2" }, metaCard(ctx, ip, detail), rulesCard(ctx, ip, detail)),
-    probeCard(ctx, ip, detail),
+      softwareCard(detail)], [qualityCard(detail), known ? chronyCard(detail) : null, ntsCard(detail)]),
+    sectionHead(tr("pages.clients.detail.adjust")),
+    columns([metaCard(ctx, ip, detail), probeCard(ctx, ip, detail)], [rulesCard(ctx, ip, detail)]),
   ];
 }
 
