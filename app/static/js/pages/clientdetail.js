@@ -355,12 +355,16 @@ function columns(...sides) {
   return el("div", { class: "grid-2 grid-natural" }, sides.map((cards) => el("div", { class: "card-column" }, cards)));
 }
 
-export function renderDetail(ctx, ip) {
+/** Detailseite. ip: Adresse aus #/clients/<ip>. Mit id (Kennung aus /api/clients/devices) wird statt der Adresse das
+ * Gerät geholt, auch wenn es gerade keine hat (#/clients/geraet/<id>). */
+export function renderDetail(ctx, ip, { id = null } = {}) {
   const range = ctx.uiState.clientRange || 86400;
-  const url = `/api/clients/detail?ip=${encodeURIComponent(ip)}&range=${range}`;
-  const detail = ctx.data(`clientdetail:${ip}`, url, 15);
+  const key = `clientdetail:${id || ip}`;
+  const url = `/api/clients/detail?${id ? `id=${encodeURIComponent(id)}` : `ip=${encodeURIComponent(ip)}`}&range=${range}`;
+  const detail = ctx.data(key, url, 15);
+  ip = ip || detail?.address || detail?.device?.name || id;
   const back = el("p", { class: "client-back" }, el("a", { href: "#/clients", text: "← Alle Geräte" }));
-  const failed = detail === undefined ? ctx.dataError?.(`clientdetail:${ip}`, url) : null;
+  const failed = detail === undefined ? ctx.dataError?.(key, url) : null;
   if (failed && failed.status === 400) {
     return [back, card(ip, { help: "client_detail" },
       emptyState("Im Link steht keine gültige IPv4- oder IPv6-Adresse. Wähle das Gerät unter **Alle Geräte**."))];
