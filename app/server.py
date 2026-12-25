@@ -1829,6 +1829,7 @@ def _clock_zone() -> str | None:
 # Studiouhr B4: On-Air/REC-Signal. Nur im Speicher (clocksignal.py) – nach einem Neustart „off“, nie in der Sicherung.
 CLOCK_SIGNAL = clocksignal.Signal()
 CLOCK_SIGNAL_RATE = clocksignal.RateLimit()
+BACKUP_SLOT_WAIT = 2.0   # s
 BACKUP_DOWNLOAD_SLOT = threading.BoundedSemaphore(1)   # GET /api/backup: eine neue Sicherung gleichzeitig
 BACKUP_BUSY_RETRY = 15   # Retry-After (s), solange eine andere Sicherung erstellt oder heruntergeladen wird
 SIGNAL_TITLES = {"off": "aus", "on_air": "ON AIR", "rec": "REC"}
@@ -3858,7 +3859,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         # Nur eine neue Sicherung gleichzeitig: Jede legt bis zur Auslieferung eine volle Kopie im
         # Datenverzeichnis ab – viele langsam gelesene Downloads füllten sonst den Speicher.
-        if not BACKUP_DOWNLOAD_SLOT.acquire(blocking=False):
+        # Kurz warten: Der vorige Empfänger hat das letzte Byte schon, bevor hier aufgeräumt ist.
+        if not BACKUP_DOWNLOAD_SLOT.acquire(timeout=BACKUP_SLOT_WAIT):
             if key_id is not None:
                 BACKUP_PICKUP.refund(key_id)
             seconds = BACKUP_BUSY_RETRY

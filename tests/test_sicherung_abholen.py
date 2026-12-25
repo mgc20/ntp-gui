@@ -295,6 +295,19 @@ class PickupHttpTest(_DataDir, unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/v1/backup", self.bearer("backup"))[0], 200)
         self.assertEqual(len(self.pickups()), 3)
 
+    def test_next_download_waits_for_cleanup(self):
+        """Der Empfänger hat das letzte Byte, bevor der Server aufgeräumt hat: Die nächste Abholung wartet kurz."""
+        real = backup.drop_download
+
+        def slow(dest):
+            time.sleep(0.2)
+            real(dest)
+
+        token = base64.b64encode(f"admin:{self.password}".encode()).decode()
+        with mock.patch.object(backup, "drop_download", slow):
+            for _ in range(3):
+                self.assertEqual(self.request("GET", "/api/backup", {"Authorization": "Basic " + token})[0], 200)
+
     def test_stored_backup_and_refund(self):
         status, raw, _ = self.request("GET", "/api/v1/backup?name=nacht-20260101.tar.gz", self.bearer("backup"))
         self.assertEqual(status, 404)

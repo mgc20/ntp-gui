@@ -42,6 +42,7 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ### Behoben
 
+- Zwei Sicherungen direkt nacheinander herunterladen klappt jetzt zuverlässig. Bisher kam manchmal „läuft schon“.
 - Du kannst eine Sicherung auch dann herunterladen, wenn der Speicher nur noch lesbar ist.
 - **PTP, Rolle „Grandmaster“:** Die Warnung vor einem zweiten Grandmaster im Netz kommt jetzt wirklich, und genau einmal. Die
   PTP-Seite zeigt sein Kürzel.
