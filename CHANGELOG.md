@@ -6,7 +6,7 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
-### Neu
+### Hinzugefügt
 
 - **Falsche Geräte auf einen Blick:** Unter dem Ring steht, welches Gerät falsch geht und um wie viel. Ein Tipp öffnet das
   Gerät, bei mehreren die passende Liste. „9 Geräte“ führt jetzt zur Geräteseite.
@@ -14,8 +14,6 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   Der Wert bleibt im Browser.
 - **Diagramme der Übersicht leichter lesbar:** Uhrzeiten stehen bei 0, 6, 12 und 18 Uhr, auf dem Handy steht der höchste Wert
   in jeder Kurve. Streuung und Temperatur nennen das Ergebnis in einem Satz, das Wochenmuster hat eine Farbskala.
-### Hinzugefügt
-
 - **GPS auf einen Blick:** Ein Satz sagt, wie viele Satelliten genutzt werden und wie viele davon gutes Signal haben. Sie tragen
   jetzt die üblichen Kürzel wie G12 oder E5, die Balken sind mit „gut“, „brauchbar“ und „schwach“ beschriftet. Wählst du einen
   Satelliten, leuchten Punkt und Balken gemeinsam auf.
@@ -23,12 +21,17 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   gehende und verstummte Geräte tragen ihren Namen auch dann, wenn es eng wird.
 - **Bericht mit Urteil:** Unter der Überschrift steht in einem Satz, ob die Uhr durchgehend synchron war, auch im Ausdruck. Der
   Anteil je Tag steht jetzt am Streifen des Tages statt in einem eigenen Diagramm, der Jahreskalender zählt die Tage.
-### Hinzugefügt
-
 - **Suche:** „Was möchtest du tun?“ führt mit Alltagsworten wie „Fritzbox“ oder „Quelle löschen“ direkt zum Formular.
 - **Zeitquellen:** „Quellen bearbeiten“ und „Ändern oder entfernen“ führen von der Seite Quellen zum passenden Eintrag.
 - **Links zu einer Einstellung:** `#/system/einstellungen?s=…&f=…` springt zum Feld und hebt es hervor.
 - **ntfy:** „Thema würfeln“ erfindet ein Thema, das niemand errät.
+- **Speicher im Blick:** ntp-gui warnt, bevor der Datenträger voll ist, und meldet, wenn er nur noch lesbar ist, etwa bei
+  einer defekten SD-Karte. Den freien Platz zeigt die Hardware-Seite, dazu gibt es zwei Metriken mit Alarmregeln. Die
+  Benachrichtigung geht auch hinaus, wenn sich nichts mehr speichern lässt.
+- **Home Assistant über MQTT:** Neue Sensoren „Zeit bereit“, „Problem“ und, mit Update-Hinweis, „Update verfügbar“. Ist die
+  Discovery schon an, erscheinen sie von selbst.
+- **Alarmregeln für eigene Geräte:** Prometheus meldet jetzt auch, wenn ein eigenes Gerät nicht erreichbar ist, einem anderen
+  Zeitserver folgt oder mehr als 10 ms danebenliegt.
 
 ### Geändert
 
@@ -36,14 +39,6 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   gleich. „Entprellen“ heißt jetzt „Pause für dieselbe Meldung“.
 - **Lebenszeichen und MQTT:** Ist es aus, führt „Einrichten“ direkt zum Feld.
 - **Handy und Tablet:** Knöpfe, Chips, Haken und ⓘ lassen sich leichter treffen. Mit der Maus bleibt alles, wie es war.
-### Hinzugefügt
-
-- **Speicher im Blick:** ntp-gui warnt, bevor der Datenträger voll ist, und meldet, wenn er nur noch lesbar ist, etwa bei
-  einer defekten SD-Karte. Den freien Platz zeigt die Hardware-Seite, dazu gibt es zwei Metriken mit Alarmregeln.
-- **Home Assistant über MQTT:** Neue Sensoren „Zeit bereit“, „Problem“ und, mit Update-Hinweis, „Update verfügbar“. Ist die
-  Discovery schon an, erscheinen sie von selbst.
-- **Alarmregeln für eigene Geräte:** Prometheus meldet jetzt auch, wenn ein eigenes Gerät nicht erreichbar ist, einem anderen
-  Zeitserver folgt oder mehr als 10 ms danebenliegt.
 
 ### Behoben
 

@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -887,6 +888,30 @@ class SecretGuardTest(TempData):
             with self.subTest(url=url):
                 notify.validate(dict(base, url=url))
         notify.validate({"name": "n", "type": "webhook", "url": "http://hooks.example.org/x"})  # ohne Token
+
+
+class UnsavedEventsTest(TempData):
+    """Datenträger voll oder nur lesbar: Die Meldung darüber geht trotzdem hinaus, und nur einmal."""
+
+    def test_sent_while_unwritable_and_not_again_later(self):
+        notify.save_channel({"name": "H", "type": "webhook", "url": "http://192.0.2.9/x", "min_level": "warn"})
+        notifier = notify.Notifier()
+        notifier._load_position()
+        sent = []
+        sender = type("S", (), {"put": lambda _s, msg: sent.append(msg["title"]), "stop": lambda _s: None,
+                                "queued": lambda _s: 0})
+        with mock.patch.object(notify, "_Sender", lambda *_a: sender()):
+            with mock.patch.object(store, "transaction", side_effect=sqlite3.OperationalError("readonly database")):
+                events.emit("other", "crit", "Speicher nur lesbar", {"subject": "storage-readonly"})
+                notifier.process()
+                notifier.process()
+                self.assertEqual(len(sent), 1)
+            events.emit("other", "crit", "Etwas anderes", {"subject": "x"})   # schreibt auch das Zurückgehaltene
+            self.assertEqual(events.pending(), [])
+            notifier.process()
+            self.assertEqual(len(sent), 2)
+            self.assertFalse(notifier.unsaved)
+            self.assertEqual(notifier.last_id, events.max_id())
 
 
 class PositionTest(TempData):

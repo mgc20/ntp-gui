@@ -157,7 +157,7 @@ function builderCard(ctx, st, profiles, readonly) {
 
 function saveRow(ctx, st) {
   const name = el("input", { type: "text", id: "displays-name", class: "mono", maxlength: 32, autocomplete: "off",
-    spellcheck: "false", pattern: "[a-z0-9-]{1,32}", placeholder: "regie", value: st.name || "" });
+    spellcheck: "false", pattern: "[a-z0-9\\-]{1,32}", placeholder: "regie", value: st.name || "" });
   const title = el("input", { type: "text", id: "displays-title", maxlength: link.TITLE_MAX, autocomplete: "off",
     placeholder: t("pages.displays.title_placeholder"), value: st.title || "" });
   name.addEventListener("input", () => { st.name = name.value.trim(); });
