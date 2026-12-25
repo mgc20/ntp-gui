@@ -281,6 +281,64 @@ class RoundTripTest(BackupTestBase):
         text = json.dumps(staged["preview"], ensure_ascii=False)
         self.assertNotIn("federation_peers", text)
 
+    def test_own_devices_hint_only_without_own_devices(self):
+        import owndevices
+        data = self.make_backup()
+        self.use_dir(os.path.join(self.tmp, "geraete"))
+        for count, note in ((0, backup.OWN_DEVICES_REENTER), (2, "")):
+            with mock.patch.object(owndevices, "count", return_value=count):
+                staged = backup.stage_upload(io.BytesIO(data), len(data))
+            self.assertEqual(staged["preview"]["devices_own"], {"note": note})
+
+    def test_download_from_readonly_disk(self):
+        import errno
+        real_open, real_access = open, os.access
+        root = os.path.realpath(self.data_dir)
+
+        def ro_open(path, mode="r", *args, **kwargs):
+            if set(mode) & set("wax+") and os.path.realpath(os.fspath(path)).startswith(root):
+                raise OSError(errno.EROFS, "Read-only file system", path)
+            return real_open(path, mode, *args, **kwargs)
+        with mock.patch.object(backup, "open", ro_open, create=True):
+            dest = backup.download_path()
+        self.addCleanup(backup.drop_download, dest)
+        self.assertFalse(os.path.realpath(dest).startswith(root))
+        self.assertEqual(os.stat(os.path.dirname(dest)).st_mode & 0o777, 0o700)
+        manifest = backup.create(dest)
+        self.assertTrue(tarfile.is_tarfile(dest))
+        self.assertIn("samples", manifest["rows"])
+        backup.drop_download(dest)
+        self.assertFalse(os.path.exists(os.path.dirname(dest)))
+        # Voller Speicher bleibt ein Fehler, der eigene Ordner im Datenverzeichnis bleibt stehen.
+        with mock.patch.object(backup, "open", side_effect=OSError(errno.ENOSPC, "voll"), create=True), \
+                self.assertRaises(OSError):
+            backup.download_path()
+        path = backup.download_path()
+        backup.drop_download(path)
+        self.assertTrue(os.path.isdir(os.path.dirname(path)))
+
+        # WAL-Datenbank, die sich nur „immutable“ öffnen lässt
+        class Conn:
+            def __init__(self):
+                self.sql, self.uris = [], []
+
+            def execute(self, sql, args=()):
+                self.sql.append(sql.split()[0])
+                self.uris += args
+                if len(self.uris) == 1:
+                    raise sqlite3.OperationalError("unable to open database file")
+                return mock.Mock()
+        for writable in (False, True):
+            conn = Conn()
+            with mock.patch.object(backup.os, "access", side_effect=lambda p, m: writable and real_access(p, m)):
+                if writable:
+                    with self.assertRaises(sqlite3.OperationalError):
+                        backup._attach_source(conn, self.data_dir)
+                else:
+                    backup._attach_source(conn, self.data_dir)
+                    self.assertEqual(conn.sql, ["ATTACH", "ATTACH"])
+                    self.assertTrue(conn.uris[1].endswith("?mode=ro&immutable=1"))
+
     def test_round_trip_into_fresh_data_dir(self):
         data = self.make_backup()
         before_settings = settings.export_values()["values"]

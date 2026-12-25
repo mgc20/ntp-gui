@@ -233,6 +233,31 @@ class ReadyzEndpointTests(_ServerBase):
         self.assertEqual(status, 503)
         self.assertEqual(body["code"], "CHRONY_UNREACHABLE")   # wie jede JSON-Fehlerantwort mit code
 
+    def test_mqtt_flags_match_readyz(self):
+        for tracking in (SYNCED, PPS, UNSYNCED, LOCAL, dict(SYNCED, root_dispersion=9.0), {}):
+            for hold in (True, False, None):
+                with self.subTest(tracking=tracking, hold=hold):
+                    self.tracking = tracking
+                    with mock.patch.object(server, "ready_holdover", return_value=hold), \
+                            mock.patch.object(server, "_clock_tracking", return_value=tracking), \
+                            mock.patch.object(server, "_update_status", return_value={"enabled": False}):
+                        code, _body, _ = self.get("/readyz")
+                        self.assertEqual(server.mqtt_flags({"verdict": "good", "state": "good"}),
+                                         {"ready": code == 200, "problem": False})
+
+    def test_mqtt_problem_and_update(self):
+        def flags(state, update):
+            with mock.patch.object(server, "_clock_tracking", return_value={}), \
+                    mock.patch.object(server, "_update_status", return_value=update):
+                return server.mqtt_flags(state)
+        off = {"enabled": False, "available": False}
+        self.assertIs(flags({"verdict": "crit", "state": "down"}, off)["problem"], True)
+        self.assertIs(flags({"verdict": "warn", "state": "warn"}, off)["problem"], False)
+        self.assertIsNone(flags({"verdict": "warn", "state": "unknown"}, off)["problem"])
+        self.assertNotIn("update_available", flags({}, off))
+        self.assertIsNone(flags({}, {"enabled": True, "available": False, "last_success": None})["update_available"])
+        self.assertIs(flags({}, {"enabled": True, "available": True, "last_success": 1.0})["update_available"], True)
+
     def test_limit_from_settings(self):
         settings.save({"ready_max_error_ms": 5})
         status, body, _ = self.get("/readyz")

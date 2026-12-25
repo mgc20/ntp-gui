@@ -91,7 +91,7 @@ class FakeClock:
         return self.now
 
 
-def make_publisher(cfg, *, timeout=2.0, events=None, clock=None, version="1.15.0", metrics=None):
+def make_publisher(cfg, *, timeout=2.0, events=None, clock=None, version="1.15.0", metrics=None, flags=None):
     """Publisher mit festem Zustand und ohne Datenbank; Ereignisse aus der Liste events."""
     rows = events if events is not None else []
 
@@ -103,7 +103,8 @@ def make_publisher(cfg, *, timeout=2.0, events=None, clock=None, version="1.15.0
     kwargs = {"clock": clock} if clock else {}
     return mqtt.Publisher(lambda: dict(cfg), lambda: dict(SUMMARY), version, opener=opener,
                           events_after=after, events_max=lambda: max([r["id"] for r in rows] or [0]),
-                          known=lambda: ([], {}), metrics=metrics or (lambda: dict(METRICS)), **kwargs)
+                          known=lambda: ([], {}), metrics=metrics or (lambda: dict(METRICS)), flags=flags,
+                          **kwargs)
 
 
 def base_cfg(broker, **extra):
@@ -316,10 +317,20 @@ class EgressTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(egress.MqttRejected):
                 egress.mqtt_state({**STATE, **bad})
 
+    def test_flags_only_yes_no_or_unknown(self):
+        self.assertEqual(egress.MQTT_FLAGS, ("ready", "problem", "update_available"))
+        self.assertFalse(set(egress.MQTT_FLAGS) & {*summary.FIELDS, *egress.MQTT_METRICS})
+        good = {**STATE, "ready": True, "problem": False, "update_available": None}
+        self.assertEqual(json.loads(egress.mqtt_state(good)), good)
+        for bad in ("true", "", "192.0.2.7", 0, 1, 1.0, [], {}):
+            for key in egress.MQTT_FLAGS:
+                with self.subTest(key=key, bad=bad), self.assertRaises(egress.MqttRejected):
+                    egress.mqtt_state({**STATE, key: bad})
+
     def test_docs_name_every_metric_and_no_satellites(self):
         docs = Path(__file__).resolve().parents[1] / "docs" / "integrationen"
         text = (docs / "mqtt.md").read_text(encoding="utf-8")
-        for key in egress.MQTT_METRICS:
+        for key in (*egress.MQTT_METRICS, *egress.MQTT_FLAGS):
             self.assertIn(f"| `{key}` |", text)
         rest = (docs / "home-assistant.md").read_text(encoding="utf-8")
         for secret in ("satellites", "ref_name", "value_json.gps.lat", "address"):
@@ -387,12 +398,40 @@ class EgressTest(unittest.TestCase):
                     self.assertEqual(data["object_id"], f"{node}_{field}")
                     self.assertEqual(data["default_entity_id"], f"{component}.{node}_{field}")
 
+    def test_known_sensors_stay_byte_identical(self):
+        path = Path(__file__).resolve().parent / "fixtures" / "mqtt-discovery-1.18.json"
+        want = [tuple(row) for row in json.loads(path.read_text(encoding="utf-8"))]
+        got = []
+        for prefix in ("ntp-gui", "haus/zeit-server"):
+            got += [(topic, egress.mqtt_discovery(config).decode("utf-8"))
+                    for topic, config in mqtt.discovery_messages(prefix, "1.18.0")
+                    if topic.split("/")[3] not in egress.MQTT_FLAGS]
+        self.assertEqual(got, want)
+
+    def test_flag_sensors(self):
+        got = {t.split("/")[3]: c for t, c in mqtt.discovery_messages("ntp-gui", "1.19.0", set(egress.MQTT_FLAGS))}
+        self.assertEqual({k: (c["name"], c.get("device_class")) for k, c in got.items()},
+                         {"ready": ("Zeit bereit", None), "problem": ("Problem", "problem"),
+                          "update_available": ("Update verfügbar", "update")})
+        try:
+            from jinja2.sandbox import SandboxedEnvironment
+        except ImportError:
+            SandboxedEnvironment = None
+        for key, config in got.items():
+            self.assertEqual(config["value_template"], f"{{{{ 'ON' if value_json['{key}'] == true else 'OFF' if "
+                                                       f"value_json['{key}'] == false else 'None' }}}}")
+            if SandboxedEnvironment:
+                template = SandboxedEnvironment().from_string(config["value_template"])
+                for value, want in ((True, "ON"), (False, "OFF"), (None, "None")):   # „None“ = unbekannt
+                    self.assertEqual(template.render(value_json={key: value}), want)
+                self.assertEqual(template.render(value_json={}), "None")
+
     def test_discovery_classes_and_units(self):
         """Regeln von Home Assistant: temperature nur mit Temperatureinheit, Text ohne Einheit und Zustandsklasse."""
         for component, field, _name, unit, device_class, state_class in mqtt.DISCOVERY_SENSORS:
             with self.subTest(field=field):
                 if component == "binary_sensor":
-                    self.assertIn(device_class, (None, "problem"))
+                    self.assertIn(device_class, (None, "problem", "update"))
                     self.assertEqual((unit, state_class), (None, None))
                 elif field in ("verdict", "state", "reference"):
                     self.assertEqual((unit, device_class, state_class), (None, None, None))
@@ -579,7 +618,7 @@ class BrokerTest(unittest.TestCase):
     def test_discovery_only_with_switch(self):
         with TestBroker() as broker:
             cfg = base_cfg(broker, prefix="haus/zeit")
-            pub = make_publisher(cfg)
+            pub = make_publisher(cfg, flags=lambda _s: dict.fromkeys(egress.MQTT_FLAGS, False))
             pub.tick()
             time.sleep(0.1)
             self.assertFalse([t for t in broker.topics() if t.startswith("homeassistant/")])
@@ -634,6 +673,58 @@ class BrokerTest(unittest.TestCase):
                               and p["payload"] == b""])
             pub.shutdown()
 
+    def test_flag_sensors_appear_and_go(self):
+        clock, flags = FakeClock(), {"ready": None, "problem": False}
+        with TestBroker() as broker:
+            pub = make_publisher(base_cfg(broker, discovery=True, interval=10), clock=clock, flags=lambda _s: dict(flags))
+
+            def configs(field):
+                return [p["payload"] for p in broker.publishes if p["topic"].endswith(f"/{field}/config")]
+
+            def state():
+                return [json.loads(p["payload"]) for p in broker.publishes if p["topic"] == "ntp-gui/state"][-1]
+
+            def step():
+                clock.now += 11
+                self.assertTrue(pub.tick())
+            step()
+            self.assertEqual(configs("ready"), [])              # noch nie ein Wert: kein Sensor
+            self.assertEqual(len(configs("problem")), 1)
+            self.assertIsNone(state()["ready"])
+            self.assertNotIn("update_available", state())
+            # Ein Sensor aus einem früheren Lauf könnte beim Broker liegen: einmal löschen, nicht dauernd.
+            self.assertEqual(configs("update_available"), [b""])
+            flags.update(ready=True, update_available=None)
+            step()
+            self.assertEqual((len(configs("ready")), configs("update_available")), (1, [b""]))
+            flags["update_available"] = False
+            step()
+            self.assertEqual(len(configs("update_available")), 2)
+            self.assertIn(b"Update", configs("update_available")[1])
+            flags["ready"] = None                               # Lücke: Sensor bleibt, Wert unbekannt
+            step()
+            self.assertEqual(len(configs("ready")), 1)
+            del flags["update_available"]                       # Hinweis ausgeschaltet
+            step()
+            step()
+            self.assertEqual(configs("update_available")[2:], [b""])
+            flags["problem"] = "ja"                             # Text geht nie hinaus
+            before = len(broker.publishes)
+            step()
+            self.assertEqual(len(broker.publishes), before)
+            self.assertEqual(pub.status()["withheld"], 1)
+            pub.shutdown()
+
+    def test_broken_flags_are_unknown(self):
+        def broken(_state):
+            raise RuntimeError("kaputt")
+        with TestBroker() as broker:
+            pub = make_publisher(base_cfg(broker), flags=broken)
+            self.assertTrue(pub.tick())
+            state = [json.loads(p["payload"]) for p in broker.publishes if p["topic"] == "ntp-gui/state"][-1]
+            self.assertEqual({k: state[k] for k in egress.MQTT_FLAGS}, dict.fromkeys(egress.MQTT_FLAGS))
+            pub.shutdown()
+
     def test_state_without_metrics(self):
         def broken():
             raise RuntimeError("kaputt")
@@ -647,7 +738,7 @@ class BrokerTest(unittest.TestCase):
     def test_new_prefix_removes_old_discovery(self):
         with TestBroker() as broker:
             cfg = base_cfg(broker, discovery=True)
-            pub = make_publisher(cfg)
+            pub = make_publisher(cfg, flags=lambda _s: dict.fromkeys(egress.MQTT_FLAGS, False))
             self.assertTrue(pub.tick())
             old_topics = {t for t, _c in mqtt.discovery_messages("ntp-gui", "1.15.0")}
             self.assertTrue(old_topics <= set(broker.topics()))

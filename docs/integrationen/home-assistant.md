@@ -1,7 +1,8 @@
 # ntp-gui in Home Assistant
 
 Home Assistant fragt den Zustand des Zeitservers einmal je Minute über `/api/v1/status` ab. Du brauchst keine
-Zusatz-Integration. Hast du einen MQTT-Broker, geht es auch darüber: [MQTT](mqtt.md).
+Zusatz-Integration. Hast du einen MQTT-Broker, geht es auch darüber: [MQTT](mqtt.md). Dort legt Home Assistant alle
+Sensoren selbst an, auch „Zeit bereit“ und „Problem“, samt [Beispiel für eine Meldung](mqtt.md#home-assistant).
 
 ## 1. API-Schlüssel anlegen
 

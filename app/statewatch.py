@@ -92,6 +92,10 @@ GPS_GAP_INTERVALS = 3   # … außer das eingestellte Messintervall ist länger:
 #     mit clockClass und priority1 des fremden. Die Clock-ID wird aus der MAC gebildet – in Titel und Daten
 #     steht nur eine kurze, mit einem lokalen Schlüssel gebildete Kennung (gm_label), nie die ID selbst.
 #   * |Offset zum Master| über ptp_alarm_ns (Standard aus) für mindestens PTP_OFFSET_HOLD Sekunden.
+#   * In der Rolle „Grandmaster“ folgt ptp4l nie einem anderen (serverOnly 1). Ein zweiter Grandmaster fällt dort nur
+#     auf, wenn seine Kennung im Log stand UND der Zähler empfangener Announce-Nachrichten PTP_FOREIGN_RISES-mal in
+#     Folge stieg (ptp.foreign_state). Steht der Zähler PTP_FOREIGN_CALM Sekunden still, ist es behoben. Der Zähler
+#     zählt auch andere Domains: Senden dort Geräte weiter, kommt die Entwarnung später.
 # Während ptp4l anläuft (restartctl.starting) wird nichts bewertet. Flattert der Port (PTP_FLAP_ENTER schnelle
 # Wechsel in PTP_FLAP_WINDOW), gibt es EIN Ereignis „flattert“ statt vieler Paare; nach PTP_FLAP_CALM ohne
 # Wechsel endet die Episode mit einem Abschlussereignis.
@@ -100,6 +104,8 @@ PTP_OFFSET_HOLD = 60.0
 PTP_FLAP_WINDOW = 600.0
 PTP_FLAP_ENTER = 4
 PTP_FLAP_CALM = 600.0
+PTP_FOREIGN_RISES = 3
+PTP_FOREIGN_CALM = 300.0
 PTP_SYNC_STATES = ("SLAVE", "MASTER", "GRAND_MASTER")
 _PORT_STATE_RE = re.compile(r"[A-Z_]{1,20}")
 _CLOCK_ID_RE = re.compile(r"[0-9A-Fa-f]{6}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{6}|(?:[0-9A-Fa-f]{2}[:-]){7}[0-9A-Fa-f]{2}")
@@ -596,9 +602,19 @@ class StateWatcher:
         self._ptp_unstet_changes = 0
         self._ptp_port_alarm = False      # „nicht synchron“ bzw. „flattert“ ist offen
         self._ptp_gm_alarm = False        # fremder Grandmaster, obwohl dieser Server Grandmaster sein soll
+        self._ptp_foreign_reset()
         self._ptp_over_since: float | None = None
         self._ptp_under = 0
         self._ptp_offset_alarm = False
+
+    def _ptp_foreign_reset(self) -> None:
+        self._foreign_alarm = False               # der offene _ptp_gm_alarm stammt aus dieser Spur
+        self._foreign_label: str | None = None    # Kürzel des zuletzt gehörten fremden Grandmasters
+        self._foreign_rises = 0
+        self._foreign_rx: int | None = None
+        self._foreign_t = 0.0                     # letzte gewertete Abfrage
+        self._foreign_heard = 0.0                 # zuletzt gestiegen, während eine fremde Kennung bekannt war
+        self._foreign_at: Any = None
 
     def ptp(self, status: Any, alarm_ns: Any = 0, expect_gm: bool = False, starting: bool = False) -> None:
         """Ein PTP-Messpunkt (ptp.status()). status None oder PTP aus: keine Spur, keine Ereignisse – offene
@@ -624,15 +640,20 @@ class StateWatcher:
             if not expect_gm and self._ptp_gm_alarm:
                 # Rolle nicht mehr „master“: Die Warnung „fremder Grandmaster“ gilt nicht mehr.
                 self._ptp_gm_close_quietly("Rolle ist nicht mehr Grandmaster")
+            if not expect_gm:
+                self._ptp_foreign_reset()
             if starting or not status.get("running"):
                 # Anlauf (oder ptp4l antwortet nicht – das melden die Dienste): Zählungen verwerfen, Zustand behalten.
                 for tracker in (self._ptp_port, self._ptp_fast, self._ptp_gm):
                     tracker.forget_candidate()
                 self._ptp_over_since, self._ptp_under = None, 0
+                self._foreign_rises, self._foreign_rx = 0, None
                 return
             now = self._clock()
             self._ptp_port_update(status, now)
             self._ptp_gm_update(status, bool(expect_gm))
+            if expect_gm:
+                self._ptp_foreign_update(status, now)
             if threshold > 0:
                 self._ptp_offset_update(status, threshold, now)
 
@@ -716,7 +737,7 @@ class StateWatcher:
             if foreign:
                 self._ptp_gm_warn(status, current, before)
             elif expect_gm and current == own:
-                if self._ptp_gm_alarm:
+                if self._ptp_gm_alarm and not self._foreign_alarm:
                     self._ptp_gm_alarm = False
                     self._send("ptp", "info", "Dieser Server ist wieder PTP-Grandmaster",
                                {"subject": "gm", "gm": label, "from": before})
@@ -730,11 +751,61 @@ class StateWatcher:
             return
         if foreign and not self._ptp_gm_alarm:
             self._ptp_gm_warn(status, current)
-        elif self._ptp_gm_alarm and expect_gm and own is not None and current == own:
+        elif self._ptp_gm_alarm and not self._foreign_alarm and expect_gm and own is not None and current == own:
             # Ohne gemeldeten Wechsel wieder beim eigenen Grandmaster (z. B. eigene Kennung geändert).
             self._ptp_gm_alarm = False
             self._send("ptp", "info", "Dieser Server ist wieder PTP-Grandmaster",
                        {"subject": "gm", "gm": self._label(current)})
+
+    def _ptp_foreign_update(self, status: dict, now: float) -> None:
+        """Zweiter Grandmaster in derselben Domain, dem dieser Server nicht folgt. Teilt sich _ptp_gm_alarm mit
+        _ptp_gm_update: Es ist nie mehr als eine Warnung offen."""
+        rx = _int_or_none(status.get("rx_announce"))
+        if rx is None:
+            return   # nicht abgefragt: keine Aussage
+        at = status.get("rx_at")
+        if at is not None and at == self._foreign_at:
+            return   # zwischengespeicherter Stand, keine neue Abfrage
+        if self._foreign_rx is None:
+            self._foreign_rx, self._foreign_at, self._foreign_t, self._foreign_heard = rx, at, now, now
+            return
+        try:   # seltene Announces (bis 16 s): erst werten, wenn mindestens zwei fällig waren
+            due = min(120.0, 2.0 * 2.0 ** float(status.get("logAnnounceInterval")))
+        except (TypeError, ValueError, OverflowError):
+            due = 0.0
+        if rx >= self._foreign_rx and now - self._foreign_t < due:
+            return
+        last, self._foreign_rx, self._foreign_at, self._foreign_t = self._foreign_rx, rx, at, now
+        own = _clock_id(status.get("clockIdentity"))
+        ident = _clock_id(status.get("foreign_ident"))
+        if rx < last:                      # ptp4l lief neu an: von vorn zählen
+            self._foreign_rises = 0
+            if not self._foreign_alarm:
+                self._foreign_label = None
+        elif rx > last:
+            self._foreign_rises += 1
+            if ident is not None and ident != own:
+                self._foreign_label, self._foreign_heard = self._label(ident), now
+                if self._foreign_rises >= PTP_FOREIGN_RISES and not self._ptp_gm_alarm:
+                    self._ptp_gm_alarm = self._foreign_alarm = True
+                    self._send("ptp", "warn", f"Im Netz sendet noch ein PTP-Grandmaster ({self._foreign_label}). "
+                                              "Geräte können ihm folgen.",
+                               {"subject": "gm", "gm": self._foreign_label})
+        else:
+            self._foreign_rises = 0
+        if now - self._foreign_heard >= PTP_FOREIGN_CALM:
+            gone, self._foreign_label = self._foreign_label, None
+            if self._foreign_alarm:
+                self._ptp_gm_alarm = self._foreign_alarm = False
+                self._send("ptp", "info", "Kein zweiter PTP-Grandmaster mehr im Netz",
+                           {"subject": "gm", "gm": gone, "resolves": True})
+
+    def ptp_foreign(self) -> dict | None:
+        """Für die PTP-Seite: {"gm": Kürzel oder None} – None, solange es keine Aussage gibt."""
+        with self._lock:
+            if not self._ptp_active or self._foreign_rx is None:
+                return None
+            return {"gm": self._foreign_label if self._foreign_alarm else None}
 
     def _ptp_gm_close_quietly(self, why: str) -> None:
         self._ptp_gm_alarm = False

@@ -3063,6 +3063,8 @@ MQTT_METRICS: dict[str, tuple[float, float, int]] = {
     "sources_used": (0, 1000, 0),
     "frequency_ppm": (-1_000_000, 1_000_000, 3),
 }
+# Ja/Nein-Angaben: nur true, false oder null (= gerade nicht bekannt).
+MQTT_FLAGS: tuple = ("ready", "problem", "update_available")
 MQTT_EVENT_FIELDS: tuple = ("kind", "level", "text", "time")
 MQTT_AVAILABILITY = ("online", "offline")
 MQTT_DISCOVERY_KEYS = frozenset({
@@ -3124,10 +3126,17 @@ def mqtt_metric(key: str, value: Any) -> float | int | None:
     return value if digits == 0 else round(float(value), digits) + 0.0   # + 0.0: aus -0.0 wird 0.0
 
 
+def mqtt_flag(key: str, value: Any) -> bool | None:
+    """Eine Angabe aus MQTT_FLAGS – alles außer true, false und null (auch 0, 1 und Text) wird abgelehnt."""
+    if value is not None and not isinstance(value, bool):
+        raise MqttRejected(f"MQTT: Feld {key} ist weder ja noch nein")
+    return value
+
+
 def mqtt_state(state: dict) -> bytes:
-    """Zustand für <präfix>/state: nur Felder aus MQTT_STATE_FIELDS und MQTT_METRICS, nur einfache Werte. Große
+    """Zustand für <präfix>/state: nur Felder aus MQTT_STATE_FIELDS, MQTT_METRICS und MQTT_FLAGS. Große
     Abweichungen (ab 1 s) mit zwei Nachkommastellen – so liest kein Filter zwei Zahlen als Koordinatenpaar."""
-    if not isinstance(state, dict) or not set(state) <= {*MQTT_STATE_FIELDS, *MQTT_METRICS}:
+    if not isinstance(state, dict) or not set(state) <= {*MQTT_STATE_FIELDS, *MQTT_METRICS, *MQTT_FLAGS}:
         raise MqttRejected("MQTT: Zustand mit Feldern außerhalb der festen Liste")
     out = {}
     for key in MQTT_STATE_FIELDS:
@@ -3140,6 +3149,7 @@ def mqtt_state(state: dict) -> bytes:
             value = round(value, 2)
         out[key] = value
     out.update({key: mqtt_metric(key, state[key]) for key in MQTT_METRICS if key in state})
+    out.update({key: mqtt_flag(key, state[key]) for key in MQTT_FLAGS if key in state})
     return mqtt_payload(out)
 
 
@@ -3183,7 +3193,8 @@ def mqtt_discovery(config: dict) -> bytes:
     for key in fixed:
         value = config[key]
         if not isinstance(value, str) or not _MQTT_ID_RE.match(value) \
-                or not any(value.endswith("_" + field) for field in (*MQTT_STATE_FIELDS, *MQTT_METRICS)):
+                or not any(value.endswith("_" + field) for field in (*MQTT_STATE_FIELDS, *MQTT_METRICS,
+                                                                       *MQTT_FLAGS)):
             raise MqttRejected(f"MQTT: Discovery, Feld {key} hat nicht die feste Form")
     if "default_entity_id" not in config:
         return mqtt_payload(config, fixed)

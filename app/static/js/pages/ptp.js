@@ -150,6 +150,9 @@ export function render(ctx) {
       ]),
       kv([
         ["Grandmaster", ptp.grandmasterIdentity || ptp.gmIdentity || "–", "grandmaster"],
+        // Nur in der Rolle „Grandmaster“ vorhanden; null heißt: noch keine Aussage.
+        ptp.foreign_gm === undefined ? null : ["Fremder Grandmaster", ptp.foreign_gm === null ? "–"
+          : ptp.foreign_gm.gm ? badge(ptp.foreign_gm.gm, "warn") : "keiner", "ptp_foreign_gm"],
         ["Eigene Kennung", ptp.clockIdentity || "–", "ptp_clock_identity"],
         ["Steps Removed", ptp.stepsRemoved ?? "–", "steps_removed"],
         ["Clock Class (GM)", ptp["gm.ClockClass"] ?? "–", "clock_class"],

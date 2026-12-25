@@ -468,6 +468,7 @@ function backupPreview(ctx, preview) {
     ...(channels.reenter || []).map((item) => `Kanal „${item.name}“ (${item.type}): ${item.what}`),
     ...((preview.peers || {}).note ? [preview.peers.note] : []),
     ...((preview.pings || {}).note ? [preview.pings.note] : []),
+    ...((preview.devices_own || {}).note ? [preview.devices_own.note] : []),
   ];
   const days = isNum(history.days) ? history.days : 0;
   const items = channels.items || [];

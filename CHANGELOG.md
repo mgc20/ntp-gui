@@ -36,9 +36,21 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   gleich. „Entprellen“ heißt jetzt „Pause für dieselbe Meldung“.
 - **Lebenszeichen und MQTT:** Ist es aus, führt „Einrichten“ direkt zum Feld.
 - **Handy und Tablet:** Knöpfe, Chips, Haken und ⓘ lassen sich leichter treffen. Mit der Maus bleibt alles, wie es war.
+### Hinzugefügt
+
+- **Speicher im Blick:** ntp-gui warnt, bevor der Datenträger voll ist, und meldet, wenn er nur noch lesbar ist, etwa bei
+  einer defekten SD-Karte. Den freien Platz zeigt die Hardware-Seite, dazu gibt es zwei Metriken mit Alarmregeln.
+- **Home Assistant über MQTT:** Neue Sensoren „Zeit bereit“, „Problem“ und, mit Update-Hinweis, „Update verfügbar“. Ist die
+  Discovery schon an, erscheinen sie von selbst.
+- **Alarmregeln für eigene Geräte:** Prometheus meldet jetzt auch, wenn ein eigenes Gerät nicht erreichbar ist, einem anderen
+  Zeitserver folgt oder mehr als 10 ms danebenliegt.
 
 ### Behoben
 
+- Du kannst eine Sicherung auch dann herunterladen, wenn der Speicher nur noch lesbar ist.
+- **PTP, Rolle „Grandmaster“:** Die Warnung vor einem zweiten Grandmaster im Netz kommt jetzt wirklich, und genau einmal. Die
+  PTP-Seite zeigt sein Kürzel.
+- **Sicherung einspielen:** Die Vorschau sagt jetzt auch, dass „Eigene Geräte“ nie in der Sicherung stehen.
 - **MQTT und Home Assistant ab 2026.4:** Neue Sensoren bekommen wieder feste Namen wie `sensor.ntp_gui_offset_s`, die
   Warnung zu `object_id` ab 2025.10 entfällt. Schon angelegte Sensoren behalten ihren Namen.
 - **Ring leichter zu lesen:** Er zeigt jetzt einen Messwert statt vier auf einmal, mit kräftigen Balken je halbe Stunde und

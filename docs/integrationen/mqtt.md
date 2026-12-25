@@ -42,14 +42,14 @@ So geht es nie an ein falsches Ziel.
 | `<präfix>/event` | nein | neue Ereignisse, nur mit „Ereignisse senden“ |
 | `homeassistant/<art>/<knoten>/<feld>/config` | ja | Sensoren, nur mit „Home-Assistant-Discovery“ |
 
-**Zustand:** die Felder von `GET /api/v1/summary` ohne `ready`, `own_source` und `place`, dazu Messwerte.
+**Zustand:** die Felder von `GET /api/v1/summary` ohne `own_source` und `place`, dazu Messwerte und Ja/Nein-Angaben.
 
 ```json
 {"schema_version":1,"verdict":"good","state":"good","hints":0,"stratum":1,
  "offset_s":2.5e-06,"error_bound_s":3.5e-05,"reference":"GPS","gps_fix":true,
  "holdover":false,"version":"1.18.0","generated":1790000000,
  "clients":14,"requests_per_min":22.4,"cpu_temp_c":47.3,"sources_reachable":5,
- "sources_used":3,"frequency_ppm":-11.482}
+ "sources_used":3,"frequency_ppm":-11.482,"ready":true,"problem":false}
 ```
 
 - `verdict` ist die Ampel der Übersicht: `good`, `warn` oder `crit`.
@@ -66,6 +66,12 @@ So geht es nie an ein falsches Ziel.
 | `sources_reachable` | Quellen, die zuletzt geantwortet haben |
 | `sources_used` | Quellen, aus denen chronyd die Zeit gerade bildet |
 | `frequency_ppm` | so stark korrigiert chronyd den Gang der Uhr |
+
+| Ja/Nein | Bedeutung |
+|---|---|
+| `ready` | Zeit bereit, dieselbe Prüfung wie [`/readyz`](../handbuch/betrieb.md#readyz) |
+| `problem` | `true`, wenn die Ampel rot ist (`verdict` = `crit`) |
+| `update_available` | neue Version verfügbar, nur mit eingeschaltetem Update-Hinweis |
 
 `null` heißt: gerade nicht messbar. Ist der Temperatursensor in den Einstellungen aus, bleibt `cpu_temp_c` `null`.
 
@@ -124,6 +130,9 @@ alle Werte als nicht verfügbar.
   die Discovery aus- und wieder einschaltest, vergibt Home Assistant ihn neu.
 - Für die Messwerte (Geräte, Anfragen pro Minute, CPU-Temperatur, erreichbare und genutzte Quellen, Frequenz) entsteht
   ein Sensor, sobald es den ersten Wert gibt. Fehlt er später, zeigt Home Assistant „unbekannt“.
+- „Zeit bereit“, „Problem“ und „Update verfügbar“ sind Ja/Nein-Sensoren: `binary_sensor.ntp_gui_ready`,
+  `binary_sensor.ntp_gui_problem` und `binary_sensor.ntp_gui_update_available`. Ist die Discovery schon an, erscheinen sie
+  von selbst. Den Update-Sensor gibt es nur mit eingeschaltetem Update-Hinweis.
 - Schaltest du die Discovery aus oder änderst Präfix oder Broker, löscht ntp-gui die alten Einträge.
 - War ntp-gui dabei nicht verbunden, lösch sie im Broker selbst, z. B. mit
   `mosquitto_pub -r -n -t homeassistant/sensor/ntp_gui/offset_s/config`.
@@ -152,6 +161,26 @@ mqtt:
       value_template: "{{ 'ON' if value_json['gps_fix'] == true else 'OFF' }}"
       availability_topic: "ntp-gui/availability"
 ```
+
+**Beispiel:** Bescheid geben, wenn die Zeit 5 Minuten nicht bereit ist:
+
+```yaml
+automation:
+  - alias: "Zeit nicht bereit"
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.ntp_gui_ready
+        to: "off"
+        for: "00:05:00"
+    action:
+      - service: notify.notify
+        data:
+          title: "Zeitserver"
+          message: "Die Zeit ist seit 5 Minuten nicht bereit."
+```
+
+Fällt ntp-gui ganz aus, wird der Sensor „nicht verfügbar“ statt „aus“. Willst du auch dann Bescheid bekommen, nimm
+`to: ["off", "unavailable"]`.
 
 Ohne Broker geht es per REST: [Home Assistant](home-assistant.md).
 

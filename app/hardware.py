@@ -1598,6 +1598,12 @@ def _pistate() -> dict[str, Any]:
         return {"available": False, "sources": []}
 
 
+def _storage() -> dict[str, Any]:
+    """Freier Platz und Schreibschutz des Datenverzeichnisses – ohne Pfad und Gerätename."""
+    import diskwatch
+    return diskwatch.WATCH.report()
+
+
 def _gps_role(cfg: dict) -> dict[str, Any] | None:
     """Rolle des GPS (Rückfallebene, Referenz, nur beobachten) – ohne PPS ehrlich als Rückfallebene."""
     try:
@@ -1633,6 +1639,7 @@ def build_report(cfg: dict, ctx: dict) -> dict[str, Any]:
         "rtc": rtc_info(),
         "temperature": _temperature(cfg),
         "pistate": _pistate(),
+        "storage": _storage(),
         "majors": {"pps": majors.get("pps"), "ptp": majors.get("ptp")},
     }
     rep["gps"]["role"] = _gps_role(cfg)

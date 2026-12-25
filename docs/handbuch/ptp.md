@@ -117,7 +117,14 @@ ntp-gui meldet Ereignisse der Art **PTP** (`ptp`), auch über [Benachrichtigunge
 - **Nicht mehr synchron:** Der Port ist mindestens 30 s weder `SLAVE` noch `MASTER`.
 - **Neuer Grandmaster:** als Info mit einer Kennung wie `GM-3fa9c1`, nie mit der Clock-ID. Gewinnt ein fremder Takt, obwohl
   du die Rolle „Grandmaster“ gewählt hast, ist es eine Warnung.
+- **Zweiter Grandmaster:** In der Rolle „Grandmaster“ folgt ntp-gui niemandem, andere Geräte vielleicht schon. Sendet noch
+  jemand in derselben Domain, warnt ntp-gui: „Im Netz sendet noch ein PTP-Grandmaster (GM-3fa9c1). Geräte können ihm
+  folgen.“ Nach 5 Minuten Ruhe gilt das als behoben. Das Kürzel steht auch unter **PTP im Detail**.
 - **Offset zu groß:** nur mit `PTP_ALARM_NS`.
 - **Port flattert:** Bei vier Wechseln in 10 Minuten kommt eine einzige Warnung.
+
+**Grenze beim zweiten Grandmaster:** linuxptp zählt die Nachrichten aller Domains zusammen. Sendet nebenbei jemand in einer
+anderen Domain, kann die Entwarnung später kommen. Ein Gerät, das nur in einer anderen Domain sendet, löst keine Warnung aus.
+Ausnahme: War seit dem Start von ptp4l schon ein zweiter Grandmaster da, kann die Warnung zu ihm noch einmal kommen.
 
 Nach einem Neustart von ptp4l bewertet ntp-gui 150 s lang nichts.

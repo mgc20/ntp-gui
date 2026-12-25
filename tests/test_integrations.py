@@ -104,6 +104,10 @@ def full_metrics(extra: dict | None = None) -> str:
             # 1.14: eigene Instanzen im Verbund (nur Pseudonym als Label)
             mock.patch.object(server.peers, "metrics_info", return_value=[
                 {"alias": "p1", "state": "ok", "offset_s": 0.0003}, {"alias": "p2", "state": "error", "offset_s": None}]),
+            mock.patch.object(server.owndevices, "metrics_info", return_value=[
+                {"alias": "d1", "state": "ok", "offset_s": 0.0003, "follows": True}]),
+            mock.patch.object(server.diskwatch, "WATCH", mock.Mock(snapshot=lambda: {
+                "free_bytes": 20_000_000_000, "total_bytes": 32_000_000_000, "readonly": False, "level": "ok"})),
             mock.patch.object(settings, "values", side_effect=lambda *a, **k: dict(VALUES(*a, **k), gps_enable=True,
                                                                        **(extra or {}))),
         ]
@@ -178,6 +182,18 @@ class MetricsCoverageTest(unittest.TestCase):
         for needed in ("ntpgui_synchronised", "ntpgui_system_time_offset_seconds", "ntpgui_sources_usable",
                        "ntpgui_gps_fix_mode", "ntpgui_nts_server_cert_days_left", "ntpgui_leapseconds_list_days_left"):
             self.assertIn(needed, used)
+
+    def test_storage_and_own_device_alerts(self):
+        text = ALERTS.read_text(encoding="utf-8")
+        for name, expr, wait in (("NtpGuiDataFull", "ntpgui_data_free_bytes < 100e6", "30m"),
+                                 ("NtpGuiDataReadonly", "ntpgui_data_readonly == 1", "5m"),
+                                 ("NtpGuiOwnDeviceDown", "ntpgui_own_device_up == 0", "15m"),
+                                 ("NtpGuiOwnDeviceNotFollowing", "ntpgui_own_device_follows == 0", "30m"),
+                                 ("NtpGuiOwnDeviceOffset", "abs(ntpgui_own_device_offset_seconds) > 0.01", "15m")):
+            with self.subTest(alert=name):
+                block = text.split(f"- alert: {name}\n", 1)[1].split("- alert:", 1)[0]
+                self.assertIn(f"expr: {expr}\n", block)
+                self.assertIn(f"for: {wait}\n", block)
 
     def test_auto_restarts_have_alert_and_panel(self):
         """1.12: Tagesgrenze automatischer Neustarts als Alarm, Zahl in 24 h als Panel."""

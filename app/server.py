@@ -74,6 +74,7 @@ import daystats
 import dayview
 import devices
 import diagnostics
+import diskwatch
 import dnsfwd
 import egress
 import enforce
@@ -643,12 +644,22 @@ STATE_WATCH = statewatch.StateWatcher(events.emit, weak_reception=lambda: gpsqua
                                       gm_label=_ptp_gm_label)
 
 
+def ptp_public(cfg: dict) -> dict:
+    """PTP-Zustand für das Dashboard; in der Rolle „Grandmaster“ mit dem Kürzel eines zweiten Grandmasters."""
+    status = ptp.status()
+    if status.get("enabled") and cfg.get("ptp_mode") == "master":
+        status["foreign_gm"] = STATE_WATCH.ptp_foreign()
+    return status
+
+
 def ptp_track() -> None:
     """PTP-Spur (1.15): Portzustand, Grandmaster und Offset-Alarm. Ohne PTP keine Spur. Wirft nie."""
     try:
         cfg = settings.values()
         status = ptp.status() if cfg.get("ptp_enable") else None
         starting = bool(status) and restartctl.starting("ptp4l")
+        if status:
+            status = {**status, **ptp.foreign_state()}
         STATE_WATCH.ptp(status, cfg.get("ptp_alarm_ns"), cfg.get("ptp_mode") == "master", starting)
     except Exception as exc:  # die Spur darf die Messung nie aufhalten
         print(f"[web] PTP-Spur nicht ausgewertet: {exc}", flush=True)
@@ -676,6 +687,7 @@ def collector() -> None:
             restartctl.tick()      # gesammelte automatische Neustarts anwenden (Obergrenze je Tag), wirft nie
         except Exception as exc:  # ein Messfehler darf den Thread nie beenden
             print(f"[web] Messung fehlgeschlagen: {exc}", flush=True)
+        diskwatch.WATCH.tick()   # getrennt von der Messung: gerade ein voller Datenträger lässt sie scheitern; wirft nie
         tracking, sources = None, None
         try:
             tracking, sources = chrony.tracking(), chrony.detailed_sources()
@@ -1259,7 +1271,7 @@ def build_status() -> dict:
         "serverstats": chrony.serverstats(),
         "clients": clients,
         "client_count": len(clients),
-        "ptp": ptp.status(),
+        "ptp": ptp_public(cfg),
         "gps": gps.status(),
         "nts_server": chrony.nts_server_status(cfg),
         "services": services_status(),
@@ -1305,6 +1317,7 @@ def build_status() -> dict:
     status["heartbeat"] = _heartbeat_status()
     status["mqtt"] = _mqtt_status()
     status["insights"] = combine_insights(insights.build(status, cfg),
+                                          insights.storage_insights(diskwatch.WATCH.snapshot()),
                                           insights.exposure_insights(cfg, clients, clientmon.default_gateway(),
                                                                      devices.network_mode()),
                                           loopguard.insights(LOOP_GUARD.loops()),
@@ -1983,7 +1996,7 @@ def peer_summary_payload(now: float | None = None) -> dict:
 
 
 def _own_peer_fields(cfg: dict, tracking: dict) -> dict:
-    ready = readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
+    ready = current_readiness(tracking)
     state = reference_state_now(tracking, interval=cfg.get("history_interval"))
     return summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg))
 
@@ -2017,6 +2030,22 @@ def summary_payload(now: float | None = None) -> dict:
     # Schlussprüfung wie bei jedem Export: Findet der egress-Filter etwas, geht der Titel nicht mit.
     if "title" in out and egress.check_no_leaks(out):
         out.pop("title", None)
+    return out
+
+
+def current_readiness(tracking: dict) -> dict:
+    """Bereitschaft wie /readyz – auch für die eigenen anderen Server und MQTT."""
+    return readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
+
+
+def mqtt_flags(state: dict) -> dict:
+    """Ja/Nein-Angaben für MQTT (egress.MQTT_FLAGS) zum Kurzzustand state. update_available nur mit eingeschaltetem
+    Update-Hinweis; null, bis die erste Prüfung gelungen ist."""
+    out = {"ready": current_readiness(_clock_tracking())["status"] == "ready",
+           "problem": None if state.get("state") == "unknown" else state.get("verdict") == "crit"}
+    update = _update_status()
+    if update.get("enabled"):
+        out["update_available"] = bool(update.get("available")) if update.get("last_success") else None
     return out
 
 
@@ -3419,7 +3448,7 @@ class Handler(BaseHTTPRequestHandler):
             # Strenge Variante für keepalived, Load-Balancer und Uptime-Monitore: wie /healthz ohne Anmeldung
             # und für jeden Host-Namen, die Antwort enthält nur Wahrheitswerte.
             tracking = _healthz_tracking()
-            state = readiness(tracking, ready_limit_ms(), ready_holdover(), ready_reference_state(tracking))
+            state = current_readiness(tracking)
             if state["status"] == "ready":
                 self._send_json(state)
             else:
@@ -3851,10 +3880,7 @@ class Handler(BaseHTTPRequestHandler):
                     backup.pickup_event(key_id, stored=False)
                 self._send_file(dest, "application/gzip", headers)
             finally:
-                try:
-                    os.unlink(dest)
-                except OSError:
-                    pass
+                backup.drop_download(dest)
         finally:
             BACKUP_DOWNLOAD_SLOT.release()
 
@@ -4021,7 +4047,7 @@ class Handler(BaseHTTPRequestHandler):
             # Neue Proxy-Liste gilt sofort – alte HTTPS-Hinweise beruhten auf der alten.
             webtransport.WATCH.reset()
         try:
-            mqtt.start(summary_payload, VERSION)   # MQTT folgt seinen Einstellungen ohne Neustart (Thread nur, wenn an)
+            mqtt.start(summary_payload, VERSION, mqtt_flags)   # MQTT folgt seinen Einstellungen ohne Neustart (Thread nur, wenn an)
         except Exception:
             pass
         reloaded = trigger_reload() if result.get("restart") else False
@@ -4690,7 +4716,7 @@ def main() -> None:
     peers.start()  # 1.14 Verbund eigener Instanzen: Thread nur mit Eintrag, ohne Eintrag keine Verbindung
     pingwatch.start()  # Lebenszeichen empfangen: Einträge laden, bevor Anfragen kommen. Thread nur mit Eintrag
     owndevices.start()  # 1.16 Eigene Geräte: Thread nur eingeschaltet und mit Eintrag, sonst kein Paket
-    mqtt.start(summary_payload, VERSION)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
+    mqtt.start(summary_payload, VERSION, mqtt_flags)  # 1.15: nur eingeschaltet ein Thread, sonst keine Verbindung
     diagnostics.own_hostnames()  # eigenen FQDN schon jetzt im Hintergrund auflösen (Host-Prüfung)
     # Folgt clientmon_enable/ntp_port ohne Neustart.
     threading.Thread(target=clientmon.watch, args=(settings.values,), daemon=True, name="clientmon-watch").start()
