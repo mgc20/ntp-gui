@@ -156,18 +156,7 @@ function axisText(x, y, text, anchor = "end") {
   return node;
 }
 
-/** Rechtes Ende eines Texts der Breite width zwischen from und to, der die wenigsten x-Werte überdeckt; sonst rechts. */
-export function freeSpot(peaks, from, to, width) {
-  let best = to;
-  let least = Infinity;
-  for (let end = to; end - width >= from; end -= 8) {
-    const covered = peaks.filter((x) => x > end - width - 4 && x < end + 4).length;
-    if (covered < least) { best = end; least = covered; }
-  }
-  return best;
-}
-
-/** |Offset| je Stunde (Maximum) auf logarithmischer Achse mit benannten Linien bei 1 ms und 10 ms. */
+/** |Offset| je Stunde (Maximum) auf logarithmischer Achse; die Linien bei 1 ms und 10 ms erklärt der Untertitel. */
 export function offsetChart(data) {
   const points = (data.hourly || []).filter((p) => Array.isArray(p) && isNum(p[0]));
   const svg = svgRoot(t("pages.report.chart_offset_label"));
@@ -201,15 +190,6 @@ export function offsetChart(data) {
     open = true;
   }
   if (path) svg.append(svgEl("path", { d: path, class: "bericht-line" }));
-  // Was die beiden Linien bedeuten: über der Linie und dort, wo die Schrift am wenigsten von der Kurve verdeckt.
-  for (const [limit, key] of [[0.001, "limit_1ms"], [0.01, "limit_10ms"]]) {
-    if (!(data.thresholds?.within || []).includes(limit)) continue;
-    const label = t(`pages.report.${key}`);
-    const peaks = points.filter((p) => isNum(p[1]) && Math.abs(p[1]) > limit * 0.8).map((p) => X(p[0]));
-    const text = axisText(freeSpot(peaks, x0 + 4, x1 - 4, label.length * 6.5), logY(limit) - 5, label);
-    text.setAttribute("class", "bericht-axis-text bericht-limit-text");
-    svg.append(text);
-  }
   if (!points.some((p) => isNum(p[1]))) svg.append(axisText((x0 + x1) / 2, H / 2, t("pages.report.no_data"), "middle"));
   return svg;
 }

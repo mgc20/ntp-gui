@@ -117,7 +117,6 @@
       "warn_title": "Synchronised – with notes",
       "synced": "Synchronised",
       "time_ok": "The server time is right",
-      "time_ok_text": "The clock is synchronised.",
       "good_title": "All good",
       "good_text": "The clock is synchronised and all services are running."
     },
@@ -1142,8 +1141,6 @@
         "gaps_other": "{count} days without enough data.",
         "too_little": "Too little data for a verdict."
       },
-      "limit_1ms": "below 1 ms: very good",
-      "limit_10ms": "below 10 ms: good for home devices",
       "kind": "Operations report",
       "sub": "A week or a month at a glance, to print, as PDF or CSV. Nothing leaves the server.",
       "presets": "Period",
@@ -1181,7 +1178,7 @@
         "holdover_note_other": "{count} times"
       },
       "chart_offset": "Offset per hour",
-      "chart_offset_sub": "Largest offset per hour. Each line up is ten times more.",
+      "chart_offset_sub": "Largest offset per hour. Each line up is ten times more. Dashed: below 1 ms is very good, below 10 ms good for home devices.",
       "chart_offset_label": "Chart: largest offset per hour, logarithmic axis",
       "no_data": "no data",
       "band_title": "State per day",

@@ -1883,7 +1883,6 @@ input.link-output { max-width: none; }
 .bericht-limit { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 4 3; }
 .bericht-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 .bericht-axis-text { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.bericht-limit-text { fill: var(--ink); font-weight: 600; stroke: var(--surface); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
 .bericht-band { display: grid; gap: 3px; }
 .bericht-band-row, .bericht-band-hours { display: grid; grid-template-columns: 52px minmax(0, 1fr) 56px; gap: 8px; align-items: center; }
 .bericht-band-day { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }

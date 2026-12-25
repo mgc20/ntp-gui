@@ -95,7 +95,7 @@ export function clockVerdict(status, insights, v = verdict(status, insights)) {
   const synced = isSynced(status);
   const clock = insights.some((i) => (i.level === "warn" || i.level === "crit") && (panelOf(i) === "clock" || DOUBT.test(String(i.key || ""))));
   if (v.tone !== "warn" || !synced || clock) return v;
-  return { ...v, tone: "good", title: tr("overview.verdict.time_ok"), text: tr("overview.verdict.time_ok_text") };
+  return { ...v, tone: "good", title: tr("overview.verdict.time_ok"), text: null };   // Der Titel sagt schon alles.
 }
 
 // Zu welcher Kachel gehört ein Hinweis? So färbt sich die betroffene Kachel mit,
@@ -574,10 +574,11 @@ export function render(ctx) {
   const gps = status.gps || {};
   const note = versionNote(ctx, status.ui?.version_change);
   const noteFirst = note?.getAttribute("data-level") === "warn";
+  const info = infoButton("overview_verdict", tr("overview.band_label"));
   const day = dayView(ctx, { verdict: v, synced: isSynced(status),
     facts: [
-      el("p", { class: "verdict-sub" }, el("span", { text: v.text }), " ", infoButton("overview_verdict", tr("overview.band_label"))),
-      facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact" }, i ? "· " : null, f))) : null,
+      v.text || !facts ? el("p", { class: "verdict-sub" }, v.text ? el("span", { text: v.text }) : null, " ", info) : null,
+      facts ? el("p", { class: "verdict-facts" }, facts.map((f, i) => el("span", { class: "fact" }, i ? "· " : null, f)), v.text ? null : [" ", info]) : null,
       // Nur mit eingetragenen Servern.
       groupLine(ctx.data("overview-peers", "/api/peers", 30))],
     now: { offset: status.chrony_running ? t.system_time_offset : null, snr: gps.has_fix ? gps.snr_avg : null,

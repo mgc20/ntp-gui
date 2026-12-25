@@ -804,8 +804,7 @@ console.log(JSON.stringify({{ thin: withAttr(thin, "class", "bericht-band-pct").
   bad: say([100, 98, 100, 100, 100, 91, 100]), one: say([100, 100, 100, 100, 100, 91, 100]), single: say([91]),
   gaps: say([100, 100, 100, 100, null]), little: say(full, {{ coverage_pct: 12 }}), empty: say(full, {{ samples: 0 }}), blank: say([null, null]),
   pcts: withAttr(nodes, "class", "bericht-band-pct").map(text), head: text(withAttr(nodes, "class", "bericht-verdict")),
-  spots: [page.freeSpot([], 0, 300, 100), page.freeSpot([250, 280], 0, 300, 100), page.freeSpot([], 0, 50, 100)],
-  limits: withAttr(nodes, "class", "bericht-axis-text bericht-limit-text").map(text) }}));
+  within: i18n.t("pages.report.chart_offset_sub") }}));
 """)
         nb = "\u00a0"
         self.assertEqual(out["good"], "Durchgehend synchron, nie mehr als 22 µs daneben.")
@@ -820,9 +819,7 @@ console.log(JSON.stringify({{ thin: withAttr(thin, "class", "bericht-band-pct").
         self.assertEqual(out["pcts"], [f"100{nb}%", f"100{nb}%", f"99,96{nb}%", f"99,99{nb}%", f"100{nb}%", f"91{nb}%", "–"])
         self.assertIn("An einem von 7 Tagen", out["head"])
         self.assertEqual(out["thin"], ["–", f"100{nb}%"], "kein Prozentwert bei zu wenig Aufzeichnung")
-        self.assertEqual(out["spots"][::2], [300, 50], "ohne Kurve rechts")
-        self.assertLessEqual(out["spots"][1], 246, "weicht Ausschlägen aus")
-        self.assertEqual(out["limits"], ["unter 1 ms: sehr gut", "unter 10 ms: für Heimgeräte gut"])
+        self.assertRegex(out["within"], "1 ms ist sehr gut.*10 ms für Heimgeräte gut", "Linien erklärt der Untertitel")
 
     def test_render(self):
         catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")

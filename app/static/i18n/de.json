@@ -117,7 +117,6 @@
       "warn_title": "Synchron – mit Hinweisen",
       "synced": "Synchron",
       "time_ok": "Die Serverzeit stimmt",
-      "time_ok_text": "Die Uhr ist synchron.",
       "good_title": "Alles in Ordnung",
       "good_text": "Die Uhr ist synchron, alle Dienste laufen."
     },
@@ -1142,8 +1141,6 @@
         "gaps_other": "{count} Tage ohne genug Daten.",
         "too_little": "Zu wenig Daten für ein Urteil."
       },
-      "limit_1ms": "unter 1 ms: sehr gut",
-      "limit_10ms": "unter 10 ms: für Heimgeräte gut",
       "kind": "Betriebsbericht",
       "sub": "Woche oder Monat auf einen Blick, zum Drucken, als PDF oder CSV. Nichts verlässt den Server.",
       "presets": "Zeitraum",
@@ -1181,7 +1178,7 @@
         "holdover_note_other": "{count}-mal"
       },
       "chart_offset": "Abweichung je Stunde",
-      "chart_offset_sub": "Größte Abweichung je Stunde. Jede Linie nach oben ist zehnmal mehr.",
+      "chart_offset_sub": "Größte Abweichung je Stunde. Jede Linie nach oben ist zehnmal mehr. Gestrichelt: Unter 1 ms ist sehr gut, unter 10 ms für Heimgeräte gut.",
       "chart_offset_label": "Diagramm: größte Abweichung je Stunde, logarithmische Achse",
       "no_data": "keine Daten",
       "band_title": "Zustand je Tag",
