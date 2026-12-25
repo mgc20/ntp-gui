@@ -55,7 +55,22 @@ export const CORE_DE = {
       "place_enforce": "Zeitserver erzwingen",
       "place_owndevices": "Eigene Geräte",
       "place_clock": "Vollbild-Uhr",
+      "task": {
+        "source": "Quelle hinzufügen oder entfernen",
+        "device": "Gerät einrichten",
+        "router": "Router einstellen",
+        "wrong": "Gerät geht falsch",
+        "no_time": "Gerät bekommt keine Zeit",
+        "phone": "Meldung aufs Handy",
+        "email": "E-Mail bei Problemen",
+        "peer": "Zweiten Server verbinden",
+        "backup": "Sicherung herunterladen",
+        "password": "Passwort setzen",
+        "gps": "GPS einschalten",
+        "homeassistant": "Home Assistant verbinden"
+      },
       "group": {
+        "tasks": "Was möchtest du tun?",
         "pages": "Seiten",
         "devices": "Geräte",
         "settings": "Einstellungen",

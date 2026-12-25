@@ -266,6 +266,50 @@ console.log(JSON.stringify({{ password: names(find("passwort")), nts: names(find
         self.assertGreater(out["total"], out["limit"])
         self.assertEqual(out["open"], out["total"])
 
+    def test_aufgaben_mit_alltagsworten(self):
+        """„Was möchtest du tun?“: Alltagsworte treffen zuerst die passende Aufgabe, jedes Ziel gibt es wirklich."""
+        de = (STATIC / "i18n" / "de.json").read_text(encoding="utf-8")
+        fields = json.dumps(settings.public_schema()["fields"], ensure_ascii=False)
+        queries = {
+            "quelle hinzufügen": "source", "server löschen": "source", "fritzbox": "router", "fritz!box": "router", "dhcp": "router",
+            "handy benachrichtigung": "phone", "gerät geht falsch": "wrong", "ich möchte eine neue Quelle hinzufügen": "source",
+            "gerät bekommt keine zeit": "no_time", "email bei problemen": "email", "zweiten server verbinden": "peer",
+            "backup": "backup", "passwort setzen": "password", "gps einschalten": "gps", "home assistant": "homeassistant",
+            "gerät einrichten": "device",
+            "fritz-box": "router", "home-assistant": "homeassistant", "zweiter server": "peer", "datensicherung": "backup",
+            "pc geht nach": "wrong", "mein gerät hat keine zeit": "no_time"}
+        out = run_node(f"""
+globalThis.document = {{ addEventListener() {{}}, createElement: () => ({{}}) }};
+globalThis.window = {{ addEventListener() {{}}, location: {{ hash: "" }} }};
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {de}, en: {{}} }}, "de");
+const g = await import({mod("globalsearch.js")});
+const r = await import({mod("routes.js")});
+const s = await import({mod("pages/settings.js")});
+const fields = {fields};
+const index = s.searchIndex(fields, (await import({mod("help.js")})).HELP);
+const devices = g.deviceEntries({{ monitor: {{ names: {{ "192.0.2.34": "Sicherungsserver" }} }} }});
+const groups = [{{ id: "tasks", entries: g.taskEntries() }}, {{ id: "pages", entries: g.pageEntries() }}, {{ id: "devices", entries: devices }},
+  {{ id: "settings", entries: g.settingEntries(fields) }}, {{ id: "help", entries: g.helpEntries() }}];
+const first = (q) => {{ const x = g.findAll(groups, q)[0]; return x && [x.id, x.hits[0].href]; }};
+const href = Object.fromEntries(g.TASKS.map((x) => [x.key, x.href]));
+const queries = {json.dumps(queries, ensure_ascii=False)};
+console.log(JSON.stringify({{
+  wrong: Object.entries(queries).filter(([q, key]) => {{ const f = first(q); return !f || f[0] !== "tasks" || f[1] !== href[key]; }}).map(([q]) => [q, first(q)]),
+  device: first("sicherungss"), gps: first("gps"), filler: g.findAll(groups, "eine neue").filter((x) => x.id === "tasks").length,
+  strict: g.findAll(groups, "bitte orphan").length, start: g.taskEntries(true).length, count: g.TASKS.length,
+  names: g.taskEntries().filter((x) => x.title.includes(".")).map((x) => x.title),
+  badHref: g.TASKS.filter((x) => r.resolve(x.href).redirect).map((x) => x.href),
+  badField: g.TASKS.filter((x) => /[?&]f=/.test(x.href) && !s.fieldFromQuery(x.href.split("?")[1], index)).map((x) => x.href),
+}}));
+""")
+        self.assertEqual(out["wrong"], [])
+        self.assertEqual(out["device"], ["devices", "#/clients/192.0.2.34"])
+        self.assertEqual(out["gps"][0], "pages")
+        self.assertEqual((out["filler"], out["strict"]), (0, 0))   # nur Füllwörter: keine Aufgabe; anderswo zählt jedes Wort
+        self.assertEqual((out["start"], out["count"]), (4, 12))
+        self.assertEqual((out["names"], out["badHref"], out["badField"]), ([], [], []))
+
     def test_geraetename_steht_vor_seite_mit_stichwort(self):
         """Enter öffnet den ersten Treffer: Der Anfang eines Gerätenamens zählt mehr als ein Stichwort einer Seite."""
         de = (STATIC / "i18n" / "de.json").read_text(encoding="utf-8")

@@ -441,7 +441,8 @@ async function navChecks(browser) {
       await page.click(`#${editor} button:has-text('Abbrechen')`);
       await page.waitForTimeout(300);
       const back = await page.evaluate(() => document.activeElement.dataset.focusKey || document.activeElement.tagName);
-      if (inside !== "INPUT" || back !== key) found.push(`${width} ${editor}: Fokus im Formular ${inside}, danach ${back}`);
+      // Der Kanal beginnt mit der Auswahl „Art“, die übrigen Formulare mit einem Textfeld.
+      if (inside !== (editor === "notify-editor" ? "SELECT" : "INPUT") || back !== key) found.push(`${width} ${editor}: Fokus im Formular ${inside}, danach ${back}`);
     }
     if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);
     await page.close();

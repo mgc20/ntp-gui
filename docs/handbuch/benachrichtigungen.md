@@ -3,9 +3,12 @@
 Unter **Meldungen** legst du Kanäle an. Je Kanal wählst du, ab welcher Stufe und für welche Themen er
 Nachrichten bekommt. Höchstens 10 Kanäle sind möglich. **Ohne Kanal verlässt nichts den Server.**
 
+**Anlegen und Test senden** prüft den Kanal gleich, das Ergebnis steht danach in seiner Karte. **Nur anlegen** sendet
+nichts. Name, Arten, Pause und Grenze findest du unter **Mehr Einstellungen**.
+
 | Kanal | Adresse | Thema oder Schlüssel | Token |
 |---|---|---|---|
-| ntfy | `https://ntfy.sh` oder dein Server | Thema, etwa `zeitserver-8f3k` | optional |
+| ntfy | `https://ntfy.sh` oder dein Server | langes, zufälliges Thema (**Thema würfeln**) | optional |
 | Gotify | `http://gotify.lan` | – | App-Token (Pflicht) |
 | Webhook | beliebige Adresse | – | optional: Schlüssel für die Signatur |
 | Apprise-API | `http://apprise:8000` | Schlüssel einer gespeicherten Konfiguration | oder direkt Apprise-URLs |

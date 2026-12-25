@@ -31,7 +31,22 @@
       "place_enforce": "Enforce the time server",
       "place_owndevices": "My own devices",
       "place_clock": "Full-screen clock",
+      "task": {
+        "source": "Add or remove a source",
+        "device": "Set up a device",
+        "router": "Set up the router",
+        "wrong": "A device shows the wrong time",
+        "no_time": "A device gets no time",
+        "phone": "Notifications on your phone",
+        "email": "Email when something fails",
+        "peer": "Connect a second server",
+        "backup": "Download a backup",
+        "password": "Set a password",
+        "gps": "Turn on GPS",
+        "homeassistant": "Connect Home Assistant"
+      },
       "group": {
+        "tasks": "What would you like to do?",
         "pages": "Pages",
         "devices": "Devices",
         "settings": "Settings",
@@ -163,6 +178,7 @@
     }
   },
   "settings": {
+    "source_note": "Comes from a pool entry or a server name.",
     "setup_link": "Setup assistant",
     "section": {
       "ntp": {
@@ -503,6 +519,10 @@
       }
     },
     "sources": {
+      "edit": "Edit sources",
+      "edit_entry": "Change or remove",
+      "edit_gps": "GPS settings",
+      "edit_ptp": "PTP settings",
       "brief": "{type} · stratum {stratum} · every {poll}",
       "agree": {
         "title": "How well your sources agree",
@@ -857,7 +877,7 @@
     "heartbeat": {
       "title": "Heartbeat",
       "sub": "Reports regularly to your watchdog. If the report stops, it raises an alarm. This way you also learn about a power failure. Uptime Kuma and Healthchecks are suitable, for example. ntp-gui reports faults to it as well.",
-      "off": "Off. Without an address nothing is sent.",
+      "off": "Off. When on, ntp-gui reports to your watchdog, which raises an alarm if it goes quiet.",
       "never": "none yet",
       "interval": "every {seconds} s",
       "row": {
@@ -946,7 +966,7 @@
     "mqtt": {
       "title": "MQTT",
       "sub": "Sends the status and a few readings to your own MQTT broker, e.g. for Home Assistant. ntp-gui accepts no commands.",
-      "off": "Off. ntp-gui opens no connection.",
+      "off": "Off. When on, status and readings go to your MQTT broker, e.g. for Home Assistant.",
       "never": "nothing yet",
       "on": "on",
       "off_short": "off",
@@ -1413,7 +1433,33 @@
       "troubleshoot": "Troubleshooting “My device gets no time”",
       "own_unknown": "This server does not know its own address. Enter it under “Own devices” so the check can recognise it."
     },
+    "notify_editor": {
+      "names": {
+        "ntfy": "Phone (ntfy)",
+        "gotify": "Phone (Gotify)",
+        "webhook": "Webhook",
+        "apprise": "Apprise",
+        "email": "Email"
+      },
+      "more": "More settings",
+      "sum": {
+        "kinds": "{count} kinds",
+        "rate": "at most {count} per hour",
+        "pause": "pause {count} min",
+        "no_pause": "no pause",
+        "unresolved": "without “resolved”",
+        "disabled": "switched off"
+      },
+      "pause": "Pause for the same message",
+      "pause_label": "Pause for the same message in minutes",
+      "dice": "Random topic",
+      "topic_hint": "Subscribe to exactly this topic in the ntfy app. Anyone who knows it can read along.",
+      "create_test": "Create and send test",
+      "create": "Create only",
+      "created": "Channel created"
+    },
     "notify_ways": {
+      "setup": "Set up",
       "label": "All ways of reporting at a glance",
       "channels": "Channels",
       "none": "none",

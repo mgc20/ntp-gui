@@ -640,7 +640,7 @@ def validate(data: dict, existing: dict | None = None) -> dict:
             clean.append(text)
     out["kinds"] = clean
     out["debounce_min"] = _int_in(data.get("debounce_min", base.get("debounce_min", DEFAULT_DEBOUNCE_MIN)),
-                                  0, 1440, "Entprellen")
+                                  0, 1440, "Pause für dieselbe Meldung")
     out["rate_per_hour"] = _int_in(data.get("rate_per_hour", base.get("rate_per_hour", DEFAULT_RATE_PER_HOUR)),
                                    1, 600, "Höchstens je Stunde")
     for key, default in (("enabled", True), ("resolved", True)):

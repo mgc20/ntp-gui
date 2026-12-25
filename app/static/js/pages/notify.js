@@ -6,8 +6,9 @@ import { el, rich, apiPost, fmtTime, fmtDate, serverTime } from "../util.js";
 import { icon } from "../icons.js";
 import { isStill } from "../motion.js";
 import { card, pageIntro, infoButton, badge, kv, emptyState, toast, isPopoverOpen, redrawTo } from "../ui.js";
-import { t } from "../i18n.js";
+import { t, has } from "../i18n.js";
 import { pingCards } from "./pings.js";
+import { route } from "../routes.js";
 
 export const live = false; // Eingaben im Editor bleiben stehen; der Zustand wird gezielt nachgeladen
 
@@ -19,7 +20,7 @@ const LEVEL_TEXT = { info: "alles ab Info", warn: "ab Warnung", crit: "nur Kriti
 const TYPE_FIELDS = {
   webhook: { url: "z. B. http://homeassistant.lan:8123/api/webhook/ntp", topic: null,
     secret: "Signatur-Schlüssel (optional)", secretHelp: "Damit trägt jede Anfrage den Header `X-NTPGUI-Signature: sha256=<HMAC>`. So kann dein Empfänger prüfen, dass die Meldung von hier kommt." },
-  ntfy: { url: "z. B. https://ntfy.sh oder http://ntfy.lan", topic: "Thema", topicHint: "z. B. zeitserver-8f3k",
+  ntfy: { url: "z. B. https://ntfy.sh oder http://ntfy.lan", topic: "Thema", topicHint: "lang und schwer zu erraten",
     secret: "Zugangs-Token (optional)", secretHelp: "Nur nötig, wenn dein ntfy-Server das Thema schützt (`tk_…`). Auf ntfy.sh liest jeder mit, der das Thema kennt. Nimm einen schwer zu ratenden Namen." },
   gotify: { url: "z. B. http://gotify.lan", topic: null, secret: "App-Token",
     secretHelp: "Leg in Gotify unter **Apps** eine App an und trag ihr Token hier ein." },
@@ -54,15 +55,60 @@ function fmtWhen(unix) {
   return fmtDate(unix, { time: "medium", empty: "nie" });
 }
 
-export function blankDraft(cfg) {
+/** Name für einen neuen Kanal: nach der Art, bei Doppelung mit Zahl („Handy (ntfy) 2“). */
+export function defaultName(type, channels = []) {
+  const key = `pages.notify_editor.names.${type}`;
+  const base = has(key) ? t(key) : type;
+  const taken = new Set(channels.map((c) => c.name));
+  let name = base;
+  for (let n = 2; taken.has(name); n += 1) name = `${base} ${n}`;
+  return name;
+}
+
+/** Weicht unter „Mehr Einstellungen“ etwas vom Standard ab? Der Name zählt nicht, er steht im Titel. */
+export function differsFromDefaults(d, cfg) {
+  const base = cfg.defaults || {};
+  return Boolean(d.kinds.length) || d.debounce_min !== (base.debounce_min ?? 15) || d.rate_per_hour !== (base.rate_per_hour ?? 30)
+    || !d.resolved || !d.enabled;
+}
+
+/** Die geltenden Werte unter „Mehr Einstellungen“ in einer Zeile. */
+export function moreSummary(d, cfg) {
+  const number = (value) => (value === "" || Number.isNaN(value) ? "–" : value);
+  return [d.name.trim(), d.kinds.length > 2 ? t("pages.notify_editor.sum.kinds", { count: d.kinds.length }) : kindsText(d, cfg),
+    t("pages.notify_editor.sum.rate", { count: number(d.rate_per_hour) }),
+    d.debounce_min === 0 ? t("pages.notify_editor.sum.no_pause") : t("pages.notify_editor.sum.pause", { count: number(d.debounce_min) }),
+    d.resolved ? "" : t("pages.notify_editor.sum.unresolved"), d.enabled ? "" : t("pages.notify_editor.sum.disabled")].filter(Boolean).join(", ");
+}
+
+// 32 Zeichen ohne leicht verwechselbare: 5 Bit je Zeichen, 18 Zeichen = 90 Bit.
+const TOPIC_CHARS = "abcdefghijkmnpqrstuvwxyz23456789";
+
+/** Zufälliges ntfy-Thema. Es nennt weder ntp-gui noch den Rechner. */
+export function randomTopic() {
+  return [...crypto.getRandomValues(new Uint8Array(18))].map((byte) => TOPIC_CHARS[byte % 32]).join("");
+}
+
+/**
+ * „?neu“ in der Adresse öffnet ein leeres Formular (Aufgaben der Suche), einmal je Aufruf. Ergebnis: Angabe („ntfy“),
+ * leer ohne Wert, null ohne Wunsch. Auch für „Meine Server“ (instances.js).
+ */
+export function newWanted(ui) {
+  const visit = ui.visit || 0;
+  if (ui.newSeen === visit) return null;
+  ui.newSeen = visit;
+  return new URLSearchParams((window.location.hash || "").split("?")[1] || "").get("neu");
+}
+
+export function blankDraft(cfg, type = "ntfy") {
   const d = cfg.defaults || {};
-  return { id: null, name: "", type: "ntfy", url: "", urlHidden: false, urlShown: "", origType: null, secret: "", clearSecret: false, secretSet: false,
+  return { id: null, name: defaultName(type, cfg.channels), autoName: true, more: false, type, url: "", topic: "", urlHidden: false, urlShown: "", origType: null, secret: "", clearSecret: false, secretSet: false,
     min_level: d.min_level || "warn", kinds: [], debounce_min: d.debounce_min ?? 15,
     rate_per_hour: d.rate_per_hour ?? 30, resolved: true, enabled: true, email: blankEmail(), emailOrig: null };
 }
 
-function draftFrom(channel) {
-  return { id: channel.id, name: channel.name, type: channel.type, url: channel.url_hidden ? "" : channel.url,
+function draftFrom(channel, cfg) {
+  return { more: differsFromDefaults(channel, cfg), id: channel.id, name: channel.name, type: channel.type, url: channel.url_hidden ? "" : channel.url,
     urlHidden: Boolean(channel.url_hidden), urlShown: channel.url, origType: channel.type, topic: channel.topic || "",
     secret: "", clearSecret: false, secretSet: channel.secret_set, min_level: channel.min_level,
     kinds: [...channel.kinds], debounce_min: channel.debounce_min, rate_per_hour: channel.rate_per_hour,
@@ -107,24 +153,39 @@ function kindsText(channel, cfg) {
   return channel.kinds.map((k) => labels[k] || k).join(", ");
 }
 
+/** Testnachricht über den Kanal; das Ergebnis steht danach auch in seiner Karte. */
+async function sendTest(ctx, id) {
+  const ui = ctx.uiState;
+  ui.notifyBusy = id;
+  ctx.rerender();
+  try {
+    const result = await apiPost("/api/notify/test", { id });
+    if (result.ok) toast("Testnachricht zugestellt");
+    else toast(`Testnachricht nicht zugestellt: ${result.error}`, "crit");
+  } catch (error) { toast(error.message, "crit"); }
+  ui.notifyBusy = null;
+  ctx.invalidate("notify");
+  ctx.rerender();
+}
+
 // --- Liste der Kanäle --------------------------------------------------------------
 export function channelCard(ctx, cfg, channel, disabled) {
   const ui = ctx.uiState;
   const st = channel.status || {};
   const [stateText, tone] = STATE_BADGE[st.state] || STATE_BADGE.never;
   const busy = ui.notifyBusy === channel.id;
-  const test = async () => {
-    ui.notifyBusy = channel.id;
-    ctx.rerender();
-    try {
-      const result = await apiPost("/api/notify/test", { id: channel.id });
-      if (result.ok) toast("Testnachricht zugestellt");
-      else toast(`Testnachricht nicht zugestellt: ${result.error}`, "crit");
-    } catch (error) { toast(error.message, "crit"); }
-    ui.notifyBusy = null;
-    ctx.invalidate("notify");
-    ctx.rerender();
-  };
+  const test = () => sendTest(ctx, channel.id);
+  // Gerade angelegt: Der Editor ist weg, die Karte ins Bild holen. app.js stellt vorher die alte Rollposition her.
+  if (ui.notifyShow === channel.id) {
+    ctx.afterRender(() => setTimeout(() => {
+      if (ui.notifyShow !== channel.id || ui.notifyDraft) return;
+      const node = document.getElementById(`kanal-${channel.id}`);
+      node?.scrollIntoView({ block: "nearest" });
+      if (ui.notifyBusy) return;   // nach dem Test noch einmal, dann steht das Ergebnis da
+      ui.notifyShow = null;
+      if (document.activeElement === document.body) node?.querySelector(".button")?.focus({ preventScroll: true });
+    }, 0));
+  }
   const remove = async () => {
     if (!window.confirm(`Kanal „${channel.name}“ löschen? Über ihn kommen dann keine Meldungen mehr.`)) return;
     try {
@@ -139,7 +200,7 @@ export function channelCard(ctx, cfg, channel, disabled) {
   const target = mail ? `${mail.host}:${mail.port} · ${(cfg.email?.security || []).find((s) => s.value === mail.security)?.label || mail.security}`
     : channel.type === "ntfy" || (channel.type === "apprise" && channel.topic)
       ? `${channel.url} · ${channel.topic}` : channel.url;
-  return el("li", { class: "notify-channel" },
+  return el("li", { class: "notify-channel", id: `kanal-${channel.id}` },
     el("div", { class: "notify-channel-head" },
       el("strong", { text: channel.name }), " ", badge(channel.type_label || channel.type, "info"), " ",
       el("span", { class: "mono muted", text: channel.id, title: "Kennung: So steht der Kanal im Ereignisprotokoll" }), " ",
@@ -163,7 +224,7 @@ export function channelCard(ctx, cfg, channel, disabled) {
     el("div", { class: "button-row" },
       el("button", { type: "button", class: "button", text: busy ? "Sende …" : "Testnachricht senden", disabled: disabled || busy ? true : null, onclick: test }),
       el("button", { type: "button", class: "button", text: "Bearbeiten", disabled,
-        onclick: () => { ui.notifyDraft = draftFrom(channel); ui.notifyErrors = null; ctx.rerender();
+        onclick: () => { ui.notifyDraft = draftFrom(channel, cfg); ui.notifyErrors = null; ctx.rerender();
           ctx.afterRender(() => document.getElementById("notify-editor")?.scrollIntoView({ behavior: "smooth", block: "start" })); } }),
       el("button", { type: "button", class: "button", text: "Löschen", disabled, onclick: remove })));
 }
@@ -184,7 +245,7 @@ function emailFields(cfg, d, disabled, targetChanged) {
   port.max = 65535;
   const portHint = el("p", { class: "field-help", text: t("pages.notify_email.port_hint", { port: EMAIL_PORTS[m.security] }) });
   const caBlock = fieldBlock(t("pages.notify_email.ca"), "notify_email",
-    text("ca_file", { max: 64, placeholder: t("pages.notify_email.ca_placeholder") }), t("pages.notify_email.ca_hint"));
+    text("ca_file", { label: "ca", max: 64, placeholder: t("pages.notify_email.ca_placeholder") }), t("pages.notify_email.ca_hint"));
   const plainNote = el("p", { class: "field-help", text: t("pages.notify_email.plain_hint") });
   const showSecurity = () => {
     caBlock.hidden = m.security === "plain";
@@ -221,15 +282,23 @@ export function editorCard(ctx, cfg, disabled) {
   const fields = TYPE_FIELDS[d.type] || TYPE_FIELDS.webhook;
   const set = (patch) => Object.assign(d, patch);
 
+  const more = el("span", { class: "notify-more-now", text: moreSummary(d, cfg) });
+  const setMore = (patch) => { set(patch); more.textContent = moreSummary(d, cfg); };
   const name = el("input", { type: "text", maxlength: 64, value: d.name, disabled, "aria-label": "Name", placeholder: "z. B. Handy (ntfy)" });
-  name.addEventListener("input", () => set({ name: name.value }));
+  name.addEventListener("input", () => setMore({ name: name.value, autoName: false }));
   const type = el("select", { disabled, "aria-label": "Art" }, (cfg.types || []).map((t) =>
     el("option", { value: t.value, selected: t.value === d.type ? true : null, text: t.label })));
-  type.addEventListener("change", () => { set({ type: type.value }); ctx.rerender(); });
+  type.addEventListener("change", () => {
+    set({ type: type.value });
+    if (d.autoName) d.name = defaultName(d.type, cfg.channels);
+    ctx.rerender();
+  });
   const url = el("input", { type: "text", inputmode: "url", autocomplete: "off", value: d.url, disabled, "aria-label": "Adresse",
     placeholder: d.urlHidden ? `${d.urlShown} (leer lassen = gespeicherte Adresse behalten)` : fields.url });
   const topic = fields.topic ? el("input", { type: "text", maxlength: 64, value: d.topic, disabled, "aria-label": fields.topic, placeholder: fields.topicHint }) : null;
   topic?.addEventListener("input", () => set({ topic: topic.value.trim() }));
+  const dice = d.type === "ntfy" ? el("button", { type: "button", class: "button", disabled, text: t("pages.notify_editor.dice"),
+    onclick: () => { set({ topic: randomTopic() }); topic.value = d.topic; } }) : null;
   const isMail = d.type === "email";
   const secretPlaceholder = () => (secretInvalid(d) ? (isMail ? t("pages.notify_email.password_stale") : "neues Ziel: Token bitte neu eingeben")
     : d.secretSet ? (isMail ? t("pages.notify_email.password_set") : "gesetzt, leer lassen = behalten") : "");
@@ -266,12 +335,13 @@ export function editorCard(ctx, cfg, disabled) {
     }));
   const number = (key, min, max, label, unit) => {
     const input = el("input", { type: "number", min, max, step: 1, value: d[key], disabled, "aria-label": label, inputmode: "numeric" });
-    input.addEventListener("input", () => set({ [key]: input.value === "" ? "" : Number.parseInt(input.value, 10) }));
+    input.addEventListener("input", () => setMore({ [key]: input.value === "" ? "" : Number.parseInt(input.value, 10) }));
     return el("div", { class: "input-wrap" }, input, el("span", { class: "unit-suffix", text: unit }));
   };
   const errors = ui.notifyErrors;
 
-  const save = async () => {
+  // test: nach dem Anlegen gleich eine Testnachricht. Ein ausgeschalteter Kanal bekommt keine.
+  const save = async (test) => {
     const body = { name: d.name, type: d.type, min_level: d.min_level, kinds: d.kinds,
       debounce_min: d.debounce_min, rate_per_hour: d.rate_per_hour, resolved: d.resolved, enabled: d.enabled };
     if (isMail) {
@@ -288,28 +358,42 @@ export function editorCard(ctx, cfg, disabled) {
     else if (d.secret) body.secret = d.secret;
     if (ui.notifySaving) return;   // Doppelklick: sonst entstünden zwei gleiche Kanäle
     ui.notifySaving = true;
-    saveButton.disabled = true;
+    for (const button of buttons.querySelectorAll("button.create")) button.disabled = true;
+    const testing = test && !d.id && d.enabled;
     try {
-      await apiPost("/api/notify/channels", body);
-      toast(d.id ? "Gespeichert" : "Kanal angelegt. Schick am besten gleich eine Testnachricht");
+      const { channel } = await apiPost("/api/notify/channels", body);
+      if (d.id) toast("Gespeichert");
+      else {
+        if (!testing) toast(t("pages.notify_editor.created"));
+        ui.notifyShow = channel.id;
+      }
       ui.notifySaving = false;
       ui.notifyDraft = null;
       ui.notifyErrors = null;
       ctx.invalidate("notify");
-      ctx.rerender();
+      if (testing) await sendTest(ctx, channel.id);
+      else ctx.rerender();
     } catch (error) {
       ui.notifySaving = false;
       ui.notifyErrors = error.message;
+      d.more = true;   // der Fehler kann auch in einem eingeklappten Feld stecken
       toast(error.message, "crit");
       ctx.rerender();
+      ctx.afterRender(() => document.querySelector("#notify-editor .field-error[role=alert]")?.scrollIntoView({ block: "nearest" }));
     }
   };
 
-  const saveButton = el("button", { type: "button", class: "button primary", disabled: disabled || ui.notifySaving ? true : null,
-    text: d.id ? "Speichern" : "Kanal anlegen", onclick: save });
+  const saveButton = (text, primary, test) => el("button", { type: "button", class: `button create${primary ? " primary" : ""}`,
+    disabled: disabled || ui.notifySaving ? true : null, text, onclick: () => save(test) });
+  const buttons = el("div", { class: "button-row" });
+  const drawButtons = () => buttons.replaceChildren(
+    ...(d.id ? [saveButton("Speichern", true, false)]
+      : d.enabled ? [saveButton(t("pages.notify_editor.create_test"), true, true), saveButton(t("pages.notify_editor.create"), false, false)]
+        : [saveButton(t("pages.notify_editor.create"), true, false)]),
+    el("button", { type: "button", class: "button", text: "Abbrechen", onclick: () => { ui.notifyDraft = null; ui.notifyErrors = null; redrawTo(ctx, "[data-focus-key='channel-add']"); } }));
+  drawButtons();
   return card(d.id ? `Kanal „${d.name}“ bearbeiten` : "Neuer Kanal", { id: "notify-editor", help: "notify_channel" },
     el("div", { class: "fields" },
-      fieldBlock("Name", "notify_channel", name, "Nur für dich. Der Name steht nie in einer Nachricht."),
       fieldBlock("Art", d.type === "webhook" ? "notify_webhook" : d.type === "apprise" ? "notify_apprise" : isMail ? "notify_email" : "notify_types", type, d.type === "apprise"
         ? "Die Apprise-API läuft als eigener Container und leitet an Telegram, Matrix, Signal und über 100 weitere Dienste weiter. Ein Compose-Beispiel steht in der Hilfe."
         : isMail ? t("pages.notify_email.type_hint") : null),
@@ -317,23 +401,26 @@ export function editorCard(ctx, cfg, disabled) {
       isMail ? null : fieldBlock("Adresse", "notify_target", url, d.urlHidden
         ? "Der Pfad der gespeicherten Adresse bleibt verborgen, weil dort oft ein Schlüssel steckt. Leer lassen = Adresse behalten."
         : "Nur `http://` oder `https://`. Trag die endgültige Adresse ein: ntp-gui folgt keinen Weiterleitungen."),
-      topic && !isMail ? fieldBlock(fields.topic, "notify_target", topic, null) : null,
+      topic && !isMail ? fieldBlock(fields.topic, "notify_target", dice ? el("div", { class: "notify-topic" }, topic, dice) : topic,
+        dice ? t("pages.notify_editor.topic_hint") : null) : null,
       fieldBlock(isMail ? t("pages.notify_email.password") : fields.secret, isMail ? "notify_email" : "notify_secret",
         el("div", { class: "notify-secret" }, secret, clear, staleNote), isMail ? t("pages.notify_email.password_hint") : fields.secretHelp),
       isMail ? fieldBlock(t("pages.notify_email.digest"), "notify_email",
         switchControl(d.email.digest, t("pages.notify_email.digest"), (v) => { d.email.digest = v; }, disabled),
         t("pages.notify_email.digest_hint", { hour: cfg.email?.digest_hour ?? 6 })) : null,
-      fieldBlock("Ab Stufe", "notify_filter", level, null),
+      fieldBlock("Ab Stufe", "notify_filter", level, null)),
+    el("details", { class: "explain-more notify-more", open: d.more ? true : null, ontoggle: (e) => { d.more = e.currentTarget.open; } },
+      el("summary", {}, el("span", { text: t("pages.notify_editor.more") }), more),
+      el("div", { class: "fields" },
+      fieldBlock("Name", "notify_channel", name, "Nur für dich. Der Name steht nie in einer Nachricht."),
       fieldBlock("Arten", "notify_filter", kinds, d.kinds.length ? "Nur die markierten Arten." : "Keine markiert = **alle**, auch künftige."),
-      fieldBlock("Entprellen", "notify_debounce", number("debounce_min", 0, 1440, "Entprellen in Minuten", "min"),
+      fieldBlock(t("pages.notify_editor.pause"), "notify_debounce", number("debounce_min", 0, 1440, t("pages.notify_editor.pause_label"), "min"),
         "So lange kommt dieselbe Meldung nicht noch einmal. 0 = aus."),
       fieldBlock("Höchstens je Stunde", "notify_rate", number("rate_per_hour", 1, 600, "Höchstens je Stunde", "Nachrichten"), null),
-      fieldBlock("„Behoben“ melden", "notify_resolved", switchControl(d.resolved, "Behoben melden", (v) => set({ resolved: v }), disabled), null),
-      fieldBlock("Aktiv", "notify_enabled", switchControl(d.enabled, "Kanal aktiv", (v) => set({ enabled: v }), disabled), null)),
+      fieldBlock("„Behoben“ melden", "notify_resolved", switchControl(d.resolved, "Behoben melden", (v) => setMore({ resolved: v }), disabled), null),
+      fieldBlock("Aktiv", "notify_enabled", switchControl(d.enabled, "Kanal aktiv", (v) => { setMore({ enabled: v }); drawButtons(); }, disabled), null))),
     errors ? el("p", { class: "field-error", role: "alert", text: errors }) : null,
-    el("div", { class: "button-row" },
-      saveButton,
-      el("button", { type: "button", class: "button", text: "Abbrechen", onclick: () => { ui.notifyDraft = null; ui.notifyErrors = null; redrawTo(ctx, "[data-focus-key='channel-add']"); } })));
+    buttons);
 }
 
 // --- Zeitwächter-Ping (1.11) ------------------------------------------------------------------------
@@ -370,6 +457,16 @@ export function heartbeatError(hb) {
     text: t("pages.heartbeat.error", { error: hb.error, count: hb.failures ?? 1 }) });
 }
 
+// Sprung zum Feld in den Einstellungen; eingetragen wird nur dort.
+const fieldHref = (key) => route("settings", "", `s=zugang&f=${key}`);
+
+/** Ausgeschaltet: ein Satz und „Einrichten“, darunter bleibt, was gesendet würde. */
+function offCard(id, options, key, disabled) {
+  return card(t(`pages.${id}.title`), options, emptyState(t(`pages.${id}.off`)),
+    disabled ? null : el("div", { class: "button-row" }, el("a", { class: "button", href: fieldHref(key), text: t("pages.notify_ways.setup") })),
+    el("p", { class: "field-help", text: t(`pages.${id}.privacy`) }));
+}
+
 export function heartbeatCard(ctx, hb, disabled) {
   const ui = ctx.uiState;
   const send = async () => {
@@ -384,15 +481,15 @@ export function heartbeatCard(ctx, hb, disabled) {
     ctx.invalidate("notify");
     ctx.rerender();
   };
-  const on = Boolean(hb && hb.enabled);
+  if (!hb?.enabled) return offCard("heartbeat", { help: "heartbeat", id: "heartbeat" }, "heartbeat_url", disabled);
   return card(t("pages.heartbeat.title"), { help: "heartbeat", id: "heartbeat", sub: t("pages.heartbeat.sub"),
-    actions: on ? el("button", { type: "button", class: "button", text: t("pages.heartbeat.send_now"),
-      disabled: disabled || ui.heartbeatBusy ? true : null, onclick: send }) : null },
-  on ? kv(heartbeatRows(hb, true)) : emptyState(t("pages.heartbeat.off")),
+    actions: el("button", { type: "button", class: "button", text: t("pages.heartbeat.send_now"),
+      disabled: disabled || ui.heartbeatBusy ? true : null, onclick: send }) },
+  kv(heartbeatRows(hb, true)),
   heartbeatError(hb),
   el("p", { class: "field-help" }, el("span", { text: `${t("pages.heartbeat.privacy")} ` })),
   el("p", { class: "field-help" }, el("span", { text: `${t("pages.heartbeat.where")} ` }),
-    el("a", { href: "#/system/einstellungen?s=web", text: t("pages.heartbeat.settings_link") })));
+    el("a", { class: "action-link", href: fieldHref("heartbeat_url"), text: t("pages.heartbeat.settings_link") })));
 }
 
 // --- MQTT an den eigenen Broker (1.15) ----------------------------------------------------------------
@@ -450,15 +547,16 @@ export function mqttCard(ctx, m, disabled) {
     ctx.invalidate("notify");
     ctx.rerender();
   };
-  const on = Boolean(m && m.enabled);
-  return card(t("pages.mqtt.title"), { help: "mqtt", id: "mqtt", sub: t("pages.mqtt.sub"),
+  const options = { help: "mqtt", id: "mqtt",
     actions: configured ? el("button", { type: "button", class: "button", text: t("pages.mqtt.test"),
-      disabled: disabled || ui.mqttBusy ? true : null, onclick: test }) : null },
-  on ? kv(mqttRows(m, true)) : emptyState(t("pages.mqtt.off")),
+      disabled: disabled || ui.mqttBusy ? true : null, onclick: test }) : null };
+  if (!m?.enabled) return offCard("mqtt", options, "mqtt_enable", disabled);
+  return card(t("pages.mqtt.title"), { ...options, sub: t("pages.mqtt.sub") },
+  kv(mqttRows(m, true)),
   mqttError(m),
   el("p", { class: "field-help" }, el("span", { text: `${t("pages.mqtt.privacy")} ` })),
   el("p", { class: "field-help" }, el("span", { text: `${t("pages.mqtt.where")} ` }),
-    el("a", { href: "#/system/einstellungen?s=web", text: t("pages.mqtt.settings_link") })));
+    el("a", { class: "action-link", href: fieldHref("mqtt_enable"), text: t("pages.mqtt.settings_link") })));
 }
 
 // Zustand alle 15 s nachladen – aber nicht, solange jemand im Editor tippt, Text markiert hat oder eine Erklärung offen ist.
@@ -542,6 +640,20 @@ export function render(ctx) {
     ? el("ul", { class: "notify-list" }, channels.map((c) => channelCard(ctx, cfg, c, disabled)))
     : emptyState("Noch kein Kanal. Am schnellsten geht **ntfy**: Installier die App auf dem Handy, denk dir ein Thema aus, trag es hier ein und schick eine Testnachricht.");
   const full = channels.length >= ((cfg.limits || {}).channels || 10);
+  const type = newWanted(ui);
+  if (type !== null && !disabled && !full) {
+    // Angefangenes bleibt; ein unberührtes Formular darf die Art wechseln.
+    const old = ui.notifyDraft;
+    if (!old || JSON.stringify(old) === JSON.stringify(blankDraft(cfg, old.type))) {
+      ui.notifyDraft = blankDraft(cfg, TYPE_FIELDS[type] || type === "email" ? type : "ntfy");
+      ui.notifyErrors = null;
+    }
+    // Die Karten unter dem Editor laden nach; app.js stellt die alte Rollposition wieder her.
+    ctx.afterRender(() => setTimeout(() => {
+      document.getElementById("notify-editor")?.scrollIntoView({ block: "start" });
+      document.querySelector("#notify-editor :is(input, select)")?.focus({ preventScroll: true });
+    }, 0));
+  }
   out.push(card("Kanäle", { help: "notify_channel", id: "kanaele",
     actions: ui.notifyDraft ? null : el("button", { type: "button", class: "button primary", "data-focus-key": "channel-add", text: "+ Kanal", disabled: disabled || full ? true : null,
       onclick: () => { ui.notifyDraft = blankDraft(cfg); ui.notifyErrors = null; redrawTo(ctx, "#notify-editor :is(input, select)"); } }) }, list));
@@ -553,7 +665,7 @@ export function render(ctx) {
   out.push(card("Link zum Dashboard", { help: "notify_link" },
     kv([["Adresse", cfg.dashboard_url ? el("span", { class: "mono", text: cfg.dashboard_url }) : "nicht gesetzt, Nachrichten ohne Link", "notify_link"]]),
     el("p", { class: "field-help" }, rich("Einstellen unter **Einstellungen → Dashboard & Zugang → Erweitert** (`NOTIFY_DASHBOARD_URL`). "),
-      el("a", { href: "#/system/einstellungen?s=web", text: "Zu den Einstellungen →" }))));
+      el("a", { class: "action-link", href: fieldHref("notify_dashboard_url"), text: "Zu den Einstellungen →" }))));
   out.push(el("p", { class: "field-help notify-foot" }, `Stand ${fmtTime(serverTime())}. Klappt eine Zustellung nicht, versucht ntp-gui es nach 30 s, 2 min und 10 min erneut. Danach verwirft es die Nachricht und vermerkt das im Ereignisprotokoll.`));
   return out;
 }

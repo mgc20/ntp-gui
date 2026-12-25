@@ -649,8 +649,9 @@ const BACKUP_KIND = { nightly: "nächtlich", auto: "vor einer Wiederherstellung"
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
 // --- Einstellungen 2.0 (1.6, T2) ---------------------------------------------------------------------
-// Reiter im Abfrageteil (#/system/einstellungen?s=gps); frühere Sprungziele ?s=<abschnitt> (ntp, nts, dns,
-// web, auth, api, backup …) landen im passenden Reiter. Suche über alle Reiter, Schalter „nur Geänderte“,
+// Reiter im Abfrageteil (#/system/einstellungen?s=gps), mit &f=<feldschlüssel> samt Sprung zum Feld;
+// frühere Sprungziele ?s=<abschnitt> (ntp, nts, dns, web, auth, api, backup …) landen im passenden Reiter.
+// Suche über alle Reiter, Schalter „nur Geänderte“,
 // Abzeichen nur bei geänderten Werten, klebende Speicherleiste mit Vorschau (Diff der chrony.conf/ptp4l.conf
 // vom Server: POST /api/settings/preview prüft wie Speichern und schreibt nichts).
 export const TABS = [
@@ -685,6 +686,29 @@ export function tabFromQuery(query) {
   const target = new URLSearchParams(query || "").get("s") || "";
   if (TABS.some((tab) => tab.id === target)) return target;
   return tabOf(target);
+}
+
+/** Sprungziel aus dem Abfrageteil („f=ntp_sources“): Eintrag aus searchIndex() oder null. Nur bekannte Schlüssel zählen. */
+export function fieldFromQuery(query, index) {
+  const key = new URLSearchParams(query || "").get("f") || "";
+  return index.find((entry) => entry.id === key) || null;
+}
+
+// Adresse zum Vergleichen: ohne Groß-/Kleinschreibung und Punkt am Ende, IPv6 in der kurzen Form.
+function plainHost(text) {
+  const host = String(text ?? "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!host.includes(":")) return host;
+  try { return new URL(`http://[${host}]`).hostname.slice(1, -1); } catch { return host; }
+}
+
+/**
+ * Zeile der Quellenliste zu einer laufenden Quelle („q=ptbtime1.ptb.de“) oder -1: kein Eintrag, mehrere oder ein Pool –
+ * dessen Server kommen und gehen, einzeln ändern lassen sie sich nicht.
+ */
+export function sourceIndex(items, address) {
+  const wanted = plainHost(address);
+  const hits = wanted ? (items || []).flatMap((item, i) => (plainHost(item?.host) === wanted ? [i] : [])) : [];
+  return hits.length === 1 && items[hits[0]].type !== "pool" ? hits[0] : -1;
 }
 
 /** Vorausgewähltes Recht im Schlüssel-Dialog aus dem Abfrageteil („scope=summary“, z. B. vom Link der
@@ -841,11 +865,25 @@ export function render(ctx) {
   const fields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles");
   const byKey = Object.fromEntries(fields.map((f) => [f.key, f]));
   const query = hashQuery();
-  const tab = tabFromQuery(query);
+  const index = searchIndex(fields, HELP);
+  const wanted = fieldFromQuery(query, index);
+  const tab = wanted ? wanted.tab : tabFromQuery(query);
   // Serverwert, auf dem das gezeichnete Feld beruht. save() trägt hier das Gespeicherte ein: Bis neu gezeichnet wird,
   // stünde in byKey noch der Wert von vorher.
   st.known = Object.fromEntries(fields.map((f) => [f.key, f.value]));
   const current = (key) => (key in st.draft ? st.draft[key] : st.known[key]);
+  // Sprung zu einem Feld (?f=…), einmal je Aufruf der Adresse: ui.scrolled setzt app.js bei jedem Hash-Wechsel zurück.
+  // Ein gewählter Suchtreffer (st.focus) geht vor.
+  if (!ui.scrolled) st.sourceNote = false;
+  if (wanted && !ui.scrolled && !st.focus) {
+    showEntry(ui, wanted);
+    const address = wanted.id === "ntp_sources" ? new URLSearchParams(query).get("q") : null;
+    if (address) {
+      const row = sourceIndex(current("ntp_sources"), address);
+      if (row >= 0) st.focus = `src-${row}`;
+      else st.sourceNote = true;
+    }
+  }
   // Entwürfe für Felder, die der Server nicht (mehr) kennt, zählen nicht.
   // Geheimnisse (Typ „secret“): Der Server schickt nie den Wert – ein leeres Feld heißt „behalten“, entfernen geht
   // über „auf den Standard“.
@@ -1203,7 +1241,7 @@ export function render(ctx) {
             input.addEventListener("change", () => update({ [key]: input.checked }));
             return el("label", { class: "cell-check" }, input, el("span", { class: "cell-check-text", text: label }));
           };
-          return el("div", { class: "src-editor-row" }, type, host, box("nts", "NTS"), box("prefer", "bevorzugen"),
+          return el("div", { class: "src-editor-row", id: `src-${index}` }, type, host, box("nts", "NTS"), box("prefer", "bevorzugen"),
             box("noselect", "nur beobachten"), remove);
         }),
         el("div", { class: "src-editor-tools" },
@@ -1243,6 +1281,7 @@ export function render(ctx) {
         el("span", { class: "field-label" }, el("label", { for: `f-${field.key}`, text: field.label }), " ",
           infoButton(FIELD_HELP[field.key] || "", field.label, more)),
         meta),
+      field.key === "ntp_sources" && st.sourceNote ? el("p", { class: "field-help source-note", role: "status", text: t("settings.source_note") }) : null,
       control(field),
       envExtra(field),
       hint ? el("p", { class: "field-help" }, rich(hint)) : null,
@@ -1285,7 +1324,6 @@ export function render(ctx) {
   }
 
   // --- Kopf: Reiter, Suche, „nur Geänderte“ ---------------------------------------------------------
-  const index = searchIndex(fields, HELP);
   const tabTitle = (id) => t(TABS.find((entry) => entry.id === id)?.titleKey || "settings.tab.quellen");
   const tabsNav = el("nav", { class: "settings-tabs", "aria-label": t("settings.tabs_label") },
     TABS.map((entry) => {
@@ -1386,6 +1424,10 @@ export function render(ctx) {
 
   out.push(saveBar);
   updateBar();
+  const toHit = (node) => {
+    node.scrollIntoView({ block: node.offsetHeight > window.innerHeight * 0.7 ? "start" : "center" });
+    st.hit.y = window.scrollY;
+  };
   ctx.afterRender(() => {
     // Der gedrückte Knopf ist nach dem Neuzeichnen weg (bzw. die Speicherleiste versteckt): Fokus bewusst setzen –
     // nach „zurücksetzen“/„rückgängig“ auf den Gegenknopf im Abzeichen oder das Feld, nach „Verwerfen“ auf den Reiter.
@@ -1411,6 +1453,8 @@ export function render(ctx) {
     const marked = left > 0 && !target ? document.getElementById(st.hit.target) : null;
     if (marked) {
       marked.classList.add("is-hit");
+      // Kam darüber Nachgeladenes dazu, wandert das Ziel mit – aber nur, solange niemand selbst gerollt hat.
+      setTimeout(() => { if (Math.abs(window.scrollY - st.hit.y) < 2) toHit(marked); }, 0);
       setTimeout(() => marked.classList.remove("is-hit"), left);
     }
     if (!target) return;
@@ -1418,11 +1462,13 @@ export function render(ctx) {
     setTimeout(() => {
       const node = document.getElementById(target);
       if (!node) return;
-      node.scrollIntoView({ block: focusField ? "center" : "start" });
-      if (!focusField) return;
+      if (!focusField) { node.scrollIntoView({ block: "start" }); return; }
       node.classList.add("is-hit");
       st.hit = { target, until: Date.now() + 2400 };
-      node.querySelector("input:not([type=hidden]), select, textarea, button:not(.info)")?.focus({ preventScroll: true });
+      toHit(node);
+      // Nie auf „zurücksetzen“ im Kopf des Felds: Enter würde dort den Wert verwerfen.
+      [...node.querySelectorAll(target.startsWith("src-") ? "input" : "input:not([type=hidden]):not([hidden]), select, textarea, a.button, button:not(.info)")]
+        .find((control) => !control.closest(".field-head"))?.focus({ preventScroll: true });
       setTimeout(() => node.classList.remove("is-hit"), 2400);
     }, 0);
   });

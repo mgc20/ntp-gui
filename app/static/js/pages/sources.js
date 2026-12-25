@@ -5,6 +5,7 @@ import { agreementModel, agreementView } from "../agreement.js";
 import { lineChart } from "../charts.js";
 import { SELECT_STATE_HELP, SELECT_STATE_SHORT } from "../help.js";
 import { axisSeconds } from "../clockhistory.js";
+import { route } from "../routes.js";
 
 export const STATE = {
   "*": ["ausgewählt", "good", "state_best"],
@@ -83,7 +84,23 @@ function uncertainty(source) {
   return isNum(source.error) ? `± ${fmtSeconds(source.error)}` : "–";
 }
 
-function details(source) {
+/**
+ * Wo diese Quelle eingestellt wird: { href, label, note }. Netzquellen führen zur Quellenliste; Name oder Adresse reist
+ * als „q“ mit, die Zeile sucht die Seite „Einstellungen“ (settings.js sourceIndex). Referenzuhren zu GPS oder PTP.
+ */
+export function sourceSettings(source, sources = []) {
+  if (source.mode === "#") {
+    const ptp = /^(PHC|PTP)/i.test(source.name || "");
+    return { href: route("settings", "", ptp ? "s=ptp" : "s=gps"), label: tr(ptp ? "pages.sources.edit_ptp" : "pages.sources.edit_gps"), note: null };
+  }
+  const host = source.hostname || source.name || "";
+  // Mehrere Quellen mit demselben Namen sind Mitglieder eines Pools.
+  const pool = Boolean(source.hostname) && sources.some((other) => other !== source && other.hostname === source.hostname);
+  return { href: route("settings", "", `s=quellen&f=ntp_sources&q=${encodeURIComponent(host)}`), label: tr("pages.sources.edit_entry"),
+    note: pool ? tr("settings.source_note") : null };
+}
+
+function details(source, edit) {
   const ntp = source.ntp || {};
   const auth = source.auth || {};
   const blocks = [];
@@ -124,7 +141,8 @@ function details(source) {
       ["Cookies", `${auth.cookies ?? 0} von 8`, "nts_cookies"],
     ]) : el("p", { class: "muted" }, rich("Diese Quelle nutzt kein NTS. Bietet der Server es an (z. B. `ptbtime1.ptb.de`), schaltest du es in den Einstellungen ein."))));
   }
-  return el("div", { class: "detail-grid" }, blocks);
+  return [el("div", { class: "detail-grid" }, blocks), edit ? el("div", { class: "button-row src-edit" },
+    el("a", { class: "button", href: edit.href, text: edit.label }), edit.note ? el("span", { class: "field-help", text: edit.note }) : null) : null];
 }
 
 function fileState(exists, readable) {
@@ -338,7 +356,8 @@ export function render(ctx) {
       el("td", { class: "num", "data-col": "uncertainty", text: uncertainty(source) }),
       el("td", { "data-col": "state" }, stateBadge(source)),
       showReason ? el("td", { "data-col": "reason" }, reasonCell(source)) : null));
-    if (open) rows.push(el("tr", { class: "src-detail" }, el("td", { colspan: columns }, details(source))));
+    if (open) rows.push(el("tr", { class: "src-detail" }, el("td", { colspan: columns },
+      details(source, ctx.readonly ? null : sourceSettings(source, sources)))));
   }
 
   const head = [
@@ -389,7 +408,8 @@ export function render(ctx) {
 
   return [
     sources.length && !down ? agreementCard(ctx, sources, openSource) : null,
-    card("Zeitquellen", { help: "source_type", sub: "Ein Klick auf eine Zeile zeigt alle Werte der Quelle." },
+    card("Zeitquellen", { help: "source_type", sub: "Ein Klick auf eine Zeile zeigt alle Werte der Quelle.",
+      actions: ctx.readonly ? null : el("a", { class: "button", href: route("settings", "", "s=quellen&f=ntp_sources"), text: tr("pages.sources.edit") }) },
       down ? notice(down) : null, down && !rows.length ? null : table),
     ntsServerCard(status.nts_server),
     reportCard(ctx),

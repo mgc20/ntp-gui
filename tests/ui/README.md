@@ -267,6 +267,14 @@ die Ablehnung „unverschlüsselt an eine öffentliche Adresse“, schickt die T
 dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Überbreite bei 390 und 1440 px.
 `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos des Kanal-Dialogs ab.
 
+## Kurze Wege (wege.sh)
+
+`tests/ui/wege.sh [Port]` (Standard 20440, belegt auch den Port darüber) startet einen Testserver mit Pool-Mitgliedern und
+einen mit Leserechten. `wege.js` prüft den Sprung zu einem Feld (`?f=`, auch mit unbekannten und bösartigen Werten), die Wege
+von einer Quelle zu ihrem Eintrag, das Anlegen eines ntfy-Kanals gegen einen eigenen Empfänger auf 127.0.0.1 (genau eine
+Testnachricht, „Nur anlegen“ sendet nichts) und mit Finger bei 390 und 820 px alle Tippflächen (mindestens 40 px, keine
+Überlappung). `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos ab.
+
 ## Lebenszeichen empfangen (lebenszeichen.sh)
 
 `tests/ui/lebenszeichen.sh [Port]` (Standard 20345) startet einen Testserver. `lebenszeichen.js` legt auf **Meldungen**

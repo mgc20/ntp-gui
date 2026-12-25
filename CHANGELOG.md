@@ -23,6 +23,19 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   gehende und verstummte Geräte tragen ihren Namen auch dann, wenn es eng wird.
 - **Bericht mit Urteil:** Unter der Überschrift steht in einem Satz, ob die Uhr durchgehend synchron war, auch im Ausdruck. Der
   Anteil je Tag steht jetzt am Streifen des Tages statt in einem eigenen Diagramm, der Jahreskalender zählt die Tage.
+### Hinzugefügt
+
+- **Suche:** „Was möchtest du tun?“ führt mit Alltagsworten wie „Fritzbox“ oder „Quelle löschen“ direkt zum Formular.
+- **Zeitquellen:** „Quellen bearbeiten“ und „Ändern oder entfernen“ führen von der Seite Quellen zum passenden Eintrag.
+- **Links zu einer Einstellung:** `#/system/einstellungen?s=…&f=…` springt zum Feld und hebt es hervor.
+- **ntfy:** „Thema würfeln“ erfindet ein Thema, das niemand errät.
+
+### Geändert
+
+- **Neuer Kanal:** Zuerst nur das Nötige, der Rest unter „Mehr Einstellungen“. „Anlegen und Test senden“ prüft den Kanal
+  gleich. „Entprellen“ heißt jetzt „Pause für dieselbe Meldung“.
+- **Lebenszeichen und MQTT:** Ist es aus, führt „Einrichten“ direkt zum Feld.
+- **Handy und Tablet:** Knöpfe, Chips, Haken und ⓘ lassen sich leichter treffen. Mit der Maus bleibt alles, wie es war.
 
 ### Behoben
 

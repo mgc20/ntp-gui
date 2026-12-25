@@ -11,6 +11,7 @@ import { sparkline } from "../charts.js";
 import { allServersCard } from "../servermap.js";
 import { createMotion, pulse, stopMotion } from "../servermotion.js";
 import { compareButton, compareCard } from "./comparesettings.js";
+import { newWanted } from "./notify.js";
 import * as sharedtime from "./sharedtime.js";
 
 export const live = false; // Eingaben im Editor bleiben stehen; der Zustand wird gezielt nachgeladen
@@ -309,6 +310,13 @@ export function render(ctx) {
   if (ctx.readonly) out.push(card("WEB_READONLY", { class: "card-alert" }, el("p", { class: "empty-note", text: t("pages.instances.readonly") })));
   const list = data.peers || [];
   const full = list.length >= ((data.limits || {}).peers || 16);
+  if (newWanted(ui) !== null && !disabled && !full) {   // „?neu“: Aufgabe der Suche; Angefangenes bleibt
+    ui.peerDraft = ui.peerDraft || blankDraft();
+    ctx.afterRender(() => setTimeout(() => {
+      document.getElementById("peer-editor")?.scrollIntoView({ block: "start" });
+      document.querySelector("#peer-editor input")?.focus({ preventScroll: true });
+    }, 0));
+  }
   const box = list.length
     ? el("ul", { class: "peer-grid" }, list.map((peer) => peerTile(ctx, peer, disabled, data)))
     : emptyExplain();

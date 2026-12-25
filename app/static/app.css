@@ -2274,3 +2274,55 @@ button.hero-figure[aria-pressed="true"]:not([data-focus-key="client-show:all"]) 
   .place-tile { min-height: 80px; padding: 14px 16px; }
 }
 @media print { .area-tabs, .radar-card, .hero-search { display: none !important; } }
+
+/* ---------- Kurze Wege: Sprungziele, Kanal-Editor ---------- */
+.src-editor-row.is-hit { background: var(--accent-soft); border-radius: 10px; box-shadow: 0 0 0 6px var(--accent-soft); transition: background .4s; }
+.card.is-hit { border-color: var(--accent); }
+.src-edit { margin-top: 14px; }
+.src-edit .field-help { white-space: normal; }
+:is(#heartbeat, #mqtt) > .empty-note + .button-row { margin: 10px 0; }
+.notify-topic { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.notify-topic input[type="text"] { flex: 1 1 220px; }
+.notify-topic .button { flex: none; }
+.notify-more { margin: 4px 0 14px; }
+details.notify-more > summary { flex-wrap: wrap; }
+.notify-more-now { color: var(--ink-muted); font-weight: 400; overflow-wrap: anywhere; min-width: 0; }
+
+/* Finger statt Maus: Flächen zum Tippen mindestens 40 px. Mit der Maus gilt nichts davon. */
+@media (pointer: coarse) {
+  .button, .icon-button, .range, .chip, .copy, button.link, .search-hit, .hint-summary, .legend-item, .agree-name, .client-link { min-height: 40px; }
+  .settings-tools .chip, .setup-presets .chip, .setup-nav .button, .setup-head .button { min-height: 40px; }
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select) { min-height: 40px; }
+  .button, .range, .chip, .copy { justify-content: center; }
+  .range, .chip, .copy { padding-inline: 13px; }
+  .icon-button { min-width: 40px; justify-content: center; }
+  .src-editor-head, .src-editor-row { grid-template-columns: 96px minmax(150px, 1fr) 46px 86px 110px 40px; }
+  .name-edit { width: 40px; height: 40px; }
+  .client-link, .legend-item, .agree-name { display: inline-flex; align-items: center; }
+  :is(details.explain-more, details.more, details.adev-table, .day-table, .strip-table, .group-members, .kalender-details, .diag-section, .diag-event-raw, details.enforce-names, .enforce-explain) > summary { min-height: 40px; }
+  :is(details.more, details.adev-table, .day-table, .strip-table) > summary { line-height: 40px; }
+  .popover-terms summary { padding: 10px 0; min-height: 40px; }
+  /* Aktionslink allein in seiner Zeile; Links im Satz bleiben, wie sie sind. */
+  .insight-action, .panel-link, .page-help a, .popover-more, .help-toc a, .setup-steps a, .setup-links a, .setup-more > a, .setup-checklist-items a,
+  .unused-item a, .hw-more a, .help-crumbs a, .help-pager a, .peer-empty a, .action-link, .card-sub > a[href="#/uhr/hardware"] { display: inline-flex; align-items: center; min-height: 40px; }
+  .client-card .client-link, .clients-table .client-link, .net-items .client-link { min-height: 40px; }
+  .unused-item { gap: 6px 14px; }
+  .page-help a { padding-block: 0; }
+  /* ⓘ: Das Zeichen bleibt klein, seine Fläche wächst in die Zeile hinein, die dafür 40 px hoch wird. In Tabellen und
+     dichten Listen läge sie über den Nachbarn, dort bleibt sie bei 24 px. */
+  button.info::after { inset: -13px; }
+  .hint-more button.info::after { left: -4px; }
+  .page-intro-text a ~ button.info::after, .page-intro-text a ~ .explain-tail button.info::after { inset: -5px; }   /* Links im Satz daneben */
+  .settings-tools { row-gap: 16px; }
+  .page-intro-text + .page-intro-text { padding-top: 8px; }
+  :is(td, th, .kv, .stat-label, .inline-field) button.info::after { inset: -5px; }
+  .card-title, .field-head { min-height: 40px; }
+  .field-head > .field-label { padding-block: 10px; }   /* bricht der Name um, bleibt das ⓘ über dem Feld */
+  /* Haken: die ganze Zeile. */
+  .notify-inline, .setup-choice, .switch, .cell-check, .link-check, .clientconf-check { min-height: 40px; }
+  .cell-check { align-items: center; }
+  .cell-check input { width: 22px; height: 22px; }
+}
+@media (pointer: coarse) and (max-width: 720px) {
+  .src-editor-row { grid-template-columns: 90px repeat(3, minmax(0, 1fr)) 40px; }
+}

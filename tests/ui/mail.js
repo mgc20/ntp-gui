@@ -60,6 +60,7 @@ async function main() {
       const digest = await page.$("#notify-editor input[aria-label='Tageszusammenfassung']");
       if (!digest || await digest.isChecked()) found.push(`${tag}: Tageszusammenfassung nicht standardmäßig aus`);
 
+      await page.click("#notify-editor .notify-more summary");
       await page.fill("#notify-editor input[aria-label='Name']", `Mail ${round}`);
       await page.selectOption("#notify-editor select[aria-label='Verschlüsselung']", "plain");
       await page.fill("#notify-editor input[aria-label='Mailserver']", "8.8.8.8");
@@ -67,7 +68,7 @@ async function main() {
       await page.fill("#notify-editor textarea[aria-label='Empfänger']", "admin@example.org");
       await darkFindings(page, mode, `${tag} Editor`, found, "#notify-editor");
       if (SHOTS) await page.locator("#notify-editor").screenshot({ path: `${SHOTS}/mail_dialog_${width}${sfx}.png` });
-      await page.click("#notify-editor button:has-text('Kanal anlegen')");
+      await page.click("#notify-editor button:has-text('Nur anlegen')");
       await page.waitForSelector("#notify-editor .field-error[role='alert']", { timeout: 10000 });
       const refused = await page.textContent("#notify-editor .field-error[role='alert']");
       if (!refused.includes("eigenen Netz")) found.push(`${tag}: Klartext an öffentliche Adresse nicht abgelehnt: ${refused}`);
@@ -75,7 +76,7 @@ async function main() {
 
       await page.fill("#notify-editor input[aria-label='Mailserver']", "127.0.0.1");
       await page.fill("#notify-editor input[aria-label='Port']", SMTP_PORT);
-      await page.click("#notify-editor button:has-text('Kanal anlegen')");
+      await page.click("#notify-editor button:has-text('Nur anlegen')");
       await page.waitForSelector("#notify-editor", { state: "detached", timeout: 10000 });
       const before = mails().length;
       const item = page.locator(".notify-channel", { has: page.getByText(`Mail ${round}`, { exact: true }) });

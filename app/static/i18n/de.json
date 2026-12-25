@@ -31,7 +31,22 @@
       "place_enforce": "Zeitserver erzwingen",
       "place_owndevices": "Eigene Geräte",
       "place_clock": "Vollbild-Uhr",
+      "task": {
+        "source": "Quelle hinzufügen oder entfernen",
+        "device": "Gerät einrichten",
+        "router": "Router einstellen",
+        "wrong": "Gerät geht falsch",
+        "no_time": "Gerät bekommt keine Zeit",
+        "phone": "Meldung aufs Handy",
+        "email": "E-Mail bei Problemen",
+        "peer": "Zweiten Server verbinden",
+        "backup": "Sicherung herunterladen",
+        "password": "Passwort setzen",
+        "gps": "GPS einschalten",
+        "homeassistant": "Home Assistant verbinden"
+      },
       "group": {
+        "tasks": "Was möchtest du tun?",
         "pages": "Seiten",
         "devices": "Geräte",
         "settings": "Einstellungen",
@@ -163,6 +178,7 @@
     }
   },
   "settings": {
+    "source_note": "Kommt aus einem Pool-Eintrag oder einem Servernamen.",
     "setup_link": "Einrichtungs-Assistent",
     "section": {
       "ntp": {
@@ -503,6 +519,10 @@
       }
     },
     "sources": {
+      "edit": "Quellen bearbeiten",
+      "edit_entry": "Ändern oder entfernen",
+      "edit_gps": "GPS einstellen",
+      "edit_ptp": "PTP einstellen",
       "brief": "{type} · Stratum {stratum} · alle {poll}",
       "agree": {
         "title": "So einig sind sich deine Quellen",
@@ -857,7 +877,7 @@
     "heartbeat": {
       "title": "Lebenszeichen",
       "sub": "Meldet sich regelmäßig bei deinem Wächter. Bleibt die Meldung aus, schlägt er Alarm. So erfährst du auch von einem Stromausfall. Geeignet sind z. B. Uptime Kuma und Healthchecks. Störungen meldet ntp-gui ihm ebenfalls.",
-      "off": "Aus. Ohne Adresse wird nichts gesendet.",
+      "off": "Aus. Eingeschaltet meldet sich ntp-gui bei deinem Wächter, der bei Stille Alarm schlägt.",
       "never": "noch keins",
       "interval": "alle {seconds} s",
       "row": {
@@ -946,7 +966,7 @@
     "mqtt": {
       "title": "MQTT",
       "sub": "Sendet Status und wenige Messwerte an deinen eigenen MQTT-Broker, z. B. für Home Assistant. ntp-gui nimmt keine Befehle an.",
-      "off": "Aus. ntp-gui baut keine Verbindung auf.",
+      "off": "Aus. Eingeschaltet gehen Status und Messwerte an deinen MQTT-Broker, etwa für Home Assistant.",
       "never": "noch nichts",
       "on": "an",
       "off_short": "aus",
@@ -1413,7 +1433,33 @@
       "troubleshoot": "Fehlersuche „Mein Gerät bekommt keine Zeit“",
       "own_unknown": "Dieser Server kennt seine eigene Adresse nicht. Trag sie unter „Eigene Geräte“ ein, damit die Prüfung sie erkennt."
     },
+    "notify_editor": {
+      "names": {
+        "ntfy": "Handy (ntfy)",
+        "gotify": "Handy (Gotify)",
+        "webhook": "Webhook",
+        "apprise": "Apprise",
+        "email": "E-Mail"
+      },
+      "more": "Mehr Einstellungen",
+      "sum": {
+        "kinds": "{count} Arten",
+        "rate": "höchstens {count} je Stunde",
+        "pause": "Pause {count} min",
+        "no_pause": "ohne Pause",
+        "unresolved": "ohne „Behoben“",
+        "disabled": "ausgeschaltet"
+      },
+      "pause": "Pause für dieselbe Meldung",
+      "pause_label": "Pause für dieselbe Meldung in Minuten",
+      "dice": "Thema würfeln",
+      "topic_hint": "Abonnier in der ntfy-App genau dieses Thema. Wer es kennt, liest mit.",
+      "create_test": "Anlegen und Test senden",
+      "create": "Nur anlegen",
+      "created": "Kanal angelegt"
+    },
     "notify_ways": {
+      "setup": "Einrichten",
       "label": "Alle Meldewege auf einen Blick",
       "channels": "Kanäle",
       "none": "keine",
