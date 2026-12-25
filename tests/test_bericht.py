@@ -783,6 +783,47 @@ console.log(JSON.stringify({{ waits, asked, gone, hidden }}));
         self.assertEqual(out["waits"], [[5000], [10000], [20000], [5000], [], [], []])
         self.assertEqual((out["asked"], out["gone"], out["hidden"]), (2, 2, 2))
 
+    def test_urteil_in_einem_satz(self):
+        """Ein Satz unter der Überschrift: gut, schlecht oder zu wenig Daten. 99,96 % steht nie als 100 % da."""
+        catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
+        out = self.run_js(f"""
+const i18n = await import(JS + "/i18n.js");
+i18n._setCatalogs({{ de: {catalog} }}, "de");
+const page = await import(JS + "/pages/report.js");
+const make = (values, extra = {{}}) => ({{ samples: 9, coverage_pct: 100, max_offset_s: 22e-6, start: 0, end: 7 * 86400, days: values.length,
+  from: "2026-12-15", to: "2026-12-21",
+  days_detail: values.map((v, i) => ({{ day: `2026-12-${{15 + i}}`, synced_pct: v, coverage_pct: v === null ? 0 : 100 }})),
+  band: values.map((v, i) => ({{ day: `2026-12-${{15 + i}}`, start: i * 86400, states: "gg" }})), thresholds: {{ within: [0.001, 0.01] }}, ...extra }});
+const say = (values, extra) => page.verdictText(make(values, extra));
+const full = [100, 100, 100, 100, 100, 100, 100];
+const nodes = page.render(ctx({{ data: (key) => (key === "report" ? make([100, 100, 99.96, 99.999, 100, 91, null]) : null) }}));
+const sparse = make([100, 100]);
+sparse.days_detail[0].coverage_pct = 19;
+const thin = page.render(ctx({{ data: (key) => (key === "report" ? sparse : null) }}));
+console.log(JSON.stringify({{ thin: withAttr(thin, "class", "bericht-band-pct").map(text), good: say(full), nearly: say([100, 99.5]), noMax: say(full, {{ max_offset_s: null }}),
+  bad: say([100, 98, 100, 100, 100, 91, 100]), one: say([100, 100, 100, 100, 100, 91, 100]), single: say([91]),
+  gaps: say([100, 100, 100, 100, null]), little: say(full, {{ coverage_pct: 12 }}), empty: say(full, {{ samples: 0 }}), blank: say([null, null]),
+  pcts: withAttr(nodes, "class", "bericht-band-pct").map(text), head: text(withAttr(nodes, "class", "bericht-verdict")),
+  spots: [page.freeSpot([], 0, 300, 100), page.freeSpot([250, 280], 0, 300, 100), page.freeSpot([], 0, 50, 100)],
+  limits: withAttr(nodes, "class", "bericht-axis-text bericht-limit-text").map(text) }}));
+""")
+        nb = "\u00a0"
+        self.assertEqual(out["good"], "Durchgehend synchron, nie mehr als 22 µs daneben.")
+        self.assertEqual(out["nearly"], "Fast durchgehend synchron, nie mehr als 22 µs daneben.")
+        self.assertEqual(out["noMax"], "Durchgehend synchron.")
+        self.assertEqual(out["bad"], f"An 2 von 7 Tagen nicht durchgehend synchron, am schlechtesten am 20.12. (91{nb}%).")
+        self.assertEqual(out["one"], f"An einem von 7 Tagen nicht durchgehend synchron: am 20.12. (91{nb}%).")
+        self.assertEqual(out["single"], f"Nicht durchgehend synchron (91{nb}%).")
+        self.assertEqual(out["gaps"], "Durchgehend synchron, nie mehr als 22 µs daneben. Ein Tag ohne genug Daten.")
+        for key in ("little", "empty", "blank"):
+            self.assertEqual(out[key], "Zu wenig Daten für ein Urteil.")
+        self.assertEqual(out["pcts"], [f"100{nb}%", f"100{nb}%", f"99,96{nb}%", f"99,99{nb}%", f"100{nb}%", f"91{nb}%", "–"])
+        self.assertIn("An einem von 7 Tagen", out["head"])
+        self.assertEqual(out["thin"], ["–", f"100{nb}%"], "kein Prozentwert bei zu wenig Aufzeichnung")
+        self.assertEqual(out["spots"][::2], [300, 50], "ohne Kurve rechts")
+        self.assertLessEqual(out["spots"][1], 246, "weicht Ausschlägen aus")
+        self.assertEqual(out["limits"], ["unter 1 ms: sehr gut", "unter 10 ms: für Heimgeräte gut"])
+
     def test_render(self):
         catalog = (ROOT / "app" / "static" / "i18n" / "de.json").read_text(encoding="utf-8")
         out = self.run_js(f"""
@@ -802,7 +843,7 @@ console.log(JSON.stringify({{ text: text(nodes), loading: text(loading), failed:
                      "Zustand je Tag", "Werte je Tag", "Quellen", "Ereignisse", "CSV herunterladen"):
             self.assertIn(word, text)
         self.assertEqual(out["bands"], 7)
-        self.assertEqual(out["charts"], 2)
+        self.assertEqual(out["charts"], 1)
         self.assertEqual(out["csv"], [f"/api/v1/history?format=csv&step=3600&von={self.data['from']}&bis={self.data['to']}"])
         self.assertNotRegex(text, r"\d\.\d+ (?:s|ms)\b")            # deutsches Komma
         self.assertNotIn("192.168.20.17", text)

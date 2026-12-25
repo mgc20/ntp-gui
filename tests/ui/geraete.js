@@ -63,6 +63,10 @@ async function main() {
     await page.goto(`${BASE}/#/clients`, { waitUntil: "load" });
     await page.waitForSelector("#eigene-geraete", { timeout: 20000 });
     const empty = await page.textContent("#eigene-geraete");
+    // Über der Erklärung zum Bild der Geräte steht, wie viele richtig laufen.
+    const verdict = await page.textContent(".radar-card .chart-verdict");
+    if (!/ (läuft|laufen) richtig\.|unbekannt|bekannt\.|meldet|melden|geht/.test(verdict)) found.push(`Fazit zum Bild der Geräte: ${verdict}`);
+    lines.push(`Fazit zum Bild: ${verdict}`);
     if (!empty.includes("Regelmäßig prüfen") || !empty.includes("Es wird nichts gesendet")) found.push("Leerzustand ohne Erklärung");
     await page.locator("#eigene-geraete").scrollIntoViewIfNeeded();
     if (SHOTS) await page.locator("#eigene-geraete").screenshot({ path: `${SHOTS}/geraete_leer_390.png` });

@@ -328,6 +328,26 @@
     "figures": "Kennzahlen",
     "figures_intro": "Was die Kennzahlen bedeuten:",
     "gps": {
+      "legend": "Satellitensysteme",
+      "zone": {
+        "good": "gut",
+        "usable": "brauchbar",
+        "weak": "schwach"
+      },
+      "verdict": {
+        "used": "{used} von {seen} Satelliten genutzt, {good} davon mit gutem Signal.",
+        "used_weak": "{used} von {seen} Satelliten genutzt, keiner davon mit gutem Signal.",
+        "used_plain": "{used} von {seen} Satelliten genutzt.",
+        "no_fix_one": "Noch kein Fix. Nur ein Satellit empfangen.",
+        "no_fix_other": "Noch kein Fix. {count} Satelliten empfangen, {good} davon mit gutem Signal.",
+        "no_fix_weak_one": "Noch kein Fix. Nur ein Satellit empfangen, ohne gutes Signal.",
+        "no_fix_weak_other": "Noch kein Fix. {count} Satelliten empfangen, keiner davon mit gutem Signal.",
+        "no_fix_seen_one": "Noch kein Fix. Nur ein Satellit gemeldet.",
+        "no_fix_seen_other": "Noch kein Fix. {count} Satelliten gemeldet.",
+        "no_signal": "Noch kein Fix. Der Empfänger hört keinen Satelliten.",
+        "unnamed": "Der Empfänger nennt gerade keine Satelliten.",
+        "offline": "Vom Empfänger kommen gerade keine Daten."
+      },
       "bound_badge": "wartet auf Neustart",
       "bound_pending": "gespeichert: {delay}, gilt ab dem nächsten Neustart von chronyd ({when})",
       "bound_when": {
@@ -378,6 +398,25 @@
         "unknown": "Uhrzeit unbekannt"
       },
       "radar": {
+        "verdict": {
+          "fast": "vor",
+          "slow": "nach",
+          "wrong": "{name} geht {value} {dir}.",
+          "wrong_pair": "{name} geht {value} {dir}, {name2} {value2} {dir2}.",
+          "wrong_more_one": "{name} geht {value} {dir}, {name2} {value2} {dir2}, und ein weiteres geht falsch.",
+          "wrong_more_other": "{name} geht {value} {dir}, {name2} {value2} {dir2}, und {count} weitere gehen falsch.",
+          "silent_one": "{name} meldet sich nicht mehr.",
+          "silent_other": "{count} Geräte melden sich nicht mehr.",
+          "all_ok_one": "Das Gerät läuft richtig.",
+          "all_ok_other": "Alle {count} laufen richtig.",
+          "ok_one": "{count} von {total} läuft richtig.",
+          "ok_other": "{count} von {total} laufen richtig.",
+          "none_ok": "Keins von {total} läuft richtig.",
+          "single_off": "Das Gerät fällt auf. Einzelheiten stehen in der Liste.",
+          "unknown_one": "Bei einem ist die Uhrzeit unbekannt.",
+          "unknown_other": "Bei {count} ist die Uhrzeit unbekannt.",
+          "all_unknown": "Bei keinem Gerät ist die Uhrzeit bekannt."
+        },
         "title": "Deine Geräte rund um den Server",
         "center": "Server",
         "legend": "Je weiter außen, desto falscher geht die Uhr. Läuft ein Punkt, hat das Gerät gerade gefragt.",
@@ -1071,6 +1110,20 @@
     },
     "report": {
       "title": "Bericht",
+      "verdict": {
+        "good": "Durchgehend synchron, nie mehr als {max} daneben.",
+        "good_plain": "Durchgehend synchron.",
+        "nearly": "Fast durchgehend synchron, nie mehr als {max} daneben.",
+        "nearly_plain": "Fast durchgehend synchron.",
+        "bad_one": "An einem von {days} Tagen nicht durchgehend synchron: am {day} ({pct}).",
+        "bad_other": "An {count} von {days} Tagen nicht durchgehend synchron, am schlechtesten am {day} ({pct}).",
+        "single_bad": "Nicht durchgehend synchron ({pct}).",
+        "gaps_one": "Ein Tag ohne genug Daten.",
+        "gaps_other": "{count} Tage ohne genug Daten.",
+        "too_little": "Zu wenig Daten für ein Urteil."
+      },
+      "limit_1ms": "unter 1 ms: sehr gut",
+      "limit_10ms": "unter 10 ms: für Heimgeräte gut",
       "kind": "Betriebsbericht",
       "sub": "Woche oder Monat auf einen Blick, zum Drucken, als PDF oder CSV. Nichts verlässt den Server.",
       "presets": "Zeitraum",
@@ -1108,14 +1161,11 @@
         "holdover_note_other": "{count}-mal"
       },
       "chart_offset": "Abweichung je Stunde",
-      "chart_offset_sub": "Größte Abweichung je Stunde, logarithmisch. Linien bei 1 ms und 10 ms.",
+      "chart_offset_sub": "Größte Abweichung je Stunde. Jede Linie nach oben ist zehnmal mehr.",
       "chart_offset_label": "Diagramm: größte Abweichung je Stunde, logarithmische Achse",
-      "chart_daily": "Synchron je Tag",
-      "chart_daily_sub": "Anteil der Zeit mit ausgewählter Quelle und Abweichung unter 50 ms.",
-      "chart_daily_label": "Diagramm: Anteil synchron je Tag",
       "no_data": "keine Daten",
       "band_title": "Zustand je Tag",
-      "band_sub": "Ein Streifen je Tag, von 0 bis 24 Uhr. Farben wie auf der Übersicht.",
+      "band_sub": "Ein Streifen je Tag, von 0 bis 24 Uhr. Rechts steht, wie viel davon synchron war.",
       "band_day_label": "Zustand am {day}",
       "daily_title": "Werte je Tag",
       "col": {
@@ -1164,6 +1214,14 @@
       "calendar": {
         "title": "Jahreskalender",
         "sub": "Gilt für diesen Server. Der Kalender füllt sich mit der Zeit.",
+        "recorded_one": "Ein Tag aufgezeichnet",
+        "recorded_other": "{count} Tage aufgezeichnet",
+        "count": {
+          "good": "gut",
+          "limited": "eingeschränkt",
+          "bad": "schlecht",
+          "none": "ohne genug Daten"
+        },
         "grid_label": "Jahreskalender, ein Feld je Tag",
         "legend_label": "Stufen",
         "level": {

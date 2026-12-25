@@ -2,14 +2,14 @@
 //
 // Route #/system/bericht?von=JJJJ-MM-TT&bis=JJJJ-MM-TT (Tage in Ortszeit des Servers; ohne Angabe die letzten
 // 7 ganzen Tage). Daten: GET /api/report (report.py, aus der 5-Minuten-Verdichtung, Recht „read“). Kennzahlen,
-// zwei SVG-Diagramme (|Offset| je Stunde, Anteil synchron je Tag), Zustandsband je Tag, Tageswerte, Quellen (nur
+// ein SVG-Diagramm (|Offset| je Stunde), Zustandsband mit Anteil synchron je Tag, Tageswerte, Quellen (nur
 // Kategorie bzw. öffentliche Zeitdienste), Holdover-Abschnitte und Ereignisse. „Drucken“ ruft window.print() –
 // das Druck-CSS (app.css) erzwingt hell und A4, Bedienelemente (.no-print) fallen weg.
 // Darunter der Jahreskalender (calendar.js, Tageswerte aus GET /api/history/days), auch ohne Bericht.
 // CSV: Link auf /api/v1/history?format=csv mit Stufe und Trennzeichen (Komma/Punkt oder Semikolon/Komma).
 import { el, svgEl, fmtSeconds, fmtNumber, fmtDuration, fmtDate, fmtZoned, serverZone, isNum, apiFailure } from "../util.js";
 import { card, statCard, emptyState, loadingOr, notice, infoButton, stackTable } from "../ui.js";
-import { calendarView, fmtPct as pct } from "../calendar.js";
+import { calendarView, dayLevel, fmtPct as pct } from "../calendar.js";
 import { bandRuns, legend } from "../timeline.js";
 import { t } from "../i18n.js";
 
@@ -156,7 +156,18 @@ function axisText(x, y, text, anchor = "end") {
   return node;
 }
 
-/** |Offset| je Stunde (Maximum) auf logarithmischer Achse mit Linien bei 1 ms und 10 ms. */
+/** Rechtes Ende eines Texts der Breite width zwischen from und to, der die wenigsten x-Werte überdeckt; sonst rechts. */
+export function freeSpot(peaks, from, to, width) {
+  let best = to;
+  let least = Infinity;
+  for (let end = to; end - width >= from; end -= 8) {
+    const covered = peaks.filter((x) => x > end - width - 4 && x < end + 4).length;
+    if (covered < least) { best = end; least = covered; }
+  }
+  return best;
+}
+
+/** |Offset| je Stunde (Maximum) auf logarithmischer Achse mit benannten Linien bei 1 ms und 10 ms. */
 export function offsetChart(data) {
   const points = (data.hourly || []).filter((p) => Array.isArray(p) && isNum(p[0]));
   const svg = svgRoot(t("pages.report.chart_offset_label"));
@@ -179,7 +190,7 @@ export function offsetChart(data) {
   days.forEach((day, i) => {
     const x = X(day.start);
     svg.append(svgEl("line", { x1: x, x2: x, y1: PAD.top, y2: H - PAD.bottom, class: "bericht-grid" }));
-    if (i % every === 0) svg.append(axisText(x + 2, H - 8, fmtDate(day.day, { date: "day" }), "start"));
+    if (i % every === 0) svg.append(axisText(Math.min(x + 2, W - 36), H - 8, fmtDate(day.day, { date: "day" }), "start"));
   });
   let path = "";
   let open = false;
@@ -190,42 +201,21 @@ export function offsetChart(data) {
     open = true;
   }
   if (path) svg.append(svgEl("path", { d: path, class: "bericht-line" }));
+  // Was die beiden Linien bedeuten: über der Linie und dort, wo die Schrift am wenigsten von der Kurve verdeckt.
+  for (const [limit, key] of [[0.001, "limit_1ms"], [0.01, "limit_10ms"]]) {
+    if (!(data.thresholds?.within || []).includes(limit)) continue;
+    const label = t(`pages.report.${key}`);
+    const peaks = points.filter((p) => isNum(p[1]) && Math.abs(p[1]) > limit * 0.8).map((p) => X(p[0]));
+    const text = axisText(freeSpot(peaks, x0 + 4, x1 - 4, label.length * 6.5), logY(limit) - 5, label);
+    text.setAttribute("class", "bericht-axis-text bericht-limit-text");
+    svg.append(text);
+  }
   if (!points.some((p) => isNum(p[1]))) svg.append(axisText((x0 + x1) / 2, H / 2, t("pages.report.no_data"), "middle"));
   return svg;
 }
 
-/** Anteil synchron je Tag (Balken) mit Linie bei 100 %. */
-export function dailyChart(data) {
-  const days = data.days_detail || [];
-  const svg = svgRoot(t("pages.report.chart_daily_label"));
-  const x0 = PAD.left;
-  const x1 = W - PAD.right;
-  const inner = H - PAD.top - PAD.bottom;
-  const Y = (p) => PAD.top + inner * (1 - p / 100);
-  for (const p of [0, 50, 90, 100]) {
-    svg.append(svgEl("line", { x1: x0, x2: x1, y1: Y(p), y2: Y(p), class: "bericht-grid" }));
-    svg.append(axisText(x0 - 6, Y(p) + 4, `${p} %`));
-  }
-  const slot = (x1 - x0) / Math.max(1, days.length);
-  const every = Math.max(1, Math.ceil(days.length / Math.floor(W / 90)));
-  days.forEach((day, i) => {
-    const x = x0 + i * slot + slot * 0.15;
-    if (isNum(day.synced_pct)) {
-      const y = Y(day.synced_pct);
-      const rect = svgEl("rect", { x: r1(x), y: r1(y), width: r1(slot * 0.7),
-        height: r1(Math.max(0.5, Y(0) - y)), class: "bericht-bar", "data-tone": toneFor(day.synced_pct, 99, 90) });
-      const title = svgEl("title");
-      title.textContent = `${dayLabel(day.day)}: ${pct(day.synced_pct)}`;
-      rect.append(title);
-      svg.append(rect);
-    }
-    if (i % every === 0) svg.append(axisText(x0 + i * slot + slot / 2, H - 8, fmtDate(day.day, { date: "day" }), "middle"));
-  });
-  return svg;
-}
-
 // --- Zustandsband je Tag ------------------------------------------------------------------------------------
-function dayBand(day) {
+function dayBand(day, synced) {
   const states = String(day.states || "");
   const count = Math.max(1, states.length);
   const track = el("div", { class: "bericht-band-track", role: "img",
@@ -238,15 +228,18 @@ function dayBand(day) {
     track.append(seg);
   }
   return el("div", { class: "bericht-band-row" },
-    el("span", { class: "bericht-band-day", text: fmtDate(day.day, { date: "day" }) }), track);
+    el("span", { class: "bericht-band-day", text: fmtDate(day.day, { date: "day" }) }), track,
+    el("span", { class: "bericht-band-pct", text: pct(synced) }));
 }
 
 function bandCard(data) {
+  // Ein Tag mit zu wenig Aufzeichnung bekommt keinen Wert: „100 %“ neben einem fast leeren Streifen führt in die Irre.
+  const synced = new Map((data.days_detail || []).map((day) => [day.day, dayLevel(day) === "none" ? null : day.synced_pct]));
   const hours = el("div", { class: "bericht-band-hours", "aria-hidden": "true" },
     el("span"), el("div", { class: "bericht-band-scale" },
       ...[0, 6, 12, 18, 24].map((h) => el("span", { text: `${h}` }))));
   return card(t("pages.report.band_title"), { help: "report_figures", class: "bericht-section", sub: t("pages.report.band_sub") },
-    el("div", { class: "bericht-band" }, hours, ...(data.band || []).map(dayBand)), legend());
+    el("div", { class: "bericht-band" }, hours, ...(data.band || []).map((day) => dayBand(day, synced.get(day.day)))), legend());
 }
 
 // --- Tabellen -------------------------------------------------------------------------------------------------
@@ -389,10 +382,35 @@ function controls(ctx, range, shown) {
       csvStatus));
 }
 
+/**
+ * Der Bericht in einem Satz. Tage zählen wie im Jahreskalender: ab 99 % synchron gut, unter der Hälfte an Aufzeichnung
+ * kein Urteil. Nennt weder Namen noch Adressen oder Orte.
+ */
+export function verdictText(data) {
+  const say = (key, params) => t(`pages.report.verdict.${key}`, params);
+  const days = data.days_detail || [];
+  const judged = days.filter((day) => dayLevel(day) !== "none");
+  if (!data.samples || !judged.length || !(data.coverage_pct >= 50)) return say("too_little");
+  const bad = judged.filter((day) => dayLevel(day) !== "good");
+  const out = [];
+  if (bad.length) {
+    const worst = bad.reduce((a, b) => (b.synced_pct < a.synced_pct ? b : a));
+    const params = { count: bad.length, days: days.length, day: fmtDate(worst.day, { date: "day" }), pct: pct(worst.synced_pct) };
+    out.push(say(days.length === 1 ? "single_bad" : "bad", params));
+  } else {
+    const always = judged.every((day) => day.synced_pct >= 100);
+    out.push(isNum(data.max_offset_s) ? say(always ? "good" : "nearly", { max: fmtSeconds(data.max_offset_s) })
+      : say(always ? "good_plain" : "nearly_plain"));
+  }
+  if (judged.length < days.length) out.push(say("gaps", { count: days.length - judged.length }));
+  return out.join(" ");
+}
+
 function header(data, zone) {
   return el("header", { class: "bericht-head" },
     el("p", { class: "bericht-kind", text: t("pages.report.kind") }),
     el("h2", { class: "bericht-title", text: t("pages.report.period", { from: fmtDate(data.from, { date: "long" }), to: fmtDate(data.to, { date: "long" }) }) }),
+    el("p", { class: "bericht-verdict", text: verdictText(data) }),
     el("p", { class: "bericht-meta", text: t("pages.report.meta", { days: data.days, coverage: pct(data.coverage_pct),
       time: fmtDate(data.generated, { date: "short", time: "short", zone }) }) }),
     data.estimated ? el("p", { class: "bericht-meta", text: t("pages.report.estimated") }) : null);
@@ -458,8 +476,6 @@ export function render(ctx) {
     body.push(card(t("pages.report.figures_title"), { help: "report_figures", class: "bericht-section" }, figures(data)));
     body.push(card(t("pages.report.chart_offset"), { class: "bericht-section", sub: t("pages.report.chart_offset_sub") },
       el("div", { class: "bericht-chart-wrap" }, offsetChart(data))));
-    body.push(card(t("pages.report.chart_daily"), { class: "bericht-section", sub: t("pages.report.chart_daily_sub") },
-      el("div", { class: "bericht-chart-wrap" }, dailyChart(data))));
     body.push(bandCard(data));
     body.push(dailyTable(data));
     body.push(sourcesTable(data));

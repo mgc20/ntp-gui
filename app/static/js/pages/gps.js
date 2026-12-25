@@ -2,7 +2,7 @@ import { el, fmtSeconds, fmtDuration, fmtNumber, fmtIsoUtc, fmtDate, isNum, rich
 import { t as tr } from "../i18n.js";
 import { aloneNote } from "../restartwarn.js";
 import { card, statCard, statGroup, kv, infoButton, badge, emptyState, errorState, loadingOr, toast, chartCard } from "../ui.js";
-import { lineChart, skyPlot, snrBars } from "../charts.js";
+import { lineChart, skyPlot, snrBars, satCode, SAT_LETTERS, SNR_GOOD, SNR_USABLE } from "../charts.js";
 import { stateBadge, reasonCell, reasonDiffers, hasMeasurement } from "./sources.js";
 import { axisSeconds } from "../clockhistory.js";
 import { hardwareData, hardwareError, pickReceiver, accuracyLadder, PPS_PATH } from "./hardware.js";
@@ -404,6 +404,48 @@ export function delayCell(cfg, system = {}) {
   return `${configSeconds(cfg.gps_delay)} (eingestellt)`;
 }
 
+/** Ein Satz zum Empfang über der Himmelskarte. Zahlen wie die Kachel „Satelliten“. */
+export function skyVerdict(gps) {
+  const say = (key, params) => tr(`pages.gps.verdict.${key}`, params);
+  if (!gps.running) return say("offline");
+  const sats = gps.satellites || [];
+  const good = (list) => list.filter((s) => isNum(s.snr) && s.snr >= SNR_GOOD).length;
+  if (!gps.has_fix) {
+    const heard = sats.filter((s) => isNum(s.snr) && s.snr > 0);
+    if (!sats.length && gps.satellites_seen) return say("no_fix_seen", { count: gps.satellites_seen });
+    return heard.length ? say(good(heard) ? "no_fix" : "no_fix_weak", { count: heard.length, good: good(heard) }) : say("no_signal");
+  }
+  const used = gps.satellites_used || 0;
+  const seen = gps.satellites_seen || 0;
+  if (!seen) return say("unnamed");
+  const mine = sats.filter((s) => s.used);
+  // Ohne Liste (nur Anzahl gemeldet) gibt es zur Signalstärke nichts zu sagen.
+  const key = !mine.some((s) => isNum(s.snr)) ? "used_plain" : good(mine) ? "used" : "used_weak";
+  return say(key, { used, seen, good: good(mine) });
+}
+
+/** Kürzel und Namen der vorkommenden Systeme; ohne Kürzel im Bild auch keine Zeile. */
+function satLegend(sats) {
+  const letters = Object.entries(SAT_LETTERS).filter(([name]) => sats.some((s) => s.system === name && satCode(s)));
+  return letters.length ? el("ul", { class: "sat-legend", "aria-label": tr("pages.gps.legend") },
+    letters.map(([name, letter]) => el("li", {}, el("b", { text: letter }), ` ${name}`))) : null;
+}
+
+// Punkt und Balken eines Satelliten gehören zusammen: Wer einen wählt, sieht beide hervorgehoben, auch nach dem
+// nächsten Neuzeichnen.
+function drawSatellites(ui, sky, bars, sats) {
+  const same = (a, b) => a.system === b.system && a.prn === b.prn && a.svid === b.svid;
+  const onPick = (sat) => {
+    ui.gpsSat = sat;
+    plot.mark(sat);
+    chart.mark(sat);
+  };
+  const plot = skyPlot(sky, sats, { onPick });
+  const chart = snrBars(bars, sats, { onPick });
+  const kept = ui.gpsSat ? sats.find((s) => same(s, ui.gpsSat)) : null;
+  if (kept) { plot.mark(kept); chart.mark(kept); }
+}
+
 export function render(ctx) {
   const { status, history } = ctx;
   const gps = status.gps || {};
@@ -425,8 +467,8 @@ export function render(ctx) {
       tone: isNum(gps.hdop) ? (gps.hdop < 2 ? "good" : gps.hdop < 5 ? "warn" : "crit") : "muted",
       note: `PDOP ${isNum(gps.pdop) ? fmtNumber(gps.pdop, 2) : "–"} · VDOP ${isNum(gps.vdop) ? fmtNumber(gps.vdop, 2) : "–"}` }),
     statCard({ label: "Signal", help: "snr", value: isNum(gps.snr_avg) ? fmtNumber(gps.snr_avg, 1) : "–", unit: "dB-Hz",
-      tone: isNum(gps.snr_avg) ? (gps.snr_avg >= 35 ? "good" : gps.snr_avg >= 25 ? "warn" : "crit") : "muted",
-      note: `Ø der genutzten · max. ${gps.snr_max ?? "–"}` }),
+      tone: isNum(gps.snr_avg) ? (gps.snr_avg >= SNR_GOOD ? "good" : gps.snr_avg >= SNR_USABLE ? "warn" : "crit") : "muted",
+      note: `Ø der genutzten · max. ${isNum(gps.snr_max) ? fmtNumber(gps.snr_max, 1) : "–"}` }),
     ppsTile(gps, cfg, report),
     statCard({ label: "In chrony", help: "gps_role", value: gpsSource ? ({ "*": "ausgewählt", "+": "kombiniert", "-": "beobachtet", x: "geht falsch", "?": "keine Daten" }[gpsSource.state] || gpsSource.state) : "–",
       tone: gpsSource ? ({ "*": "good", "+": "good", "-": "muted", x: "crit", "?": "crit" }[gpsSource.state] || "muted") : "muted",
@@ -447,11 +489,12 @@ export function render(ctx) {
   const sky = el("div", { class: "chart-host" });
   const bars = el("div", { class: "chart-host" });
   const sats = gps.satellites || [];
-  ctx.afterRender(() => { skyPlot(sky, sats); snrBars(bars, sats); });
+  ctx.afterRender(() => drawSatellites(ctx.uiState, sky, bars, sats));
 
   const systems = Object.entries(gps.systems || {});
   const satCard = card("Satelliten", { help: "skyplot", sub: "Ausgefüllte Satelliten nutzt der Empfänger. Fehlt eine ganze Himmelsrichtung, verdeckt dort etwas die Sicht." },
-    el("div", { class: "sky-layout" }, sky,
+    el("p", { class: "chart-verdict", text: skyVerdict(gps) }),
+    el("div", { class: "sky-layout" }, el("div", {}, sky, satLegend(sats)),
       el("div", {}, el("h3", { class: "mini-head" }, "Signalstärke je Satellit ", infoButton("snr", "Signalstärke")), bars,
         systems.length ? el("table", { class: "mini-table" },
           el("thead", {}, el("tr", {}, el("th", {}, "System ", infoButton("gnss", "Systeme")), el("th", { class: "num", text: "sichtbar" }), el("th", { class: "num", text: "genutzt" }))),

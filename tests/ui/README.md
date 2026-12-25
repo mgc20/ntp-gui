@@ -310,10 +310,10 @@ Leerzustand „Noch keine Daten, erste Auswertung nach 1 h.“, `403` für einen
 an (Freilauf jeden fünften Tag, GPS ohne Fix jeden siebten, eine Netzquelle nachts aus). `bericht.js` prüft
 `/api/v1/report`, den CSV-Export mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je Zeile), `403` für einen
 Schlüssel mit Recht `summary`, die Seite Diagnose → Bericht bei 1440 und 390 px, hell und dunkel (Vorgabe „30 Tage“,
-Kennzahlen, zwei Diagramme, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite),
+Kennzahlen, Urteil in einem Satz, Diagramm, 30 Tage im Band, keine Adressen, keine Konsolenfehler, CSP-Verletzungen oder Überbreite),
 den Jahreskalender (`/api/v1/history/days`, ein Feld je Tag, Pfeiltaste und Enter öffnen den Bericht des Tages, Tabelle)
-und den Druck aus dem dunklen Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
-A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht.pdf` (A4) ab.
+und den Druck aus hellem und dunklem Thema: weißer Hintergrund, ohne Bedienelemente, Diagramme innerhalb der Breite einer
+A4-Seite. `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos und `bericht_<Thema>.pdf` (A4) ab.
 
 ## Verlauf im Raster (verlauf.sh)
 

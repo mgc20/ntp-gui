@@ -14,6 +14,15 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   Der Wert bleibt im Browser.
 - **Diagramme der Übersicht leichter lesbar:** Uhrzeiten stehen bei 0, 6, 12 und 18 Uhr, auf dem Handy steht der höchste Wert
   in jeder Kurve. Streuung und Temperatur nennen das Ergebnis in einem Satz, das Wochenmuster hat eine Farbskala.
+### Hinzugefügt
+
+- **GPS auf einen Blick:** Ein Satz sagt, wie viele Satelliten genutzt werden und wie viele davon gutes Signal haben. Sie tragen
+  jetzt die üblichen Kürzel wie G12 oder E5, die Balken sind mit „gut“, „brauchbar“ und „schwach“ beschriftet. Wählst du einen
+  Satelliten, leuchten Punkt und Balken gemeinsam auf.
+- **Bild der Geräte mit Fazit:** Darunter steht, welches Gerät wie weit vor- oder nachgeht und wie viele richtig laufen. Falsch
+  gehende und verstummte Geräte tragen ihren Namen auch dann, wenn es eng wird.
+- **Bericht mit Urteil:** Unter der Überschrift steht in einem Satz, ob die Uhr durchgehend synchron war, auch im Ausdruck. Der
+  Anteil je Tag steht jetzt am Streifen des Tages statt in einem eigenen Diagramm, der Jahreskalender zählt die Tage.
 
 ### Behoben
 

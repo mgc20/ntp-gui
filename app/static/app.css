@@ -758,13 +758,17 @@ td .badge { margin-left: 6px; }
 .sky-compass { fill: var(--ink-2); font-size: 12px; font-weight: 600; }
 .sky-dot { fill: var(--surface); stroke: var(--ink-muted); stroke-width: 1.6; }
 .sky-sat.used .sky-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
-.sky-prn { fill: var(--ink-2); font-size: 8.5px; font-weight: 600; pointer-events: none; }
+.sky-prn { fill: var(--ink-2); font-size: 9px; font-weight: 600; pointer-events: none; }
 .sky-sat.used .sky-prn { fill: var(--on-status); }
 .sky-sat { cursor: default; }
 .sky-sat:focus { outline: none; } .sky-sat:focus .sky-dot { stroke: var(--accent); stroke-width: 3; }
+.sky-sat.is-active .sky-dot { stroke: var(--ink); stroke-width: 3; }
+.chart-verdict { margin: 0 0 12px; font-size: 16px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.sat-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12.5px; color: var(--ink-2); }
+.sat-legend b { color: var(--ink); }
 .snr-bar { fill: var(--surface-3); stroke: var(--ink-muted); stroke-width: 1; }
 .snr-bar.used { fill: var(--accent); stroke: none; }
-.snr-bar.is-active { stroke: var(--ink); stroke-width: 2; }
+.snr-bar.is-active, .snr-bar.used.is-active { stroke: var(--ink); stroke-width: 2; }
 
 /* ---------- Erklärungen ---------- */
 .compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 6px 0; }
@@ -1869,6 +1873,7 @@ input.link-output { max-width: none; }
 .bericht-head { padding: 2px 2px 0; }
 .bericht-kind { margin: 0; font-size: 12px; color: var(--ink-muted); }
 .bericht-title { font-size: 20px; margin: 2px 0 4px; }
+.bericht-verdict { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: var(--ink); }
 .bericht-meta { margin: 0; font-size: 13px; color: var(--ink-2); }
 .bericht-stats { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 @media (max-width: 640px) { .bericht-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -1878,12 +1883,11 @@ input.link-output { max-width: none; }
 .bericht-limit { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 4 3; }
 .bericht-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 .bericht-axis-text { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.bericht-bar { fill: var(--good); }
-.bericht-bar[data-tone="warn"] { fill: var(--warn); }
-.bericht-bar[data-tone="crit"] { fill: var(--crit); }
+.bericht-limit-text { fill: var(--ink); font-weight: 600; stroke: var(--surface); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
 .bericht-band { display: grid; gap: 3px; }
-.bericht-band-row, .bericht-band-hours { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
+.bericht-band-row, .bericht-band-hours { display: grid; grid-template-columns: 52px minmax(0, 1fr) 56px; gap: 8px; align-items: center; }
 .bericht-band-day { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bericht-band-pct { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .bericht-band-track { position: relative; height: 12px; border-radius: 3px; overflow: hidden;
   background: repeating-linear-gradient(135deg, var(--surface-2) 0 3px, var(--surface-3) 3px 6px); }
 .bericht-band-track .timeline-seg[data-state="crit"] { background-size: 6px 6px; }
@@ -1912,6 +1916,7 @@ input.link-output { max-width: none; }
 .kalender-cell:hover > .kalender-field { stroke: var(--ink); stroke-width: 1; }
 .kalender-cell[aria-current] > .kalender-field { stroke: var(--accent); stroke-width: 2; }
 .kalender-cell:focus-visible > .kalender-field { stroke: var(--ink); stroke-width: 2.4; }
+.kalender-count { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .kalender-detail, .kalender-status { margin: 0; font-size: 13.5px; }
 .kalender-detail { min-height: 1.4em; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) { .kalender-detail { min-height: 4.2em; } }   /* kein Springen beim Wechsel des Tages */
@@ -2203,6 +2208,7 @@ button.hero-figure[aria-pressed="true"]:not([data-focus-key="client-show:all"]) 
   .client-stage:not(.is-wide) .radar-card { order: 2; position: sticky; top: 90px; }
 }
 .radar-canvas { display: block; width: 100%; height: clamp(300px, 30vw, 400px); touch-action: pan-y; }
+.radar-card .chart-verdict { margin: 10px 0 0; text-align: center; }
 .radar-canvas.is-link { cursor: pointer; }
 .radar-caption { margin: 8px 0 0; min-height: 3em; color: var(--ink-muted); font-size: 13.5px; text-align: center; }
 .client-list .clients-table td { padding-block: 10px; }

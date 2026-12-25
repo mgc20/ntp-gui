@@ -652,8 +652,8 @@ export const HELP = {
   },
   snr: {
     title: "Signalstärke (SNR)",
-    text: "Abstand des Signals zum Rauschen in dB-Hz. **Über 35** ist stark, 25–35 brauchbar, unter 20 kaum "
-      + "nutzbar. Am meisten hilft ein besserer Platz für die Antenne: am Fenster, draußen, weg von Elektronik.",
+    text: "Abstand des Signals zum Rauschen in dB-Hz. **Über 35** ist stark, 25–35 brauchbar, darunter "
+      + "schwach. Am meisten hilft ein besserer Platz für die Antenne: am Fenster, draußen, weg von Elektronik.",
   },
   skyplot: {
     title: "Himmelskarte",

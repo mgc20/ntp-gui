@@ -328,6 +328,26 @@
     "figures": "Key figures",
     "figures_intro": "What these figures mean:",
     "gps": {
+      "legend": "Satellite systems",
+      "zone": {
+        "good": "good",
+        "usable": "usable",
+        "weak": "weak"
+      },
+      "verdict": {
+        "used": "{used} of {seen} satellites used, {good} of them with a good signal.",
+        "used_weak": "{used} of {seen} satellites used, none of them with a good signal.",
+        "used_plain": "{used} of {seen} satellites used.",
+        "no_fix_one": "No fix yet. Only one satellite received.",
+        "no_fix_other": "No fix yet. {count} satellites received, {good} of them with a good signal.",
+        "no_fix_weak_one": "No fix yet. Only one satellite received, without a good signal.",
+        "no_fix_weak_other": "No fix yet. {count} satellites received, none of them with a good signal.",
+        "no_fix_seen_one": "No fix yet. Only one satellite reported.",
+        "no_fix_seen_other": "No fix yet. {count} satellites reported.",
+        "no_signal": "No fix yet. The receiver hears no satellite.",
+        "unnamed": "The receiver reports no satellites right now.",
+        "offline": "No data from the receiver right now."
+      },
       "bound_badge": "waits for restart",
       "bound_pending": "saved: {delay}, applies after the next chronyd restart ({when})",
       "bound_when": {
@@ -378,6 +398,25 @@
         "unknown": "time unknown"
       },
       "radar": {
+        "verdict": {
+          "fast": "ahead",
+          "slow": "behind",
+          "wrong": "{name} is {value} {dir}.",
+          "wrong_pair": "{name} is {value} {dir}, {name2} {value2} {dir2}.",
+          "wrong_more_one": "{name} is {value} {dir}, {name2} {value2} {dir2}, and one more is wrong.",
+          "wrong_more_other": "{name} is {value} {dir}, {name2} {value2} {dir2}, and {count} more are wrong.",
+          "silent_one": "{name} went silent.",
+          "silent_other": "{count} devices went silent.",
+          "all_ok_one": "The device runs right.",
+          "all_ok_other": "All {count} run right.",
+          "ok_one": "{count} of {total} runs right.",
+          "ok_other": "{count} of {total} run right.",
+          "none_ok": "None of {total} runs right.",
+          "single_off": "The device stands out. Details are in the list.",
+          "unknown_one": "The time of one is unknown.",
+          "unknown_other": "The time of {count} is unknown.",
+          "all_unknown": "No device's time is known."
+        },
         "title": "Your devices around the server",
         "center": "Server",
         "legend": "The further out, the more wrong the clock. A moving dot means the device has just asked.",
@@ -1071,6 +1110,20 @@
     },
     "report": {
       "title": "Report",
+      "verdict": {
+        "good": "Synchronised throughout, never more than {max} off.",
+        "good_plain": "Synchronised throughout.",
+        "nearly": "Synchronised almost throughout, never more than {max} off.",
+        "nearly_plain": "Synchronised almost throughout.",
+        "bad_one": "Not synchronised throughout on one of {days} days: on {day} ({pct}).",
+        "bad_other": "Not synchronised throughout on {count} of {days} days, worst on {day} ({pct}).",
+        "single_bad": "Not synchronised throughout ({pct}).",
+        "gaps_one": "One day without enough data.",
+        "gaps_other": "{count} days without enough data.",
+        "too_little": "Too little data for a verdict."
+      },
+      "limit_1ms": "below 1 ms: very good",
+      "limit_10ms": "below 10 ms: good for home devices",
       "kind": "Operations report",
       "sub": "A week or a month at a glance, to print, as PDF or CSV. Nothing leaves the server.",
       "presets": "Period",
@@ -1108,14 +1161,11 @@
         "holdover_note_other": "{count} times"
       },
       "chart_offset": "Offset per hour",
-      "chart_offset_sub": "Largest offset per hour, logarithmic. Lines at 1 ms and 10 ms.",
+      "chart_offset_sub": "Largest offset per hour. Each line up is ten times more.",
       "chart_offset_label": "Chart: largest offset per hour, logarithmic axis",
-      "chart_daily": "Synchronised per day",
-      "chart_daily_sub": "Share of time with a selected source and an offset below 50 ms.",
-      "chart_daily_label": "Chart: share synchronised per day",
       "no_data": "no data",
       "band_title": "State per day",
-      "band_sub": "One strip per day, from 0 to 24 h. Colours as on the overview.",
+      "band_sub": "One strip per day, from 0 to 24 h. On the right: how much of it was synchronised.",
       "band_day_label": "State on {day}",
       "daily_title": "Values per day",
       "col": {
@@ -1164,6 +1214,14 @@
       "calendar": {
         "title": "Year calendar",
         "sub": "Applies to this server. The calendar fills up over time.",
+        "recorded_one": "One day recorded",
+        "recorded_other": "{count} days recorded",
+        "count": {
+          "good": "good",
+          "limited": "limited",
+          "bad": "bad",
+          "none": "without enough data"
+        },
         "grid_label": "Year calendar, one cell per day",
         "legend_label": "Levels",
         "level": {

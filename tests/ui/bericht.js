@@ -4,10 +4,10 @@
 // Geprüft:
 //  * API: /api/v1/report (Woche) mit Kennzahlen; CSV mit Komma und mit Semikolon (Kopfzeile, sieben Spalten je
 //    Zeile); ein Schlüssel mit Recht „summary“ bekommt 403 auf Bericht und CSV,
-//  * Seite bei 1440 und 390 px, hell und dunkel: Vorgabe „30 Tage“ per Klick, Kennzahlen, beide Diagramme, Band
+//  * Seite bei 1440 und 390 px, hell und dunkel: Vorgabe „30 Tage“ per Klick, Kennzahlen, ein Satz als Urteil, Diagramm, Band
 //    mit 30 Tagen, Tabellen; kein Konsolen-/Seitenfehler, keine CSP-Verletzung, keine waagerechte Überbreite,
-//  * Druck (dunkles Thema eingestellt): weißer Hintergrund, Bedienelemente weg, Diagramme innerhalb der Seitenbreite;
-//    PDF auf A4 (TOUR_SHOTS/bericht.pdf),
+//  * Druck (helles und dunkles Thema eingestellt): weißer Hintergrund, Bedienelemente weg, Diagramme innerhalb der Seitenbreite;
+//    PDF auf A4 (TOUR_SHOTS/bericht_<Thema>.pdf),
 //  * Datumsfelder im Thema gestaltet (wie die Auswahllisten), „CSV herunterladen“ speichert eine .csv-Datei, eine
 //    Fehlerantwort erscheint als Meldung unter dem Knopf statt als Datei.
 //  * Jahreskalender: ein Tabstopp, Pfeiltaste und Enter öffnen den Bericht des Tages, die Tabelle zeigt alle Tage, im
@@ -136,8 +136,12 @@ async function main() {
           events: document.querySelectorAll(".bericht-events tbody tr").length,
           text: document.querySelector(".bericht")?.innerText || "" }));
         if (!/von=\d{4}-\d{2}-\d{2}&bis=/.test(info.hash)) found.push(`${label}: Route ohne von/bis: ${info.hash}`);
-        if (info.stats < 7 || info.charts !== 2 || info.rows !== 30 || info.events < 5) found.push(`${label}: ${JSON.stringify({ ...info, text: undefined })}`);
+        if (info.stats < 7 || info.charts !== 1 || info.rows !== 30 || info.events < 5) found.push(`${label}: ${JSON.stringify({ ...info, text: undefined })}`);
         if (/192\.0\.2\.|203\.0\.113\.|192\.168\./.test(info.text)) found.push(`${label}: Adresse im Bericht`);
+        const said = await page.evaluate(() => ({ verdict: document.querySelector(".bericht-verdict")?.textContent || "",
+          count: document.querySelector(".kalender-count")?.textContent || "",
+          pct: [...document.querySelectorAll(".bericht-band-pct")].map((n) => n.textContent) }));
+        if (!/^(An |Durchgehend|Fast )/.test(said.verdict) || !/aufgezeichnet: /.test(said.count) || said.pct.length !== 30) found.push(`${label}: Sätze ${JSON.stringify(said)}`);
         const fields = await page.evaluate(() => {
           const look = (n) => n && getComputedStyle(n).backgroundColor;
           return { date: look(document.querySelector('.bericht-dates input[type="date"]')),
@@ -181,35 +185,45 @@ async function main() {
     const to = new Date(`${week.data.to}T00:00:00Z`);
     const from = new Date(to.getTime() - 29 * 86400000);
     const route = `#/system/bericht?von=${from.toISOString().slice(0, 10)}&bis=${week.data.to}`;
-    const view = await openPage(browser, route, 1440, "dark", found, "Druck", "print");
-    const { page } = view;
-    await page.waitForSelector(".bericht-title", { timeout: 30000 });
-    await page.waitForFunction(() => document.querySelectorAll(".bericht-band-row").length === 30, null, { timeout: 30000 });
-    await page.setViewportSize({ width: 703, height: 1000 });
-    const print = await page.evaluate(() => {
-      const width = document.documentElement.clientWidth;
-      const charts = [...document.querySelectorAll("svg.bericht-chart")].map((svg) => {
-        const r = svg.getBoundingClientRect();
-        return { left: r.left, right: r.right, height: r.height };
+    for (const theme of ["light", "dark"]) {
+      const view = await openPage(browser, route, 1440, theme, found, `Druck ${theme}`, "print");
+      const { page } = view;
+      await page.waitForSelector(".bericht-title", { timeout: 30000 });
+      await page.waitForFunction(() => document.querySelectorAll(".bericht-band-row").length === 30, null, { timeout: 30000 });
+      await page.setViewportSize({ width: 703, height: 1000 });
+      const print = await page.evaluate(() => {
+        const width = document.documentElement.clientWidth;
+        const charts = [...document.querySelectorAll("svg.bericht-chart")].map((svg) => {
+          const r = svg.getBoundingClientRect();
+          return { left: r.left, right: r.right, height: r.height };
+        });
+        const visible = (sel) => [...document.querySelectorAll(sel)].some((n) => n.getClientRects().length > 0);
+        const cal = document.querySelector(".kalender-grid")?.getBoundingClientRect();
+        if (cal) charts.push({ left: cal.left, right: cal.right, height: cal.height });
+        // Beschriftungen im Bild und Prozentwerte an den Streifen liegen ganz in ihrer Karte.
+        const cut = [...document.querySelectorAll(".bericht-axis-text, .bericht-band-pct, .bericht-verdict")].filter((n) => {
+          const box = n.getBoundingClientRect();
+          const frame = (n.closest("svg") || n.closest(".card") || n.parentElement).getBoundingClientRect();
+          return box.left < frame.left - 1 || box.right > frame.right + 1 || n.scrollWidth > n.clientWidth + 1 && n.clientWidth > 0;
+        }).map((n) => n.textContent);
+        return { width, cut, verdict: visible(".bericht-verdict"), calendar: Boolean(cal), charts, body: getComputedStyle(document.body).backgroundColor,
+          surface: getComputedStyle(document.querySelector(".bericht .card")).backgroundColor,
+          controls: visible(".no-print"), nav: visible(".topbar") || visible(".tabs") };
       });
-      const visible = (sel) => [...document.querySelectorAll(sel)].some((n) => n.getClientRects().length > 0);
-      const cal = document.querySelector(".kalender-grid")?.getBoundingClientRect();
-      if (cal) charts.push({ left: cal.left, right: cal.right, height: cal.height });
-      return { width, calendar: Boolean(cal), charts, body: getComputedStyle(document.body).backgroundColor,
-        surface: getComputedStyle(document.querySelector(".bericht .card")).backgroundColor,
-        controls: visible(".no-print"), nav: visible(".topbar") || visible(".tabs") };
-    });
-    if (print.body !== "rgb(255, 255, 255)" || print.surface !== "rgb(255, 255, 255)") found.push(`Druck: nicht hell (${print.body}, ${print.surface})`);
-    if (!print.calendar) found.push("Druck: Jahreskalender fehlt");
-    if (print.controls || print.nav) found.push("Druck: Bedienelemente oder Navigation sichtbar");
-    for (const c of print.charts) if (c.left < 0 || c.right > print.width + 0.5 || c.height < 80) found.push(`Druck: Diagramm abgeschnitten ${JSON.stringify(c)}`);
-    lines.push(`Druck: ${JSON.stringify(print)}`);
-    if (SHOTS) {
-      await page.screenshot({ path: `${SHOTS}/bericht_druck.png`, fullPage: true });
-      await page.pdf({ path: `${SHOTS}/bericht.pdf`, format: "A4", printBackground: true, margin: { top: "0", bottom: "0", left: "0", right: "0" },
-        preferCSSPageSize: true });
+      if (print.body !== "rgb(255, 255, 255)" || print.surface !== "rgb(255, 255, 255)") found.push(`Druck: nicht hell (${print.body}, ${print.surface})`);
+      if (!print.calendar) found.push("Druck: Jahreskalender fehlt");
+      if (print.controls || print.nav) found.push("Druck: Bedienelemente oder Navigation sichtbar");
+      if (!print.verdict) found.push("Druck: Urteil fehlt");
+      if (print.cut.length) found.push(`Druck: abgeschnitten ${print.cut.join(", ")}`);
+      for (const c of print.charts) if (c.left < 0 || c.right > print.width + 0.5 || c.height < 80) found.push(`Druck: Diagramm abgeschnitten ${JSON.stringify(c)}`);
+      lines.push(`Druck: ${JSON.stringify(print)}`);
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/bericht_druck_${theme}.png`, fullPage: true });
+        await page.pdf({ path: `${SHOTS}/bericht_${theme}.pdf`, format: "A4", printBackground: true, margin: { top: "0", bottom: "0", left: "0", right: "0" },
+          preferCSSPageSize: true });
+      }
+      await view.done();
     }
-    await view.done();
   } finally {
     await browser.close();
   }
