@@ -1599,9 +1599,12 @@ def _pistate() -> dict[str, Any]:
 
 
 def _storage() -> dict[str, Any]:
-    """Freier Platz und Schreibschutz des Datenverzeichnisses – ohne Pfad und Gerätename."""
+    """Freier Platz und Schreibschutz des Datenverzeichnisses – ohne Pfad und Gerätename. In ganzen MB: Der Bericht
+    steht auch im Diagnosepaket, und eine Bytezahl mit zwölf Ziffern (ab 100 GB) sieht dort wie eine MAC-Adresse aus."""
     import diskwatch
-    return diskwatch.WATCH.report()
+    state = diskwatch.WATCH.report()
+    free, total = (None if state[key] is None else int(state[key] // 1_000_000) for key in ("free_bytes", "total_bytes"))
+    return {"free_mb": free, "total_mb": total, "readonly": state["readonly"], "level": state["level"]}
 
 
 def _gps_role(cfg: dict) -> dict[str, Any] | None:

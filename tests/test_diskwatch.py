@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 
 import diskwatch  # noqa: E402
+import egress  # noqa: E402
 import events  # noqa: E402
 import hardware  # noqa: E402
 import insights  # noqa: E402
@@ -176,8 +177,17 @@ class DiskWatchTest(unittest.TestCase):
 
     def test_hardware_report_measures_fresh(self):
         with mock.patch.object(diskwatch, "WATCH", self.watch):
-            self.assertEqual(hardware._storage(), {"free_bytes": 20 * GB, "total_bytes": 32 * GB, "readonly": False,
-                                                   "level": "ok"})
+            self.assertEqual(hardware._storage(), {"free_mb": 20_000, "total_mb": 32_000, "readonly": False, "level": "ok"})
+            self.disk.error = OSError("weg")
+            self.assertEqual(hardware._storage(), {"free_mb": None, "total_mb": None, "readonly": None, "level": "ok"})
+
+    def test_large_disk_passes_the_final_check(self):
+        """Bytezahlen ab 100 GB haben zwölf Ziffern; die Schlussprüfung hielte sie für eine MAC-Adresse."""
+        self.disk.free, self.disk.total = 123_456_789_000, 251_987_654_000
+        with mock.patch.object(diskwatch, "WATCH", self.watch):
+            report = json.dumps(hardware._storage(), indent=1)
+        self.assertEqual(egress.backstop({"hardware.json": report.encode()}), [])
+        self.assertTrue(egress.backstop({"hardware.json": b'"total_bytes": 251987654000'}), "Prüfung selbst unverändert streng")
 
 
 if __name__ == "__main__":

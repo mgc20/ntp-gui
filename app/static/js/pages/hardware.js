@@ -409,9 +409,9 @@ function temperatureCard(report) {
 
 function storageValue(storage) {
   if (storage.readonly) return badge("nur lesbar", "crit");
-  if (!isNum(storage.free_bytes)) return "–";
-  const size = (bytes) => (bytes < 1e9 ? `${fmtNumber(Math.floor(bytes / 1e6), 0)} MB` : `${fmtNumber(bytes / 1e9, 1)} GB`);
-  const text = `${size(storage.free_bytes)} von ${size(storage.total_bytes)} frei`;
+  if (!isNum(storage.free_mb)) return "–";
+  const size = (mb) => (mb < 1000 ? `${fmtNumber(mb, 0)} MB` : `${fmtNumber(mb / 1000, 1)} GB`);
+  const text = `${size(storage.free_mb)} von ${size(storage.total_mb)} frei`;
   return storage.level === "warn" || storage.level === "crit" ? badge(text, storage.level) : text;
 }
 
