@@ -12,13 +12,6 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   Adresse, geht der Name mit, sobald die alte still ist. Ist ntp-gui nicht sicher, fragt es nach.
 - **API:** `/api/clients/devices` liefert jedes Gerät einmal und ändert mehrere auf einmal
   ([API](docs/handbuch/api.md#geräte-ändern)).
-
-### Geändert
-
-- **Kein Name am falschen Gerät:** Fragt unter einer Adresse ein anderes Gerät, gelten Name und Regeln dort sofort nicht mehr.
-  Ältere Meldungen behalten den Namen des Geräts, um das es ging.
-- **Zurück auf 1.19:** 1.19 zeigt die Namen und Regeln aus dieser Version nicht. Nach dem nächsten Update sind sie wieder da.
-  Vergibst du in 1.19 einen neuen Namen, gilt der.
 - **Ein Gerät, ein Dialog:** Unter „Verwalten“ änderst du Name, Notiz, Nachrichten, eigene Grenzen, regelmäßige Prüfung
   und Adressen an einer Stelle und speicherst einmal.
 - **Geräte verbinden und trennen:** Steht ein Gerät doppelt in der Liste, verbindest du die Einträge. Vorher siehst du, was
@@ -32,6 +25,10 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ### Geändert
 
+- **Kein Name am falschen Gerät:** Fragt unter einer Adresse ein anderes Gerät, gelten Name und Regeln dort sofort nicht mehr.
+  Ältere Meldungen behalten den Namen des Geräts, um das es ging.
+- **Zurück auf 1.19:** 1.19 zeigt die Namen und Regeln aus dieser Version nicht. Nach dem nächsten Update sind sie wieder da.
+  Vergibst du in 1.19 einen neuen Namen, gilt der.
 - **Eine Liste für alle Geräte:** Fragende und regelmäßig geprüfte Geräte stehen zusammen, mit einem Zustand je Gerät. Die
   Liste steht vor dem Bild, die Zahlen darüber filtern sie.
 - **„Mehr über dein Netz“:** Gruppen, schlechteste Uhren und Anfragen pro Minute stehen zugeklappt unter der Liste. Die
