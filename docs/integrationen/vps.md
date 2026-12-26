@@ -87,7 +87,7 @@ ssh -L 8080:127.0.0.1:8080 du@dein-vps
 # dann im Browser: http://127.0.0.1:8080
 ```
 
-**Version festhalten:** Trag statt `:latest` besser `ghcr.io/mgc20/ntp-gui:1.19` ein. Dann kommen nur
+**Version festhalten:** Trag statt `:latest` besser `ghcr.io/mgc20/ntp-gui:1.20` ein. Dann kommen nur
 Fehlerbehebungen für 1.17.
 
 **DNS für ntp-gui:** Willst du im Dashboard eigene DNS-Server, DoT oder DoH nutzen, ergänze in der Vorlage
@@ -188,7 +188,7 @@ chronyd -Q -t 3 "server zeit.example.com iburst nts maxsamples 1"
 
 - **ntp-gui:** Lies den [CHANGELOG](../../CHANGELOG.md), dann
   `docker compose -f docker-compose.vps.yml pull && docker compose -f docker-compose.vps.yml up -d`.
-- **Herkunft prüfen (optional):** `gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.19 --owner mgc20`.
+- **Herkunft prüfen (optional):** `gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.20 --owner mgc20`.
 - **Host:** Spiel Sicherheitsupdates automatisch ein (Debian/Ubuntu: `unattended-upgrades`). Halte Docker und Caddy
   aktuell.
 - **Update-Hinweis:** Standard ist aus. Du schaltest ihn unter **Einstellungen → Dashboard & Zugang** ein.

@@ -218,7 +218,7 @@ Die Antwort selbst:
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.19.0", "generated": 1790000000,
+#  "holdover": false, "version": "1.20.0", "generated": 1790000000,
 #  "ready": true, "own_source": true, "place": null}
 ```
 

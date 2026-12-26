@@ -6,6 +6,8 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.20.0] – 2026-12-26
+
 ### Hinzugefügt
 
 - **Name folgt dem Gerät:** Name, Notiz, Regeln und Stumm hängen am Gerät statt an der IP-Adresse. Bekommt ein Gerät eine neue
@@ -3074,6 +3076,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.20.0]: https://github.com/mgc20/ntp-gui/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/mgc20/ntp-gui/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/mgc20/ntp-gui/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/mgc20/ntp-gui/compare/v1.16.1...v1.17.0

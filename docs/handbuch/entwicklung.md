@@ -61,5 +61,5 @@ Scheitert ein Schritt, erscheint nichts Halbes. Punkte unter „Achtung beim Upd
 **Herkunft prüfen:**
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.19.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.20.0 -R mgc20/ntp-gui
 ```
