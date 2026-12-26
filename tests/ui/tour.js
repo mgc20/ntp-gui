@@ -62,6 +62,7 @@
 // Ausgabe: JSON mit „problems“ (leer = alles gut) und einer Zeile je Route. Rückgabecode 1 bei Problemen.
 // Bildschirmfotos landen in TOUR_SHOTS, wenn gesetzt. TOUR_NAV_ONLY=1 prüft nur die Navigation.
 const { chromium } = require("playwright");
+const { fakeDevices } = require("./geraetedaten.js");
 
 const BASE = process.argv[2] || process.env.TOUR_BASE || "http://127.0.0.1:18300";
 const SHOTS = process.env.TOUR_SHOTS || "";
@@ -653,6 +654,7 @@ async function clientsChecks(browser) {
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await fakeDevices(page);
     await page.goto(`${BASE}/#/clients`, { waitUntil: "load" });
     await page.waitForTimeout(2000);
     const layout = await page.evaluate(() => ({
@@ -715,13 +717,10 @@ async function pagesChecks(browser) {
   const found = [];
   const lines = [];
   const infos = {};
-  const offsets = { available: true, names: {}, clients: {
-    "192.0.2.10": { measurable: true, ewma: 0.0012, min: 0.001, max: 0.0014, count: 12, state: "ok", requests: 25 },
-    "192.0.2.99": { measurable: false, state: "verschleiert", requests: 4, last_seen: Math.floor(Date.now() / 1000) } } };
   for (const width of [1440, 390]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });
     const page = await ctx.newPage();
-    await page.route("**/api/clients/offsets*", (route) => route.fulfill({ json: offsets }));
+    await fakeDevices(page);
     await page.route("**/api/status*", async (route) => {
       const response = await route.fetch();
       const body = await response.json();
@@ -731,7 +730,7 @@ async function pagesChecks(browser) {
     await page.goto(`${BASE}/#/clients`, { waitUntil: "load" });
     await page.waitForTimeout(2500);
     const got = await page.evaluate(() => {
-      const list = [...document.querySelectorAll("#main .card")].find((c) => /Geräte, die diesen Server fragen/.test(c.textContent));
+      const list = [...document.querySelectorAll("#main .card")].find((c) => c.classList.contains("client-list"));
       return { nested: document.querySelectorAll("#main td td, #main dd td, #main td dd, #main dd dd").length,
         value: Boolean(document.querySelector("#main .offset-value")),
         infos: list ? [...list.querySelectorAll("button.info")].map((b) => b.getAttribute("aria-label")).sort() : [],

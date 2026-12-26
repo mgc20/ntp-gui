@@ -3,12 +3,13 @@
 //
 // Alles kommt aus echten Daten: Ein Punkt läuft genau dann zur Mitte und zurück, wenn ein Gerät seit dem letzten
 // Status neu gefragt hat. Der Zeiger ist der Sekundenzeiger des Servers. Verstummte Geräte sind ein Kreuz ohne Bewegung.
+// Nur regelmäßig geprüfte Geräte stehen mit im Bild, ohne laufenden Punkt: Sie fragen ja nicht.
 // Farbe steht nie allein: jeder Zustand hat eine Form. Für Tastatur und Vorleser gibt es die Liste daneben.
 import { t } from "../i18n.js";
 import { el, isNum, fmtSeconds, fmtDuration } from "../util.js";
 import { card } from "../ui.js";
 import { scene, isStill, isStale, offscreen, discard } from "../motion.js";
-import { STATES, byNotice } from "./clientstate.js";
+import { STATES, byNotice, isQuiet } from "./clientstate.js";
 import { clientHref, offsetTone } from "./clientdetail.js";
 
 const RINGS = [[0.001, "1 ms"], [0.01, "10 ms"], [0.1, "100 ms"], [1, "1 s"]];
@@ -100,7 +101,7 @@ function paintDevices(x, w, h, c, ui, spots, moving = false) {
     x.globalAlpha = hot ? 0.9 : spots.length > 60 ? 0.15 : 0.32;
     x.lineWidth = hot ? 2 : 1;
     x.strokeStyle = toneOf(c, STATES[d.state].tone);
-    if (d.state === "silent") x.setLineDash([2, 5]);
+    if (isQuiet(d.state)) x.setLineDash([2, 5]);
     x.beginPath();
     x.moveTo(cx + Math.cos(d.angle) * CORE * R, cy + Math.sin(d.angle) * CORE * R);
     x.lineTo(p[0], p[1]);
@@ -269,7 +270,7 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEn
 export function labelPlan(spots, { hot = null, w, h, size = 5, measure, moving = false }) {
   const sorted = [...spots].sort((a, b) => byNotice(a.d, b.d));
   const notable = sorted.filter(({ d }) => STATES[d.state].rank < STATES.ok.rank).slice(0, NAMED);
-  const urgent = notable.filter(({ d }) => d.state === "wrong" || d.state === "silent");
+  const urgent = notable.filter(({ d }) => d.state === "wrong" || isQuiet(d.state));
   const chosen = spots.filter(({ d }) => d.address === hot);
   const few = spots.length <= 12 && w >= NARROW ? spots : [];
   const R = reach(w, h);
@@ -328,8 +329,9 @@ function labels(x, names, hot, c) {
   }
 }
 
-// Fragt ein Gerät nur auffällig oft, sagt das nichts über seine Uhr: Es zählt nach seiner Abweichung.
-const clockState = (d) => (d.state !== "chatty" ? d.state : !isNum(d.offset) ? "unknown" : offsetTone(d.offset) === "good" ? "ok" : "off");
+// Fragt ein Gerät nur auffällig oft, sagt das nichts über seine Uhr: Es zählt nach seiner Abweichung. Ohne gültige
+// eigene Zeit ist seine Uhrzeit unbekannt, ohne Antwort meldet es sich nicht.
+const clockState = (d) => (d.state === "noreply" ? "silent" : d.state === "unsynced" ? "unknown" : d.state !== "chatty" ? d.state : !isNum(d.offset) ? "unknown" : offsetTone(d.offset) === "good" ? "ok" : "off");
 
 /** Das Bild in ein, zwei Sätzen. Geräte ohne Messung zählen nie als richtig. Offset über null = die Uhr geht vor. */
 export function radarVerdict(devices) {
@@ -349,7 +351,8 @@ export function radarVerdict(devices) {
     const [a, b] = wrong.slice(0, 2).map(about);
     out.push(!b ? say("wrong", a) : say(wrong.length > 2 ? "wrong_more" : "wrong_pair",
       { ...a, name2: b.name, value2: b.value, dir2: b.dir, count: wrong.length - 2 }));
-  } else if (silent.length) out.push(say("silent", { count: silent.length, name: silent[0].name || silent[0].address }));
+  } else if (silent.length) out.push(silent.length === 1 && silent[0].state === "noreply" ? say("noreply", { name: silent[0].name || silent[0].address })
+    : say("silent", { count: silent.length, name: silent[0].name || silent[0].address }));
   if (total > 1) out.push(ok ? say("ok", { count: ok, total }) : say("none_ok", { total }));
   else if (!out.length) out.push(t("pages.clients.radar.verdict.single_off"));
   if (!wrong.length && unknown) out.push(say("unknown", { count: unknown }));
@@ -368,6 +371,8 @@ function nearest(ui, event) {
   return best ? best.d : null;
 }
 
+const hrefOf = (d) => d.href || clientHref(d.address);
+
 function captionText(ui) {
   const d = ui.devices.find((item) => item.address === ui.hot);
   if (!d) {
@@ -375,7 +380,7 @@ function captionText(ui) {
     const lane = ui.devices.some((item) => item.r === LANE) ? ` ${t("pages.clients.radar.lane")}` : "";
     return [el("span", { text: t("pages.clients.radar.legend") + lane })];
   }
-  return [el("a", { href: clientHref(d.address), text: d.name || d.address }), " ",
+  return [el("a", { href: hrefOf(d), text: d.name || d.address }), " ",
     el("span", { text: [t(`pages.clients.state.${d.state}`), d.offsetText, d.lastText].filter(Boolean).join(" · ") })];
 }
 
@@ -405,7 +410,7 @@ function createUi(ctx) {
   canvas.addEventListener("click", (event) => {
     const d = nearest(ui, event);
     if (touched) highlight(ctx, d ? d.address : null);
-    else if (d) window.location.hash = clientHref(d.address).slice(1);
+    else if (d) window.location.hash = hrefOf(d).slice(1);
   });
   return ui;
 }
@@ -424,7 +429,8 @@ export function newRequests(asked, devices, now) {
   return fresh;
 }
 
-/** Karte mit dem Bild. devices: [{ address, name, state, offset, age, offsetText, lastText }], now: Serverzeit. */
+/** Karte mit dem Bild. devices: [{ address, name, href, state, offset, age, offsetText, lastText }], now: Serverzeit. address ist
+ * der Schlüssel im Bild (bei Geräten ohne Adresse die Kennung), href die Detailseite. */
 export function radarCard(ctx, devices, now) {
   const ui = ctx.uiState.clientRadar || (ctx.uiState.clientRadar = createUi(ctx));
   ui.devices = layout(devices);

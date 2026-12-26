@@ -34,7 +34,8 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   Suche über alle Themen mit Sprung auf den Treffer (Suche danach leer), „Mehr in der Hilfe“ aus einem ⓘ, Verweis
   unter `#/uhr/ptp`, keine Überbreite, Tippflächen der neuen Links ≥ 24 px,
 - auf der Clients-Seite: bei 390 px Karten statt Tabelle ohne Überbreite, bei 1440 px die Tabelle, Name direkt in
-  der Liste (✎ öffnet das Feld, Esc bricht ab, Enter speichert; der Name wird danach wieder entfernt),
+  der Liste (✎ öffnet das Feld, Esc bricht ab, Enter speichert; der Name wird danach wieder entfernt). Die Geräte sind
+  erfunden: `geraetedaten.js` beantwortet `/api/clients/devices` aus `devices_beispiel.json`,
 - die Uhr-Werkstatt `/clock` (1.6, T6): jedes Design (digital, Bahnhofsuhr, Nixie, Klappzahlen, Wortuhr) mit fester
   Serverzeit (Browseruhr per `page.clock` 5 min daneben, `/api/v1/time` erfunden) zeigt bei 390 und 1440 px, normal und
   im Rotlicht-Modus, die richtige Uhrzeit (DOM: Ziffern, Wortuhr-Satz, Zeigerwinkel und Phase des Sekundenzeigers) samt
@@ -272,7 +273,8 @@ dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Über
 `tests/ui/wege.sh [Port]` (Standard 20440, belegt auch den Port darüber) startet einen Testserver mit Pool-Mitgliedern und
 einen mit Leserechten. `wege.js` prüft den Sprung zu einem Feld (`?f=`, auch mit unbekannten und bösartigen Werten), die Wege
 von einer Quelle zu ihrem Eintrag, das Anlegen eines ntfy-Kanals gegen einen eigenen Empfänger auf 127.0.0.1 (genau eine
-Testnachricht, „Nur anlegen“ sendet nichts) und mit Finger bei 390 und 820 px alle Tippflächen (mindestens 40 px, keine
+Testnachricht, „Nur anlegen“ sendet nichts), die Geräteliste mit erfundenen Geräten (`geraetedaten.js`: zehn Namen der Reihe
+nach mit Enter, Fehler am Feld, Auswahl nur lange stiller Geräte, Stummschalten) und mit Finger bei 390 und 820 px alle Tippflächen (mindestens 40 px, keine
 Überlappung). `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos ab.
 
 ## Lebenszeichen empfangen (lebenszeichen.sh)

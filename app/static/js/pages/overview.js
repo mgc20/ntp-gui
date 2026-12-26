@@ -568,7 +568,7 @@ export function render(ctx) {
     ref ? tr("overview.facts.via", { source: sourceLabel(ref) }) : t.local_reference ? tr("overview.facts.local_clock") : null,
     tr("overview.facts.sources_used", { used: sources.filter((s) => s.state === "*" || s.state === "+").length, total: sources.length }),
     // Der Link meint alle Geräte: Ein früher gewählter Filter und eine alte Suche der Geräteseite gelten dann nicht mehr.
-    el("a", { href: "#/clients", "data-focus-key": "fact:clients", onclick: () => { Object.assign(ctx.uiState, { clientShow: "all", clientFilter: "" }); },
+    el("a", { href: "#/clients", "data-focus-key": "fact:clients", onclick: () => { Object.assign(ctx.uiState, { clientShow: "all", clientGroup: null, clientFilter: "" }); },
       text: tr("overview.facts.clients", { count: clientCount, n: fmtNumber(clientCount) }) }),
   ].filter(Boolean) : null;
   const gps = status.gps || {};

@@ -1,22 +1,24 @@
 // Zustand eines Geräts in der Liste (#/clients): eine Aussage je Gerät und die Reihenfolge „Auffällige zuerst“.
-// Rein rechnend, ohne DOM. Grundlage sind nur echte Werte: die passive Messung (GET /api/clients/offsets) und die
-// Client-Liste von chronyd (status.clients). Was fehlt, heißt „Uhrzeit unbekannt“ und wird nie geschätzt.
+// Rein rechnend, ohne DOM. Grundlage sind nur echte Werte: die passive Messung, die Client-Liste von chronyd und die
+// regelmäßige Prüfung (GET /api/clients/devices, zusammengeführt in devicemodel.js). Was fehlt, heißt „Uhrzeit unbekannt“ und wird nie geschätzt.
 import { isNum } from "../util.js";
 import { offsetTone } from "./clientdetail.js";
 
 // Wie app/clientinfo.py (silent_reason): Ab wann gilt ein Gerät als verstummt?
 const SILENT_FACTOR = 3;
-const SILENT_MAX = 86400;
+export const SILENT_MAX = 86400;
 const SILENT_MIN = 120;
 
 /** Zustände in der Reihenfolge der Liste: tone = Farbe, shape = Form (Farbe steht nie allein). */
 export const STATES = {
   wrong: { rank: 0, tone: "crit", shape: "diamond" },
   silent: { rank: 1, tone: "warn", shape: "cross" },
-  chatty: { rank: 2, tone: "warn", shape: "square" },
-  off: { rank: 3, tone: "warn", shape: "square" },
-  ok: { rank: 4, tone: "good", shape: "circle" },
-  unknown: { rank: 5, tone: "muted", shape: "ring" },
+  noreply: { rank: 2, tone: "warn", shape: "cross" },       // nur regelmäßig geprüfte Geräte
+  unsynced: { rank: 3, tone: "warn", shape: "square" },     // ebenso: antwortet, hat selbst keine gültige Zeit
+  chatty: { rank: 4, tone: "warn", shape: "square" },
+  off: { rank: 5, tone: "warn", shape: "square" },
+  ok: { rank: 6, tone: "good", shape: "circle" },
+  unknown: { rank: 7, tone: "muted", shape: "ring" },
 };
 
 function expectedInterval(entry, client) {
@@ -44,6 +46,15 @@ export function deviceState({ entry, client, age, chatty = false }) {
   if (!measured) return "unknown";
   return offsetTone(entry.ewma) === "good" ? "ok" : "off";
 }
+
+/** Der auffälligere von zwei Zuständen; null heißt „kein Befund“. */
+export function worse(a, b) {
+  if (!a || !b) return a || b;
+  return STATES[a].rank <= STATES[b].rank ? a : b;
+}
+
+/** Meldet sich nicht: fragt nicht mehr oder antwortet nicht auf die Prüfung. */
+export const isQuiet = (state) => state === "silent" || state === "noreply";
 
 /** Auffällige zuerst; darin große Abweichung vor kleiner, sonst zuletzt gesehene zuerst. */
 export function byNotice(a, b) {

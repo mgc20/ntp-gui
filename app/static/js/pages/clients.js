@@ -1,22 +1,24 @@
 import { t as tr } from "../i18n.js";
-import { el, apiGet, apiPost, fmtDuration, fmtNumber, fmtRate, fmtLogInterval, isNum, rich, storageGet, storageSet } from "../util.js";
+import { el, apiGet, apiPost, fmtNumber, fmtRate, isNum, rich } from "../util.js";
 import { card, statCard, infoButton, badge, rangeButtons, emptyState, toast, copyButton, loadingOr, loadingText, explainLine } from "../ui.js";
 import { lineChart, stepDecimals } from "../charts.js";
 import { requestRate, recentRateInfo, rateWindowText } from "../clockhistory.js";
-import { renderDetail, fmtOffset, offsetTone, fmtInterval, clientHref, STATE_TONE, STATE_SHORT, qualityBadge, fmtDrift } from "./clientdetail.js";
+import { renderDetail, fmtOffset, offsetTone, clientHref, qualityBadge, fmtDrift } from "./clientdetail.js";
 import { renderPass } from "./clientpass.js";
 import { troubleshootCard, noticeableCard } from "./troubleshoot.js";
-import { ownDevicesCard, storedServerIp } from "./owndevices.js";
+import { ANCHOR, storedServerIp } from "./owndevices.js";
 import { renderConfigurator } from "./clientconf.js";
 import { outputCheckCard } from "./outputcheck.js";
-import { STATES, deviceState, byNotice } from "./clientstate.js";
-import { radarCard, highlight } from "./clientradar.js";
+import { useDevices } from "../devicemodel.js";
+import { deviceList, deviceRows, closeList, stateMark } from "./clientlist.js";
+import { openListSettings } from "./devicedialog.js";
 import { icon } from "../icons.js";
 
 // Drei Bereiche mit eigener Adresse (1.18): #/clients, #/clients/probleme, #/clients/einrichten. Geräte stehen
 // unter ihrer IP-Adresse (#/clients/<adresse>), die Wörter kollidieren mit keiner.
 export const PROBLEMS_PATH = "probleme";
 export const CONFIGURATOR_PATH = "einrichten";
+const DEVICE_PATH = "geraet/";   // #/clients/geraet/<Kennung>: Geräte ohne Adresse, z. B. nur regelmäßig geprüfte
 
 // „Wo möchtest du die Zeit eintragen?“ – je Antwort eine Adresse (#/clients/einrichten/<id>) und die passenden
 // Formate des Konfigurators (clientconf.js).
@@ -97,91 +99,13 @@ export function snippet(title, code) {
   return el("div", { class: "snippet" }, el("div", { class: "snippet-head" }, el("strong", { text: title }), copy), pre);
 }
 
-// --- Abweichung der Client-Uhren ---------------------------------------------
-// Formatierung und Zustände teilt sich die Liste mit der Detailseite (clientdetail.js).
-
-function offsetData(ctx) {
-  // Hat der Server die Messwerte in /api/status gemischt, die nehmen; sonst eigener Endpunkt.
-  if (ctx.status.clientmon) return ctx.status.clientmon;
-  return ctx.data("clientoffsets", "/api/clients/offsets", 10);
-}
-
-// Inhalt der Spalten „Uhr geht falsch um“ und „messbar“ – die Zelle (<td> bzw. <dd>) baut render().
-function offsetValue(entry) {
-  if (!entry || !entry.measurable) return el("span", { class: "muted", text: "–" });
-  const range = isNum(entry.min) && isNum(entry.max)
-    ? `${fmtOffset(entry.min)} … ${fmtOffset(entry.max)} · ${fmtNumber(entry.count)} Messungen` : null;
-  return el("span", { class: "offset-value", "data-tone": offsetTone(entry.ewma), title: range, text: fmtOffset(entry.ewma) });
-}
-
-function offsetState(entry) {
-  if (!entry) return el("span", { class: "muted", text: "–" });
-  return badge(STATE_SHORT[entry.state] || "–", STATE_TONE[entry.state] || "muted", entry.state_text);
-}
-
-function clientmonNote(mon) {
-  if (mon === undefined) return null;
-  if (!mon || !mon.available) {
-    return el("p", { class: "clientmon-note" }, el("span", { text: "Messung nicht verfügbar: " }),
-      el("span", { text: (mon && mon.reason) || "Endpunkt nicht erreichbar." }), " ", infoButton("clientmon_status"));
-  }
-  if (mon.reason) {
-    return el("p", { class: "clientmon-note" }, el("span", { text: mon.reason }), " ", infoButton("clientmon_status"));
-  }
-  return null;
-}
-
-// --- Netzüberblick ---------------------------------------------------------------
-const BIN_TONE = { lt1ms: "good", "1-10ms": "good", "10-100ms": "warn", "0.1-1s": "warn", gt1s: "crit", wrong: "crit" };
-
+// --- Mehr über dein Netz ----------------------------------------------------------
 function clientLink(item) {
   return el("a", { href: clientHref(item.address), class: "client-link" },
     item.name ? el("span", { text: item.name }) : el("span", { class: "mono", text: item.address }),
     item.name ? el("span", { class: "mono client-sub", text: ` ${item.address}` }) : null);
 }
 
-function miniList(title, help, items, total, cell, empty) {
-  return el("div", { class: "net-list" },
-    el("h3", { class: "mini-head" }, el("span", { text: title }), infoButton(help, title),
-      total > items.length ? el("span", { class: "muted", text: `(${fmtNumber(items.length)} von ${fmtNumber(total)})` }) : null),
-    items.length ? el("ul", { class: "net-items" }, items.map((item) => el("li", {}, clientLink(item), cell(item))))
-      : el("p", { class: "field-help", text: empty }));
-}
-
-function overviewCard(ctx) {
-  const data = ctx.data("clientoverview", "/api/clients/overview", 15);
-  if (data === undefined) return card("Netzüberblick", { help: "clients_overview" }, loadingOr(ctx, "clientoverview", "/api/clients/overview", "Überblick"));
-  if (!data || !Array.isArray(data.histogram)) {
-    return card("Netzüberblick", { help: "clients_overview" }, emptyState("Überblick nicht verfügbar."));
-  }
-  if (!data.total) return null;
-  const max = Math.max(1, ...data.histogram.map((b) => b.count));
-  const hist = el("div", { class: "net-hist", role: "list", "aria-label": "Verteilung der Abweichungen" },
-    data.histogram.map((b) => el("div", { class: "net-bin", role: "listitem", "data-tone": BIN_TONE[b.key] || "muted",
-      "aria-label": `${b.label}: ${b.count} Geräte` },
-    el("span", { class: "net-bin-label", text: b.label }),
-    el("span", { class: "net-bin-track" }, el("span", { class: "net-bin-fill", style: `width:${(b.count / max) * 100}%` })),
-    el("span", { class: "net-bin-count", text: fmtNumber(b.count) }))));
-  return card("Netzüberblick", { help: "clients_overview",
-    sub: `${fmtNumber(data.measured)} von ${fmtNumber(data.total)} Geräten messbar`
-      + (data.unmeasurable ? `. ${fmtNumber(data.unmeasurable)} senden keine echte Uhrzeit.` : ".") },
-  el("div", { class: "net-grid" },
-    el("div", {},
-      el("h3", { class: "mini-head" }, el("span", { text: "Wie weit gehen die Uhren falsch?" }), infoButton("clients_histogram")),
-      hist),
-    miniList("Größte Abweichung", "clients_worst", data.worst || [], (data.worst || []).length,
-      (item) => el("span", { class: "offset-value", "data-tone": offsetTone(item.offset), text: fmtOffset(item.offset) }),
-      "Noch kein Gerät messbar."),
-    miniList("Verstummt", "clients_silent", data.silent || [], data.silent_total || 0,
-      (item) => el("span", { class: "field-help", text: item.reason }),
-      "Alle bekannten Geräte fragen weiter."),
-    miniList("Fragt auffällig oft", "clients_chatty", data.chatty || [], data.chatty_total || 0,
-      (item) => el("span", { class: "field-help", text: `alle ${fmtInterval(item.interval)} (${fmtNumber(item.rate_per_min, 0)}/min)` }),
-      "Kein Gerät fragt öfter als alle 8 s."),
-    worstClocks(ctx)));
-}
-
-// --- Clients 3 (1.5): Uhrgüte, Gruppen ----------------------------------------------
 function qualityData(ctx) {
   return ctx.data("clientquality", "/api/clients/quality", 30);
 }
@@ -189,11 +113,13 @@ function qualityData(ctx) {
 function worstClocks(ctx) {
   const data = qualityData(ctx);
   const items = (data && data.worst) || [];
-  return miniList("Schlechteste Uhren im Haus", "clients_worst_clocks", items, data?.rated || 0,
-    (item) => el("span", { class: "worst-clock" }, qualityBadge(item),
-      isNum(item.drift_ppm) || isNum(item.drift_bound_ppm)
-        ? el("span", { class: "field-help", text: ` ${fmtDrift(item)}` }) : null),
-    data === undefined ? loadingText(ctx, "clientquality", "/api/clients/quality", "Uhrgüte") : "Noch kein Gerät bewertbar. Nötig sind mindestens 4 Messungen.");
+  return card("Schlechteste Uhren im Haus", { help: "clients_worst_clocks",
+    sub: items.length && data.rated > items.length ? `${fmtNumber(items.length)} von ${fmtNumber(data.rated)} bewerteten Geräten.` : null },
+  items.length ? el("ul", { class: "net-items" }, items.map((item) => el("li", {}, clientLink(item),
+    el("span", { class: "worst-clock" }, qualityBadge(item),
+      isNum(item.drift_ppm) || isNum(item.drift_bound_ppm) ? el("span", { class: "field-help", text: ` ${fmtDrift(item)}` }) : null))))
+    : el("p", { class: "field-help", text: data === undefined ? loadingText(ctx, "clientquality", "/api/clients/quality", "Uhrgüte")
+      : "Noch kein Gerät bewertbar. Nötig sind mindestens 4 Messungen." }));
 }
 
 const GROUP_BYS = [["group", "Gruppe"], ["vlan", "VLAN"], ["software", "Software"]];
@@ -282,19 +208,20 @@ function emptyGroupsNote(ctx) {
   { class: "empty-note", title: "Gruppen und Netze" });
 }
 
-function groupsCard(ctx, names) {
+function groupsCard(ctx) {
   const by = ctx.uiState.groupBy || "group";
   const groupsUrl = `/api/clients/groups?by=${by}`;
   const data = ctx.data("clientgroups", groupsUrl, 30);
-  ctx.uiState.groupNames = names;
+  const known = useDevices(ctx)?.devices || [];
+  ctx.uiState.groupNames = Object.fromEntries(known.flatMap((device) => (device.addresses || []).map((address) => [address, device.name])));
   const switcher = el("div", { class: "range-group", role: "group", "aria-label": "Ansicht der Gruppen" },
     GROUP_BYS.map(([key, label]) => el("button", { type: "button", class: `range${by === key ? " is-active" : ""}`,
       text: label, "aria-pressed": by === key ? "true" : "false", "data-focus-key": `groupby:${key}`,
       onclick: () => { ctx.uiState.groupBy = key; ctx.rerender(); } })),
     infoButton("clients_group_by", "Ansicht"));
-  if (data === undefined) return card("Gruppen und Netze", { help: "clients_groups", actions: switcher }, loadingOr(ctx, "clientgroups", groupsUrl, "Gruppen"));
+  if (data === undefined) return card("Gruppen und Netze", { help: "clients_groups", id: "gruppen", actions: switcher }, loadingOr(ctx, "clientgroups", groupsUrl, "Gruppen"));
   if (!data || !Array.isArray(data.groups)) {
-    return card("Gruppen und Netze", { help: "clients_groups", actions: switcher }, emptyState("Gruppen nicht verfügbar."));
+    return card("Gruppen und Netze", { help: "clients_groups", id: "gruppen", actions: switcher }, emptyState("Gruppen nicht verfügbar."));
   }
   const table = data.groups.length ? el("div", { class: "table-scroll" }, el("table", { class: "group-table" },
     el("thead", {}, el("tr", {},
@@ -307,7 +234,7 @@ function groupsCard(ctx, names) {
       el("th", { "aria-label": "Aktion" }))),
     el("tbody", {}, data.groups.map((g) => groupRow(ctx, g, by)))))
     : emptyGroupsNote(ctx);
-  return card("Gruppen und Netze", { help: "clients_groups", actions: switcher,
+  return card("Gruppen und Netze", { help: "clients_groups", id: "gruppen", actions: switcher,
     sub: by === "group" ? "Gib Netzen Namen, z. B. „IoT = 10.0.30.0/24“. Bei Überschneidung gilt das kleinste Netz. Die Zahlen "
       + "zeigen, wie gut die Uhren je Gruppe gehen." : by === "vlan"
       ? "Geht nur, wenn die VLAN-Kennung im Paket beim Host ankommt (Trunk). Sonst stehen alle unter „ohne VLAN-Kennung“."
@@ -479,152 +406,6 @@ function enforceSection(ctx, ip) {
     selfTest(ctx.status, data.server_ip));
 }
 
-// --- Geräteliste: Spalten, Karten, Name direkt bearbeiten (T2 „Seiten entschlacken“) ------------
-const MOBILE_QUERY = "(max-width: 640px)";
-
-export function isMobile() {
-  try { return Boolean(window.matchMedia && window.matchMedia(MOBILE_QUERY).matches); } catch (error) { return false; }
-}
-
-const STAR_TITLE = "* von ntp-gui gemessen: chrony kennt das Gerät seit seinem letzten Neustart nicht";
-
-/**
- * Spalten der Geräteliste (ohne „Gerät“). has(c): hat diese Zeile einen Messwert? cell(c): Inhalt.
- * lastAge(c): Sekunden seit der letzten Anfrage (chrony oder eigene Messung) oder null. stateOf(c): Schlüssel aus
- * STATES – ohne ihn fehlt die Spalte „Zustand“. main: steht auch in der kurzen Ansicht.
- */
-export function clientColumns({ offsets = {}, scores = {}, lastAge = () => null, stateOf = null } = {}) {
-  const off = (c) => offsets[c.address];
-  const measurable = (c) => Boolean(off(c) && off(c).measurable && isNum(off(c).ewma));
-  return [
-    stateOf ? { key: "status", label: "Zustand", help: "client_state", main: true, has: () => true,
-      cell: (c) => stateCell(stateOf(c), off(c)) } : null,
-    { key: "offset", label: "Uhr geht falsch um", help: "client_offset", num: true, main: true,
-      has: measurable, cell: (c) => offsetValue(off(c)) },
-    { key: "last", label: "Zuletzt", help: "client_last", num: true, main: true,
-      has: (c) => isNum(lastAge(c)),
-      cell: (c) => (isNum(lastAge(c)) ? `vor ${fmtDuration(lastAge(c))}${isNum(c.ntp_last_rx) ? "" : "*"}` : "–"),
-      title: (c) => (isNum(c.ntp_last_rx) ? null : STAR_TITLE) },
-    { key: "packets", label: "Anfragen", help: "client_packets", num: true,
-      has: (c) => isNum(c.ntp_packets) || isNum(off(c)?.requests),
-      cell: (c) => (isNum(c.ntp_packets) ? fmtNumber(c.ntp_packets)
-        : isNum(off(c)?.requests) ? `${fmtNumber(off(c).requests)}*` : "–"),
-      title: (c) => (isNum(c.ntp_packets) ? null : STAR_TITLE) },
-    { key: "dropped", label: "Verworfen", help: "client_dropped", num: true,
-      has: (c) => isNum(c.ntp_dropped), cell: (c) => fmtNumber(c.ntp_dropped) },
-    { key: "interval", label: "Intervall", help: "client_interval", num: true,
-      has: (c) => isNum(c.ntp_interval), cell: (c) => fmtLogInterval(c.ntp_interval) },
-    { key: "state", label: "messbar", help: "client_measurable",
-      has: (c) => Boolean(off(c) && off(c).state), cell: (c) => offsetState(off(c)) },
-    { key: "score", label: "Güte", help: "client_score", num: true,
-      has: (c) => isNum(scores[c.address]?.score), cell: (c) => scoreCell(scores[c.address]) },
-  ].filter(Boolean);
-}
-
-/** Nur Spalten, in denen mindestens eine Zeile einen Messwert hat. */
-export function visibleColumns(columns, rows) {
-  return columns.filter((col) => rows.some((row) => col.has(row)));
-}
-
-/** Kurze Ansicht: die Hauptspalten. Ohne eine einzige messbare Uhr rückt „Anfragen“ nach. */
-export function shortColumns(columns) {
-  const main = columns.filter((col) => col.main);
-  return main.some((col) => col.key === "offset") ? main : columns.filter((col) => col.main || col.key === "packets");
-}
-
-function stateMark(state) {
-  return el("span", { class: "state-mark", "data-shape": STATES[state].shape, "data-tone": STATES[state].tone, "aria-hidden": "true" });
-}
-
-function stateCell(state, entry) {
-  return el("span", { class: "state-cell", title: state === "unknown" ? entry?.state_text || null : null },
-    stateMark(state), el("span", { text: tr(`pages.clients.state.${state}`) }));
-}
-
-function scoreCell(q) {
-  return q && isNum(q.score) ? el("span", { class: "score-value", "data-tone": q.tone || "muted",
-    title: q.grade || null, text: String(q.score) }) : el("span", { class: "muted", text: "–" });
-}
-
-// Name direkt in der Liste: ✎ öffnet ein Feld, Enter speichert (POST /api/clients/meta, nur der Name –
-// die Notiz bleibt), Esc bricht ab. Der Zustand liegt in uiState, damit das Neuzeichnen alle paar
-// Sekunden weder Eingabe noch Cursor verliert. Schreibgeschützt (WEB_READONLY): kein ✎.
-function nameEditor(ctx, { address, name, where, names }) {
-  const link = clientLink({ address, name });
-  const edit = ctx.uiState.nameEdit;
-  const key = `${where}:${address}`;
-  if (ctx.readonly) return link;
-  if (!edit || edit.address !== address) {
-    const open = el("button", { type: "button", class: "name-edit", "data-focus-key": `name-edit:${key}`,
-      "aria-label": `${tr(name ? "pages.clients.name_change" : "pages.clients.name_add")}: ${name || address}`,
-      title: tr(name ? "pages.clients.name_change" : "pages.clients.name_add"),
-      onclick: () => {
-        ctx.uiState.nameEdit = { address, value: name || "", error: "", busy: false, focus: true, where };
-        ctx.rerender();
-      } }, el("span", { "aria-hidden": "true", text: "✎" }));
-    return el("span", { class: "name-cell" }, link, open);
-  }
-  const field = el("input", { type: "text", class: "name-input", maxlength: "64", value: edit.value,
-    placeholder: tr("pages.clients.name_placeholder"), "data-focus-key": `name-input:${key}`, disabled: edit.busy || null,
-    "aria-label": tr("pages.clients.name_input", { address }),
-    "aria-invalid": edit.error ? "true" : null, "aria-describedby": edit.error ? `name-error-${where}` : null });
-  const remember = () => { edit.value = field.value; edit.selection = [field.selectionStart, field.selectionEnd]; };
-  field.addEventListener("input", () => { remember(); if (edit.error) { edit.error = ""; } });
-  field.addEventListener("keyup", remember);
-  field.addEventListener("click", remember);
-  field.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      ctx.uiState.nameEdit = null;
-      ctx.uiState.nameFocus = `name-edit:${key}`;
-      ctx.rerender();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      saveName(ctx, edit, key, names);
-    }
-  });
-  if (edit.where === where) {
-    ctx.afterRender(() => {
-      if (!field.isConnected || edit.busy) return;
-      if (edit.focus || document.activeElement === document.body || document.activeElement === field) {
-        field.focus({ preventScroll: true });
-        const [a, b] = edit.selection || [field.value.length, field.value.length];
-        try { field.setSelectionRange(a, b); } catch (error) { /* Feldtyp ohne Auswahl */ }
-        edit.focus = false;
-      }
-    });
-  }
-  return el("span", { class: "name-cell is-editing" },
-    el("span", { class: "name-edit-box" }, field,
-      el("span", { class: "mono client-sub", text: address })),
-    edit.error ? el("span", { class: "inline-error", id: `name-error-${where}`, role: "alert", text: edit.error }) : null);
-}
-
-async function saveName(ctx, edit, key, names) {
-  if (edit.busy) return;
-  edit.busy = true;
-  ctx.rerender();
-  try {
-    const result = await apiPost("/api/clients/meta", { ip: edit.address, name: edit.value });
-    if (names) names[edit.address] = result.name || undefined;
-    ctx.uiState.nameEdit = null;
-    ctx.uiState.nameFocus = `name-edit:${key}`;
-    toast(tr(result.name ? "pages.clients.name_saved" : "pages.clients.name_removed"));
-    ctx.invalidate("clientoffsets");
-    ctx.invalidate("clientoverview");
-    ctx.invalidate("clientgroups");
-    ctx.invalidate(`clientdetail:${edit.address}`);
-    ctx.rerender();
-    ctx.refresh();
-  } catch (error) {
-    edit.busy = false;
-    edit.focus = true;
-    edit.error = tr("pages.clients.name_failed", { message: error.message });
-    ctx.rerender();
-  }
-}
-
 // --- Bereiche -------------------------------------------------------------------------
 function areaTabs(active) {
   const areas = [["list", "#/clients"], ["problems", `#/clients/${PROBLEMS_PATH}`], ["setup", `#/clients/${CONFIGURATOR_PATH}`]];
@@ -633,39 +414,19 @@ function areaTabs(active) {
       text: tr(`pages.clients.area.${id}`) })));
 }
 
-/** Alles über die bekannten Geräte an einer Stelle: Zeilen, Messwerte, Zustände, Reihenfolge. */
-function deviceTable(ctx) {
-  const { status } = ctx;
-  const clients = status.clients || [];
-  const mon = offsetData(ctx);
-  const offsets = (mon && mon.clients) || {};
-  const names = (mon && mon.names) || {};
-  const now = isNum(status.system?.time) ? status.system.time : Date.now() / 1000;
-  // chrony leert seine Client-Liste bei jedem Neustart (z. B. nach dem Speichern von Einstellungen);
-  // die eigene Messung kennt die Geräte weiter. Fehlt chronys Wert, gilt ihrer (mit * markiert).
-  const lastAge = (c) => {
-    if (isNum(c.ntp_last_rx)) return c.ntp_last_rx;
-    const seen = offsets[c.address]?.last_seen;
-    return isNum(seen) ? Math.max(0, now - seen) : null;
-  };
-  // Geräte aus chronyd, ergänzt um solche, die nur die passive Messung kennt.
-  const known = new Set(clients.map((c) => c.address));
-  const rows = clients.concat(Object.keys(offsets).filter((a) => !known.has(a)).map((address) => ({ address })));
-  const chatty = new Set((ctx.data("clientoverview", "/api/clients/overview", 15)?.chatty || []).map((item) => item.address));
-  const states = new Map(rows.map((c) => [c.address, deviceState({ entry: offsets[c.address], client: c, age: lastAge(c),
-    chatty: chatty.has(c.address) })]));
-  const devices = rows.map((c) => {
-    const entry = offsets[c.address];
-    const offset = entry?.measurable && isNum(entry.ewma) ? entry.ewma : null;
-    const age = lastAge(c);
-    return { client: c, address: c.address, name: names[c.address] || "", state: states.get(c.address), offset, age,
-      offsetText: offset === null ? "" : fmtOffset(offset), lastText: age === null ? "" : `vor ${fmtDuration(age)}` };
-  }).sort(byNotice);
-  return { mon, offsets, names, now, lastAge, rows, devices };
+// Das regelmäßige Neuzeichnen (app.js) ruht, solange Namen der Reihe nach vergeben werden: Es nähme der Tastatur am Handy
+// immer wieder das Feld weg.
+export let live = true;
+
+/** Andere Seite geöffnet: Felder und Auswahl sind dann zu. */
+export function left(uiState) {
+  closeList(uiState);
 }
 
 export function render(ctx) {
   const sub = ctx.subpath || "";
+  live = true;
+  if (sub) closeList(ctx.uiState);
   if (sub.endsWith("/pass")) {
     const known = instanceAddress(ctx).address;
     return renderPass(ctx, sub.slice(0, -5), known && isIp(known) ? known : null);
@@ -674,6 +435,7 @@ export function render(ctx) {
   if (sub === CONFIGURATOR_PATH || sub.startsWith(`${CONFIGURATOR_PATH}/`)) {
     return renderSetup(ctx, sub.slice(CONFIGURATOR_PATH.length + 1));
   }
+  if (sub.startsWith(DEVICE_PATH)) return renderDetail(ctx, undefined, { id: sub.slice(DEVICE_PATH.length) });
   if (sub) return renderDetail(ctx, sub);
   return renderList(ctx);
 }
@@ -681,7 +443,7 @@ export function render(ctx) {
 /** #/clients/probleme: Adresse prüfen lassen oder die Ausgabe des Geräts einfügen; Auffällige zum Antippen. */
 function renderProblems(ctx) {
   const knownIp = instanceAddress(ctx).address;
-  const odd = deviceTable(ctx).devices.filter((d) => ["wrong", "silent", "chatty"].includes(d.state));
+  const odd = deviceRows(useDevices(ctx)).filter((d) => d.device.main && ["wrong", "silent", "chatty"].includes(d.state));
   return [
     areaTabs("problems"),
     noticeableCard(ctx, odd, stateMark),
@@ -746,148 +508,63 @@ function routerCard(knownIp) {
     el("div", { class: "snippets" }, clientSnippets(ip))));
 }
 
-const SHOW = { all: () => true, wrong: (d) => d.state === "wrong", silent: (d) => d.state === "silent" };
-const COLUMNS_KEY = "ntp-gui-client-columns";
-
-/** Große Zahl oben: Ein Klick filtert die Liste. */
-function heroFigure(ctx, key, count) {
-  const active = (ctx.uiState.clientShow || "all") === key;
-  return el("button", { type: "button", class: "hero-figure", "data-tone": key !== "all" && count ? (key === "wrong" ? "crit" : "warn") : null,
-    "aria-pressed": active ? "true" : "false", disabled: (key !== "all" && !count && !active) || null, "data-focus-key": `client-show:${key}`,
-    onclick: () => { ctx.uiState.clientShow = active ? "all" : key; ctx.rerender(); } },
-  el("span", { class: "hero-number", text: fmtNumber(count) }),
-  el("span", { class: "hero-label", text: tr(`pages.clients.hero.${key}_${count === 1 ? "one" : "other"}`) }));
+/** #/clients?s=eigene-geraete (Konfigurator, Suche, alte Links): einmal je Hash-Wechsel die Einstellungen der Liste öffnen. */
+function jumpToSettings(ctx) {
+  const query = String(window.location?.hash || "").split("?")[1] || "";
+  if (new URLSearchParams(query).get("s") !== ANCHOR || ctx.uiState.scrolled) return;
+  ctx.uiState.scrolled = true;
+  ctx.afterRender(() => setTimeout(() => openListSettings(ctx, { focus: "server_ip" }), 0));
 }
 
 function renderList(ctx) {
-  const { status, history } = ctx;
+  jumpToSettings(ctx);
+  const openGroups = () => {
+    ctx.uiState.clientNet = true;
+    ctx.rerender();
+    ctx.afterRender(() => document.getElementById("gruppen")?.scrollIntoView({ block: "start" }));
+  };
+  const nodes = [areaTabs("list"), ...deviceList(ctx, { scores: qualityData(ctx)?.scores, openGroups }), networkMore(ctx)];
+  live = !ctx.uiState.clientSeries;
+  return nodes;
+}
+
+/** Zugeklappt; geladen wird erst beim Öffnen. */
+function networkMore(ctx) {
+  const open = Boolean(ctx.uiState.clientNet);
+  const summary = el("summary", { "data-focus-key": "client-net", onclick: (event) => {
+    event.preventDefault();
+    ctx.uiState.clientNet = !open;
+    ctx.rerender();
+  } }, tr("pages.clients.net.title"), el("span", { class: "client-sub", text: tr("pages.clients.net.sub") }));
+  return el("details", { class: "client-net", open: open || null }, summary,
+    open ? el("div", { class: "client-net-body" }, groupsCard(ctx), worstClocks(ctx), rateCard(ctx)) : null);
+}
+
+function rateCard(ctx) {
+  const { history, status } = ctx;
   const stats = status.serverstats || {};
   const recent = recentRateInfo(history);
-  // Nach Esc oder Speichern im Namensfeld: Fokus zurück auf das ✎ der Zeile.
-  if (ctx.uiState.nameFocus) {
-    const want = ctx.uiState.nameFocus;
-    ctx.uiState.nameFocus = null;
-    ctx.afterRender(() => document.querySelector(`[data-focus-key="${CSS.escape(want)}"]`)?.focus({ preventScroll: true }));
-  }
-  const guessed = serverAddress(status);
-  const { mon, offsets, names, now, lastAge, rows, devices } = deviceTable(ctx);
-  const measured = Object.values(offsets).filter((c) => c.measurable && isNum(c.ewma));
-  const worst = measured.reduce((acc, c) => (acc === null || Math.abs(c.ewma) > Math.abs(acc) ? c.ewma : acc), null);
-  const count = (key) => devices.filter(SHOW[key]).length;
-
-  const input = el("input", { type: "search", placeholder: tr("pages.clients.hero.search_hint"), value: ctx.uiState.clientFilter || "",
-    "data-focus-key": "client-filter" });
-  const hero = el("div", { class: "client-hero" },
-    ["all", "wrong", "silent"].map((key) => heroFigure(ctx, key, count(key))),
-    el("div", { class: "hero-figure" },
-      el("span", { class: "hero-number", text: fmtRate(recent.rate) }),
-      el("span", { class: "hero-label", text: tr("pages.clients.hero.rate") }),
-      el("span", { class: "hero-note", text: rateWindowText(recent.seconds) })),
-    rows.length ? el("label", { class: "hero-search" }, el("span", { text: tr("pages.clients.hero.search") }), input) : null);
-
-  return [
-    areaTabs("list"),
-    hero,
-    rows.length ? listStage(ctx, { offsets, names, lastAge, rows, devices, input, now, mon }) : emptyList(),
-    rows.length ? null : clientmonNote(mon),
-    ...ownDevicesCard(ctx, guessed && isIp(guessed) ? guessed : null),
-    overviewCard(ctx),
-    groupsCard(ctx, names),
-    rateCard(ctx, { stats, history, worst, mon, measured: measured.length, seen: Object.keys(offsets).length }),
-  ];
-}
-
-function emptyList() {
-  return el("section", { class: "card client-empty" },
-    el("h2", { text: tr("pages.clients.empty.title") }),
-    el("p", { class: "card-sub", text: "Noch keine Anfragen. Sobald die Adresse verteilt ist, erscheinen die Geräte hier." }),
-    el("div", { class: "button-row" },
-      el("a", { class: "button primary", href: `#/clients/${CONFIGURATOR_PATH}`, text: tr("pages.clients.area.setup") }),
-      el("a", { class: "button", href: `#/clients/${PROBLEMS_PATH}`, text: tr("pages.clients.area.problems") })));
-}
-
-function listStage(ctx, { offsets, names, lastAge, rows, devices, input, now, mon }) {
-  const ui = ctx.uiState;
-  const quality = qualityData(ctx);
-  const scores = (quality && quality.scores) || {};
-  if (ui.clientAll === undefined) ui.clientAll = storageGet(COLUMNS_KEY, false) === true;
-  const stateOf = (c) => devices.find((d) => d.address === c.address)?.state || "unknown";
-  // Spalten ohne einen einzigen Messwert fallen weg (z. B. „Güte“, solange keine Uhr bewertbar ist).
-  const filled = visibleColumns(clientColumns({ offsets, scores, lastAge, stateOf }), rows);
-  const brief = shortColumns(filled);
-  const shown = ui.clientAll ? filled : brief;
-  const mobile = isMobile();
-  const show = SHOW[ui.clientShow] || SHOW.all;
-  const matching = () => {
-    const needle = (ui.clientFilter || "").trim().toLowerCase();
-    return devices.filter((d) => show(d) && (!needle || `${d.name} ${d.address}`.toLowerCase().includes(needle)));
-  };
-  const nameCell = (c, where) => nameEditor(ctx, { address: c.address, name: names[c.address], where, names });
-  const rowProps = (d, cls = "") => ({ class: `${cls}${ui.clientRadar?.hot === d.address ? " is-hot" : ""}`.trim() || null,
-    "data-address": d.address, "data-state": d.state,
-    onpointerenter: (event) => { if (event.pointerType !== "touch") highlight(ctx, d.address); },
-    onpointerleave: (event) => { if (event.pointerType !== "touch") highlight(ctx, null); } });
-  const calm = (d) => !ui.clientAll && ["ok", "unknown"].includes(d.state);
-  const bodyRows = () => matching().map((d) => (mobile
-    ? el("li", rowProps(d, `client-card${calm(d) ? " is-brief" : ""}`),
-      el("div", { class: "client-card-head" }, nameCell(d.client, "card")),
-      el("dl", { class: "client-card-facts" }, shown.map((col) => el("div", { class: "client-card-fact" },
-        el("dt", { text: col.label }),
-        el("dd", { class: col.num ? "num" : null, title: col.title ? col.title(d.client) : null }, col.cell(d.client))))))
-    : el("tr", rowProps(d),
-      el("td", {}, nameCell(d.client, "table")),
-      ...shown.map((col) => el("td", { class: col.num ? "num" : null, title: col.title ? col.title(d.client) : null }, col.cell(d.client))))));
-  const first = bodyRows();
-  const tbody = mobile ? el("ul", { class: "client-cards", "aria-label": tr("pages.clients.cards_label") }, first) : el("tbody", {}, first);
-  const none = el("p", { class: "empty-note client-none", role: "status", text: first.length ? "" : tr("pages.clients.hero.none") });
-  // Nur die Zeilen tauschen – ein Neuaufbau der Seite würde dem Feld den Fokus nehmen.
-  input.addEventListener("input", () => {
-    ui.clientFilter = input.value;
-    const found = bodyRows();
-    tbody.replaceChildren(...found);
-    none.textContent = found.length ? "" : tr("pages.clients.hero.none");
-  });
-  // Handy (≤ 640 px): Karten statt einer Tabelle, die man seitlich schieben müsste. Die Erklärungen der
-  // Spalten (ⓘ im Tabellenkopf) stehen einmal über den Karten, die zum Sternchen sichtbar darunter.
-  const starred = shown.some((col) => col.title && rows.some((c) => col.title(c)));
-  const table = mobile ? el("div", { class: "client-cards-wrap" },
-    el("p", { class: "client-card-legend" },
-      el("span", {}, "Gerät ", infoButton("client_address")),
-      shown.map((col) => el("span", {}, `${col.label} `, infoButton(col.help)))),
-    tbody,
-    starred ? el("p", { class: "field-help", text: STAR_TITLE }) : null) : el("div", { class: "table-scroll" }, el("table", { class: "clients-table" },
-    el("thead", {}, el("tr", {},
-      el("th", {}, "Gerät ", infoButton("client_address")),
-      shown.map((col) => el("th", { class: col.num ? "num" : null }, `${col.label} `, infoButton(col.help))))),
-    tbody));
-  const toggle = filled.length > brief.length ? el("button", { type: "button", class: "button", "data-focus-key": "client-columns",
-    "aria-pressed": ui.clientAll ? "true" : "false", text: tr("pages.clients.hero.all_columns"),
-    onclick: () => { ui.clientAll = !ui.clientAll; storageSet(COLUMNS_KEY, ui.clientAll); ctx.rerender(); } }) : null;
-  const radar = radarCard(ctx, devices, now);
-  const list = card("Geräte, die diesen Server fragen", { class: "client-list", help: "client_packets", actions: toggle },
-    table, none, clientmonNote(mon));
-  // Am Handy steht die Liste mit den Auffälligen zuerst, das Bild darunter.
-  return el("div", { class: `client-stage${ui.clientAll ? " is-wide" : ""}` }, mobile ? [list, radar] : [radar, list]);
-}
-
-function rateCard(ctx, { stats, history, worst, mon, measured, seen }) {
+  const known = useDevices(ctx);
+  const asking = (known?.devices || []).filter((device) => device.entry);
+  const measured = asking.filter(({ entry }) => entry.measurable && isNum(entry.ewma)).length;
   const chartHost = el("div", { class: "chart-host" });
   ctx.afterRender(() => lineChart(chartHost, {
     series: [{ id: "rate", label: "pro Minute", color: "var(--dev)", points: requestRate(history) }],
     format: (v) => `${fmtRate(v)}/min`, axisFormat: (v, step) => fmtNumber(v, stepDecimals(step)), area: true, min: 0,
-    range: ctx.range, end: ctx.status.system?.time, ariaLabel: "Beantwortete Anfragen pro Minute",
+    range: ctx.range, end: status.system?.time, ariaLabel: "Beantwortete Anfragen pro Minute",
     emptyText: "Noch keine Anfragen gemessen",
   }));
   const dropped = stats.ntp_packets_dropped || 0;
   return card("Anfragen pro Minute", { help: "served_rate", actions: rangeButtons(ctx.range, ctx.setRange) },
     chartHost,
     el("div", { class: "stat-row rate-stats" },
+      statCard({ label: "Anfragen pro Minute", help: "served_rate", value: fmtRate(recent.rate), note: rateWindowText(recent.seconds) }),
       statCard({ label: "Anfragen insgesamt", help: "client_packets", value: fmtNumber(stats.ntp_packets_received),
         note: "seit dem Start von chrony" }),
       statCard({ label: "Verworfen", help: "client_dropped", value: fmtNumber(dropped), tone: dropped > 0 ? "warn" : "muted",
         note: "z. B. durch Begrenzung" }),
-      statCard({ label: "Größte Abweichung", help: "client_offset", value: fmtOffset(worst), tone: offsetTone(worst),
-        note: mon && mon.available ? `${fmtNumber(measured)} von ${fmtNumber(seen)} Geräten messbar` : "Messung nicht aktiv" })));
+      statCard({ label: "Messbare Uhren", help: "client_measurable", value: known?.running ? `${fmtNumber(measured)} von ${fmtNumber(asking.length)}` : "–",
+        note: known?.running ? "senden ihre echte Uhrzeit" : "Messung nicht aktiv" })));
 }
 
 export { rich };

@@ -144,14 +144,15 @@ console.log(JSON.stringify({ none: say(ok(9)), one: say(ok(6), d("Kamera Einfahr
             "chattyBlind": "2 von 3 laufen richtig. Bei einem ist die Uhrzeit unbekannt."})
 
     def test_handy_liste_vor_bild(self):
-        source = (JS / "pages" / "clients.js").read_text(encoding="utf-8")
-        self.assertIn("mobile ? [list, radar] : [radar, list]", source)
+        source = (JS / "pages" / "clientlist.js").read_text(encoding="utf-8")
+        self.assertIn("listCard, radarCard(ctx", source)
 
     def test_drei_bereiche(self):
-        out = self.page("""
-const status = { system: { time: 1783000000, addresses: ["192.168.1.10"] }, serverstats: {},
-  clients: [{ address: "192.0.2.10", ntp_packets: 50, ntp_interval: 6, ntp_last_rx: 3 }, { address: "192.0.2.11", ntp_packets: 9, ntp_interval: 6, ntp_last_rx: 9000 }] };
-const show = (subpath, uiState = {}) => { const n = clients.render(ctx({ status, subpath, uiState }));
+        seen = [{"address": "192.0.2.10", "ntp_packets": 50, "ntp_interval": 6, "ntp_last_rx": 3},
+                {"address": "192.0.2.11", "ntp_packets": 9, "ntp_interval": 6, "ntp_last_rx": 9000}]
+        out = self.page(f"const D = {json.dumps(test_seiten.devices_answer(seen))};" + """
+const status = { system: { time: 1783000000, addresses: ["192.168.1.10"] }, serverstats: {}, clients: [] };
+const show = (subpath, uiState = {}) => { const n = clients.render(ctx({ status, subpath, uiState, data: (key) => (key === "clientdevices" ? D : undefined) }));
   return { text: text(n), at: withAttr(n, "aria-current", "page").map((x) => x.textContent), rows: withAttr(n, "data-address", "192").map((x) => x.attrs["data-address"]) }; };
 console.log(JSON.stringify({ list: show(""), silent: show("", { clientShow: "silent" }), problems: show("probleme"), setup: show("einrichten"),
   force: show("einrichten/umleiten"), mac: show("einrichten/mac"), odd: show("einrichten/gibtsnicht") }));

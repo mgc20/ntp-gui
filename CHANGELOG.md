@@ -26,6 +26,16 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 - **Regelmäßige Prüfung auf der Seite des Geräts:** Verlauf, Zeitquelle und Fehler stehen dort, auch wenn das Gerät selbst nie
   nach der Zeit fragt.
 - **Suche nach Kürzel:** Nennt eine Meldung „d3“, findet die Suche das Gerät dazu.
+- **Geräteliste – Namen der Reihe nach:** Im Filter „neu“ oder „ohne Namen“ speichert Enter und springt zum nächsten Gerät.
+- **Geräteliste – Rückfragen in der Zeile:** „Ist das Tablet?“ beantwortest du direkt mit Ja oder Nein.
+- **Geräteliste – mehrere auf einmal:** Geräte auswählen und zusammen stummschalten oder entfernen.
+
+### Geändert
+
+- **Eine Liste für alle Geräte:** Fragende und regelmäßig geprüfte Geräte stehen zusammen, mit einem Zustand je Gerät. Die
+  Liste steht vor dem Bild, die Zahlen darüber filtern sie.
+- **„Mehr über dein Netz“:** Gruppen, schlechteste Uhren und Anfragen pro Minute stehen zugeklappt unter der Liste. Die
+  Verteilung der Abweichungen entfällt, das Bild zeigt sie.
 
 ## [1.19.0] – 2026-12-25
 

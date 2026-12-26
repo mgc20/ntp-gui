@@ -392,17 +392,21 @@
         "setup": "Set up a device"
       },
       "hero": {
-        "all_one": "device asks here",
-        "all_other": "devices ask here",
+        "all_one": "device",
+        "all_other": "devices",
         "wrong_one": "is wrong",
         "wrong_other": "are wrong",
-        "silent_one": "went silent",
-        "silent_other": "went silent",
-        "rate": "requests per minute",
+        "silent_one": "does not respond",
+        "silent_other": "do not respond",
         "search": "Find a device",
         "search_hint": "Name or address",
-        "none": "No device matches.",
-        "all_columns": "All values"
+        "all_columns": "Show all values",
+        "new_one": "new",
+        "new_other": "new",
+        "unnamed_one": "without a name",
+        "unnamed_other": "without a name",
+        "label": "Filter the list",
+        "few_columns": "Show fewer values"
       },
       "state": {
         "wrong": "is wrong",
@@ -410,7 +414,9 @@
         "chatty": "asks very often",
         "off": "slightly off",
         "ok": "runs right",
-        "unknown": "time unknown"
+        "unknown": "time unknown",
+        "noreply": "does not answer",
+        "unsynced": "no valid time"
       },
       "radar": {
         "verdict": {
@@ -430,7 +436,8 @@
           "single_off": "The device stands out. Details are in the list.",
           "unknown_one": "The time of one is unknown.",
           "unknown_other": "The time of {count} is unknown.",
-          "all_unknown": "No device's time is known."
+          "all_unknown": "No device's time is known.",
+          "noreply": "{name} does not answer."
         },
         "title": "Your devices around the server",
         "center": "Server",
@@ -439,7 +446,9 @@
         "label": "Devices by offset around this server: {total} in total, {ok} run right, {wrong} are wrong, {silent} went silent. Details are in the list."
       },
       "empty": {
-        "title": "No device has asked for the time yet"
+        "title": "No device has asked for the time yet",
+        "text": "As soon as a device asks this server, it shows up here. You can also add one for ntp-gui to check regularly.",
+        "check": "Have a device checked"
       },
       "place": {
         "question": "Where do you want to enter the time server?",
@@ -515,6 +524,96 @@
         "odd": "Devices that stand out",
         "odd_sub": "Tap one and ntp-gui looks for the cause.",
         "odd_more": "{count} more in the list"
+      },
+      "chip": {
+        "all_one": "All {n}",
+        "all_other": "All {n}",
+        "wrong_one": "{n} is wrong",
+        "wrong_other": "{n} are wrong",
+        "silent_one": "{n} does not respond",
+        "silent_other": "{n} do not respond",
+        "new_one": "New {n}",
+        "new_other": "New {n}",
+        "unnamed_one": "No name {n}",
+        "unnamed_other": "No name {n}"
+      },
+      "state_every": "asks very often, every {interval}",
+      "extra": {
+        "new": "new",
+        "checked": "is checked",
+        "check_pending": "not checked yet",
+        "check_off": "check is off",
+        "check_stale": "check is out of date",
+        "check_ignored": "does not answer the check",
+        "check_answers": "answers the check",
+        "not_following": "does not follow ntp-gui",
+        "muted": "muted"
+      },
+      "ago": "{time} ago",
+      "by_device": "says the device",
+      "checked_last": "answered",
+      "no_address": "no address right now",
+      "more_addresses": "+{count}",
+      "manage": "Manage",
+      "manage_name": "Manage {name}",
+      "save": "Save",
+      "cancel": "Cancel",
+      "done": "Done",
+      "series": {
+        "next": "Next",
+        "keys": "Enter saves and moves on, Esc ends.",
+        "count": "{n} of {total} named",
+        "all": "All devices have a name."
+      },
+      "ask": {
+        "move": "Is this {name}?",
+        "changed": "A different device than {name} asks here now.",
+        "same_address": "The same device as {name}?",
+        "yes": "Yes",
+        "no": "No",
+        "same": "No, this is {name}",
+        "other": "New device"
+      },
+      "select": {
+        "start": "Select",
+        "one": "Select {name}",
+        "count_one": "{count} selected",
+        "count_other": "{count} selected",
+        "hidden_one": "{count} of them is not in this view.",
+        "hidden_other": "{count} of them are not in this view.",
+        "all": "All",
+        "none": "None",
+        "mute": "Mute",
+        "unmute": "Unmute",
+        "remove": "Remove",
+        "long_silent": "{n} of {total} selected: only what has been silent for 30 days.",
+        "max": "At most {n} at once.",
+        "muted_one": "{count} device muted",
+        "muted_other": "{count} devices muted",
+        "unmuted_one": "{count} device unmuted",
+        "unmuted_other": "{count} devices unmuted"
+      },
+      "group": {
+        "label": "Group",
+        "all": "All groups",
+        "manage": "Manage groups …"
+      },
+      "found": {
+        "some": "{n} of {total} devices",
+        "none": "No device matches.",
+        "reset": "Clear filter"
+      },
+      "checks_failed": "The checks cannot be loaded right now: {message}",
+      "list": {
+        "title": "Devices",
+        "add": "Add device",
+        "settings": "List settings",
+        "help": "All devices that ask this server for the time or that you check regularly. Tap a number to filter the list. Use ⋯ to name a device, mute its messages or remove it.",
+        "state_help": "Only for devices you check regularly: “does not answer” means the check got no reply. “No valid time” means the device itself does not know the time."
+      },
+      "net": {
+        "title": "More about your network",
+        "sub": "Groups, worst clocks, requests per minute"
       }
     },
     "sources": {

@@ -392,17 +392,21 @@
         "setup": "Gerät einrichten"
       },
       "hero": {
-        "all_one": "Gerät fragt hier",
-        "all_other": "Geräte fragen hier",
+        "all_one": "Gerät",
+        "all_other": "Geräte",
         "wrong_one": "geht falsch",
         "wrong_other": "gehen falsch",
-        "silent_one": "meldet sich nicht mehr",
-        "silent_other": "melden sich nicht mehr",
-        "rate": "Anfragen je Minute",
+        "silent_one": "meldet sich nicht",
+        "silent_other": "melden sich nicht",
         "search": "Gerät suchen",
         "search_hint": "Name oder Adresse",
-        "none": "Kein Gerät passt zur Auswahl.",
-        "all_columns": "Alle Werte"
+        "all_columns": "Alle Werte zeigen",
+        "new_one": "neu",
+        "new_other": "neu",
+        "unnamed_one": "ohne Namen",
+        "unnamed_other": "ohne Namen",
+        "label": "Liste filtern",
+        "few_columns": "Weniger Werte zeigen"
       },
       "state": {
         "wrong": "geht falsch",
@@ -410,7 +414,9 @@
         "chatty": "fragt sehr oft",
         "off": "weicht etwas ab",
         "ok": "läuft richtig",
-        "unknown": "Uhrzeit unbekannt"
+        "unknown": "Uhrzeit unbekannt",
+        "noreply": "antwortet nicht",
+        "unsynced": "ohne gültige Zeit"
       },
       "radar": {
         "verdict": {
@@ -430,7 +436,8 @@
           "single_off": "Das Gerät fällt auf. Einzelheiten stehen in der Liste.",
           "unknown_one": "Bei einem ist die Uhrzeit unbekannt.",
           "unknown_other": "Bei {count} ist die Uhrzeit unbekannt.",
-          "all_unknown": "Bei keinem Gerät ist die Uhrzeit bekannt."
+          "all_unknown": "Bei keinem Gerät ist die Uhrzeit bekannt.",
+          "noreply": "{name} antwortet nicht."
         },
         "title": "Deine Geräte rund um den Server",
         "center": "Server",
@@ -439,7 +446,9 @@
         "label": "Geräte nach Abweichung rund um diesen Server: {total} insgesamt, {ok} laufen richtig, {wrong} gehen falsch, {silent} melden sich nicht mehr. Einzelheiten stehen in der Liste."
       },
       "empty": {
-        "title": "Noch fragt kein Gerät nach der Zeit"
+        "title": "Noch fragt kein Gerät nach der Zeit",
+        "text": "Sobald ein Gerät diesen Server fragt, erscheint es hier. Du kannst auch eins eintragen, das ntp-gui regelmäßig prüft.",
+        "check": "Gerät prüfen lassen"
       },
       "place": {
         "question": "Wo möchtest du die Zeit eintragen?",
@@ -515,6 +524,96 @@
         "odd": "Auffällige Geräte",
         "odd_sub": "Tippe eins an, dann sucht ntp-gui die Ursache.",
         "odd_more": "{count} weitere in der Liste"
+      },
+      "chip": {
+        "all_one": "Alle {n}",
+        "all_other": "Alle {n}",
+        "wrong_one": "{n} geht falsch",
+        "wrong_other": "{n} gehen falsch",
+        "silent_one": "{n} meldet sich nicht",
+        "silent_other": "{n} melden sich nicht",
+        "new_one": "Neu {n}",
+        "new_other": "Neu {n}",
+        "unnamed_one": "Ohne Namen {n}",
+        "unnamed_other": "Ohne Namen {n}"
+      },
+      "state_every": "fragt sehr oft, alle {interval}",
+      "extra": {
+        "new": "neu",
+        "checked": "wird geprüft",
+        "check_pending": "noch nicht geprüft",
+        "check_off": "Prüfung aus",
+        "check_stale": "Prüfung veraltet",
+        "check_ignored": "antwortet nicht auf die Prüfung",
+        "check_answers": "antwortet auf die Prüfung",
+        "not_following": "folgt nicht ntp-gui",
+        "muted": "stumm"
+      },
+      "ago": "vor {time}",
+      "by_device": "laut Gerät",
+      "checked_last": "geantwortet",
+      "no_address": "zurzeit ohne Adresse",
+      "more_addresses": "+{count}",
+      "manage": "Verwalten",
+      "manage_name": "{name} verwalten",
+      "save": "Speichern",
+      "cancel": "Abbrechen",
+      "done": "Fertig",
+      "series": {
+        "next": "Weiter",
+        "keys": "Enter speichert und springt weiter, Esc beendet.",
+        "count": "{n} von {total} benannt",
+        "all": "Alle Geräte haben einen Namen."
+      },
+      "ask": {
+        "move": "Ist das {name}?",
+        "changed": "Hier fragt jetzt ein anderes Gerät als {name}.",
+        "same_address": "Dasselbe Gerät wie {name}?",
+        "yes": "Ja",
+        "no": "Nein",
+        "same": "Doch, das ist {name}",
+        "other": "Neues Gerät"
+      },
+      "select": {
+        "start": "Auswählen",
+        "one": "{name} auswählen",
+        "count_one": "{count} ausgewählt",
+        "count_other": "{count} ausgewählt",
+        "hidden_one": "{count} davon steht nicht in dieser Ansicht.",
+        "hidden_other": "{count} davon stehen nicht in dieser Ansicht.",
+        "all": "Alle",
+        "none": "Keine",
+        "mute": "Stumm",
+        "unmute": "Nicht mehr stumm",
+        "remove": "Entfernen",
+        "long_silent": "{n} von {total} gewählt: nur, was seit 30 Tagen still ist.",
+        "max": "Höchstens {n} auf einmal.",
+        "muted_one": "{count} Gerät stummgeschaltet",
+        "muted_other": "{count} Geräte stummgeschaltet",
+        "unmuted_one": "Nachrichten für {count} Gerät wieder an",
+        "unmuted_other": "Nachrichten für {count} Geräte wieder an"
+      },
+      "group": {
+        "label": "Gruppe",
+        "all": "Alle Gruppen",
+        "manage": "Gruppen verwalten …"
+      },
+      "found": {
+        "some": "{n} von {total} Geräten",
+        "none": "Kein Gerät passt dazu.",
+        "reset": "Filter aufheben"
+      },
+      "checks_failed": "Die Prüfungen lassen sich gerade nicht laden: {message}",
+      "list": {
+        "title": "Geräte",
+        "add": "Gerät hinzufügen",
+        "settings": "Einstellungen der Liste",
+        "help": "Hier stehen alle Geräte, die diesen Server nach der Zeit fragen oder die du regelmäßig prüfst. Tippe auf eine Zahl, um die Liste zu filtern. Über ⋯ gibst du Namen, schaltest Meldungen stumm oder entfernst ein Gerät.",
+        "state_help": "Nur bei regelmäßig geprüften Geräten: „Antwortet nicht“ heißt, die Prüfung bekam keine Antwort. „Ohne gültige Zeit“ heißt, das Gerät weiß selbst nicht, wie spät es ist."
+      },
+      "net": {
+        "title": "Mehr über dein Netz",
+        "sub": "Gruppen, schlechteste Uhren, Anfragen pro Minute"
       }
     },
     "sources": {

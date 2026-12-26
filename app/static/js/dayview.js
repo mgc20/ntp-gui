@@ -13,8 +13,8 @@ import { t as tr, language } from "./i18n.js";
 import { icon } from "./icons.js";
 import { createFlow, flowSources } from "./flow.js";
 import { best, fromResponse, deviceDrift } from "./clocksync.js";
-import { clientHref } from "./pages/clientdetail.js";
-import { answers, dayModel, scaleOf, runsOf, sourcesAt, tempLink, tenDegrees, spreads, spreadRank, ringBars, weekPeak, weekCell, deviceList,
+import { useDevices, deviceView, deviceHref } from "./devicemodel.js";
+import { answers, dayModel, scaleOf, runsOf, sourcesAt, tempLink, tenDegrees, spreads, spreadRank, ringBars, weekPeak, weekCell,
   flowDevices, axisMarks, quantile } from "./daymodel.js";
 
 export const DAY_URL = "/api/overview/day";
@@ -77,14 +77,15 @@ export function gpsEffect(model) {
 /** Abstand einer Uhr in Alltagsgenauigkeit: „0,3 s“, „1,6 s“, „5 min 20 s“. */
 const gapText = (seconds) => (seconds < 1 ? `${fmtNumber(seconds, 1)} s` : fmtSeconds(seconds, 1));
 
-/** Zeile zu Geräten, die falsch gehen (aus deviceList): { text, href, all }; null ohne. Positiv = geht vor. */
-export function wrongLine(devices) {
-  const list = devices.filter((d) => d.bad);
+/** Zeile zu Geräten, die falsch gehen: { text, href, all }; null ohne. Positiv = geht vor. answer: GET /api/clients/devices.
+ * Gezählt wird wie im Filter „geht falsch“ der Geräteseite, also auch regelmäßig geprüfte Geräte. */
+export function wrongLine(answer) {
+  const list = (answer?.devices || []).map((device) => ({ device, ...deviceView(device, answer.now) })).filter((d) => d.state === "wrong");
   if (!list.length) return null;
   if (list.length > 1) return { text: tr("pages.flow.wrong.many", { count: fmtNumber(list.length) }), href: "#/clients", all: true };
   const [d] = list;
-  return { text: tr(`pages.flow.wrong.${d.offset > 0 ? "ahead" : "behind"}`, { name: d.name, value: gapText(Math.abs(d.offset)) }),
-    href: clientHref(d.address), all: false };
+  return { text: tr(`pages.flow.wrong.${d.offset > 0 ? "ahead" : "behind"}`, { name: d.label, value: gapText(Math.abs(d.offset)) }),
+    href: deviceHref(d.device), all: false };
 }
 
 /** Satz zur Uhr des Geräts, auf dem die Seite läuft. sync: beste Messung aus clocksync.js (positiv = geht nach) oder null. */
@@ -698,7 +699,7 @@ function createView() {
   const wrong = el("a", { class: "flow-wrong", href: "#/clients", "data-focus-key": "flow-wrong", hidden: true });
   let showWrong = false;
   let ui = null;
-  wrong.addEventListener("click", () => { if (showWrong) Object.assign(ui, { clientShow: "wrong", clientFilter: "" }); });
+  wrong.addEventListener("click", () => { if (showWrong) Object.assign(ui, { clientShow: "wrong", clientGroup: null, clientFilter: "" }); });
   flow.notes.append(wrong, device.node);
   const figures = el("div", { class: "day-figures" }, parts.slice(1).map((part) => part.node));
 
@@ -723,7 +724,7 @@ function createView() {
     const devices = flowDevices(status.clients, monitor, serverTime());
     const most = Math.max(1, ...devices.map((d) => d.requests || 0));
     for (const d of devices) d.share = (d.requests || 0) / most;
-    const line = wrongLine(deviceList(status.clients, monitor, serverTime()));
+    const line = wrongLine(useDevices(ctx));
     ui = ctx.uiState; showWrong = Boolean(line?.all); wrong.hidden = !line;
     if (line) { put(wrong, line.text); wrong.setAttribute("href", line.href); }
     device.want(synced);
