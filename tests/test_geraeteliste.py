@@ -137,7 +137,7 @@ console.log(JSON.stringify({ fields, live, after, asks: D0.filter((d) => d.sugge
 """)
         self.assertEqual(out["fields"], out["unnamed"] - out["asks"])
         self.assertEqual((out["live"], out["after"]), (False, True))
-        self.assertIn(f"0 von {out['fields']} benannt", out["text"])
+        self.assertIn(f"0 von {out['unnamed']} benannt", out["text"])   # auch die Zeile mit Rückfrage zählt
         self.assertIn("Ist das Tablet?", out["text"])
 
     def test_alle_nimmt_nur_lange_stille_mit(self):
@@ -186,6 +186,44 @@ console.log(JSON.stringify({ empty, off: off.text, rows: off.rows, load: text(cl
         self.assertIn("Datei beschädigt", out["off"])
         self.assertEqual(out["rows"], 1)
         self.assertIn("Lade Geräte", out["load"])
+
+    def test_liste_auf_englisch(self):
+        out = self.page("""
+i18n._setCatalogs({ de: %s, en: %s }, "en");
+D.running = false; D.reason = null;
+console.log(JSON.stringify(show({ clientAll: true }).text));
+""" % tuple((JS.parent / "i18n" / f"{lang}.json").read_text(encoding="utf-8") for lang in ("de", "en")))
+        for word in ("Device ", "State ", "Clock is off by", "Last seen", "Measurement not available: reason unknown."):
+            self.assertIn(word, out)
+        for word in ("Zustand", "Zuletzt", "gemessen", "Messung", "messbar", "pages."):
+            self.assertNotIn(word, out)
+
+    def test_reihenfolge_ruhig_und_rueckfragen_oben(self):
+        out = self.page("""
+const st = await import("%s");
+const r = (name, state, age, more = {}) => ({ name, address: name, state, age, offset: null, ...more });
+const ask = { device: { suggestion: { kind: "move" } } };
+const order = (age) => [r("Pi 10", "ok", age), r("Pi 9", "ok", 50 - age), r("Alt", "silent", 9e5), r("Neulich", "silent", 5e4), r("Frage", "ok", 3, ask), r("Falsch", "wrong", 3)]
+  .sort(st.byNotice).map((x) => x.name);
+console.log(JSON.stringify([order(1), order(49)]));
+""" % (JS / "pages" / "clientstate.js").as_uri())
+        self.assertEqual(out[0], ["Falsch", "Frage", "Neulich", "Alt", "Pi 9", "Pi 10"])
+        self.assertEqual(out[0], out[1])
+
+    def test_werte_kurz_und_nie_veraltet(self):
+        out = self.page("""
+const make = (extra) => ({ id: "d:1", rev: 0, name: "Uhr", main: "192.0.2.9", addresses: ["192.0.2.9"], chrony: null, check: null, suggestion: null, ...extra });
+const entry = (ewma, ago) => ({ measurable: true, ewma, requests: 9, count: 5, min: ewma, max: ewma, interval: 64, state: "ok", last_seen: D.now - ago });
+const one = (extra) => { D.devices = [make(extra)]; return show().text; };
+console.log(JSON.stringify([one({ entry: entry(63.891, 0.2) }), one({ entry: entry(-0.006488, 20) }), one({ entry: entry(0.009049, 63 * 86400) }),
+  one({ main: null, addresses: [], entry: null, last_seen: D.now - 90000 })]));
+""")
+        self.assertIn("+63,9 s", out[0])
+        self.assertIn("gerade eben", out[0])
+        self.assertIn("−6,5 ms", out[1])
+        self.assertIn("* von ntp-gui gemessen", out[1])
+        self.assertNotIn("9 ms", out[2])
+        self.assertNotIn("* von ntp-gui gemessen", out[3])   # ohne Adresse gibt es bei chrony nichts nachzusehen
 
     def test_nur_gepruefte_geraete_haben_ihre_eigene_adresse(self):
         """Zwei Zeilen können dieselbe Adresse nennen („Dasselbe Gerät wie …?“); Bild und Link müssen sie unterscheiden."""

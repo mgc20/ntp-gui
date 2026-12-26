@@ -262,6 +262,8 @@ class ClientsTest(NodeTest):
                 "clientquality": {"scores": scores or {}, "worst": [], "rated": 0}}
         return self.run_js(f"""
 const clients = await import({mod("pages/clients.js")});
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {(JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")}, en: {{}} }}, "de");
 const D = {json.dumps(data)};
 const status = {json.dumps(self.STATUS)};
 const nodes = clients.render(ctx({{ status, readonly: {json.dumps(readonly)}, uiState: {{ clientAll: {json.dumps(every)} }},

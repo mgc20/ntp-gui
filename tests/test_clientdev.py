@@ -295,6 +295,82 @@ class MoveTest(World):
         found = self.row(f"ip:{IP2}")["suggestion"]
         self.assertEqual((found or {}).get("kind"), suggestion)
 
+    def test_stille_nicht_waehrend_die_mac_woanders_fragt(self):
+        """Tausch oder Umzug, der Name noch nicht mitgegangen: Das Gerät fragt ja, nur unter einer anderen Adresse."""
+        self.run_for(DAY + H, (IP1, MAC_A), (IP3, MAC_B))
+        for ip, name, hours in ((IP1, "Tablet", 0.5), (IP3, "Drucker", 2)):
+            clientinfo.set_meta(ip, name)
+            clients3.save_rule(ip, {"silent_h": hours}, emit=self.emit)
+        self.run_for(50 * 60, (IP2, MAC_A), (IP3, MAC_B))
+        self.assertEqual(self.names(), {IP1: "Tablet", IP3: "Drucker"})   # noch nicht umgezogen
+        self.assertEqual(self.alarms("silent"), [])
+        self.run_for(5 * H, (IP1, MAC_B), (IP3, MAC_A))                   # tauschen
+        self.assertEqual(self.names(), {})
+        self.assertEqual(self.alarms("silent"), [])
+        self.run_for(H, (IP1, MAC_B))                                     # das Tablet verstummt wirklich
+        self.assertEqual([level for level, *_rest in self.alarms("silent")], ["warn"])
+
+    def test_tausch_nach_einem_ruecksprung_der_uhr(self):
+        """Die letzte Anfrage an der alten Adresse liegt dann in der Zukunft: Der Verlauf zeigt sie nicht, und das Gerät gilt
+        nicht als still, wenn es unter einer anderen Adresse fragt."""
+        self.run_for(DAY + H, (IP1, MAC_A), (IP3, MAC_B))
+        for ip, name in ((IP1, "Tablet"), (IP3, "Drucker")):
+            clientinfo.set_meta(ip, name)
+            clients3.save_rule(ip, {"silent_h": 2}, emit=self.emit)
+        self.tick()
+        self.t -= 20 * H
+        self.run_for(H, (IP1, MAC_B), (IP3, MAC_A), step=60.0)
+        self.assertEqual(self.names(), {})
+        self.run_for(8 * H, (IP1, MAC_B), (IP3, MAC_A))
+        self.assertEqual(self.alarms("silent"), [])
+        self.run_for(3 * H, (IP1, MAC_B))                                 # das Tablet verstummt wirklich
+        self.assertEqual([level for level, *_rest in self.alarms("silent")], ["warn"])
+
+    def test_verlauf_im_zweifel_ohne_werte_aus_der_zukunft(self):
+        self.known()
+        self.run_for(DAY, (IP1, MAC_A))
+        self.t -= 20 * H
+        self.ask(IP1, MAC_B, offset=0.005)
+        clientmon._MONITOR.flush_samples()
+        self.assertEqual([p[1] for p in clientinfo.detail(IP1, {})["samples"]], [0.005])
+
+    def test_repeater_gleich_nach_dem_update_keine_frage(self):
+        """1.19 merkte sich nicht, wer gleichzeitig fragte. Bis das klar ist, fragt keine Zeile „Ist das …?“."""
+        ips = (IP1, IP2, IP3)
+        self.run_for(DAY + H, *((ip, MAC_A) for ip in ips))
+        for ip in ips:
+            for key in ("mac_since", "mac_watch", "mac_n"):
+                self.table.clients[ip].pop(key)
+        clientmon._MONITOR._persist()
+        old_tables((IP1, "Handy", "", None, self.t))
+        self.pass_time(4 * H)      # auch, wenn der Dienst länger stand
+        self.reset()
+        self.monitor()
+
+        def asked():
+            return [ip for ip in (IP2, IP3) if self.row(f"ip:{ip}")["suggestion"]]
+        self.assertEqual(asked(), [])
+        for ip in (*ips, *ips):
+            self.ask(ip, MAC_A)
+            self.tick()
+            self.assertEqual(asked(), [], ip)
+        self.assertIn(MAC_A, clientdev.neutral())
+
+    def test_umzug_vor_dem_update_fragt_nach_zwei_stunden(self):
+        self.run_for(DAY + H, (IP1, MAC_A))
+        self.ask(IP2, MAC_A, 2)
+        for ip in (IP1, IP2):
+            for key in ("mac_since", "mac_watch", "mac_n"):
+                self.table.clients[ip].pop(key)
+        clientmon._MONITOR._persist()
+        old_tables((IP1, "Tablet", "", None, self.t))
+        self.reset()
+        self.monitor()
+        self.ask(IP2, MAC_A, 50, version=3)      # andere Kennung: wandert nicht von selbst
+        self.assertIsNone(self.row(f"ip:{IP2}")["suggestion"])
+        self.ask(IP2, MAC_A, 80, version=3)
+        self.assertEqual(self.row(f"ip:{IP2}")["suggestion"]["kind"], "move")
+
     def test_ohne_mac(self):
         self.known(mac=None)
         self.stays((IP2, None), suggestion=None)
@@ -644,6 +720,44 @@ class ForeignTest(World):
         self.assertNotIn("wieder im Rahmen", self.sink[-1]["title"])
 
 
+    def test_erste_messung_und_letzter_punkt_genau_getrennt(self):
+        """Die Messzeit ist auf ms gerundet, der Wechsel nicht: Die erste Anfrage gehört trotzdem dem neuen Gerät."""
+        ident = self.known()
+        self.t = float(int(self.t)) + 0.0004
+        self.ask(IP1, MAC_B, 2, gap=128.0, offset=0.4)
+        since = clientmon.macs()[IP1]["mac_since"]
+        clientmon._MONITOR.flush_samples()
+        self.assertLess(max(p[0] for p in clientmon.samples("", 0, spans=clientdev.spans(ident))), since)
+        self.tick()
+        self.assertEqual(clientmon.client(IP1)["count"], 2)
+        self.assertLess(max(p[0] for p in clientmon.samples("", 0, spans=clientdev.spans(ident))), since)
+
+    def test_uhr_zurueck_und_dann_anderes_geraet(self):
+        """Nach einem Rücksprung liegen Werte des Vorgängers zeitlich nach dem Wechsel. Sie gehören trotzdem ihm."""
+        self.known()
+        self.run_for(DAY, (IP1, MAC_A))
+        self.t -= 20 * H
+        self.ask(IP1, MAC_A, 3, offset=0.4)
+        self.ask(IP1, MAC_B, 3, gap=130.0, offset=0.005)
+        since = clientmon.macs()[IP1]["mac_since"]
+        clientmon._MONITOR.flush_samples()
+        self.tick()
+        self.assertEqual({p[1] for p in clientmon.client(IP1)["recent"]}, {0.005})
+        clientinfo.set_meta(IP1, "Uhr")
+        points = clientinfo.detail(IP1, {})["samples"]
+        self.assertEqual([p[1] for p in points], [0.005] * 3)
+        self.assertTrue(store.query("SELECT 1 FROM clientmon_samples WHERE ip=? AND t < ?", (IP1, since)))   # davor bleibt alles
+
+    def test_liste_mischt_keine_werte_zweier_geraete(self):
+        self.known()
+        self.ask(IP1, MAC_A, 5, offset=0.001)
+        self.ask(IP1, MAC_B, offset=0.4)
+        entry = self.row(f"ip:{IP1}")["entry"]
+        self.assertAlmostEqual(entry["ewma"], 0.4)
+        self.assertEqual((entry["count"], entry["requests"]), (1, 1))
+        self.assertFalse({"mac", "recent", "mac_since"} & set(entry))
+
+
 class RemoveTest(World):
     """Punkt 9: Entfernen und Verstecken."""
 
@@ -752,6 +866,46 @@ class BackupTest(World):
         self.assertEqual(dump("client_devices", "client_addresses"), before)
         self.assertEqual([c["name"] for c in owndevices.list_raw()], ["Geheimer Schrank"])
 
+    def test_alte_sicherung_loest_keinen_stille_alarm_aus(self):
+        self.known(rule={"silent_h": 3})
+        path = os.path.join(self.tmp, "s.tar.gz")
+        clientmon._MONITOR._persist()
+        rule = (3.0, None, 0, 0, "", "{}")
+        ident = self.device(IP1)["id"]
+        backup.create(path, "1.20.0-test")
+        self.run_for(2 * DAY, (IP1, MAC_A))
+        blob = Path(path).read_bytes()
+
+        def as_old(conn):      # wie eine Sicherung aus 1.19: Namen und Regeln je Adresse, neue Geräte-Kennungen
+            conn.execute("DELETE FROM main.client_devices")
+            conn.execute("DELETE FROM main.client_addresses")
+            conn.execute("INSERT INTO main.clientmon_meta VALUES(?, 'Tablet', '', 1)", (IP1,))
+            conn.execute("INSERT INTO main.client_rules(ip, silent_h, offset_ms, offset_min, mute, expect, state, updated) "
+                         "VALUES(?, ?, ?, ?, ?, ?, ?, 1)", (IP1, *rule))
+            tidy(conn)
+        tidy = clientdev.tidy_restored
+        with mock.patch.object(clientdev, "tidy_restored", as_old):
+            backup.apply(backup.stage_upload(io.BytesIO(blob), len(blob))["token"])
+        self.assertNotEqual(self.device(IP1)["id"], ident)
+        self.tick()
+        self.assertEqual(self.alarms("silent"), [])
+        self.run_for(4 * H)
+        self.assertEqual([level for level, *_rest in self.alarms("silent")], ["warn"])
+
+    def test_einspielen_behaelt_wer_dort_gerade_fragt(self):
+        self.known()
+        clientmon._MONITOR._persist()
+        path = os.path.join(self.tmp, "s.tar.gz")
+        backup.create(path, "1.20.0-test")
+        blob = Path(path).read_bytes()
+        self.ask(IP1, MAC_B, 3)
+        self.tick()
+        self.assertEqual(self.names(), {})
+        backup.apply(backup.stage_upload(io.BytesIO(blob), len(blob))["token"])
+        self.assertEqual(self.names(), {})
+        self.tick()
+        self.assertIsNone(clientdev.owner(IP1))
+
     def test_manipulierte_zeilen(self):
         good = ("0123456789", "Name", "", None, None, 0, 0, "", "{}", 1, 1.0, 1.0)
         self.assertEqual(backup._valid_device(good), good)
@@ -851,6 +1005,8 @@ class ApiTest(World):
                                    ({"interval_s": 1}, "interval_s", "VALIDATION"), ({"kind": "x"}, "kind", "VALIDATION")):
             error = self.refused(code, "update", ident, name="Anders", check=check, checks_enabled=True)
             self.assertEqual((error.status, error.extra["field"]), (422, field))
+            if field == "address":
+                self.assertEqual(str(error), "gesperrt")   # „Adresse“ steht schon am Feld
         self.refused("VALIDATION", "update", ident, name="Anders", check={"address": IP1}, server_ip="kein")
         self.assertEqual(dump("client_devices", "client_addresses", "own_devices", "own_devices_meta"), before)
         self.assertEqual(self.names(), {IP1: "Tablet"})

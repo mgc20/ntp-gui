@@ -211,13 +211,15 @@ function draw(ui, f) {
   ui.scene?.fps(f.grow < 1 || ui.trips.length ? 30 : 1);   // in Ruhe reicht ein Bild je Sekunde
 }
 
+const apart = ([px, py], box) => Math.hypot(Math.max(box[0] - px, 0, px - box[2]), Math.max(box[1] - py, 0, py - box[3]));
 const hits = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
 /**
  * Platz für ein Namensschild am Punkt p: rechts oder links (nach außen zuerst), sonst etwas höher oder tiefer. Rückgabe
- * [links, oben, rechts, unten] ohne Überschneidung mit den Flächen in taken und innerhalb des Bildes, sonst null.
+ * [links, oben, rechts, unten] ohne Überschneidung mit den Flächen in taken und innerhalb des Bildes, sonst null. Näher als
+ * am eigenen Punkt darf das Schild an keinem in others stehen, sonst läse man es als dessen Namen.
  */
-export function labelPlace(p, width, w, h, taken) {
+export function labelPlace(p, width, w, h, taken, others = []) {
   const out = p[0] >= w / 2 ? 1 : -1;
   const tries = [];
   for (const dy of [0, -13, 13, -22, 22]) for (const side of [out, -out]) tries.push([side * (dy ? 8 : 11), dy]);
@@ -225,13 +227,14 @@ export function labelPlace(p, width, w, h, taken) {
   for (const [dx, dy] of tries) {
     const left = dx > 0 ? p[0] + dx : dx < 0 ? p[0] + dx - width : p[0] - width / 2;
     const box = [left - 3, p[1] + dy - 8, left + width + 3, p[1] + dy + 8];
-    if (box[0] >= 0 && box[1] >= 0 && box[2] <= w && box[3] <= h && !taken.some((o) => hits(box, o))) return box;
+    if (box[0] >= 0 && box[1] >= 0 && box[2] <= w && box[3] <= h && !taken.some((o) => hits(box, o)) && !others.some((o) => apart(o, box) < apart(p, box) + 2)) return box;
   }
   return null;
 }
 
-/** Weiter weg, mit Hinweislinie zum Punkt: { box, line } oder null. Die Linie läuft durch keine Fläche in solid. */
-export function labelFar(p, width, w, h, taken, solid = []) {
+/** Weiter weg, mit Hinweislinie zum Punkt: { box, line } oder null. Die Linie läuft durch keine Fläche in solid, das Schild
+ * klebt an keinem Punkt in others. */
+export function labelFar(p, width, w, h, taken, solid = [], others = []) {
   const out = Math.atan2(p[1] - h / 2, p[0] - w / 2);
   for (const far of [30, 44, 60, 80, 104, 130]) {
     for (const turn of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) {
@@ -240,7 +243,7 @@ export function labelFar(p, width, w, h, taken, solid = []) {
       const ay = p[1] + Math.sin(angle) * far;
       const left = Math.cos(angle) > 0.3 ? ax : Math.cos(angle) < -0.3 ? ax - width : ax - width / 2;
       const box = [left - 3, ay - 8, left + width + 3, ay + 8];
-      if (box[0] < 0 || box[1] < 0 || box[2] > w || box[3] > h || taken.some((o) => hits(box, o))) continue;
+      if (box[0] < 0 || box[1] < 0 || box[2] > w || box[3] > h || taken.some((o) => hits(box, o)) || others.some((o) => apart(o, box) < 14)) continue;
       const end = [Math.max(box[0], Math.min(box[2], p[0])), Math.max(box[1], Math.min(box[3], p[1]))];
       const line = [p[0], p[1], ...end];
       if (!dots(line).some((dot) => solid.some((o) => hits(dot, o)))) return { box, line };
@@ -284,6 +287,7 @@ export function labelPlan(spots, { hot = null, w, h, size = 5, measure, moving =
   for (const spot of new Set([...urgent, ...chosen, ...notable, ...few])) {
     const { d, p } = spot;
     const first = urgent.includes(spot);
+    const others = spots.filter((other) => other !== spot).map((other) => other.p);
     const wide = (first || chosen.includes(spot)) && !moving;   // während des Aufbaus springen sonst die Linien
     const full = d.name || d.address;
     const texts = [...new Set(wide ? [cut(full, 20), cut(full, 12)] : [cut(full, 20)])];
@@ -291,8 +295,8 @@ export function labelPlan(spots, { hot = null, w, h, size = 5, measure, moving =
       const blocked = [...taken, ...rings];
       for (const text of texts) {
         const width = measure(text, d.address === hot);
-        const near = labelPlace(p, width, w, h, blocked);
-        const found = near ? { box: near, line: null } : wide ? labelFar(p, width, w, h, blocked, [...solid, ...rings]) : null;
+        const near = labelPlace(p, width, w, h, blocked, others);
+        const found = near ? { box: near, line: null } : wide ? labelFar(p, width, w, h, blocked, [...solid, ...rings], others) : null;
         if (found) return { d, text, ...found };
       }
       return null;

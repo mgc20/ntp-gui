@@ -56,9 +56,18 @@ export function worse(a, b) {
 /** Meldet sich nicht: fragt nicht mehr oder antwortet nicht auf die Prüfung. */
 export const isQuiet = (state) => state === "silent" || state === "noreply";
 
-/** Auffällige zuerst; darin große Abweichung vor kleiner, sonst zuletzt gesehene zuerst. */
+/** Steht in der Zeile eine Rückfrage („Ist das Tablet?“)? */
+export const hasQuestion = (device) => ["move", "changed", "same_address"].includes(device?.suggestion?.kind);
+
+// Eine Rückfrage kommt gleich nach den Geräten, die falsch gehen, sonst geht sie unter.
+const rankOf = (row) => (hasQuestion(row.device) ? Math.min(0.5, STATES[row.state].rank) : STATES[row.state].rank);
+const words = (a, b) => (a || "").localeCompare(b || "", undefined, { numeric: true, sensitivity: "base" });
+
+/** Auffällige zuerst; darin große Abweichung vor kleiner, Verstummte nach „zuletzt“, sonst nach Name. So tauscht beim
+ * Aktualisieren keine Zeile den Platz, nur weil ein anderes Gerät gerade gefragt hat. */
 export function byNotice(a, b) {
-  return STATES[a.state].rank - STATES[b.state].rank
+  return rankOf(a) - rankOf(b) || STATES[a.state].rank - STATES[b.state].rank
     || (a.state === "wrong" || a.state === "off" ? Math.abs(b.offset ?? 0) - Math.abs(a.offset ?? 0) : 0)
-    || (a.age ?? 1e12) - (b.age ?? 1e12);
+    || (a.state === "silent" ? (a.age ?? 1e12) - (b.age ?? 1e12) : 0)
+    || words(a.name, b.name) || words(a.address, b.address);
 }

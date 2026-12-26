@@ -255,7 +255,7 @@ def target_reason(ip, env: dict | None = None) -> str | None:
     if ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip:
         return "6to4- und NAT64-Adressen prüft ntp-gui nicht. Trage die IPv4- oder direkte IPv6-Adresse ein."
     if not netguard.local_address(ip):
-        return "Öffentliche Adresse: ntp-gui prüft nur Geräte im eigenen Netz (privat oder VPN)."
+        return "ntp-gui prüft nur Geräte im eigenen Netz (privat oder VPN)."
     return None
 
 
@@ -276,7 +276,7 @@ def clean_address(value: Any, env: dict | None = None) -> str:
     if ip is not None:
         why = target_reason(ip, env)
         if why:
-            raise DeviceError(f"Adresse: {why}", code="NETGUARD_BLOCKED")
+            raise DeviceError(why, code="NETGUARD_BLOCKED")
         if netguard.parse(text) is None:
             return str(ip)   # Kurzform wie 10.1 → ausgeschrieben speichern
         return str(netguard.parse(text))

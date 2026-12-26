@@ -10,7 +10,7 @@ import { toast } from "../ui.js";
 import { t } from "../i18n.js";
 import { everyText } from "./owndevices.js";
 import { captureFocus, restoreFocus } from "../focus.js";
-import { useDevices, refreshDevices, deviceView, deviceHref } from "../devicemodel.js";
+import { agoText, useDevices, refreshDevices, deviceView, deviceHref } from "../devicemodel.js";
 
 const API = "/api/clients/devices";
 const LIST = "#/clients";
@@ -147,7 +147,7 @@ export function removeQuestion(devices, now) {
   const names = devices.slice(0, NAMES_MAX).map((device) => {
     const seen = lastSign(device);
     const name = labelOf(device, now);
-    return Number.isFinite(seen) ? t("pages.device.remove.name_seen", { name, time: fmtDuration(Math.max(0, now - seen)) }) : name;
+    return Number.isFinite(seen) ? now - seen < 5 ? `${name}, ${agoText(0)}` : t("pages.device.remove.name_seen", { name, time: fmtDuration(now - seen) }) : name;
   });
   const recent = devices.filter((device) => now - lastSign(device) < WEEK).length;
   return { title: t("pages.device.remove.many", { count: devices.length }), text: t("pages.device.remove.text_all"), names,
@@ -313,9 +313,10 @@ export async function answerSuggestion(ctx, device, action) {
 /**
  * Gerät verwalten. id: Kennung aus /api/clients/devices ("d:…", "ip:…", "own:…"). focus: Feld, das den Fokus bekommt –
  * "name", "note", "mute", "limits", "check", "address", "server_ip", "snippet", "join" oder "remove"; "check_off" schaltet die Prüfung schon aus.
+ * onRemoved: nach dem Entfernen, der Dialog ist dann zu.
  */
-export function openDevice(ctx, id, { focus = null } = {}) {
-  edit(ctx, id, focus);
+export function openDevice(ctx, id, { focus = null, onRemoved = () => {} } = {}) {
+  edit(ctx, id, focus, onRemoved);
 }
 
 /** Gerät hinzufügen, das regelmäßig geprüft wird. */
@@ -323,7 +324,7 @@ export function openNewDevice(ctx) {
   edit(ctx, null, null);
 }
 
-function edit(ctx, id, focus) {
+function edit(ctx, id, focus, onRemoved = () => {}) {
   const fresh = id === null;
   const readonly = Boolean(ctx.readonly);
   const known = fresh ? null : useDevices(ctx)?.devices?.find((device) => device.id === id);
@@ -339,6 +340,7 @@ function edit(ctx, id, focus) {
   let busy = false;
   const open = new Set();     // aufgeklappte Teile
   let saveButton = null;
+  let closeButton = null;
   let summaries = {};
 
   const ui = frame({
@@ -577,9 +579,8 @@ function edit(ctx, id, focus) {
       checks.error ? el("p", { class: "field-error", text: checks.error }) : null,
       fresh && full ? el("p", { class: "field-error", text: t("pages.device.check.full", { max: checks.max }) }) : null,
       wake,
-      never ? el("div", { class: "device-remark", "data-tone": "warn" }, el("span", { text: t("pages.device.check.never") }),
-        own() ? button(t("pages.device.remove.button"), () => askRemove(), { disabled: locked(), key: "device-check-stop" })
-          : button(t("pages.device.check.stop"), () => { draft.enabled = base.enabled; set("checked", false, true); }, { disabled: locked(), key: "device-check-stop" })) : null,
+      never ? el("div", { class: "device-remark", "data-tone": "warn" }, el("span", { text: t(own() ? "pages.device.check.never_own" : "pages.device.check.never") }),
+        own() ? null : button(t("pages.device.check.stop"), () => { draft.enabled = base.enabled; set("checked", false, true); }, { disabled: locked(), key: "device-check-stop" })) : null,
       !parts ? null : fresh
         ? [parts.address, parts.over, parts.snippet, fold("check", t("pages.device.check.adjust"), () => checkText(draft), ...parts.fine)]
         : fold("check", t("pages.device.check.adjust"), () => checkText(draft), parts.address, parts.over, parts.snippet, ...parts.fine),
@@ -589,6 +590,8 @@ function edit(ctx, id, focus) {
   // --- Adressen ---
   function addressSection() {
     const item = device();
+    // Nur geprüft: Seine Adresse steht bei der Prüfung, es bleibt das Verbinden.
+    const alone = own();
     const listed = detail.address_list || [];
     const live = listed.filter((entry) => entry.until === null);
     const rows = live.length ? live.map((entry) => entry.ip) : item.addresses || [];
@@ -602,11 +605,14 @@ function edit(ctx, id, focus) {
     }, { disabled: locked(), key: `device-split-${label}` });
     const row = (label, text, action) => el("li", {}, el("span", { class: "device-address-name" }, el("span", { class: "mono", text: label }),
       text ? el("span", { class: "field-help", text }) : null), action);
-    return el("section", { class: "device-part" }, el("h3", { text: t("pages.device.addresses.title") }),
-      rows.length || checkOnly || past.length ? el("ul", { class: "device-addresses" },
-        rows.map((ip) => row(ip, "", rows.length > 1 && !readonly ? split(ip, { address: ip }, t("pages.device.split.text")) : null)),
-        checkOnly ? row(checkOnly.address, t("pages.device.addresses.checked"), readonly ? null
-          : split(t("pages.device.split.check"), { check: true }, t("pages.device.split.check_text"))) : null,
+    const parting = (ip) => (rows.length > 1 && !readonly ? split(ip, { address: ip }, t("pages.device.split.text")) : null);
+    const checkParting = () => (readonly ? null : split(t("pages.device.split.check"), { check: true }, t("pages.device.split.check_text")));
+    const checkedHere = checkOnly && rows.includes(checkOnly.address);
+    return el("section", { class: "device-part" }, alone ? null : el("h3", { text: t("pages.device.addresses.title") }),
+      alone ? null : rows.length || checkOnly || past.length ? el("ul", { class: "device-addresses" },
+        rows.map((ip) => (checkedHere && ip === checkOnly.address ? row(ip, t("pages.device.addresses.checked"), el("span", { class: "device-address-tools" }, parting(ip), checkParting()))
+          : row(ip, "", parting(ip)))),
+        checkOnly && !checkedHere ? row(checkOnly.address, t("pages.device.addresses.checked"), checkParting()) : null,
         past.map((entry) => row(entry.ip, t("pages.device.addresses.until", { time: fmtDate(entry.until) }), null)))
         : line(t("pages.device.addresses.none")),
       draft.auto ? (base.auto ? null : line(t("pages.device.addresses.auto_later")))
@@ -647,7 +653,9 @@ function edit(ctx, id, focus) {
       .map((other) => ({ other, label: labelOf(other, list.now), hint: hinted(other),
         text: [other.name, ...(other.addresses || []), other.check?.address, other.check?.alias].join(" ").toLowerCase() }))
       .filter((row) => words.every((word) => row.text.includes(word)))
-      .sort((a, b) => Number(b.hint) - Number(a.hint) || Number(Boolean(b.other.name)) - Number(Boolean(a.other.name)) || a.label.localeCompare(b.label, undefined, { numeric: true }));
+      // Der doppelte Eintrag eines benannten Geräts hat meist noch keinen Namen.
+      .sort((a, b) => Number(b.hint) - Number(a.hint)
+        || (Number(Boolean(a.other.name)) - Number(Boolean(b.other.name))) * (self.name ? 1 : -1) || a.label.localeCompare(b.label, undefined, { numeric: true }));
     return [found.slice(0, PICK_MAX).map(({ other, label, hint }) => el("li", {}, el("button", { type: "button", class: "device-pick", disabled: locked() || null,
       "data-focus-key": `device-pick:${other.id}`, onclick: () => pick(other) },
     el("span", { class: "device-pick-name" }, el("strong", { text: label }), hint ? el("span", { class: "badge", "data-tone": "info", text: t("pages.device.join.hint") }) : null),
@@ -672,7 +680,7 @@ function edit(ctx, id, focus) {
     const a = labelOf(device(), list.now);
     const b = labelOf(join.other.device, list.now);
     const rows = [["name", plan.result.name || t("pages.device.unnamed")], ["note", plan.result.note], ["rule", plan.result.rule], ["expect", plan.result.expect],
-      ["addresses", plan.addresses.join(", ")], ["mute", t(plan.mute ? "pages.device.join.muted" : "pages.device.join.loud")],
+      ["addresses", plan.addresses.join(", ")], ["mute", plan.mute ? t("pages.device.join.muted") : ""],
       ["check", plan.check ? `${plan.check.address} (${plan.check.alias})` : ""]].filter(([, value]) => value);
     return [el("p", { class: "device-lead", text: t("pages.device.join.sure") }), el("p", { text: t("pages.device.join.row", { a, b }) }),
       plan.twoChecks ? el("p", { class: "device-remark", "data-tone": "warn", text: t("pages.device.join.two_checks") }) : null,
@@ -699,6 +707,7 @@ function edit(ctx, id, focus) {
         busy = false;
         ui.finish();
         toast(removedText(count));
+        onRemoved();
       } catch (error) {
         busy = false;
         question = null;
@@ -753,12 +762,12 @@ function edit(ctx, id, focus) {
   const headline = (item) => {
     const view = deviceView(item, now());
     return [item.name ? item.main || item.check?.address : "", t(`pages.clients.state.${view.state}`),
-      isNum(view.age) ? t("pages.clients.detail.last", { time: fmtDuration(view.age) }) : ""].filter(Boolean).join(" · ");
+      isNum(view.age) ? agoText(view.age, "pages.clients.detail.last") : ""].filter(Boolean).join(" · ");
   };
 
   // focusNo: Fokus auf den ungefährlichen Knopf der Rückfrage.
   function paintFoot(focusNo = false) {
-    saveButton = null;
+    saveButton = closeButton = null;
     ui.foot.dataset.ask = question ? "1" : "0";
     const message = failed && !failed.field && draft ? el("div", { class: "device-message" },
       el("p", { class: "field-error", role: "alert", text: failed.text }),
@@ -786,7 +795,8 @@ function edit(ctx, id, focus) {
     } else {
       saveButton = el("button", { type: "submit", class: "button primary", disabled: busy || null, "data-focus-key": "device-save",
         text: t(busy ? "pages.device.saving" : fresh ? "pages.device.add" : "pages.device.save") });
-      actions = [button(t("pages.device.cancel"), () => { if (!busy) ui.finish(); }, { disabled: busy, key: "device-cancel" }), saveButton];
+      closeButton = button(t("pages.device.cancel"), () => { if (!busy) ui.finish(); }, { disabled: busy, key: "device-cancel" });
+      actions = [closeButton, saveButton];
     }
     ui.foot.replaceChildren(...[message, ...actions].filter(Boolean));
     sync();
@@ -794,7 +804,13 @@ function edit(ctx, id, focus) {
   }
   // Beim Tippen: nur Knopf und Zusammenfassungen, das Feld selbst bleibt unberührt.
   function sync() {
-    if (saveButton && draft) saveButton.disabled = busy || !changes(base, draft).any;
+    if (saveButton && draft) {
+      const { any } = changes(base, draft);
+      saveButton.disabled = busy || !any;
+      // Nichts zu speichern: nur „Schließen“. „Abbrechen“ klänge, als nähme es ein schon gespeichertes Verbinden zurück.
+      saveButton.hidden = !fresh && !any;
+      closeButton.textContent = t(saveButton.hidden ? "pages.device.close" : "pages.device.cancel");
+    }
     for (const node of Object.values(summaries)) if (node) node.textContent = node.refresh();
   }
 

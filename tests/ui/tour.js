@@ -720,7 +720,8 @@ async function pagesChecks(browser) {
   for (const width of [1440, 390]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });
     const page = await ctx.newPage();
-    await fakeDevices(page);
+    // Eines kennt nur die eigene Messung: Dafür steht das „*“. Geräte ohne Adresse bekommen keins.
+    await fakeDevices(page, (data) => { data.devices.find((row) => row.main && row.chrony && row.entry).chrony = null; });
     await page.route("**/api/status*", async (route) => {
       const response = await route.fetch();
       const body = await response.json();

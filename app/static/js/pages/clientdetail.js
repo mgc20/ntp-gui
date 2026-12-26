@@ -12,18 +12,18 @@ import { STATES, deviceState, isSilent } from "./clientstate.js";
 import { run as findCause } from "./troubleshoot.js";
 import { checkCard } from "./owndevices.js";
 import { openDevice, openListSettings, suggestionNote, answerSuggestion } from "./devicedialog.js";
-import { deviceView, refreshDevices } from "../devicemodel.js";
+import { agoText, deviceView, refreshDevices } from "../devicemodel.js";
 
 // --- Gemeinsame Helfer (auch für die Client-Liste) -----------------------------
 export const STATE_TONE = { ok: "good", "falsche Uhr": "crit", verschleiert: "muted", "ohne Zeitstempel": "muted" };
 export const STATE_SHORT = { ok: "messbar", "falsche Uhr": "messbar", verschleiert: "verschleiert",
   "ohne Zeitstempel": "ohne Zeitstempel" };
 
-export function fmtOffset(value) {
+export function fmtOffset(value, digits = 3) {
   if (!isNum(value)) return "–";
   const abs = Math.abs(value);
   if (abs >= 86400) return `${value > 0 ? "+" : "−"}${fmtDuration(abs)}`;
-  return fmtSeconds(value, 3, true);
+  return fmtSeconds(value, digits, true);
 }
 
 export function offsetTone(value) {
@@ -257,7 +257,7 @@ export function deviceAnswer(ctx, detail, seen, { actions = true } = {}) {
   const view = detail.device && !seen.stale && (detail.device.check || !detail.address) ? deviceView(detail.device, serverTime()) : null;
   const state = view ? view.state : seen.silent ? "silent" : deviceState({ entry: current, client: detail.chrony, age: seen.age, chatty });
   const { tone, shape } = STATES[state] || STATES.unknown;
-  const last = isNum(seen.age) ? tr("pages.clients.detail.last", { time: fmtDuration(seen.age) }) : "";
+  const last = isNum(seen.age) ? agoText(seen.age, "pages.clients.detail.last") : "";
   const offset = view ? (isNum(view.offset) ? fmtOffset(view.offset) : "") : current.measurable && isNum(entry.ewma) ? fmtOffset(entry.ewma) : "";
   // „fragt sehr oft“ sagt nichts über die Uhr: Die Abweichung steht deshalb mit ihrem Namen dabei.
   const value = { wrong: offset, off: offset, ok: offset, silent: last,

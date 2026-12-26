@@ -374,6 +374,28 @@
       }
     },
     "clients": {
+      "just_now": "gerade eben",
+      "star": "* von ntp-gui gemessen: chrony kennt das Gerät seit seinem letzten Neustart nicht",
+      "measurements_one": "{count} Messung",
+      "measurements_other": "{count} Messungen",
+      "measure_off": "Messung nicht verfügbar: ",
+      "no_reason": "kein Grund bekannt.",
+      "column": {
+        "device": "Gerät",
+        "state": "Zustand",
+        "offset": "Uhr geht falsch um",
+        "last": "Zuletzt",
+        "packets": "Anfragen",
+        "dropped": "Verworfen",
+        "interval": "Intervall",
+        "measurable": "messbar",
+        "score": "Güte"
+      },
+      "measurable": {
+        "yes": "messbar",
+        "hidden": "verschleiert",
+        "none": "ohne Zeitstempel"
+      },
       "detail": {
         "last": "zuletzt vor {time}",
         "offset": "Abweichung {value}",
@@ -586,7 +608,7 @@
         "mute": "Stumm",
         "unmute": "Nicht mehr stumm",
         "remove": "Entfernen",
-        "long_silent": "{n} von {total} gewählt: nur, was seit 30 Tagen still ist.",
+        "long_silent": "Nur, was seit 30 Tagen still ist.",
         "max": "Höchstens {n} auf einmal.",
         "muted_one": "{count} Gerät stummgeschaltet",
         "muted_other": "{count} Geräte stummgeschaltet",
@@ -1459,6 +1481,7 @@
         "master_others_one": "Dann wird auch ein anderes Gerät wieder geprüft.",
         "master_others_other": "Dann werden auch {count} andere Geräte wieder geprüft.",
         "never": "Antwortet nicht. Prüfung ausschalten?",
+        "never_own": "Antwortet bisher nicht.",
         "moved": "Geprüft wird noch {old}, das Gerät fragt jetzt unter {address}.",
         "move": "Umstellen",
         "address": "Adresse für die Prüfung",
@@ -1518,7 +1541,6 @@
         "lost": "Das geht verloren",
         "nothing_lost": "Es geht nichts verloren.",
         "muted": "stumm",
-        "loud": "wie üblich",
         "two_checks": "Beide werden geprüft. Schalte zuerst eine der beiden Prüfungen aus.",
         "do": "Verbinden",
         "anyway": "Trotzdem verbinden",

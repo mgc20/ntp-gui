@@ -438,6 +438,8 @@ def clock_quality(entry: dict, points: list | None = None) -> dict:
         out["text"] = (f"Die Uhr läuft höchstens ≈ {bound} ppm falsch. Genauer geht es nicht, weil das Gerät "
                        f"in gleichmäßigen Abständen fragt. Abweichung "
                        f"{clientinfo.fmt_offset(med)} je {clientinfo._fmt_seconds(interval)}.")
+    elif out["method"] == "versatz" and abs(med) >= 0.5:
+        out["text"] = f"Die Abweichung bleibt bei etwa {clientinfo.fmt_offset(med)}. Die Uhr ist vermutlich falsch gestellt."
     elif out["method"] == "versatz":
         out["text"] = (f"Die Abweichung bleibt bei etwa {clientinfo.fmt_offset(med)}. Das ist eher ein fester Versatz, "
                        "z. B. durch WLAN oder VPN, als eine weglaufende Uhr.")
@@ -944,7 +946,7 @@ class RuleWatch:
             if isinstance(listening, (int, float)):
                 guess = min(guess, max(0.0, listening))
             live.update(seen=marker, quiet_since=mono - guess)
-        elif marker != live["seen"] and (last > live["seen"][2] or not later_only and ip == live["seen"][0]):
+        elif marker != live["seen"] and (last > live["seen"][2] or live["seen"][2] > now >= last or not later_only and ip == live["seen"][0]):
             live.update(seen=marker, quiet_since=mono)
             asked = True
         quiet = mono - live["quiet_since"]

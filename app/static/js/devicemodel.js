@@ -1,6 +1,7 @@
 // Gemeinsame Sicht auf ein Gerät: eine Zeile aus GET /api/clients/devices, egal ob es fragt, geprüft wird oder beides.
 // Liste, Bild, Übersicht und Dialog holen Daten und Zustand nur hier. Rein rechnend, ohne DOM.
-import { isNum } from "./util.js";
+import { t } from "./i18n.js";
+import { fmtDuration, isNum } from "./util.js";
 import { deviceState, isSilent, worse, SILENT_MAX } from "./pages/clientstate.js";
 
 export const DEVICES_KEY = "clientdevices";
@@ -8,6 +9,11 @@ export const DEVICES_URL = "/api/clients/devices";
 const TTL = 15;
 const WRONG = 0.5;         // Sekunden, wie bei der passiven Messung (offsetTone in clientdetail.js)
 const TOLERANCE_MS = 10;   // Standard der Prüfung (app/owndevices.py)
+
+/** „vor 3 min“, unter 5 s „gerade eben“. seconds: Alter. */
+export function agoText(seconds, key = "pages.clients.ago") {
+  return seconds < 5 ? t("pages.clients.just_now") : t(key, { time: fmtDuration(seconds) });
+}
 
 /** Antwort von GET /api/clients/devices; undefined, solange sie lädt (Fehler: ctx.dataError mit demselben Schlüssel). */
 export function useDevices(ctx) {

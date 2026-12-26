@@ -286,7 +286,10 @@ async function deviceList(browser, mode) {
     data.devices = [...Array.from({ length: 10 }, (_, i) => row(i + 1, {})), row(21, old(40)), row(22, old(50)), row(23, old(3)),
       { ...row(24, { name: "Nur geprüft", entry: null, last_seen: null }), id: "own:0000000024", check: { ...first.check, state: "error", offset_s: null, last_ok: data.now - 90 * day } }];
   });
-  await ctx.route("**/api/clients/detail*", (route) => route.fulfill({ json: { mac: { vendor: "Beispielwerk" }, rdns: null } }));
+  await ctx.route("**/api/clients/detail*", (route) => {
+    const device = fake.data.devices.find((row) => row.id === new URL(route.request().url()).searchParams.get("id"));
+    return route.fulfill({ json: { mac: { vendor: "Beispielwerk" }, rdns: null, address: device?.main, name: device?.name || "", note: "", device, address_list: [], check_detail: null } });
+  });
   const page = await ctx.newPage();
   const tag = `Geräteliste ${mode.width} ${mode.theme}`;
   listen(page, tag);
@@ -323,6 +326,9 @@ async function deviceList(browser, mode) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /gibt es schon/.test(document.querySelector("#main .inline-error")?.textContent));
   check(await page.locator(".name-input").inputValue() === "Doppelt", `${tag}: getippter Name nach Fehler weg`);
+  // Ein Feld: Speichern und ✕ stehen daneben, nicht darunter.
+  const line = await page.evaluate(() => [...document.querySelector("#main .name-edit-box").children].map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; }));
+  check(Math.max(...line) - Math.min(...line) < 8, `${tag}: Namensfeld und Knöpfe nicht in einer Zeile ${line}`);
   // Neben das Feld getippt: Der Seitentakt holt den Fokus nicht zurück. Im Feld bleibt er mitsamt Cursor.
   await page.locator(".name-input").fill("Halbfertig");
   await page.keyboard.press("ArrowLeft");
@@ -331,8 +337,13 @@ async function deviceList(browser, mode) {
   await page.evaluate(() => document.activeElement.blur());
   await page.waitForTimeout(6500);
   check(await focusKey() === "BODY" && await page.locator(".name-input").inputValue() === "Halbfertig", `${tag}: Takt holt den Fokus zurück: ${await focusKey()}`);
-  await page.focus(".name-input");
-  await page.keyboard.press("Escape");
+  // Mit dem neuen Namen wandert die Zeile: Sie bleibt im Bild und behält den Fokus.
+  await page.locator(".name-input").fill("Zz Werkbank");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.querySelector("#main .name-input"));
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return document.activeElement.matches(".name-edit") && r.top >= 0 && r.bottom <= innerHeight
+    && document.activeElement.closest(".client-row").textContent.includes("Zz Werkbank"); }), `${tag}: umbenannte Zeile nicht im Bild, Fokus ${await focusKey()}`);
 
   // Fällt die Abfrage aus, bleibt die Liste stehen und sagt, von wann sie ist.
   fake.down = true;
@@ -348,7 +359,7 @@ async function deviceList(browser, mode) {
   await page.click('[data-focus-key="client-select:start"]');
   await page.click('[data-focus-key="client-select:all"]');
   const bar = await page.textContent(".client-bar");
-  check(/2 ausgewählt/.test(bar) && /2 von 4 gewählt/.test(bar), `${tag}: Auswahl ${bar}`);
+  check(/2 ausgewählt/.test(bar) && /Nur, was seit 30 Tagen still ist/.test(bar), `${tag}: Auswahl ${bar}`);
   // Tippen irgendwo in die Zeile wählt ab, die Auswahl übersteht einen Seitentakt.
   await page.locator("#main .client-row.is-picked").first().click({ position: { x: mode.width < 600 ? 200 : 300, y: 12 } });
   await page.waitForTimeout(6500);
@@ -356,6 +367,11 @@ async function deviceList(browser, mode) {
   await page.click('[data-focus-key="client-select:mute"]');
   await page.waitForFunction(() => /Nicht mehr stumm/.test(document.querySelector(".client-bar")?.textContent));
   check(fake.posts.at(-1).action === "mute" && fake.posts.at(-1).items.length === 1, `${tag}: stumm ${JSON.stringify(fake.posts.at(-1))}`);
+  // Die Meldung steht über der Leiste und fängt keinen Tipper ab.
+  const clash = await page.evaluate(async () => { const { toast } = await import(new URL("static/js/ui.js", location.href.split("#")[0]).href); toast("Gespeichert.");
+    const n = [...document.querySelectorAll(".toast")].at(-1); const r = n.getBoundingClientRect();
+    return r.bottom > document.querySelector(".client-bar").getBoundingClientRect().top || getComputedStyle(n).pointerEvents !== "none"; });
+  check(!clash, `${tag}: Meldung verdeckt die Leiste`);
   await page.focus(".client-pick");
   await page.keyboard.press("Escape");
   check(await page.locator(".client-bar").count() === 0 && await focusKey() === "client-select:start", `${tag}: Esc beendet die Auswahl nicht, Fokus ${await focusKey()}`);
@@ -389,6 +405,27 @@ async function deviceList(browser, mode) {
   await page.waitForFunction(() => !document.querySelector(".client-bar"), null, { timeout: 5000 }).catch(() => found.push(`${tag}: „Fertig“ schließt nicht`));
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   check(wide <= 0, `${tag}: ${wide} px zu breit`);
+
+  // Über ⋯ entfernt: Der Fokus geht zur nächsten Zeile. Mehrere entfernt: „0 ausgewählt“ ohne alten Zusatz, am Handy steht der Anfang der Liste im Bild.
+  await pressed("all").click();
+  const more = await page.$$eval("#main .client-more", (list) => list.map((n) => n.dataset.focusKey));
+  await page.focus(`[data-focus-key="${more[1]}"]`);
+  await page.keyboard.press("Enter");
+  await page.click('[data-focus-key="device-remove"]');
+  await page.click('[data-focus-key="device-remove-yes"]');
+  await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+  await page.waitForTimeout(700);
+  check(await focusKey() === more[2], `${tag}: nach dem Entfernen Fokus ${await focusKey()} statt ${more[2]}`);
+  await pressed("silent").click();
+  await page.click('[data-focus-key="client-select:start"]');
+  await page.click('[data-focus-key="client-select:all"]');
+  await page.evaluate(() => scrollTo(0, 1e6));
+  await page.click('[data-focus-key="client-select:remove"]');
+  await page.click("dialog[open] .device-danger");
+  await page.waitForFunction(() => /0 ausgewählt/.test(document.querySelector(".client-bar")?.textContent), null, { timeout: 5000 }).catch(() => found.push(`${tag}: Entfernen beendet die Auswahl nicht`));
+  await page.waitForTimeout(500);
+  check(!/seit 30 Tagen/.test(await page.textContent(".client-bar")), `${tag}: alter Zusatz an „0 ausgewählt“`);
+  if (mode.width < 600) check(await page.evaluate(() => { const top = document.querySelector("#main .client-list").getBoundingClientRect().top; return top > -5 && top < innerHeight / 2; }), `${tag}: nach dem Entfernen nicht am Anfang der Liste (${await page.evaluate(() => [document.querySelector("#main .client-list").getBoundingClientRect().top, scrollY, document.documentElement.scrollHeight, innerHeight].map(Math.round).join(" "))})`);
   await ctx.close();
 }
 

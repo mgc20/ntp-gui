@@ -66,6 +66,7 @@ NEW_FOR = 7 * DAY
 SEEN_EVERY = 300.0
 CLEAN_EVERY = 3600.0
 SLACK = 2.0                 # chronyd nennt „zuletzt gefragt“ in ganzen Sekunden
+UNSURE = 7200.0             # so lange nach dem Update bleibt offen, ob hinter einer MAC mehrere Geräte stehen
 FOREVER = float("inf")
 
 ID_RE = re.compile(r"^[a-f0-9]{10}$")
@@ -475,8 +476,14 @@ def muted_devices() -> set[str]:
 _RESTARTED: set[str] = set()       # Adressen, an denen seit dem letzten Prüfen der Alarme ein anderes Gerät begann
 
 
-def _restart(ip: str) -> None:
-    """Messwerte des Vorgängers an dieser Adresse verwerfen."""
+def _restart(conn, ip: str) -> None:
+    """Messwerte des Vorgängers an dieser Adresse verwerfen – auch gespeicherte, die nach einem Rücksprung der Uhr zeitlich
+    nach dem Wechsel liegen."""
+    since, now = (clientmon.macs().get(ip) or {}).get("mac_since"), time.time()
+    if since is not None:
+        conn.execute("DELETE FROM clientmon_samples WHERE ip=? AND t>=? AND rowid <= "
+                     "(SELECT max(rowid) FROM clientmon_samples WHERE ip=? AND t>?)", (ip, since, ip, now))
+        conn.execute("DELETE FROM client_hourly WHERE ip=? AND hour>?", (ip, int(now // 3600)))
     clientmon.restart(ip)
     _RESTARTED.add(ip)
 
@@ -555,7 +562,7 @@ def own_part(entry: dict | None, start: float) -> dict | None:
         return entry
     if entry.get("mac") and entry.get("mac_since") is not None and entry["mac_since"] >= start:
         return clientmon.private_entry(clientmon._restarted(entry))
-    return {**entry, "first_seen": start, "recent": [p for p in entry.get("recent") or [] if p[0] >= start]}
+    return {**entry, "first_seen": start, "recent": [p for p in entry.get("recent") or [] if p[0] >= start - clientmon.ROUNDING]}
 
 
 def spans(device: str) -> list[tuple]:
@@ -567,6 +574,8 @@ def spans(device: str) -> list[tuple]:
         view = macs.get(span["ip"]) or {}
         if until is None and _foreign(st, span, view.get("mac")):
             until = view.get("mac_since")
+        if until is not None and until != span["seen"]:
+            until -= clientmon.ROUNDING     # endet mit der ersten Anfrage des Nachfolgers – die gehört nicht mehr dazu
         out.append((span["ip"], span["since"], until))
     return out
 
@@ -636,9 +645,13 @@ def _last_seen(entry: dict | None, row: dict | None, now: float) -> float | None
 
 def watch_inputs(clients: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict]]:
     """({Geräte-ID: Eintrag der zuletzt aktiven Adresse}, {Geräte-ID: Regel}). Ohne Messeintrag ein Ersatz mit dem letzten
-    bekannten Zeitpunkt (stand_in) – die Stille-Regel gilt auch, wenn die Adresse längst jemand anderem gehört."""
-    st, macs = state(), clientmon.macs()
+    bekannten Zeitpunkt (stand_in) – die Stille-Regel gilt auch, wenn die Adresse längst jemand anderem gehört. Fragt die
+    MAC des Geräts unter einer Adresse, die ihm noch nicht gehört, zählt auch das als Anfrage."""
+    st, macs, now = state(), clientmon.macs(), time.time()
     entries, rule_map = {}, {}
+    heard: dict[str, float] = {}
+    for view in macs.values():
+        heard[view["mac"]] = max(heard.get(view["mac"], 0.0), view.get("last_seen") or 0.0)
     for key, dev in st.devices.items():
         if not has_rule(dev):
             continue
@@ -653,8 +666,14 @@ def watch_inputs(clients: dict[str, dict]) -> tuple[dict[str, dict], dict[str, d
             seen = (entry or {}).get("last_seen")
             if isinstance(seen, (int, float)) and (best is None or seen > best["last_seen"]):
                 best = {**entry, "address": span["ip"]}
-        if best or last:
-            entries[key] = best or last
+        found = best or last
+        if found and dev["auto"]:
+            seen = max((heard.get(mac, 0.0) for mac in st.macs.get(key, ()) if st.by_mac[mac] == {key} and mac not in neutral(st)),
+                       default=0.0)
+            if seen > found["last_seen"] or seen and found["last_seen"] > now:   # in der Zukunft: Die Uhr sprang zurück
+                found.update(last_seen=seen, stand_in=True)
+        if found:
+            entries[key] = found
     return entries, rule_map
 
 
@@ -734,7 +753,7 @@ def _learn(entries: dict[str, dict], now: float, mono: float, listening: float |
                 _OPS[op](conn, *args)
             for op, *args in ops:
                 if op == "restart":
-                    _restart(args[0])
+                    _restart(conn, args[0])
         restarted = [op[1] for op in ops if op[0] == "restart"]
         for ip in restarted:
             clients3._BACKFILL.pop(ip, None)
@@ -1047,7 +1066,7 @@ def _attach(conn, st: State, device: str, ip: str, how: str) -> None:
     ended = st.ended.get(ip)
     since = view["mac_since"] if mac and view.get("mac_since") is not None else ended["until"] if ended else 0.0
     if _older_values(view):
-        _restart(ip)
+        _restart(conn, ip)
     _op_add(conn, ip, device, mac, how, since, view.get("last_seen"))
 
 
@@ -1063,7 +1082,7 @@ def _split_foreign(conn, st: State, ip: str) -> None:
     until = view.get("mac_since") if view.get("mac_since") is not None else time.time()
     heard = (_HEARD.get(ip) or (None,))[0]
     _OPS["end"](conn, span["rowid"], until, heard if heard is not None and heard < until else span["seen"])
-    _restart(ip)
+    _restart(conn, ip)
 
 
 def device_for_write(conn, ip: str, now: float | None = None) -> str:
@@ -1683,6 +1702,10 @@ class View:
             except Exception:  # noqa: BLE001
                 self.entries = {}
         self.macs = clientmon.macs()
+        self.same_mac: dict[str, list] = {}
+        for ip, view in self.macs.items():
+            if _version(ip) == 4:
+                self.same_mac.setdefault(view["mac"], []).append(view)
         self.chrony: dict[str, dict] = {}
         for row in rows or []:
             ip = clientinfo.clean_ip(row.get("address"))
@@ -1730,6 +1753,15 @@ class View:
     def seen(self, ip: str) -> float | None:
         return _last_seen(self.entries.get(ip), self.chrony.get(ip), self.now)
 
+    def entry(self, ip: str) -> dict | None:
+        """Messwerte der Adresse ohne die eines Vorgängers."""
+        entry = self.entries.get(ip)
+        start = start_of(ip, self.st, self.macs.get(ip) or {}) if entry else 0.0
+        if not start or (entry.get("first_seen") or FOREVER) >= start:
+            return entry
+        own = own_part(clientmon.client(ip), start) or entry
+        return {key: own.get(key) for key in entry}     # nur die öffentlichen Felder, keine MAC
+
     def label(self, device: str) -> str:
         """Name für einen Vorschlag – notfalls die Adresse."""
         check = self.by_device.get(device)
@@ -1738,7 +1770,7 @@ class View:
         return name or (self.mine.get(device) or [spans_[-1]["ip"] if spans_ else ""])[0]
 
     def _row(self, ident: str, main: str | None, addresses: list[str], **extra) -> dict:
-        entry = self.entries.get(main) if main else None
+        entry = self.entry(main) if main else None
         group = self.index.find(main) if main else None
         name = extra.get("name", "")
         key = self.inventory_key(main, {"mac": (self.macs.get(main) or {}).get("mac")}) if entry else None
@@ -1794,6 +1826,17 @@ class View:
                 **{key: st.get(key) for key in ("state", "offset_s", "follows", "last_attempt", "last_ok", "failures", "error")}}
 
     # -- Vorschläge --------------------------------------------------------
+    def unsure(self, mac: str) -> bool:
+        """Kurz nach dem Update von 1.19: Trugen zuletzt mehrere IPv4 diese MAC, kann es ein Repeater sein. Das zeigt sich erst,
+        wenn ntp-gui die Adressen wieder mehrmals fragen sah."""
+        views = self.same_mac.get(mac, [])
+        if len(views) < 2:
+            return False
+        if (clientmon.listening_seconds() or 0.0) < UNSURE and any(v.get("mac_watch") is None for v in views):
+            return True
+        return any(v.get("mac_watch") is not None and (v.get("mac_since") or 0.0) < v["mac_watch"]
+                   and (v.get("last_seen") or 0.0) <= v["mac_watch"] and self.now - v["mac_watch"] < UNSURE for v in views)
+
     def suggestion(self, ip: str, detail: bool = False) -> dict | None:
         """Was die Zeile einer Adresse ohne Gerät fragt. Eine bekannte MAC sagt mehr als die Adresse."""
         view = self.macs.get(ip) or {}
@@ -1801,7 +1844,7 @@ class View:
         known = self.st.by_mac.get(mac) if mac else None
         if known and len(known) == 1 and mac not in neutral(self.st):
             device = next(iter(known))
-            if self.st.devices[device]["auto"] and (_version(ip) == 4 or detail):
+            if self.st.devices[device]["auto"] and (_version(ip) == 4 or detail) and not self.unsure(mac):
                 return {"kind": "move" if _version(ip) == 4 else "v6", "device": f"d:{device}", "name": self.label(device)}
         before = self.st.now.get(ip)
         if before is None:

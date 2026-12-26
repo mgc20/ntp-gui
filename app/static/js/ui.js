@@ -641,6 +641,9 @@ export function chartCard(ctx, opts) {
 export function toast(message, tone = "good") {
   const node = el("div", { class: "toast", "data-tone": tone, role: "status", text: message });
   document.body.append(node);
+  // Über der Leiste der Geräteliste, sonst verdeckt die Meldung deren Knöpfe.
+  const top = document.querySelector(".client-bar")?.getBoundingClientRect?.().top;
+  if (top > 0 && top < window.innerHeight) node.style.bottom = `${Math.round(window.innerHeight - top + 10)}px`;
   setTimeout(() => node.classList.add("is-leaving"), 3200);
   setTimeout(() => node.remove(), 3800);
 }

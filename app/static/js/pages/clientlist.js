@@ -5,11 +5,11 @@
 // Die Seite wird alle paar Sekunden neu gebaut. Was offen ist (Feld, Reihe, Auswahl), liegt darum in ctx.uiState. Solange
 // etwas offen ist, bleibt die Reihenfolge stehen, damit nichts unter dem Finger wegrutscht.
 import { t as tr } from "../i18n.js";
-import { el, apiGet, apiPost, fmtDate, fmtDuration, fmtNumber, fmtLogInterval, isNum, storageGet, storageSet } from "../util.js";
+import { el, apiGet, apiPost, fmtDate, fmtNumber, fmtLogInterval, isNum, storageGet, storageSet } from "../util.js";
 import { card, infoButton, badge, toast, loadingOr, isPopoverOpen } from "../ui.js";
-import { useDevices, refreshDevices, deviceView, deviceHref, DEVICES_KEY, DEVICES_URL } from "../devicemodel.js";
-import { fmtOffset, fmtInterval, offsetTone, STATE_TONE, STATE_SHORT } from "./clientdetail.js";
-import { STATES, byNotice, isQuiet } from "./clientstate.js";
+import { agoText, useDevices, refreshDevices, deviceView, deviceHref, DEVICES_KEY, DEVICES_URL } from "../devicemodel.js";
+import { fmtOffset, fmtInterval, offsetTone, STATE_TONE } from "./clientdetail.js";
+import { STATES, byNotice, hasQuestion, isQuiet } from "./clientstate.js";
 import { radarCard, highlight } from "./clientradar.js";
 import { openDevice, openNewDevice, openListSettings, confirmRemove } from "./devicedialog.js";
 import { icon } from "../icons.js";
@@ -30,8 +30,8 @@ export function deviceRows(answer) {
     const view = deviceView(device, answer.now);
     return { device, now: answer.now, id: device.id, address: device.id.startsWith("own:") ? device.id : device.main || device.id, name: view.label, href: deviceHref(device),
       state: view.state, extras: view.extras, offset: view.offset, offsetFrom: view.offsetFrom, age: view.age,
-      offsetText: view.offset === null ? "" : fmtOffset(view.offset),
-      lastText: view.age === null ? "" : tr("pages.clients.ago", { time: fmtDuration(view.age) }) };
+      offsetText: view.offset === null ? "" : fmtOffset(view.offset, 1),
+      lastText: view.age === null ? "" : agoText(view.age) };
   }).sort(byNotice);
 }
 
@@ -74,34 +74,41 @@ export function closeList(ui) {
 }
 
 // --- Spalten -----------------------------------------------------------------------------
-const STAR_TITLE = "* von ntp-gui gemessen: chrony kennt das Gerät seit seinem letzten Neustart nicht";
 const knownPower = (power) => isNum(power) && power < 64;   // 127 heißt bei chrony „noch unbekannt“
+const MEASURABLE = { ok: "yes", "falsche Uhr": "yes", verschleiert: "hidden", "ohne Zeitstempel": "none" };
 const dash = () => el("span", { class: "muted", text: "–" });
+
+// * heißt: Diesen Wert kennt nur ntp-gui, chrony nicht. Ohne Adresse gibt es bei chrony nichts nachzusehen.
+const hasStar = (row, key) => Boolean(row.device.main) && !isNum(row.device.chrony?.[key]);
+
+/** Weicht um … ab? Ein alter Messwert sagt über ein verstummtes Gerät nichts mehr. */
+const currentOffset = (row) => row.offset !== null && !(row.state === "silent" && row.offsetFrom === "passive");
 
 /** Spalten der Liste (ohne „Gerät“). has(row): gibt es einen Messwert? main: steht auch in der kurzen Ansicht. */
 export function clientColumns({ scores = {} } = {}) {
   const chrony = (row) => row.device.chrony || {};
   const entry = (row) => row.device.entry || {};
-  const star = (row, key) => (isNum(chrony(row)[key]) ? null : STAR_TITLE);
+  const label = (key) => tr(`pages.clients.column.${key}`);
+  const star = (row, key) => (hasStar(row, key) ? tr("pages.clients.star") : null);
   return [
-    { key: "status", label: "Zustand", help: "client_state", main: true, has: () => true, cell: stateCell },
-    { key: "offset", label: "Uhr geht falsch um", help: "client_offset", num: true, main: true,
-      has: (row) => row.offset !== null, cell: offsetCell },
-    { key: "last", label: "Zuletzt", help: "client_last", num: true, main: true,
+    { key: "status", label: label("state"), help: "client_state", main: true, has: () => true, cell: stateCell },
+    { key: "offset", label: label("offset"), help: "client_offset", num: true, main: true,
+      has: currentOffset, cell: offsetCell },
+    { key: "last", label: label("last"), help: "client_last", num: true, main: true,
       has: (row) => row.age !== null || isNum(row.device.check?.last_ok), cell: lastCell,
       title: (row) => (row.age === null ? null : star(row, "ntp_last_rx")) },
-    { key: "packets", label: "Anfragen", help: "client_packets", num: true,
+    { key: "packets", label: label("packets"), help: "client_packets", num: true,
       has: (row) => isNum(chrony(row).ntp_packets) || isNum(entry(row).requests),
       cell: (row) => (isNum(chrony(row).ntp_packets) ? fmtNumber(chrony(row).ntp_packets)
         : isNum(entry(row).requests) ? `${fmtNumber(entry(row).requests)}*` : "–"),
       title: (row) => (isNum(entry(row).requests) ? star(row, "ntp_packets") : null) },
-    { key: "dropped", label: "Verworfen", help: "client_dropped", num: true,
+    { key: "dropped", label: label("dropped"), help: "client_dropped", num: true,
       has: (row) => isNum(chrony(row).ntp_dropped), cell: (row) => fmtNumber(chrony(row).ntp_dropped) },
-    { key: "interval", label: "Intervall", help: "client_interval", num: true,
+    { key: "interval", label: label("interval"), help: "client_interval", num: true,
       has: (row) => knownPower(chrony(row).ntp_interval), cell: (row) => (knownPower(chrony(row).ntp_interval) ? fmtLogInterval(chrony(row).ntp_interval) : "–") },
-    { key: "state", label: "messbar", help: "client_measurable", has: (row) => Boolean(entry(row).state),
-      cell: (row) => (entry(row).state ? badge(STATE_SHORT[entry(row).state] || "–", STATE_TONE[entry(row).state] || "muted", entry(row).state_text) : dash()) },
-    { key: "score", label: "Güte", help: "client_score", num: true, has: (row) => isNum(scores[row.device.main]?.score),
+    { key: "state", label: label("measurable"), help: "client_measurable", has: (row) => Boolean(entry(row).state),
+      cell: (row) => (entry(row).state ? badge(MEASURABLE[entry(row).state] ? tr(`pages.clients.measurable.${MEASURABLE[entry(row).state]}`) : "–", STATE_TONE[entry(row).state] || "muted", entry(row).state_text) : dash()) },
+    { key: "score", label: label("score"), help: "client_score", num: true, has: (row) => isNum(scores[row.device.main]?.score),
       cell: (row) => scoreCell(scores[row.device.main]) },
   ];
 }
@@ -140,10 +147,10 @@ function stateCell(row) {
 }
 
 function offsetCell(row) {
-  if (row.offset === null) return dash();
+  if (!currentOffset(row)) return dash();
   const { entry } = row.device;
   const range = row.offsetFrom === "passive" && isNum(entry.min) && isNum(entry.max)
-    ? `${fmtOffset(entry.min)} … ${fmtOffset(entry.max)} · ${fmtNumber(entry.count)} Messungen` : null;
+    ? `${fmtOffset(entry.min)} … ${fmtOffset(entry.max)} · ${tr("pages.clients.measurements", { count: entry.count })}` : null;
   // Die Farbe folgt dem Zustand: Bei geprüften Geräten gilt deren Toleranz.
   const tone = ["ok", "off", "wrong"].includes(row.state) ? STATES[row.state].tone : offsetTone(row.offset);
   return el("span", { class: "client-value" },
@@ -152,10 +159,10 @@ function offsetCell(row) {
 }
 
 function lastCell(row) {
-  if (row.age !== null) return `${row.lastText}${isNum(row.device.chrony?.ntp_last_rx) ? "" : "*"}`;
+  if (row.age !== null) return `${row.lastText}${hasStar(row, "ntp_last_rx") ? "*" : ""}`;
   const { check } = row.device;
   if (!isNum(check?.last_ok)) return "–";
-  return el("span", { class: "client-value" }, el("span", { text: tr("pages.clients.ago", { time: fmtDuration(Math.max(0, row.now - check.last_ok)) }) }),
+  return el("span", { class: "client-value" }, el("span", { text: agoText(row.now - check.last_ok) }),
     el("span", { class: "client-sub", text: tr("pages.clients.checked_last") }));
 }
 
@@ -236,7 +243,7 @@ function singleEditor(ctx, row) {
     ctx.rerender();
     try {
       const device = await postName(ctx, edit);
-      if (ui.nameEdit === edit) { ui.nameEdit = null; ui.nameFocus = `name-edit:${device.id}`; }
+      if (ui.nameEdit === edit) { ui.nameEdit = null; ui.nameFocus = `name-edit:${device.id}`; ui.nameShow = true; }
       toast(tr(device.name ? "pages.clients.name_saved" : "pages.clients.name_removed"));
       refreshDevices(ctx);
     } catch (error) {
@@ -265,7 +272,9 @@ function singleEditor(ctx, row) {
   });
   return el("div", { class: "name-cell is-editing" },
     el("div", { class: "name-edit-box is-single" }, field,
-      el("button", { type: "button", class: "button primary", text: tr("pages.clients.save"), disabled: edit.busy || null, onclick: save }),
+      // In der Tabelle ist neben dem Feld nur Platz für ein Zeichen.
+      el("button", { type: "button", class: "button primary", "data-focus-key": "name-save", text: isMobile() ? tr("pages.clients.save") : "✓", title: tr("pages.clients.save"),
+        "aria-label": tr("pages.clients.save"), disabled: edit.busy || null, onclick: save }),
       el("button", { type: "button", class: "icon-button", "aria-label": tr("pages.clients.cancel"), title: tr("pages.clients.cancel"), text: "✕", onclick: close })),
     hint,
     el("span", { class: "inline-error", id: "name-note:one", role: "alert", text: edit.error }));
@@ -286,7 +295,7 @@ function fillSeries(ctx, rows) {
   const { clientSeries: series } = ctx.uiState;
   const open = rows.filter((row) => !row.device.name && holds(series.keep, row.device));
   for (const row of open) if (!asks(ctx, row) && !seriesItem(ctx.uiState, row.device)) series.items.set(row.id, newItem(row));
-  series.asking = open.some((row) => asks(ctx, row));
+  series.asking = open.filter((row) => asks(ctx, row)).length;
 }
 
 const seriesItem = (ui, device) => { for (const id of idsOf(device)) if (ui.clientSeries?.items.has(id)) return ui.clientSeries.items.get(id); return null; };
@@ -306,7 +315,7 @@ function showItem(ui, item) {
 function seriesText(series) {
   const items = [...new Set(series.items.values())];
   const done = items.filter((item) => item.saved).length;
-  return done === items.length && !series.asking ? tr("pages.clients.series.all") : tr("pages.clients.series.count", { n: done, total: items.length });
+  return done === items.length && !series.asking ? tr("pages.clients.series.all") : tr("pages.clients.series.count", { n: done, total: items.length + (series.asking || 0) });
 }
 
 function saveItem(ctx, item) {
@@ -409,7 +418,7 @@ function question(ctx, row) {
     el("span", { class: "client-ask-buttons" }, button("confirm", changed ? "same" : "yes", "client-yes"), button("reject", changed ? "other" : "no", "")));
 }
 
-const asks = (ctx, row) => !ctx.readonly && ["move", "changed", "same_address"].includes(row.device.suggestion?.kind);
+const asks = (ctx, row) => !ctx.readonly && hasQuestion(row.device);
 
 // --- Zeile -----------------------------------------------------------------------------------
 function nameCell(ctx, row, rows) {
@@ -440,11 +449,19 @@ function nameCell(ctx, row, rows) {
       : el("button", { ...props, class: "name-edit", title: label }, el("span", { "aria-hidden": "true", text: "✎" })));
 }
 
+/** Das Gerät mit dem Fokus ist weg: weiter bei der nächsten Zeile. */
+function afterRemoved(ctx, row) {
+  const keys = [...document.querySelectorAll("#main .client-more")].map((node) => node.dataset.focusKey);
+  const at = keys.indexOf(`client-more:${row.id}`);
+  ctx.uiState.nameFocus = keys[at + 1] || keys[at - 1] || "device-add";
+  ctx.rerender();
+}
+
 function moreButton(ctx, row) {
   const { clientSelect, clientSeries, nameEdit } = ctx.uiState;
   if (clientSelect || clientSeries || nameEdit && holds(new Set([nameEdit.id]), row.device)) return null;
   return el("button", { type: "button", class: "client-more", "data-focus-key": `client-more:${row.id}`, title: tr("pages.clients.manage"),
-    "aria-label": tr("pages.clients.manage_name", { name: row.name }), onclick: () => openDevice(ctx, row.id) }, icon("more", 20));
+    "aria-label": tr("pages.clients.manage_name", { name: row.name }), onclick: () => openDevice(ctx, row.id, { onRemoved: () => afterRemoved(ctx, row) }) }, icon("more", 20));
 }
 
 function pickBox(ctx, row) {
@@ -480,7 +497,7 @@ function tableRow(ctx, row, rows, shown, columns) {
 
 function cardRow(ctx, row, rows, shown, columns) {
   const props = rowProps(ctx, row, shown);
-  const facts = [row.offsetText ? offsetCell(row) : null, lastCell(row)].filter((part) => part && part !== "–");
+  const facts = [currentOffset(row) ? offsetCell(row) : null, lastCell(row)].filter((part) => part && part !== "–");
   const rest = columns.filter((col) => !col.main && col.has(row));
   return el("li", { ...props, class: `client-card ${props.class}` },
     el("div", { class: "client-card-head" }, pickBox(ctx, row), nameCell(ctx, row, rows), moreButton(ctx, row)),
@@ -522,7 +539,7 @@ function pickAll(ctx, shown) {
   if (!wanted.length && select.ids.size) Object.assign(select, { ids: new Set(), note: "" });
   else {
     for (const row of wanted.slice(0, MAX_ITEMS - select.ids.size)) select.ids.add(row.id);
-    select.note = quiet ? tr("pages.clients.select.long_silent", { n: shown.filter((row) => holds(select.ids, row.device)).length, total: shown.length })
+    select.note = quiet ? tr("pages.clients.select.long_silent")
       : select.ids.size >= MAX_ITEMS ? tr("pages.clients.select.max", { n: MAX_ITEMS }) : "";
   }
   ctx.rerender();
@@ -553,6 +570,8 @@ function selectBar(ctx, rows, shown) {
   const remove = () => act(async () => {
     if (!await confirmRemove(ctx, picked.map((row) => row.device))) return;   // meldet das Ergebnis selbst
     select.ids = new Set();
+    select.note = "";
+    ui.listTop = isMobile();
   });
   const button = (key, label, run, cls = "", need = true) => el("button", { type: "button", class: `button ${cls}`, text: label,
     disabled: select.busy || (need && !picked.length) || null, "data-focus-key": `client-select:${key}`, onclick: run });
@@ -627,8 +646,8 @@ function outdatedLine(ctx, data) {
 function statusLines(data) {
   return [
     data.checks?.error ? el("p", { class: "clientmon-note", role: "status", text: tr("pages.clients.checks_failed", { message: data.checks.error }) }) : null,
-    !data.running ? el("p", { class: "clientmon-note" }, el("span", { text: "Messung nicht verfügbar: " }),
-      el("span", { text: data.reason || "kein Grund bekannt." }), " ", infoButton("clientmon_status"))
+    !data.running ? el("p", { class: "clientmon-note" }, el("span", { text: tr("pages.clients.measure_off") }),
+      el("span", { text: data.reason || tr("pages.clients.no_reason") }), " ", infoButton("clientmon_status"))
       : data.reason ? el("p", { class: "clientmon-note" }, el("span", { text: data.reason }), " ", infoButton("clientmon_status")) : null,
   ];
 }
@@ -654,7 +673,19 @@ export function deviceList(ctx, { scores = {}, openGroups = () => {} } = {}) {
   if (ui.nameFocus) {
     const want = ui.nameFocus;
     ui.nameFocus = null;
-    ctx.afterRender(() => document.querySelector(`[data-focus-key="${CSS.escape(want)}"]`)?.focus({ preventScroll: true }));
+    const show = ui.nameShow;
+    ui.nameShow = false;
+    const find = () => document.querySelector(`[data-focus-key="${CSS.escape(want)}"]`);
+    ctx.afterRender(() => {
+      find()?.focus({ preventScroll: true });
+      // Die Zeile ist mit dem neuen Namen gewandert. Erst nach dem Zeichnen, das stellt die alte Stelle wieder her.
+      if (show) queueMicrotask(() => find()?.scrollIntoView?.({ block: "nearest" }));
+    });
+  }
+  // Mehrere entfernt: Die Liste ist jetzt kürzer, am Handy stünde man sonst weit darunter.
+  if (ui.listTop) {
+    ui.listTop = false;
+    ctx.afterRender(() => queueMicrotask(() => document.querySelector("#main .client-list")?.scrollIntoView?.({ block: "start" })));
   }
 
   const mobile = isMobile();
@@ -688,7 +719,7 @@ export function deviceList(ctx, { scores = {}, openGroups = () => {} } = {}) {
     el("div", { class: "client-search" }, input, groupSelect(ctx, data.groups || [], openGroups)));
 
   const info = (col) => infoButton(col.help, col.label);
-  const heads = [el("span", { class: "client-head-cell" }, "Gerät ", infoButton("client_address")),
+  const heads = [el("span", { class: "client-head-cell" }, `${tr("pages.clients.column.device")} `, infoButton("client_address")),
     ...columns.map((col) => el("span", { class: "client-head-cell" }, `${col.label} `, info(col)))];
   const starred = columns.some((col) => col.title && rows.some((row) => col.title(row)));
   const table = mobile ? list : el("div", { class: "table-scroll" }, el("table", { class: `clients-table${ui.clientSelect ? " is-selecting" : ""}` },
@@ -715,8 +746,9 @@ export function deviceList(ctx, { scores = {}, openGroups = () => {} } = {}) {
     badge: infoButton(null, tr("pages.clients.list.title"), { title: tr("pages.clients.list.title"), text: tr("pages.clients.list.help") }) },
   outdatedLine(ctx, data), ...statusLines(data).slice(0, 1), found, table,
   el("div", { class: "client-foot" },
-    mobile ? el("p", { class: "client-legend" }, heads) : null,
-    starred ? el("p", { class: "field-help", text: STAR_TITLE }) : null, toggle),
+    // Nur für das ⓘ im Titel: Es sammelt die Erklärungen der Spalten ein (gatherInfos).
+    mobile ? el("p", { hidden: true }, heads) : null,
+    starred ? el("p", { class: "field-help", text: tr("pages.clients.star") }) : null, toggle),
   ...statusLines(data).slice(1));
   const endByKey = (event) => {
     if (event.key !== "Escape" || !ui.clientSelect || ui.clientSelect.busy || isPopoverOpen() || event.defaultPrevented) return;

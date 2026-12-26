@@ -52,11 +52,11 @@ console.log(JSON.stringify({ ok: s(m(0.0003), null, 10), off: s(m(-0.02), null, 
 
     def test_auffaellige_zuerst(self):
         out = self.page("""
-const d = (id, state, offset, age) => ({ id, state, offset, age });
-console.log(JSON.stringify([d("ok-alt", "ok", 0, 90), d("ok-neu", "ok", 0, 5), d("still", "silent", null, 999), d("etwas", "off", 0.02, 1),
+const d = (id, state, offset, age) => ({ id, name: id, state, offset, age });
+console.log(JSON.stringify([d("ok-alt", "ok", 0, 5), d("ok-neu", "ok", 0, 90), d("still", "silent", null, 999), d("etwas", "off", 0.02, 1),
   d("falsch", "wrong", 2, 50), d("ganz-falsch", "wrong", -90, 60)].sort(st.byNotice).map((x) => x.id)));
 """)
-        self.assertEqual(out, ["ganz-falsch", "falsch", "still", "etwas", "ok-neu", "ok-alt"])
+        self.assertEqual(out, ["ganz-falsch", "falsch", "still", "etwas", "ok-alt", "ok-neu"])   # sonst nach Name, nicht nach „zuletzt“
 
     def test_bild_nur_echte_anfragen_und_feste_plaetze(self):
         out = self.page("""
@@ -84,11 +84,12 @@ const hits = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 const p = [300, 200], dot = [290, 190, 310, 210], right = [310, 190, 400, 210];
 const free = radar.labelPlace(p, 60, 420, 420, [dot]), left = radar.labelPlace(p, 60, 420, 420, [dot, right]);
 console.log(JSON.stringify({ top: Math.min(...many.map((d) => Math.abs(Math.atan2(Math.sin(d.angle + Math.PI / 2), Math.cos(d.angle + Math.PI / 2))))),
-  free: free[0] > 300, clash: hits(free, dot) || hits(left, dot) || hits(left, right), none: radar.labelPlace(p, 60, 420, 420, [[0, 0, 420, 420]]),
+  free: free[0] > 300, foreign: radar.labelPlace(p, 60, 420, 420, [dot], [[free[2] + 2, p[1]]])[0] < 300, clash: hits(free, dot) || hits(left, dot) || hits(left, right), none: radar.labelPlace(p, 60, 420, 420, [[0, 0, 420, 420]]),
   edge: radar.labelPlace([415, 200], 60, 420, 420, [])[2] <= 420 }));
 """)
         self.assertGreater(out["top"], 0.5, "oben bleibt Platz für die Ringskala")
         self.assertEqual((out["free"], out["clash"], out["none"], out["edge"]), (True, False, None, True))
+        self.assertTrue(out["foreign"], "das Schild steht näher an einem fremden Punkt")
 
     def test_auffaellige_bekommen_ihren_namen(self):
         """Handy (326 × 300) mit 9 Geräten, 40 Geräte mit 5 falschen: Der größte Fehler trägt seinen Namen im Bild."""
@@ -107,6 +108,7 @@ const far = radar.labelFar([200, 150], 60, 420, 420, [[120, 130, 280, 170]]);
 console.log(JSON.stringify({ nine: show(plan(nine)), hot: show(plan(nine, { hot: "192.0.2.13" })), wide: show(plan(nine, { w: 700 })).length,
   forty: crowded.names.map((n) => n.d.address), clash: boxes.some((a, i) => boxes.some((b, k) => k > i && hits(a, b))),
   inside: boxes.every((b) => b[0] >= 0 && b[1] >= 0 && b[2] <= 326 && b[3] <= 300),
+  foreign: far.box[0] === radar.labelFar([200, 150], 60, 420, 420, [[120, 130, 280, 170]], [], [[far.box[2] + 9, far.box[1]]]).box[0],
   far: [far.line.slice(0, 2), hits(far.box, [120, 130, 280, 170])], none: radar.labelFar([200, 150], 60, 420, 420, [[0, 0, 420, 420]]) }));
 """)
         self.assertEqual(out["nine"], ["Kamera Einfahrt"], "schmal nur die Auffälligen")
@@ -116,6 +118,7 @@ console.log(JSON.stringify({ nine: show(plan(nine)), hot: show(plan(nine, { hot:
         self.assertEqual(out["forty"][0], "192.0.2.14", "größte Abweichung zuerst")
         self.assertEqual((out["clash"], out["inside"], out["none"]), (False, True, None))
         self.assertEqual(out["far"], [[200, 150], False])
+        self.assertFalse(out["foreign"], "das Schild klebt an einem fremden Punkt")
 
     def test_fazit(self):
         out = self.page("""

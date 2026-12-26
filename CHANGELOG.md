@@ -32,6 +32,10 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   Vergibst du in 1.19 einen neuen Namen, gilt der.
 - **Eine Liste für alle Geräte:** Fragende und regelmäßig geprüfte Geräte stehen zusammen, mit einem Zustand je Gerät. Die
   Liste steht vor dem Bild, die Zahlen darüber filtern sie.
+- **Geräteliste – ruhige Reihenfolge:** Rückfragen stehen gleich nach den Geräten, die falsch gehen, der Rest nach Namen statt
+  nach der letzten Anfrage.
+- **Geräteliste auf Englisch:** Spalten und Hinweise sind jetzt übersetzt.
+- **Uhr im Sekundenbereich daneben:** Die Seite des Geräts nennt als Ursache eine falsch gestellte Uhr statt WLAN oder VPN.
 - **„Mehr über dein Netz“:** Gruppen, schlechteste Uhren und Anfragen pro Minute stehen zugeklappt unter der Liste. Die
   Verteilung der Abweichungen entfällt, das Bild zeigt sie.
 

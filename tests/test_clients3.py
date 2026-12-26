@@ -175,6 +175,9 @@ class QualityTest(unittest.TestCase):
         self.assertEqual(q["method"], "versatz")
         self.assertIsNone(q["drift_ppm"])
         self.assertIn("fester Versatz", q["text"])
+        q = clients3.clock_quality(entry_with([[t, 2.77 + off] for t, off in recent], [64.0] * 16))
+        self.assertIn("vermutlich falsch gestellt", q["text"])   # Sekunden macht kein WLAN
+        self.assertNotIn("WLAN", q["text"])
 
     def test_free_running_slope(self):
         rng = random.Random(3)

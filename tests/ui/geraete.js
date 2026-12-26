@@ -239,8 +239,14 @@ async function behaviour(browser, data, found, lines) {
   await page.focus("[data-focus-key='device-manage']");
   await page.keyboard.press("Enter");
   await page.waitForSelector(key("name"));
-  expect("Speichern ohne Änderung gesperrt", await page.isDisabled(key("save")), true);
+  expect("Speichern ohne Änderung", await page.isVisible(key("save")), false);
+  expect("Fuß ohne Änderung", await page.textContent(key("cancel")), "Schließen");
+  const pale = await page.evaluate((sel) => { const n = document.querySelector(sel); const s = getComputedStyle(n, "::placeholder");
+    const probe = document.body.appendChild(document.createElement("i")); probe.className = "muted"; const muted = getComputedStyle(probe).color; probe.remove();
+    return s.color === muted && s.opacity === "1"; }, key("name"));
+  expect("Platzhalter so kräftig wie Nebentext", pale, true);
   await page.fill(key("name"), "NAS Dachboden");
+  expect("Fuß mit Änderung", await page.textContent(key("cancel")), "Abbrechen");
   await page.keyboard.press("Enter");
   await closed(page);
   expect("Name", last(), `{"action":"update",${nas},"name":"NAS Dachboden"}`);
@@ -295,11 +301,14 @@ async function behaviour(browser, data, found, lines) {
   await closed(page);
   expect("Verwerfen sendet nichts", server.posts.length, before);
 
-  // Tab läuft im Dialog im Kreis, die Seite darunter zeichnet weiter.
+  // Tab läuft im Dialog im Kreis, die Seite darunter zeichnet weiter. Der Dialog selbst rollt nie, nur sein Inneres.
   await manage(page);
+  await fold(page, "limits");
   await fold(page, "check");
   for (let i = 0; i < 40; i += 1) {
     await page.keyboard.press(i < 30 ? "Tab" : "Shift+Tab");
+    const off = await page.$eval(DIALOG, (d) => d.scrollTop);
+    if (off) { found.push(`Dialog rutscht um ${off} px nach ${i + 1} × Tab`); break; }
     if (!await page.evaluate((sel) => document.activeElement.closest(sel) !== null, DIALOG)) { found.push(`Fokus verlässt den Dialog nach ${i + 1} × Tab`); break; }
   }
   await page.fill(key("name"), "Tippe wei");
@@ -318,14 +327,17 @@ async function behaviour(browser, data, found, lines) {
   await closed(page);
   expect("Prüfung aus", last(), `{"action":"update",${nas},"check":null}`);
 
-  // Trennen und Verbinden.
+  // Trennen und Verbinden. Die geprüfte Adresse steht nur einmal da; beim Verbinden kommen Einträge ohne Namen zuerst.
   await manage(page);
+  expect("Zeile der geprüften Adresse", (await page.$$eval(`${DIALOG} .device-addresses li`, (list) => list.map((n) => n.textContent)))
+    .filter((line) => line.startsWith("192.0.2.20")).join("|"), "192.0.2.20wird geprüftTrennenPrüfung trennen");
   await page.click(`${DIALOG} [data-focus-key="device-split-2001:db8::20"]`);
   if (!(await text()).includes("Die Adresse steht danach ohne Namen in der Liste.")) found.push("Trennen ohne Hinweis");
   await page.click(key("ask-yes"));
   await page.waitForSelector(`${DIALOG} .device-message`);
   expect("Trennen", last(), `{"action":"split",${nas},"address":"2001:db8::20"}`);
   await page.click(key("join"));
+  expect("Erster Vorschlag ohne Namen", /^[\d.]+/.test(await page.textContent(`${DIALOG} .device-pick`)), true);
   await page.fill(key("join-search"), "d1");
   await page.click(`${DIALOG} .device-pick`);
   await page.waitForSelector(`${DIALOG} .device-after`);
@@ -335,6 +347,7 @@ async function behaviour(browser, data, found, lines) {
   await page.click(`${DIALOG} .device-pick`);
   await page.waitForSelector(`${DIALOG} .device-after`);
   if (!(await text()).includes("Name: Tablet")) found.push("Vorschau nennt nicht, was verloren geht");
+  if (/wie üblich/.test(await text())) found.push("Vorschau nennt den Normalfall bei Nachrichten");
   await page.click(key("join-do"));
   await page.waitForSelector(`${DIALOG} .device-message`);
   expect("Verbinden", last(), '{"action":"join","items":[{"id":"d:3f9a1c07be","rev":0},{"id":"d:77aa00bb11","rev":0}],"confirm":true}');
@@ -444,6 +457,7 @@ async function behaviour(browser, data, found, lines) {
   expect("Anleitung auf der Seite offen", await page.$eval("#device-check .device-snippet", (d) => d.open), true);
   await manage(page);
   if (await page.$(key("note")) || await page.$(key("limits-fold"))) found.push("Nur geprüftes Gerät mit Notiz oder Grenzen");
+  if (/Gerade keine|ausschalten\?/.test(await text()) || await page.$(key("check-stop"))) found.push("Nur geprüftes Gerät mit Adressteil oder zweitem Entfernen");
   await fold(page, "check");
   await fold(page, "snippet");
   await page.waitForTimeout(6500);

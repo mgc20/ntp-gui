@@ -134,6 +134,9 @@ class ValidateTest(unittest.TestCase):
         with self.assertRaises(owndevices.DeviceError) as ctx:
             owndevices.clean_address("169.254.169.254", {})
         self.assertEqual(ctx.exception.code, "NETGUARD_BLOCKED")
+        with self.assertRaises(owndevices.DeviceError) as ctx:
+            owndevices.clean_address("93.184.216.34", {})
+        self.assertEqual(str(ctx.exception), "ntp-gui prüft nur Geräte im eigenen Netz (privat oder VPN).")
 
     def test_loopback_only_with_permission(self):
         self.assertEqual(owndevices.clean_address("127.0.0.1", LOOPBACK), "127.0.0.1")

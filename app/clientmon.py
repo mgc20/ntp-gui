@@ -280,6 +280,7 @@ def _attach_filter(sock: socket.socket, port: int) -> bool:
 # ---------------------------------------------------------------------------
 
 INTERVALS_KEPT = 16       # so viele Abstände zwischen Anfragen je Client (Median = typisches Intervall)
+ROUNDING = 0.001          # Messzeiten in „recent“ sind auf ms gerundet
 RECENT_KEPT = 32          # letzte Messungen [Zeit, Abweichung] je Client – für die Uhrgüte (clients3)
 MIN_INTERVAL = 0.2        # kürzere Abstände sind Wiederholungen/Bursts, kein Intervall
 BURST_GAP = 4.0           # kürzere Abstände gehören zu einem Burst (ntpd iburst: 2 s, ntpdate/sntp-Serien)
@@ -325,7 +326,10 @@ def _restarted(entry: dict) -> dict:
     """Eintrag für das Gerät, das jetzt unter dieser Adresse fragt: nur, was seit dem Wechsel der MAC gemessen wurde."""
     since = entry.get("mac_since") or 0.0
     out = _new_entry(since)
-    recent = [p for p in entry.get("recent") or [] if p[0] >= since]
+    recent = entry.get("recent") or []
+    if entry.get("mac_watch") == since and entry.get("mac_n"):
+        recent = recent[-entry["mac_n"]:]   # ältere stammen vom Vorgänger, auch wenn die Uhr zurücksprang
+    recent = [p for p in recent if p[0] >= since - ROUNDING]
     values = [p[1] for p in recent]
     for value in values:
         out["ewma"] = value if out["ewma"] is None else out["ewma"] + EWMA_ALPHA * (value - out["ewma"])
@@ -472,6 +476,10 @@ class ClientTable:
         wiederhergestellte Zeile."""
         with self.lock:
             prepared = self._prepare(rows)  # vor dem Leeren: Scheitert es, bleibt die Tabelle stehen
+            for ip, entry in prepared:      # Wer dort jetzt fragt, weiß die laufende Messung besser als die Sicherung.
+                live = self.clients.get(ip) or {}
+                if live.get("mac") and live["mac"] != entry.get("mac") and (live.get("last_seen") or 0) > (entry.get("last_seen") or 0):
+                    entry.update({key: live.get(key) for key in MAC_KEYS})
             self.clients.clear()
             self.pending = []
             self._stored.clear()
@@ -500,7 +508,7 @@ class ClientTable:
             return len(found)
 
     def macs(self) -> dict[str, dict]:
-        """{Adresse: {mac, mac_since, mac_n, last_seen, first_seen}} – nur Adressen mit bekannter MAC."""
+        """{Adresse: {mac, mac_since, mac_watch, mac_n, last_seen, first_seen}} – nur Adressen mit bekannter MAC."""
         with self.lock:
             return {ip: _mac_view(e) for ip, e in self.clients.items() if e.get("mac")}
 
@@ -553,7 +561,7 @@ RESTORED_KEYS = ("version", "poll", "last_seen", "vlan", "stratum", "precision",
 
 
 def _mac_view(entry: dict) -> dict:
-    return {key: entry.get(key) for key in ("mac", "mac_since", "mac_n", "last_seen", "first_seen")}
+    return {key: entry.get(key) for key in (*MAC_KEYS, "last_seen", "first_seen")}
 
 
 def public_entry(entry: dict) -> dict:
@@ -884,6 +892,8 @@ def reload_from_store() -> bool:
     if monitor is None:
         return False
     monitor.table.reset(stored_clients())
+    # Was vorher zu hören war, sagt nichts über den eingespielten Stand: Stille zählt ab jetzt.
+    monitor.since, monitor.since_mono = time.time(), time.monotonic()
     return True
 
 
@@ -967,7 +977,7 @@ def samples(ip: str, since: float | None = None, limit: int = MAX_SAMPLES_PER_CL
     for addr, start, end in spans if spans is not None else [(ip, 0.0, None)]:
         rows += store.query("SELECT t, offset, poll, version, interval FROM clientmon_samples "
                             "WHERE ip = ? AND t >= ? AND t <= ? ORDER BY t DESC LIMIT ?",
-                            (addr, max(since, start), _MAX_TIME if end is None else end, int(limit)))
+                            (addr, max(since, start), time.time() + 1 if end is None else end, int(limit)))   # später: vor einem Rücksprung der Uhr gemessen
     if spans is not None and len(spans) > 1:
         rows.sort(key=lambda row: row[0], reverse=True)
     return [list(row) for row in reversed(rows[:int(limit)])]

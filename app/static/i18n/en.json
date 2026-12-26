@@ -374,6 +374,28 @@
       }
     },
     "clients": {
+      "just_now": "just now",
+      "star": "* measured by ntp-gui: chrony has not seen the device since its last restart",
+      "measurements_one": "{count} measurement",
+      "measurements_other": "{count} measurements",
+      "measure_off": "Measurement not available: ",
+      "no_reason": "reason unknown.",
+      "column": {
+        "device": "Device",
+        "state": "State",
+        "offset": "Clock is off by",
+        "last": "Last seen",
+        "packets": "Requests",
+        "dropped": "Dropped",
+        "interval": "Interval",
+        "measurable": "measurable",
+        "score": "Score"
+      },
+      "measurable": {
+        "yes": "measurable",
+        "hidden": "obscured",
+        "none": "no timestamp"
+      },
       "detail": {
         "last": "last seen {time} ago",
         "offset": "offset {value}",
@@ -394,8 +416,8 @@
       "hero": {
         "all_one": "device",
         "all_other": "devices",
-        "wrong_one": "is wrong",
-        "wrong_other": "are wrong",
+        "wrong_one": "clock is off",
+        "wrong_other": "clocks are off",
         "silent_one": "does not respond",
         "silent_other": "do not respond",
         "search": "Find a device",
@@ -409,11 +431,11 @@
         "few_columns": "Show fewer values"
       },
       "state": {
-        "wrong": "is wrong",
+        "wrong": "clock is off",
         "silent": "went silent",
         "chatty": "asks very often",
         "off": "slightly off",
-        "ok": "runs right",
+        "ok": "on time",
         "unknown": "time unknown",
         "noreply": "does not answer",
         "unsynced": "no valid time"
@@ -424,15 +446,15 @@
           "slow": "behind",
           "wrong": "{name} is {value} {dir}.",
           "wrong_pair": "{name} is {value} {dir}, {name2} {value2} {dir2}.",
-          "wrong_more_one": "{name} is {value} {dir}, {name2} {value2} {dir2}, and one more is wrong.",
-          "wrong_more_other": "{name} is {value} {dir}, {name2} {value2} {dir2}, and {count} more are wrong.",
+          "wrong_more_one": "{name} is {value} {dir}, {name2} {value2} {dir2}, and one more is off.",
+          "wrong_more_other": "{name} is {value} {dir}, {name2} {value2} {dir2}, and {count} more are off.",
           "silent_one": "{name} went silent.",
           "silent_other": "{count} devices went silent.",
-          "all_ok_one": "The device runs right.",
-          "all_ok_other": "All {count} run right.",
-          "ok_one": "{count} of {total} runs right.",
-          "ok_other": "{count} of {total} run right.",
-          "none_ok": "None of {total} runs right.",
+          "all_ok_one": "The device is on time.",
+          "all_ok_other": "All {count} are on time.",
+          "ok_one": "{count} of {total} is on time.",
+          "ok_other": "{count} of {total} are on time.",
+          "none_ok": "None of {total} is on time.",
           "single_off": "The device stands out. Details are in the list.",
           "unknown_one": "The time of one is unknown.",
           "unknown_other": "The time of {count} is unknown.",
@@ -441,9 +463,9 @@
         },
         "title": "Your devices around the server",
         "center": "Server",
-        "legend": "The further out, the more wrong the clock. A moving dot means the device has just asked.",
+        "legend": "The further out, the more the clock is off. A moving dot means the device has just asked.",
         "lane": "Dashed ring: time unknown.",
-        "label": "Devices by offset around this server: {total} in total, {ok} run right, {wrong} are wrong, {silent} went silent. Details are in the list."
+        "label": "Devices by offset around this server: {total} in total, {ok} on time, {wrong} off, {silent} went silent. Details are in the list."
       },
       "empty": {
         "title": "No device has asked for the time yet",
@@ -528,8 +550,8 @@
       "chip": {
         "all_one": "All {n}",
         "all_other": "All {n}",
-        "wrong_one": "{n} is wrong",
-        "wrong_other": "{n} are wrong",
+        "wrong_one": "{n} clock is off",
+        "wrong_other": "{n} clocks are off",
         "silent_one": "{n} does not respond",
         "silent_other": "{n} do not respond",
         "new_one": "New {n}",
@@ -586,7 +608,7 @@
         "mute": "Mute",
         "unmute": "Unmute",
         "remove": "Remove",
-        "long_silent": "{n} of {total} selected: only what has been silent for 30 days.",
+        "long_silent": "Only what has been silent for 30 days.",
         "max": "At most {n} at once.",
         "muted_one": "{count} device muted",
         "muted_other": "{count} devices muted",
@@ -1428,7 +1450,7 @@
         "other": "New device"
       },
       "limits": {
-        "title": "Own limits",
+        "title": "Custom limits",
         "none": "none",
         "general": "general limit",
         "silent": "after {time} of silence",
@@ -1459,6 +1481,7 @@
         "master_others_one": "Another device will then be checked again too.",
         "master_others_other": "{count} other devices will then be checked again too.",
         "never": "No answer. Turn the check off?",
+        "never_own": "No answer so far.",
         "moved": "{old} is still being checked, the device now asks from {address}.",
         "move": "Switch over",
         "address": "Address for the check",
@@ -1518,7 +1541,6 @@
         "lost": "This is lost",
         "nothing_lost": "Nothing is lost.",
         "muted": "muted",
-        "loud": "as usual",
         "two_checks": "Both are being checked. Turn one of the two checks off first.",
         "do": "Join",
         "anyway": "Join anyway",
@@ -1549,7 +1571,7 @@
       },
       "list": {
         "title": "List settings",
-        "checks": "Check own devices",
+        "checks": "Check my devices",
         "master": "Regular check",
         "off": "Off. Nothing is sent.",
         "on_one": "One device is checked.",
