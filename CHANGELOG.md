@@ -6,6 +6,20 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Name folgt dem Gerät:** Name, Notiz, Regeln und Stumm hängen am Gerät statt an der IP-Adresse. Bekommt ein Gerät eine neue
+  Adresse, geht der Name mit, sobald die alte still ist. Ist ntp-gui nicht sicher, fragt es nach.
+- **API:** `/api/clients/devices` liefert jedes Gerät einmal und ändert mehrere auf einmal
+  ([API](docs/handbuch/api.md#geräte-ändern)).
+
+### Geändert
+
+- **Kein Name am falschen Gerät:** Fragt unter einer Adresse ein anderes Gerät, gelten Name und Regeln dort sofort nicht mehr.
+  Ältere Meldungen behalten den Namen des Geräts, um das es ging.
+- **Zurück auf 1.19:** 1.19 zeigt die Namen und Regeln aus dieser Version nicht. Nach dem nächsten Update sind sie wieder da.
+  Vergibst du in 1.19 einen neuen Namen, gilt der.
+
 ## [1.19.0] – 2026-12-25
 
 Schwerpunkt: Antworten statt Zahlen – falsche Geräte auf einen Blick, kürzere Wege, verlässliche Warnungen.

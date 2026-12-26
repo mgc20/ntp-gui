@@ -32,6 +32,7 @@ from _support import JoiningHTTPServer, stop_http_server  # noqa: E402
 import apikeys  # noqa: E402
 import autocal  # noqa: E402
 import backup  # noqa: E402
+import clientdev  # noqa: E402
 import clientinfo  # noqa: E402
 import clientmon  # noqa: E402
 import clients3  # noqa: E402
@@ -60,9 +61,8 @@ def _reset_modules() -> None:
     apikeys.clear_cache()
     gnssguard._READY["for"] = None
     gpsquality._READY["for"] = None
-    clientinfo._META_CACHE.update(t=0.0, data=None)
+    clientdev.reset()
     clients3._drop_group_cache()
-    clients3._drop_rule_cache()
     daystats.reset()
     backup.discard()
 
@@ -144,8 +144,7 @@ def populate(now: float) -> dict:
         conn.execute("INSERT INTO client_hourly(ip, hour, n, med, p95, lo, hi) VALUES(?, ?, ?, ?, ?, ?, ?)",
                      ("192.168.1.20", int(now // 3600) - 2, 60, 0.001, 0.002, -0.001, 0.003))
         conn.execute("INSERT INTO client_inventory(key, first_seen) VALUES(?, ?)", ("ip:192.168.1.20", now - 90000))
-        conn.execute("INSERT INTO client_rules(ip, silent_h, offset_ms, offset_min, mute, expect, state, updated) "
-                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?)", ("192.168.1.21", 12.0, 50.0, 3, 0, "", "{}", now))
+    clients3.save_rule("192.168.1.21", {"silent_h": 12.0, "offset_ms": 50.0, "offset_min": 3})
     clientinfo.set_meta("192.168.1.20", "Drucker Flur", "neben der Tür")
     clientinfo.set_meta("fd00::5", "Kamera", "")
     clients3.save_group({"name": "IoT", "network": "10.0.30.0/24"})
@@ -182,9 +181,9 @@ def snapshot() -> dict:
         "events": table_rows("events", "t, kind, level, title, data, source", "id"),
         "clientmon_clients": table_rows("clientmon_clients", "ip, data, updated", "ip"),
         "clientmon_samples": table_rows("clientmon_samples", "ip, t, offset, poll, version, interval", "ip, t"),
-        "clientmon_meta": table_rows("clientmon_meta", "ip, name, note, updated", "ip"),
+        "client_devices": table_rows("client_devices", "*", "id"),
+        "client_addresses": table_rows("client_addresses", "*", "ip, since"),
         "client_groups": table_rows("client_groups", "id, name, network, updated", "id"),
-        "client_rules": table_rows("client_rules", "*", "ip"),
         "client_hourly": table_rows("client_hourly", "*", "ip, hour"),
         "client_inventory": table_rows("client_inventory", "*", "key"),
         "notify_channels": table_rows("notify_channels", "id, name, type, min_level, kinds, debounce_min, "
@@ -1106,7 +1105,8 @@ class MaliciousArchiveTest(BackupTestBase):
         staged = backup.stage_upload(io.BytesIO(data), len(data))
         backup.apply(staged["token"])
         self.assertEqual(len(store.query("SELECT * FROM client_groups")), 2)
-        self.assertEqual(len(store.query("SELECT * FROM clientmon_meta")), 2)
+        self.assertEqual(len(store.query("SELECT * FROM client_devices WHERE name <> ''")), 2)
+        self.assertEqual(store.query("SELECT * FROM clientmon_meta"), [])
         self.assertEqual(store.query("SELECT count(*) FROM samples WHERE typeof(t) <> 'integer'"), [(0,)])
 
     def test_older_settings_schema_is_migrated(self):
@@ -1165,19 +1165,24 @@ class CalendarTest(BackupTestBase):
 
     def schema1(self) -> bytes:
         """Sicherung, wie 1.16 sie schrieb: ohne die Tabelle, Schema 1 im Manifest."""
-        parts = edit_dump(self.tmp, self.good_parts(), "DROP TABLE history_days; VACUUM;")
-        return self.rebuild(parts, lambda m: (m["schema"].update(dump=1), m["rows"].pop("history_days")))
+        new = ("history_days", "client_devices", "client_addresses")
+        parts = edit_dump(self.tmp, self.good_parts(), "".join(f"DROP TABLE {t}; " for t in new) + "VACUUM;")
+        return self.rebuild(parts, lambda m: (m["schema"].update(dump=1), [m["rows"].pop(t) for t in new]))
 
     def restore(self, data: bytes) -> tuple[dict, dict]:
         staged = backup.stage_upload(io.BytesIO(data), len(data))
         return staged["preview"], backup.apply(staged["token"])
 
     def test_migration_creates_the_table_of_the_allowlist(self):
-        self.assertEqual(backup.DUMP_SCHEMA, 2)
+        self.assertEqual(backup.DUMP_SCHEMA, 3)
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)
         backup.DUMP_MIGRATIONS[2](conn)
         self.assertEqual(conn.execute("SELECT sql FROM sqlite_master").fetchall(), [(backup.create_sql("history_days"),)])
+        backup.DUMP_MIGRATIONS[3](conn)
+        for table in ("client_devices", "client_addresses"):
+            self.assertEqual(conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchall(),
+                             [(backup.create_sql(table),)])
         self.assertEqual([expr for _n, _k, expr in backup.ALLOWLIST["history_days"]["columns"]], list(daystats.COLUMNS))
 
     def test_schema_1_backup_keeps_the_calendar(self):
@@ -1395,10 +1400,11 @@ class RestoreSafetyTest(BackupTestBase):
                           (insert, ("192.0.2.6", None, None, 0, 1, "",
                                     json.dumps({"x": "a" * 9000, "silent": 1}), 1.0)))
         backup.apply(self.staged(self.rebuild(parts))["token"])
-        state = json.loads(store.query("SELECT state FROM client_rules WHERE ip = '192.0.2.5'")[0][0])
-        self.assertEqual(state, {"note": "Pos [Position entfernt]", "silent": 1})
+        found = ("SELECT mute, state FROM client_devices WHERE id = (SELECT device FROM client_addresses WHERE ip = ?)")
+        state = json.loads(store.query(found, ("192.0.2.5",))[0][1])
+        self.assertEqual(state, {"note": "Pos [Position entfernt]", "silent": 1, "silent_at": "192.0.2.5"})
         # Übergroßer Zustand: Die Regel bleibt, ihr Alarmzustand fängt leer an.
-        mute, state = store.query("SELECT mute, state FROM client_rules WHERE ip = '192.0.2.6'")[0]
+        mute, state = store.query(found, ("192.0.2.6",))[0]
         self.assertEqual((mute, json.loads(state)), (1, {}))
 
     def test_apprise_key_is_a_secret(self):
@@ -1734,7 +1740,7 @@ class RestoreSafetyTest(BackupTestBase):
     def test_typed_coordinates_in_forged_archive_are_removed(self):
         place = f"{LAT}, {LON}"
         parts = edit_dump(self.tmp, self.good_parts(),
-                          ("UPDATE clientmon_meta SET name = ?, note = ?", (f"A {place}", f"B {place}")),
+                          ("UPDATE client_devices SET name = ?, note = ?", (f"A {place}", f"B {place}")),
                           ("UPDATE client_groups SET name = 'C ' || id || ' ' || ?", (place,)),
                           ("UPDATE notify_channels SET name = ?", (f"D {place}",)))
         content = json.loads(parts[backup.SETTINGS_PART])
@@ -1744,7 +1750,7 @@ class RestoreSafetyTest(BackupTestBase):
         self.assert_no_typed_coordinates(json.dumps(staged["preview"]))
         backup.apply(staged["token"])
         rows = [store.query(f"SELECT {cols} FROM {table}") for table, cols in
-                (("clientmon_meta", "name, note"), ("client_groups", "name"), ("notify_channels", "name"))]
+                (("client_devices", "name, note"), ("client_groups", "name"), ("notify_channels", "name"))]
         self.assertTrue(all(rows))
         self.assert_no_typed_coordinates(json.dumps([rows, settings.export_values()["values"]]))
 

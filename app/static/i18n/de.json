@@ -2305,6 +2305,18 @@
         "title": "Eintrag ungültig",
         "cause": "Eine Angabe zum Server stimmt nicht."
       },
+      "device_changed": {
+        "title": "Anderes Gerät",
+        "cause": "Unter dieser Adresse fragt inzwischen ein anderes Gerät. Lade die Liste neu."
+      },
+      "join_conflict": {
+        "title": "Beide haben eigene Angaben",
+        "cause": "Bestätige, welche Angaben gelten sollen."
+      },
+      "check_both": {
+        "title": "Beide werden geprüft",
+        "cause": "Entferne zuerst eine der beiden Prüfungen."
+      },
       "ping_invalid": {
         "title": "Lebenszeichen ungültig",
         "cause": "Name, „Erwartet alle“ oder „Nachfrist“ stimmen nicht."

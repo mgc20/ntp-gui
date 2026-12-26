@@ -2305,6 +2305,18 @@
         "title": "Invalid entry",
         "cause": "A detail of the server is not valid."
       },
+      "device_changed": {
+        "title": "Different device",
+        "cause": "A different device is now using this address. Reload the list."
+      },
+      "join_conflict": {
+        "title": "Both have their own details",
+        "cause": "Confirm which details to keep."
+      },
+      "check_both": {
+        "title": "Both are being checked",
+        "cause": "Remove one of the two checks first."
+      },
       "ping_invalid": {
         "title": "Invalid heartbeat",
         "cause": "The name, “Expected every” or “Grace period” is not valid."

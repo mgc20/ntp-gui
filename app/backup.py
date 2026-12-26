@@ -104,7 +104,7 @@ import textsafe
 
 FORMAT = "ntp-gui-sicherung"
 FORMAT_VERSION = 1
-DUMP_SCHEMA = 2              # Version der Allowlist (Tabellen und Spalten in daten.sqlite)
+DUMP_SCHEMA = 3              # Version der Allowlist (Tabellen und Spalten in daten.sqlite)
 
 MANIFEST = "manifest.json"
 SETTINGS_PART = "einstellungen.json"
@@ -496,6 +496,15 @@ ALLOWLIST: dict[str, dict[str, Any]] = {
         ("ip", "TEXT", "ip"), ("silent_h", "REAL", "silent_h"), ("offset_ms", "REAL", "offset_ms"),
         ("offset_min", "INTEGER", "offset_min"), ("mute", "INTEGER", "mute"), ("expect", "TEXT", "expect"),
         ("state", "TEXT", "ntpg_scrub(state)"), ("updated", "REAL", "updated")]},
+    # Geräte (1.20). Namen und Adressen der nur geprüften Geräte (own_devices) kommen nicht in die Sicherung.
+    "client_devices": {"part": "names", "order": "rowid", "columns": [
+        ("id", "TEXT", "id"), ("name", "TEXT", f"ntpg_text(name, {NAME_MAX})"), ("note", "TEXT", f"ntpg_text(note, {NOTE_MAX})"),
+        ("silent_h", "REAL", "silent_h"), ("offset_ms", "REAL", "offset_ms"), ("offset_min", "INTEGER", "offset_min"),
+        ("mute", "INTEGER", "mute"), ("expect", "TEXT", "expect"), ("state", "TEXT", "ntpg_scrub(state)"),
+        ("auto", "INTEGER", "auto"), ("created", "REAL", "created"), ("updated", "REAL", "updated")]},
+    "client_addresses": {"part": "names", "order": "rowid", "columns": [
+        ("ip", "TEXT", "ip"), ("device", "TEXT", "device"), ("mac", "TEXT", "mac"), ("how", "TEXT", "how"),
+        ("since", "REAL", "since"), ("seen", "REAL", "seen"), ("until", "REAL", "until")]},
     "client_hourly": {"part": "clients", "columns": [
         ("ip", "TEXT", "ip"), ("hour", "INTEGER", "hour"), ("n", "INTEGER", "n"), ("med", "REAL", "med"),
         ("p95", "REAL", "p95"), ("lo", "REAL", "lo"), ("hi", "REAL", "hi")]},
@@ -517,10 +526,17 @@ ALLOWLIST: dict[str, dict[str, Any]] = {
 }
 
 # Migrationen eines älteren Abzugs auf DUMP_SCHEMA: {Zielversion: fn(conn)} – wie store.migrate nur
-# anhängen, nie ändern. Version 1 ist die erste, Version 2 brachte die Tageswerte (history_days).
+# anhängen, nie ändern. Version 1 ist die erste, Version 2 brachte die Tageswerte (history_days),
+# Version 3 die Geräte. Namen und Regeln je IP aus älteren Abzügen übernimmt clientdev.adopt beim Einspielen.
 DUMP_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     2: lambda conn: conn.execute('CREATE TABLE "history_days" ("day" TEXT, "synced_pct" REAL, "freerun_pct" REAL, '
                                  '"coverage_pct" REAL, "max_offset_s" REAL)'),
+    3: lambda conn: (
+        conn.execute('CREATE TABLE "client_devices" ("id" TEXT, "name" TEXT, "note" TEXT, "silent_h" REAL, "offset_ms" REAL, '
+                     '"offset_min" INTEGER, "mute" INTEGER, "expect" TEXT, "state" TEXT, "auto" INTEGER, "created" REAL, '
+                     '"updated" REAL)'),
+        conn.execute('CREATE TABLE "client_addresses" ("ip" TEXT, "device" TEXT, "mac" TEXT, "how" TEXT, "since" REAL, '
+                     '"seen" REAL, "until" REAL)')),
 }
 
 
@@ -581,14 +597,14 @@ def _uri(path: str, mode: str) -> str:
 
 def _ensure_live_tables() -> None:
     """Tabellen der Allowlist in der laufenden Datenbank anlegen (Migrationen der Module)."""
-    import clients3
+    import clientdev
     import events
     import history
     import notify
     store.migrate("history", history._SCHEMA)
     daystats._ensure()
     events._ensure()
-    clients3._migrate(store)
+    clientdev.ensure(again=True)
     notify._ensure()
 
 
@@ -2216,7 +2232,9 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                   for table in ("samples", "samples_5m")}
         channels = conn.execute(f"SELECT {_CHANNEL_SOURCE} FROM notify_channels ORDER BY rowid").fetchall()
         rows = {table: _count(conn, f'SELECT count(*) FROM "{table}"') or 0 for table in ALLOWLIST}
-        named = _count(conn, "SELECT count(*) FROM clientmon_meta WHERE name <> ''") or 0
+        named = sum(_count(conn, f"SELECT count(*) FROM {t} WHERE name <> ''") or 0 for t in ("clientmon_meta", "client_devices"))
+        ruled = _count(conn, "SELECT count(*) FROM client_devices WHERE silent_h IS NOT NULL OR offset_ms IS NOT NULL "
+                             "OR mute OR expect <> ''") or 0
         calendar_days = len(_calendar_rows(conn, "main", info["created"])[1])
     finally:
         conn.close()
@@ -2239,7 +2257,7 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                     "calendar_days": calendar_days,
                     "warning": (f"{skipped} Messpunkte sind neuer als die Sicherung oder liegen in der "
                                 "Zukunft. Sie werden nicht übernommen." if skipped else "")},
-        "devices": devices, "names": named, "groups": rows["client_groups"], "rules": rows["client_rules"],
+        "devices": devices, "names": named, "groups": rows["client_groups"], "rules": rows["client_rules"] + ruled,
         "client_samples": rows["clientmon_samples"], "events": rows["events"],
         "calibration": {"last_change": autocal_plan["last_change"], "changes": autocal_plan["changes"],
                         "dropped": autocal_plan["dropped"],
@@ -2423,12 +2441,40 @@ def _valid_rule(row: tuple) -> tuple | None:
         parsed = json.loads(state) if isinstance(state, str) else None
     except ValueError:
         parsed = None
+    if isinstance(parsed, dict):   # Adresse eines offenen Alarms (wird Betreff der Entwarnung): nur eine Adresse
+        parsed = {k: v for k, v in parsed.items() if not str(k).endswith("_at") or _clean_ip(v) == v}
     # Derselbe Filter wie beim Erstellen (ntpg_scrub) und dieselbe Grenze wie bei events.data – das Manifest
     # ist nicht signiert. Ein ungültiger oder übergroßer Alarmzustand fängt leer an; die Regel selbst bleibt.
     state = json.dumps(scrub(parsed) if isinstance(parsed, dict) else {}, separators=(",", ":"), ensure_ascii=False)
     if len(state) > 8000:
         state = "{}"
     return (addr, silent_h, offset_ms, offset_min, mute, expect, state, updated)
+
+
+def _valid_device(row: tuple) -> tuple | None:
+    import clientdev
+    ident, name, note, *rule, auto, created, updated = row
+    ruled = _valid_rule(("192.0.2.1", *rule, updated))    # dieselben Grenzen; die Adresse prüft _valid_address
+    if ruled is None or not isinstance(ident, str) or not clientdev.ID_RE.match(ident) or auto not in (0, 1) or not _real(created):
+        return None
+    named = _valid_meta(("192.0.2.1", name, note, updated)) or (None, "", "")
+    if (name or note) and not (named[1] or named[2]):
+        return None
+    return (ident, named[1], named[2], *ruled[1:-1], auto, created, updated)
+
+
+def _valid_address(row: tuple) -> tuple | None:
+    import clientdev
+    import clientinfo
+    ip, device, mac, how, since, seen, until = row
+    addr = clientinfo.clean_ip(ip)
+    if addr is None or not isinstance(device, str) or not clientdev.ID_RE.match(device) or how not in clientdev.HOW:
+        return None
+    if not isinstance(mac, str) or mac and not clientdev.MAC_RE.match(mac) or not _real(since) or since < 0:
+        return None
+    if not all(v is None or _real(v) for v in (seen, until)) or until is not None and until < since:
+        return None
+    return (addr, device, mac, how, since, seen, until)
 
 
 def _real(value: Any) -> bool:
@@ -2470,18 +2516,22 @@ _PY_COPY = {
     "clientmon_meta": ("ip, name, note, updated", _valid_meta),
     "client_groups": ("id, name, network, updated", _valid_group),
     "client_rules": ("ip, silent_h, offset_ms, offset_min, mute, expect, state, updated", _valid_rule),
+    "client_devices": ("id, name, note, silent_h, offset_ms, offset_min, mute, expect, state, auto, created, updated", _valid_device),
+    "client_addresses": ("ip, device, mac, how, since, seen, until", _valid_address),
 }
 _PY_SOURCE = {
     "clientmon_meta": "ip, name, note, updated",
     "client_groups": "id, name, network, updated",
     "client_rules": "ip, silent_h, offset_ms, offset_min, mute, expect, state, updated",
+    "client_devices": "id, name, note, silent_h, offset_ms, offset_min, mute, expect, state, auto, created, updated",
+    "client_addresses": "ip, device, mac, how, since, seen, until",
 }
 # Verlauf: Messpunkte nach dem Erstellen der Sicherung (t > created) bleiben stehen – die Sicherung
 # kennt sie nicht, und so entsteht keine Lücke (auch nicht für die seit dem Hochladen gespeicherten).
 _KEEP_NEWER = ("samples", "samples_5m")
 # Reihenfolge: Clients vor ihren Messpunkten (Aufräumen löscht verwaiste Messpunkte).
 RESTORE_ORDER = ("samples", "samples_5m", "history_days", "events", "clientmon_clients", "clientmon_samples", "clientmon_meta",
-                 "client_groups", "client_rules", "client_hourly", "client_inventory", "notify_channels")
+                 "client_groups", "client_rules", "client_devices", "client_addresses", "client_hourly", "client_inventory", "notify_channels")
 assert set(RESTORE_ORDER) == set(ALLOWLIST) == set(_SQL_COPY) | set(_PY_COPY) | {"history_days", "notify_channels"}
 
 
@@ -2528,6 +2578,7 @@ def restore_database(dump: str, created: float, after_commit: Callable[[int], No
 
     Jede Ausnahme, nachdem sich etwas geändert hat (nach dem COMMIT oder bei gescheiterter Rücknahme),
     kommt als _AfterCommit – der Aufrufer spielt dann die automatische Sicherung zurück."""
+    import clientdev
     _ensure_live_tables()
     conn = store.connect()
     counts: dict[str, int] = {}
@@ -2580,6 +2631,7 @@ def restore_database(dump: str, created: float, after_commit: Callable[[int], No
                         marks = ", ".join("?" * len(target.split(",")))
                         conn.executemany(f'INSERT OR IGNORE INTO main."{table}" ({target}) VALUES ({marks})', clean)
                         counts[table] = len(clean)
+                clientdev.tidy_restored(conn)
                 max_event = int(conn.execute("SELECT coalesce(max(id), 0) FROM main.events").fetchone()[0])
                 if before_commit is not None:
                     undo = before_commit()
@@ -2657,12 +2709,12 @@ def _log(what: str, exc: BaseException) -> None:
 def _after_restore() -> None:
     """Zwischenspeicher der Module verwerfen, Kanäle neu laden."""
     with contextlib.suppress(Exception):
-        import clientinfo
-        clientinfo._META_CACHE.update(t=0.0, data=None)
+        import clientdev
+        clientdev.reset()
     with contextlib.suppress(Exception):
         import clients3
         clients3._drop_group_cache()
-        clients3._drop_rule_cache()
+        clients3._BACKFILL.clear()
         clients3._QUALITY_CACHE.update(t=None, data=None)
         clients3._forget_names()
         clients3.INVENTORY.reset()

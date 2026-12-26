@@ -946,6 +946,7 @@ class ChannelRouter:
         device = _event_device(event)
         if device:
             msg["device"] = device  # nur intern: steht nicht in egress.NOTIFY_FIELDS, geht nie hinaus
+            msg["device_id"] = event["data"].get("device")   # ebenso: Um welches Gerät es ging, auch wenn die Adresse wechselt
         msg.update(extra)
         return msg
 
@@ -1158,15 +1159,12 @@ def _address_re(addr: str) -> re.Pattern:
     return re.compile(r"(?<![0-9A-Za-z.:])" + re.escape(addr) + r"(?![0-9A-Za-z:]|\.[0-9A-Za-z])", re.IGNORECASE)
 
 
-def _device_label(addr: str) -> tuple[str, str | None]:
+def _device_label(addr: str, t: Any = None, device: Any = None) -> tuple[str, str | None]:
     """(eigener Name, Adresse für die Meldung oder None) – Entscheidung F5 (1.5): Standard ist nur der
-    eigene Gerätename; die LAN-Adresse nur mit dem Schalter „LAN-Adressen in Nachrichten“."""
-    name = ""
-    try:
-        import clientinfo  # spät: clientinfo zieht clientmon nach
-        name = (clientinfo.all_meta().get(addr) or {}).get("name") or ""
-    except Exception:
-        name = ""
+    eigene Gerätename; die LAN-Adresse nur mit dem Schalter „LAN-Adressen in Nachrichten“. t, device: Zeit und Geräte-ID des
+    Ereignisses – sonst trüge eine alte Meldung den Namen des Geräts, das die Adresse inzwischen hat."""
+    import clientinfo  # spät: clientinfo zieht clientmon nach
+    name = clientinfo.event_name(addr, t, device)
     try:
         show = bool(settings.values().get("notify_lan_addresses"))
     except Exception:
@@ -1186,7 +1184,7 @@ def outgoing(msg: dict, link_base: str | None = None) -> dict:
     if isinstance(device, str) and device:
         pattern = _address_re(device)
         draft["title"] = pattern.sub(egress.DEVICE_PLACEHOLDER, str(draft.get("title") or ""))
-        name, lan_ip = _device_label(device)
+        name, lan_ip = _device_label(device, msg.get("time"), msg.get("device_id"))
         clean = egress.notify_device_message(draft, names, values, name, lan_ip)
     else:
         clean = egress.notify_message(draft, names, values)
@@ -1894,7 +1892,7 @@ def build_digest(channel: dict, day: str, start: float, end: float) -> dict:
                 "time": row.get("t") or start}
         device = _event_device(row)
         if device:
-            item["device"] = device
+            item.update(device=device, device_id=row["data"].get("device"))
         items.append(item)
     label = time.strftime("%d.%m.%Y", time.localtime(start + 12 * 3600))
     return {"title": f"Tageszusammenfassung für {label}", "level": "info", "kind": "notify", "time": end,
@@ -1919,7 +1917,7 @@ def _digest_lines(digest: dict, link_base: str | None = None) -> tuple[list[str]
     lines, withheld = [], 0
     for item in digest.get("items") or []:
         try:
-            clean = outgoing({k: item.get(k) for k in ("title", "level", "kind", "time", "device") if item.get(k)},
+            clean = outgoing({k: item.get(k) for k in ("title", "level", "kind", "time", "device", "device_id") if item.get(k)},
                              link_base="")
         except egress.NotifyLeak:
             withheld += 1
