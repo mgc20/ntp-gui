@@ -1317,11 +1317,8 @@ details.enforce-names { margin-top: 10px; }
 /* Lebenszeichen empfangen: Zahl und Einheit nebeneinander, auch schmal */
 #ping-editor .input-wrap input { flex: 0 1 140px; min-width: 0; }
 #ping-editor .input-wrap select { flex: 0 1 160px; min-width: 0; }
-/* 1.16 Eigene Geräte (Clients-Seite): Kacheln wie die eigenen Instanzen */
-.device-config { margin-bottom: 12px; }
+/* Regelmäßige Prüfung (Detailseite) */
 .inline-input { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
-.inline-input input { flex: 1 1 180px; min-width: 0; }
-.device-address { font-size: 13px; overflow-wrap: anywhere; }
 .device-snippet .snippet { margin-top: 6px; }
 .device-snippet pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .spark-band { fill: var(--good); opacity: 0.14; }
@@ -2363,7 +2360,7 @@ details.notify-more > summary { flex-wrap: wrap; }
   /* ⓘ: Das Zeichen bleibt klein, seine Fläche wächst in die Zeile hinein, die dafür 40 px hoch wird. In Tabellen und
      dichten Listen läge sie über den Nachbarn, dort bleibt sie bei 24 px. */
   button.info::after { inset: -13px; }
-  .hint-more button.info::after { left: -4px; }
+  :is(.hint-more, .verdict-facts, .client-pass-link) button.info::after { left: -4px; }   /* Link oder Knopf direkt davor */
   .page-intro-text a ~ button.info::after, .page-intro-text a ~ .explain-tail button.info::after { inset: -5px; }   /* Links im Satz daneben */
   .settings-tools { row-gap: 16px; }
   .page-intro-text + .page-intro-text { padding-top: 8px; }

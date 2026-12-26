@@ -5,7 +5,7 @@
 // Die Seite wird alle paar Sekunden neu gebaut. Was offen ist (Feld, Reihe, Auswahl), liegt darum in ctx.uiState. Solange
 // etwas offen ist, bleibt die Reihenfolge stehen, damit nichts unter dem Finger wegrutscht.
 import { t as tr } from "../i18n.js";
-import { el, apiGet, apiPost, fmtDuration, fmtNumber, fmtLogInterval, isNum, storageGet, storageSet } from "../util.js";
+import { el, apiGet, apiPost, fmtDate, fmtDuration, fmtNumber, fmtLogInterval, isNum, storageGet, storageSet } from "../util.js";
 import { card, infoButton, badge, toast, loadingOr, isPopoverOpen } from "../ui.js";
 import { useDevices, refreshDevices, deviceView, deviceHref, DEVICES_KEY, DEVICES_URL } from "../devicemodel.js";
 import { fmtOffset, fmtInterval, offsetTone, STATE_TONE, STATE_SHORT } from "./clientdetail.js";
@@ -84,7 +84,7 @@ export function clientColumns({ scores = {} } = {}) {
   const entry = (row) => row.device.entry || {};
   const star = (row, key) => (isNum(chrony(row)[key]) ? null : STAR_TITLE);
   return [
-    { key: "status", label: "Zustand", help: "client_state", more: "state", main: true, has: () => true, cell: stateCell },
+    { key: "status", label: "Zustand", help: "client_state", main: true, has: () => true, cell: stateCell },
     { key: "offset", label: "Uhr geht falsch um", help: "client_offset", num: true, main: true,
       has: (row) => row.offset !== null, cell: offsetCell },
     { key: "last", label: "Zuletzt", help: "client_last", num: true, main: true,
@@ -255,8 +255,9 @@ function singleEditor(ctx, row) {
   });
   ctx.afterRender(() => {
     if (!field.isConnected || edit.busy) return;
-    if (edit.focus || document.activeElement === document.body || document.activeElement === field) {
-      field.focus({ preventScroll: !edit.focus });
+    // Nur beim Öffnen und nach einem Fehler. Sonst hält focus.js den Fokus; wer neben das Feld tippt, bleibt draußen.
+    if (edit.focus) {
+      field.focus();
       try { field.setSelectionRange(...(edit.selection || [field.value.length, field.value.length])); } catch (error) { /* Feldtyp ohne Auswahl */ }
       edit.focus = false;
     }
@@ -617,6 +618,12 @@ function foundLine(ctx, shown, total) {
 }
 
 // --- Seite -------------------------------------------------------------------------------------------
+/** Die Liste lässt sich gerade nicht neu laden: Von wann ist, was hier steht? */
+function outdatedLine(ctx, data) {
+  return ctx.isOutdated?.(DEVICES_KEY) ? el("p", { class: "clientmon-note client-outdated", role: "status",
+    text: tr("pages.clients.outdated", { time: fmtDate(data.now, { time: "medium" }) }) }) : null;
+}
+
 function statusLines(data) {
   return [
     data.checks?.error ? el("p", { class: "clientmon-note", role: "status", text: tr("pages.clients.checks_failed", { message: data.checks.error }) }) : null,
@@ -642,7 +649,7 @@ export function deviceList(ctx, { scores = {}, openGroups = () => {} } = {}) {
   const data = useDevices(ctx);
   if (!Array.isArray(data?.devices)) return [card(tr("pages.clients.list.title"), {}, loadingOr(ctx, DEVICES_KEY, DEVICES_URL, tr("pages.clients.list.title")))];
   ui.clientAnswer = data;
-  if (!data.devices.length) return [emptyList(ctx), ...statusLines(data)];
+  if (!data.devices.length) return [emptyList(ctx), outdatedLine(ctx, data), ...statusLines(data)];
   if (ctx.readonly) closeList(ui);
   if (ui.nameFocus) {
     const want = ui.nameFocus;
@@ -680,7 +687,7 @@ export function deviceList(ctx, { scores = {}, openGroups = () => {} } = {}) {
     el("div", { class: "client-figures", role: "group", "aria-label": tr("pages.clients.hero.label") }, keys.map((key) => heroFigure(ctx, key, count(rows, key), mobile))),
     el("div", { class: "client-search" }, input, groupSelect(ctx, data.groups || [], openGroups)));
 
-  const info = (col) => infoButton(col.help, col.label, col.more ? { title: col.label, text: tr(`pages.clients.list.${col.more}_help`), withHelp: true } : undefined);
+  const info = (col) => infoButton(col.help, col.label);
   const heads = [el("span", { class: "client-head-cell" }, "Gerät ", infoButton("client_address")),
     ...columns.map((col) => el("span", { class: "client-head-cell" }, `${col.label} `, info(col)))];
   const starred = columns.some((col) => col.title && rows.some((row) => col.title(row)));
@@ -706,7 +713,7 @@ export function deviceList(ctx, { scores = {}, openGroups = () => {} } = {}) {
 
   const listCard = card(tr("pages.clients.list.title"), { class: "client-list", actions,
     badge: infoButton(null, tr("pages.clients.list.title"), { title: tr("pages.clients.list.title"), text: tr("pages.clients.list.help") }) },
-  ...statusLines(data).slice(0, 1), found, table,
+  outdatedLine(ctx, data), ...statusLines(data).slice(0, 1), found, table,
   el("div", { class: "client-foot" },
     mobile ? el("p", { class: "client-legend" }, heads) : null,
     starred ? el("p", { class: "field-help", text: STAR_TITLE }) : null, toggle),

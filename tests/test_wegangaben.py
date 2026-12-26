@@ -16,10 +16,13 @@ Ausgenommen sind Menüpfade fremder Geräte (AdGuard, Pi-hole, UniFi) und Link-P
 
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 APP = ROOT / "app"
 STATIC = APP / "static"
 CATALOGS = {"de": STATIC / "i18n" / "de.json", "en": STATIC / "i18n" / "en.json"}

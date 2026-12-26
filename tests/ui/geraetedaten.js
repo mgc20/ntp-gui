@@ -15,12 +15,14 @@ function example() {
   return devices;
 }
 
-/** page.route für eine Seite oder einen Browser-Kontext. Rückgabe: { data, posts }; data darf der Rundgang ändern. */
+/** page.route für eine Seite oder einen Browser-Kontext. Rückgabe: { data, posts, down }; data darf der Rundgang ändern,
+ * down = true lässt jede Abfrage scheitern. */
 async function fakeDevices(target, change = () => {}) {
-  const state = { data: example(), posts: [] };
+  const state = { data: example(), posts: [], down: false };
   change(state.data);
   await target.route("**/api/clients/devices", async (route) => {
     const list = state.data.devices;
+    if (state.down) { await route.fulfill({ status: 503, json: { error: "Gerade nicht erreichbar.", code: "INTERNAL" } }); return; }
     if (route.request().method() === "GET") { await route.fulfill({ json: state.data }); return; }
     const body = route.request().postDataJSON();
     state.posts.push(body);

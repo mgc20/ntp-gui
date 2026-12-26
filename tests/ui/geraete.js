@@ -257,6 +257,7 @@ async function behaviour(browser, data, found, lines) {
   await fold(page, "limits");
   await page.fill(key("silent_h"), "2,5");
   await page.fill(key("offset_ms"), "");
+  expect("Leere Abweichung", await page.getAttribute(key("offset_ms"), "placeholder"), "allgemeine Grenze");
   await page.click(key("save"));
   await closed(page);
   expect("Grenzen", last(), `{"action":"update",${nas},"rule":{"silent_h":2.5,"offset_ms":null}}`);

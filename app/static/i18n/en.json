@@ -604,12 +604,12 @@
         "reset": "Clear filter"
       },
       "checks_failed": "The checks cannot be loaded right now: {message}",
+      "outdated": "As of {time}. Newer data cannot be loaded right now.",
       "list": {
         "title": "Devices",
         "add": "Add device",
         "settings": "List settings",
-        "help": "All devices that ask this server for the time or that you check regularly. Tap a number to filter the list. Use ⋯ to name a device, mute its messages or remove it.",
-        "state_help": "Only for devices you check regularly: “does not answer” means the check got no reply. “No valid time” means the device itself does not know the time."
+        "help": "All devices that ask this server for the time or that you check regularly. Tap a number to filter the list. Use ⋯ to name a device, mute its messages or remove it."
       },
       "net": {
         "title": "More about your network",
@@ -1429,6 +1429,8 @@
       },
       "limits": {
         "title": "Own limits",
+        "none": "none",
+        "general": "general limit",
         "silent": "after {time} of silence",
         "offset": "from {value} ms",
         "offset_for": "from {value} ms for {time}",
@@ -1556,31 +1558,9 @@
       }
     },
     "owndevices": {
-      "title": "Own devices",
-      "sub": "Regularly checks the clocks of devices in your network, without software on the devices. Without an entry nothing is sent. Default: off.",
-      "loading": "Loading …",
-      "unavailable": "Own devices not available.",
-      "empty": "No device added yet. Nothing is sent.",
-      "add": "Add device",
-      "edit": "Edit",
-      "delete": "Remove",
-      "delete_confirm": "Remove device “{name}”? Its history and open alerts are deleted.",
-      "deleted": "Device removed",
-      "saved": "Device saved",
-      "added": "Device added",
-      "on": "on",
-      "off": "off",
-      "enable": "Check regularly",
-      "enable_off": "Off. Nothing is sent.",
-      "enable_running": "On. Checks are running.",
-      "enable_idle": "On. Checks start as soon as a device is added.",
-      "server_ip": "Address of this server",
-      "server_ip_save": "Apply",
-      "server_ip_note": "Your devices reach ntp-gui at this address, usually the host's LAN address. ntp-gui uses it to tell whether a device follows it. Without it there is no “does not follow” alert. “Set up a device” uses it too.",
       "range_label": "History range",
       "range_24h": "24 h",
       "range_7d": "7 days",
-      "alias_title": "This is the device's name in events, notifications and /metrics. Its real name and address never appear there.",
       "never": "never",
       "follows_yes": "follows ntp-gui",
       "follows_no": "does not follow ntp-gui",
@@ -1594,7 +1574,6 @@
       "snippet_note": "Paste the lines into the device's chrony.conf. Then only this server may read its state via UDP 323, it cannot change anything. Note: local queries via 127.0.0.1:323 no longer work, only via ::1 or the LAN address.",
       "snippet_shell_title": "Then in a terminal",
       "snippet_shell_note": "These commands belong in a terminal, not in chrony.conf.",
-      "foot": "Checks stay within your own network (OUTBOUND_TARGETS={targets}). An alert comes after {confirm} checks in a row.",
       "state": {
         "ok": "fine",
         "over": "offset",
@@ -1605,34 +1584,12 @@
         "stale": "stale"
       },
       "row": {
-        "kind": "Type",
         "stratum": "Stratum",
         "refid": "Time source",
         "checked": "Last check",
         "error": "Error",
         "offset": "Offset to ntp-gui",
         "offset_chrony": "Offset reported by chrony"
-      },
-      "editor": {
-        "new": "Add device",
-        "edit": "Edit device “{name}”",
-        "name": "Name",
-        "name_hint": "e.g. router",
-        "name_note": "Only for you. Events and metrics use only a short code like d1.",
-        "address": "Address",
-        "address_note": "IP address or name in your own network.",
-        "kind": "Type",
-        "kind_ntp": "Asks the device via NTP. It must serve time itself, e.g. router, NAS or time server.",
-        "kind_chrony": "Reads the state of chrony on the device. You see the required lines for chrony.conf after saving.",
-        "interval": "Interval (s)",
-        "interval_note": "How often to check, at the shortest every {min} s.",
-        "tolerance": "Tolerance (ms)",
-        "tolerance_note": "An alert comes above this offset. Empty = 10 ms.",
-        "follow": "Should follow ntp-gui",
-        "follow_note": "Alerts when the device does not get its time from this server or one of your other servers.",
-        "save": "Save",
-        "create": "Add",
-        "cancel": "Cancel"
       }
     },
     "clientconf": {

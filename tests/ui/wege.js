@@ -28,7 +28,7 @@ const get = async (path) => (await fetch(`${BASE}${path}`)).json();
 
 function listen(page, tag) {
   page.on("pageerror", (e) => found.push(`${tag}: ${e.message}`));
-  page.on("console", (m) => { if (m.type() === "error" && !/status of 4(22|09)/.test(m.text())) found.push(`${tag}: Konsole ${m.text()}`); });
+  page.on("console", (m) => { if (m.type() === "error" && !/status of (422|409|503)/.test(m.text())) found.push(`${tag}: Konsole ${m.text()}`); });
 }
 
 // Neu laden: Nur ein Wechsel des Hash wäre kein erstes Laden.
@@ -147,7 +147,7 @@ async function channels(browser, mode, inbox, target) {
   const topic = await page.inputValue(`${EDITOR} input[aria-label='Thema']`);
   check(/^[a-z2-9]{18}$/.test(topic), `${tag}: gewürfeltes Thema ${topic}`);
   await fill("Adresse", target);
-  if (SHOTS) await page.locator(EDITOR).screenshot({ path: `${SHOTS}/wege_kanal_${mode.width}_${mode.theme}.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/wege_kanal_${mode.width}_${mode.theme}.png`, fullPage: true });   // der Seitentakt tauscht das Formular aus
   await page.click(`${EDITOR} button:text-is('Nur anlegen')`);
   await closed();
   await page.waitForTimeout(800);
@@ -323,7 +323,24 @@ async function deviceList(browser, mode) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /gibt es schon/.test(document.querySelector("#main .inline-error")?.textContent));
   check(await page.locator(".name-input").inputValue() === "Doppelt", `${tag}: getippter Name nach Fehler weg`);
+  // Neben das Feld getippt: Der Seitentakt holt den Fokus nicht zurück. Im Feld bleibt er mitsamt Cursor.
+  await page.locator(".name-input").fill("Halbfertig");
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(6500);
+  check(await page.evaluate(() => { const n = document.activeElement; return n.classList.contains("name-input") && n.value === "Halbfertig" && n.selectionStart === 9; }), `${tag}: Takt nimmt dem Namensfeld Fokus oder Cursor`);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.waitForTimeout(6500);
+  check(await focusKey() === "BODY" && await page.locator(".name-input").inputValue() === "Halbfertig", `${tag}: Takt holt den Fokus zurück: ${await focusKey()}`);
+  await page.focus(".name-input");
   await page.keyboard.press("Escape");
+
+  // Fällt die Abfrage aus, bleibt die Liste stehen und sagt, von wann sie ist.
+  fake.down = true;
+  await page.waitForSelector(".client-outdated", { timeout: 25000 }).catch(() => found.push(`${tag}: kein Hinweis „Stand von“`));
+  check(await rows() === 14 && /^Stand von .*\d\d:\d\d/.test(await page.textContent(".client-outdated").catch(() => "")), `${tag}: Liste oder Hinweis bei Ausfall`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/wege_stand_${mode.width}_${mode.theme}.png` });
+  fake.down = false;
+  await page.waitForFunction(() => !document.querySelector(".client-outdated"), null, { timeout: 25000 }).catch(() => found.push(`${tag}: Hinweis „Stand von“ bleibt`));
 
   // „Alle“ nimmt beim Filter „melden sich nicht“ nur, was seit über 30 Tagen still ist, nie nur geprüfte Geräte.
   await pressed("silent").click();

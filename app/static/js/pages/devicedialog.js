@@ -90,13 +90,13 @@ export function rebase(base, draft, fresh) {
   return Object.fromEntries(Object.keys(fresh).map((key) => [key, draft[key] === base[key] ? fresh[key] : draft[key]]));
 }
 
-/** „nach 6 h Stille, ab 500 ms“ oder „aus“. */
+/** „nach 6 h Stille, ab 500 ms“ oder „keine“. */
 export function limitsText({ silent_h: silent, offset_ms: offset }) {
   const hours = readNumber(silent);
   const ms = readNumber(offset);
   const parts = [isNum(hours) ? t("pages.device.limits.silent", { time: fmtDuration(hours * 3600) }) : null,
     isNum(ms) ? t("pages.device.limits.offset", { value: fmtNumber(ms, 3) }) : null].filter(Boolean);
-  return parts.join(", ") || t("pages.device.off");
+  return parts.join(", ") || t("pages.device.limits.none");
 }
 
 /** „alle 64 s, Meldung ab 10 ms“. */
@@ -723,7 +723,7 @@ function edit(ctx, id, focus) {
       toggle("mute", t("pages.device.messages"), { on: !draft.mute, change: (value) => set("mute", !value, true), hint: draft.mute ? t("pages.device.muted") : "" }),
       fresh || own() ? null : fold("limits", t("pages.device.limits.title"), () => limitsText(draft),
         number("silent_h", t("pages.device.limits.silent_h"), { input: { placeholder: t("pages.device.off") } }),
-        number("offset_ms", t("pages.device.limits.offset_ms"), { input: { placeholder: t("pages.device.off") }, hint: t("pages.device.limits.offset_hint") }),
+        number("offset_ms", t("pages.device.limits.offset_ms"), { input: { placeholder: t("pages.device.limits.general") }, hint: t("pages.device.limits.offset_hint") }),
         number("offset_min", t("pages.device.limits.offset_min"), { input: { placeholder: "0" } }))));
     parts.push(checkSection());
     if (!fresh) {

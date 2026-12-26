@@ -27,6 +27,7 @@ PAGES = sorted((JS / "pages").glob("*.js"))
 CSS = re.sub(r"/\*.*?\*/", "", (STATIC / "app.css").read_text(encoding="utf-8"), flags=re.S)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 from test_frontend_states import DOM  # noqa: E402 – dieselbe DOM-Attrappe wie die T1-Tests
 
 # Im Deutschen verboten: „1,000 ms“ (liest sich als tausend) und Punkt als Dezimalzeichen vor s/ms.

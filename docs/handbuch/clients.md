@@ -147,14 +147,14 @@ Details: [Ausgabe vom Gerät prüfen](../integrationen/ausgabe-pruefen.md).
 
 ## Eigene Geräte regelmäßig prüfen
 
-Unter **Geräte → Eigene Geräte** trägst du Router, NAS oder andere Server ein. ntp-gui prüft bis zu 64 davon, ohne
-Software auf dem Gerät:
+ntp-gui prüft auf Wunsch bis zu 64 Geräte wie Router, NAS oder andere Server, ohne Software auf dem Gerät. Schalte dazu
+beim Gerät unter **Verwalten** die Zeile **Regelmäßig prüfen** ein. Fehlt es in der Liste: **Gerät hinzufügen**.
 
 - **NTP-Server:** eine NTP-Anfrage, höchstens alle 64 s.
-- **Linux mit chrony:** liest den Zustand von chronyd, höchstens alle 5 min. Die Kachel zeigt die zwei nötigen Zeilen für
-  die `chrony.conf` des Geräts.
+- **Linux mit chrony:** liest den Zustand von chronyd, höchstens alle 5 min. Die Seite des Geräts zeigt die zwei nötigen
+  Zeilen für seine `chrony.conf`.
 
-Die Kachel zeigt Ampel, Abweichung (Toleranz 10 ms) und ob das Gerät ntp-gui folgt. Trag dafür die **Adresse dieses
+Die Seite des Geräts zeigt Ampel, Abweichung (Toleranz 10 ms) und ob es ntp-gui folgt. Trag dafür die **Adresse dieses
 Servers** ein. Nach zwei schlechten Prüfungen in Folge kommt ein Ereignis. Standard ist **aus**, dann wird nichts
 gesendet. Geprüft werden nur Adressen im eigenen Netz oder VPN. Details:
 [Eigene Geräte](../integrationen/eigene-geraete.md).

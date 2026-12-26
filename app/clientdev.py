@@ -272,7 +272,7 @@ def reset() -> None:
     drop_cache()
     _READY["db"] = None
     clientmon._STORED_MACS["key"] = None
-    _NEUTRAL.update(db=None, macs=frozenset(), shared=frozenset())
+    _NEUTRAL.update(db=None, macs=frozenset(), shared=frozenset(), gateway=None)
     _SEEN_SHARED.clear()
     _RESTARTED.clear()
     _HEARD.clear()
@@ -295,7 +295,7 @@ def _changed() -> None:
 # Welche MAC sagt nichts über das Gerät? (Router, Repeater, Proxy-ARP)
 # ---------------------------------------------------------------------------
 
-_NEUTRAL: dict[str, Any] = {"db": None, "macs": frozenset(), "shared": frozenset()}
+_NEUTRAL: dict[str, Any] = {"db": None, "macs": frozenset(), "shared": frozenset(), "gateway": None}
 _SEEN_SHARED: set[str] = set()     # einmal als geteilt erkannt – gilt bis zum Neustart (dauerhaft: auto = 0 am Gerät)
 _GATEWAY: dict[str, Any] = {"t": None, "mac": None}
 
@@ -385,7 +385,7 @@ def _update_neutral(entries: dict[str, dict], st: State) -> None:
     gateway = gateway_mac()
     if gateway:
         macs.add(gateway)
-    _NEUTRAL.update(db=store.path(), macs=frozenset(macs), shared=frozenset(_SEEN_SHARED))
+    _NEUTRAL.update(db=store.path(), macs=frozenset(macs), shared=frozenset(_SEEN_SHARED), gateway=gateway)
 
 
 def neutral(st: State | None = None) -> frozenset:
@@ -399,11 +399,17 @@ def neutral(st: State | None = None) -> frozenset:
 # Wem gehört eine Adresse?
 # ---------------------------------------------------------------------------
 
+def _says_nothing(st: State, device: str, mac: str) -> bool:
+    """Lässt diese neutrale MAC offen, wer fragt? Die des Gateways immer. Eine geteilte nicht mehr, wenn sie zu einem anderen
+    Gerät gehört – dann lieber kein Name als ein falscher."""
+    return mac in neutral(st) and (mac == _NEUTRAL["gateway"] or not st.by_mac.get(mac, set()) - {device})
+
+
 def _foreign(st: State, span: dict, mac: Any) -> bool:
     """Fragt an diesem laufenden Abschnitt gerade eine MAC, die nicht zum Gerät gehört?"""
     if not mac or not span["mac"] or mac in st.macs.get(span["device"], ()):
         return False
-    return mac not in neutral(st)
+    return not _says_nothing(st, span["device"], mac)
 
 
 def owner(ip: str, st: State | None = None, macs: dict | None = None) -> dict | None:
@@ -1450,7 +1456,8 @@ def _remove(change: _Change, items: list, _data: dict) -> dict:
             ranges.append((span["ip"], span["since"], view["mac_since"] if foreign else span["until"] or now))
             held = st.now.get(span["ip"])
             if not foreign and (held is None or held["device"] == device) \
-                    and (not view.get("mac") or not span["mac"] or view["mac"] in st.macs.get(device, ()) or view["mac"] in neutral_macs):
+                    and (not view.get("mac") or not span["mac"] or view["mac"] in st.macs.get(device, ())
+                         or _says_nothing(st, device, view["mac"])):
                 ips.add(span["ip"])
         # Namenlose Adressen mit derselben MAC (etwa wechselnde IPv6) gehören zum selben Gerät.
         same = [ip for ip, view in macs.items() if ip not in st.now and view["mac"] in own_macs]

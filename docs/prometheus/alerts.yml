@@ -314,7 +314,7 @@ groups:
           severity: warning
         annotations:
           summary: "Eigenes Gerät {{ $labels.device }} nicht erreichbar ({{ $labels.instance }})"
-          description: "Das eingetragene Gerät (Pseudonym {{ $labels.device }}) beantwortet die Prüfung seit 15 Minuten nicht. Welches es ist und warum, steht unter „Eigene Geräte“."
+          description: "Das eingetragene Gerät (Pseudonym {{ $labels.device }}) beantwortet die Prüfung seit 15 Minuten nicht. Welches es ist, zeigt die Suche im Dashboard nach {{ $labels.device }}."
 
       - alert: NtpGuiOwnDeviceNotFollowing
         expr: ntpgui_own_device_follows == 0
@@ -334,4 +334,4 @@ groups:
           severity: warning
         annotations:
           summary: "Uhr von {{ $labels.device }} weicht um {{ $value | humanizeDuration }} ab ({{ $labels.instance }})"
-          description: "Die Uhr des eigenen Geräts liegt seit 15 Minuten mehr als 10 ms daneben. Verlauf unter „Eigene Geräte“."
+          description: "Die Uhr des eigenen Geräts liegt seit 15 Minuten mehr als 10 ms daneben. Den Verlauf zeigt die Suche im Dashboard nach {{ $labels.device }}."

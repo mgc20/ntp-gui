@@ -269,7 +269,7 @@ console.log(JSON.stringify({ name: kept.name, note: kept.note, sent: d.changes(n
         out = self.dialog("""
 console.log(JSON.stringify([d.limitsText(base), d.checkText(base), d.limitsText({ silent_h: "", offset_ms: "" }), d.checkText({ kind: "chrony", interval_s: "", tolerance_ms: "2,5" })]));
 """)
-        self.assertEqual(out, ["nach 6 h Stille, ab 500 ms", "alle 64 s, Meldung ab 10 ms", "aus", "alle 5 min, Meldung ab 2,5 ms"])
+        self.assertEqual(out, ["nach 6 h Stille, ab 500 ms", "alle 64 s, Meldung ab 10 ms", "keine", "alle 5 min, Meldung ab 2,5 ms"])
 
     def test_verbinden_zeigt_was_verloren_geht(self):
         out = self.dialog("""

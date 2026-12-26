@@ -16,10 +16,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app"))
 sys.path.insert(0, str(ROOT / "tests"))
-os.environ.setdefault("RUN_DIR", tempfile.mkdtemp())
-os.environ.setdefault("DATA_DIR", tempfile.mkdtemp())
-os.environ.setdefault("GPSD_START", "off")
 
+import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 import backup  # noqa: E402
 import chrony  # noqa: E402
 import clientdev  # noqa: E402
@@ -559,6 +557,47 @@ class ForeignTest(World):
             conn.executemany("INSERT INTO client_hourly VALUES(?, ?, ?, ?, ?, ?, ?)", rows)
         found = clients3.hourly(IP1, 0, spans=[(IP1, 10 * H + 1, 12.5 * H), (IP2, 0, None)])
         self.assertEqual([(int(r[0] // H), r[1]) for r in found], [(11, 9)])
+
+    def test_pendler_uebernimmt_nicht_den_namen_an_einer_fremden_adresse(self):
+        self.known(name="Tablet")
+        self.run_for(DAY + H, (IP3, MAC_B))
+        clientinfo.set_meta(IP3, "Drucker")
+        self.run_for(2 * H, (IP1, MAC_A), (IP2, MAC_A))   # pendelt: Die MAC gilt jetzt als geteilt
+        self.assertIn(MAC_A, clientdev.neutral())
+        self.ask(IP3, MAC_B)
+        self.assertEqual(self.names(), {IP1: "Tablet", IP3: "Drucker"})
+        self.ask(IP3, MAC_A)
+        self.assertTrue(clientdev.owner(IP3)["doubt"])
+        self.assertEqual(self.names(), {IP1: "Tablet"})
+        self.assertEqual(self.row(f"ip:{IP3}")["name"], "")
+        self.run_for(H, (IP3, MAC_A))
+        self.assertEqual(self.names(), {IP1: "Tablet"})
+        self.assertEqual(self.row(f"ip:{IP3}")["suggestion"]["name"], "Drucker")   # fragt nach, statt zu raten
+        self.ask(IP3, MAC_B)
+        self.tick()
+        self.assertEqual(self.names(), {IP1: "Tablet", IP3: "Drucker"})
+
+    def test_geteilte_mac_ohne_geraet_bleibt_neutral(self):
+        self.known()
+        self.run_for(H, (IP2, MAC_C), (IP3, MAC_C))   # Repeater, zu dem nichts angelegt ist
+        self.assertIn(MAC_C, clientdev.neutral())
+        self.run_for(H, (IP1, MAC_C))
+        self.assertEqual(self.names(), {IP1: "Tablet"})
+
+    def test_gateway_mac_bleibt_neutral_auch_mit_eigenem_namen(self):
+        self.known(IP4, MAC_C, "Router")
+        self.known()
+        self.gateway = MAC_C
+        self.run_for(H, (IP1, MAC_C), (IP4, MAC_C))
+        self.assertEqual(self.names(), {IP1: "Tablet", IP4: "Router"})
+
+    def test_entfernen_laesst_die_adresse_dem_pendler(self):
+        self.known(name="Tablet")
+        ident = self.known(IP3, MAC_B, "Drucker")
+        self.run_for(2 * H, (IP1, MAC_A), (IP2, MAC_A))
+        self.run_for(H, (IP3, MAC_A))
+        self.act("remove", {"id": f"d:{ident}"})
+        self.assertIsNotNone(self.row(f"ip:{IP3}"))
 
     def test_schreiben_trennt_zuerst(self):
         ident = self.known()

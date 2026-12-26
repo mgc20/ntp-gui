@@ -432,20 +432,20 @@ async function navChecks(browser) {
     if (outside.length) found.push(`${width}: ⓘ-Fenster außerhalb des Bildes: ${outside.join(", ")}`);
     // Ein neues Formular bekommt den Fokus, „Abbrechen“ gibt ihn an den Knopf zurück.
     for (const [hash, key, editor] of [["#/system/instanzen", "peer-add", "peer-editor"], ["#/system/benachrichtigungen", "channel-add", "notify-editor"],
-      ["#/clients", "device-add", "device-editor"]]) {
+      ["#/clients", "device-add", "device-dialog"]]) {
       await page.evaluate((h) => { location.hash = h; }, hash);
       await page.waitForSelector(`[data-focus-key='${key}']`, { timeout: 10000 });
       await page.focus(`[data-focus-key='${key}']`);
       await page.keyboard.press("Enter");
       await page.waitForTimeout(300);
       // „Gerät hinzufügen“ ist ein Dialog; am Handy bleibt der Fokus dort auf dem Titel, damit nicht sofort die Tastatur aufklappt.
-      const place = editor === "device-editor" ? "#device-editor, .device-dialog" : `#${editor}`;
+      const place = editor === "device-dialog" ? ".device-dialog" : `#${editor}`;
       const inside = await page.evaluate((sel) => Boolean(document.activeElement.closest(sel)) && document.activeElement.tagName, place);
-      await page.click(place.split(", ").map((sel) => `${sel} button:has-text('Abbrechen')`).join(", "));
+      await page.click(`${place} button:has-text('Abbrechen')`);
       await page.waitForTimeout(300);
       const back = await page.evaluate(() => document.activeElement.dataset.focusKey || document.activeElement.tagName);
       // Der Kanal beginnt mit der Auswahl „Art“, die übrigen Formulare mit einem Textfeld.
-      const wanted = editor === "notify-editor" ? ["SELECT"] : editor === "device-editor" ? ["INPUT", "H2"] : ["INPUT"];
+      const wanted = editor === "notify-editor" ? ["SELECT"] : editor === "device-dialog" ? ["INPUT", "H2"] : ["INPUT"];
       if (!wanted.includes(inside) || back !== key) found.push(`${width} ${editor}: Fokus im Formular ${inside}, danach ${back}`);
     }
     if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);

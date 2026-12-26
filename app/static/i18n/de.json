@@ -604,12 +604,12 @@
         "reset": "Filter aufheben"
       },
       "checks_failed": "Die Prüfungen lassen sich gerade nicht laden: {message}",
+      "outdated": "Stand von {time}. Neuere Daten lassen sich gerade nicht laden.",
       "list": {
         "title": "Geräte",
         "add": "Gerät hinzufügen",
         "settings": "Einstellungen der Liste",
-        "help": "Hier stehen alle Geräte, die diesen Server nach der Zeit fragen oder die du regelmäßig prüfst. Tippe auf eine Zahl, um die Liste zu filtern. Über ⋯ gibst du Namen, schaltest Meldungen stumm oder entfernst ein Gerät.",
-        "state_help": "Nur bei regelmäßig geprüften Geräten: „Antwortet nicht“ heißt, die Prüfung bekam keine Antwort. „Ohne gültige Zeit“ heißt, das Gerät weiß selbst nicht, wie spät es ist."
+        "help": "Hier stehen alle Geräte, die diesen Server nach der Zeit fragen oder die du regelmäßig prüfst. Tippe auf eine Zahl, um die Liste zu filtern. Über ⋯ gibst du Namen, schaltest Meldungen stumm oder entfernst ein Gerät."
       },
       "net": {
         "title": "Mehr über dein Netz",
@@ -1429,6 +1429,8 @@
       },
       "limits": {
         "title": "Eigene Grenzen",
+        "none": "keine",
+        "general": "allgemeine Grenze",
         "silent": "nach {time} Stille",
         "offset": "ab {value} ms",
         "offset_for": "ab {value} ms für {time}",
@@ -1556,31 +1558,9 @@
       }
     },
     "owndevices": {
-      "title": "Eigene Geräte",
-      "sub": "Prüft regelmäßig die Uhren von Geräten in deinem Netz, ohne Software auf den Geräten. Ohne Eintrag wird nichts gesendet. Standard: aus.",
-      "loading": "Wird geladen …",
-      "unavailable": "Eigene Geräte nicht verfügbar.",
-      "empty": "Noch kein Gerät eingetragen. Es wird nichts gesendet.",
-      "add": "Gerät eintragen",
-      "edit": "Ändern",
-      "delete": "Entfernen",
-      "delete_confirm": "Gerät „{name}“ entfernen? Sein Verlauf und offene Meldungen werden gelöscht.",
-      "deleted": "Gerät entfernt",
-      "saved": "Gerät gespeichert",
-      "added": "Gerät eingetragen",
-      "on": "an",
-      "off": "aus",
-      "enable": "Regelmäßig prüfen",
-      "enable_off": "Aus. Es wird nichts gesendet.",
-      "enable_running": "An. Die Prüfung läuft.",
-      "enable_idle": "An. Die Prüfung startet, sobald ein Gerät eingetragen ist.",
-      "server_ip": "Adresse dieses Servers",
-      "server_ip_save": "Übernehmen",
-      "server_ip_note": "Unter dieser Adresse erreichen deine Geräte ntp-gui, meist die LAN-Adresse des Hosts. ntp-gui erkennt daran, ob ein Gerät ihm folgt. Ohne sie bleibt die Meldung „folgt nicht“ aus. Auch „Gerät einrichten“ nutzt sie.",
       "range_label": "Zeitraum des Verlaufs",
       "range_24h": "24 h",
       "range_7d": "7 Tage",
-      "alias_title": "So heißt das Gerät in Ereignissen, Benachrichtigungen und /metrics. Name und Adresse stehen dort nie.",
       "never": "noch nie",
       "follows_yes": "folgt ntp-gui",
       "follows_no": "folgt nicht ntp-gui",
@@ -1594,7 +1574,6 @@
       "snippet_note": "Füge die Zeilen in die chrony.conf des Geräts ein. Dann darf nur dieser Server über UDP 323 dessen Zustand lesen, ändern kann er nichts. Achtung: Lokale Abfragen über 127.0.0.1:323 gehen danach nicht mehr, nur noch über ::1 oder die LAN-Adresse.",
       "snippet_shell_title": "Danach im Terminal",
       "snippet_shell_note": "Diese Befehle gehören ins Terminal, nicht in chrony.conf.",
-      "foot": "Geprüft wird nur im eigenen Netz (OUTBOUND_TARGETS={targets}). Eine Meldung kommt nach {confirm} Prüfungen in Folge.",
       "state": {
         "ok": "in Ordnung",
         "over": "Abweichung",
@@ -1605,34 +1584,12 @@
         "stale": "veraltet"
       },
       "row": {
-        "kind": "Art",
         "stratum": "Stratum",
         "refid": "Zeitquelle",
         "checked": "Zuletzt geprüft",
         "error": "Fehler",
         "offset": "Abweichung zu ntp-gui",
         "offset_chrony": "Abweichung laut chrony"
-      },
-      "editor": {
-        "new": "Gerät eintragen",
-        "edit": "Gerät „{name}“ ändern",
-        "name": "Name",
-        "name_hint": "z. B. Router",
-        "name_note": "Nur für dich. Ereignisse und Metriken nennen nur ein Kürzel wie d1.",
-        "address": "Adresse",
-        "address_note": "IP-Adresse oder Name im eigenen Netz.",
-        "kind": "Art",
-        "kind_ntp": "Fragt das Gerät per NTP. Es muss selbst Zeit liefern, z. B. Router, NAS oder Zeitserver.",
-        "kind_chrony": "Liest den Zustand von chrony auf dem Gerät. Die nötigen Zeilen für chrony.conf siehst du nach dem Speichern.",
-        "interval": "Intervall (s)",
-        "interval_note": "So oft wird geprüft, mindestens alle {min} s.",
-        "tolerance": "Toleranz (ms)",
-        "tolerance_note": "Ab dieser Abweichung kommt eine Meldung. Leer = 10 ms.",
-        "follow": "Soll ntp-gui folgen",
-        "follow_note": "Meldet, wenn das Gerät seine Zeit nicht von diesem oder einem deiner anderen Server holt.",
-        "save": "Speichern",
-        "create": "Eintragen",
-        "cancel": "Abbrechen"
       }
     },
     "clientconf": {

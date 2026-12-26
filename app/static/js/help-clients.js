@@ -17,9 +17,10 @@ export const HELP_CLIENTS = {
   },
   client_state: {
     title: "Zustand eines Geräts",
-    text: "**Geht falsch:** mehr als 0,5 s daneben. **Weicht etwas ab:** mehr als 5 ms. **Meldet sich nicht mehr:** seit "
-      + "dem Dreifachen des üblichen Abstands still. **Fragt sehr oft:** öfter als alle 8 s. **Uhrzeit unbekannt:** Das "
-      + "Gerät verrät seine Uhrzeit nicht oder wurde noch nicht gemessen.",
+    text: "**Geht falsch:** ab 0,5 s daneben. **Weicht etwas ab:** mehr als 5 ms, bei Prüfung mehr als die "
+      + "Toleranz. **Meldet sich nicht mehr:** viel länger still als üblich. **Fragt sehr oft:** öfter als alle 8 s. "
+      + "**Antwortet nicht:** auf die Prüfung. **Ohne gültige Zeit:** weiß selbst nicht, wie spät es ist. **Uhrzeit "
+      + "unbekannt:** verrät sie nicht oder noch nicht gemessen.",
   },
   client_measurable: {
     title: "Messbar?",

@@ -22,6 +22,7 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 - **Geräteliste – Namen der Reihe nach:** Im Filter „neu“ oder „ohne Namen“ speichert Enter und springt zum nächsten Gerät.
 - **Geräteliste – Rückfragen in der Zeile:** „Ist das Tablet?“ beantwortest du direkt mit Ja oder Nein.
 - **Geräteliste – mehrere auf einmal:** Geräte auswählen und zusammen stummschalten oder entfernen.
+- **Geräteliste – alter Stand:** Lassen sich keine neuen Daten laden, steht über der Liste „Stand von …“.
 
 ### Geändert
 
