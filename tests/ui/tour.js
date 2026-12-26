@@ -437,12 +437,15 @@ async function navChecks(browser) {
       await page.focus(`[data-focus-key='${key}']`);
       await page.keyboard.press("Enter");
       await page.waitForTimeout(300);
-      const inside = await page.evaluate((id) => Boolean(document.activeElement.closest(`#${id}`)) && document.activeElement.tagName, editor);
-      await page.click(`#${editor} button:has-text('Abbrechen')`);
+      // „Gerät hinzufügen“ ist ein Dialog; am Handy bleibt der Fokus dort auf dem Titel, damit nicht sofort die Tastatur aufklappt.
+      const place = editor === "device-editor" ? "#device-editor, .device-dialog" : `#${editor}`;
+      const inside = await page.evaluate((sel) => Boolean(document.activeElement.closest(sel)) && document.activeElement.tagName, place);
+      await page.click(place.split(", ").map((sel) => `${sel} button:has-text('Abbrechen')`).join(", "));
       await page.waitForTimeout(300);
       const back = await page.evaluate(() => document.activeElement.dataset.focusKey || document.activeElement.tagName);
       // Der Kanal beginnt mit der Auswahl „Art“, die übrigen Formulare mit einem Textfeld.
-      if (inside !== (editor === "notify-editor" ? "SELECT" : "INPUT") || back !== key) found.push(`${width} ${editor}: Fokus im Formular ${inside}, danach ${back}`);
+      const wanted = editor === "notify-editor" ? ["SELECT"] : editor === "device-editor" ? ["INPUT", "H2"] : ["INPUT"];
+      if (!wanted.includes(inside) || back !== key) found.push(`${width} ${editor}: Fokus im Formular ${inside}, danach ${back}`);
     }
     if (errors.length) found.push(`${width} Seitenfehler: ${errors.join(" | ")}`);
     await page.close();

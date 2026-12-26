@@ -19,6 +19,13 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   Ältere Meldungen behalten den Namen des Geräts, um das es ging.
 - **Zurück auf 1.19:** 1.19 zeigt die Namen und Regeln aus dieser Version nicht. Nach dem nächsten Update sind sie wieder da.
   Vergibst du in 1.19 einen neuen Namen, gilt der.
+- **Ein Gerät, ein Dialog:** Unter „Verwalten“ änderst du Name, Notiz, Nachrichten, eigene Grenzen, regelmäßige Prüfung
+  und Adressen an einer Stelle und speicherst einmal.
+- **Geräte verbinden und trennen:** Steht ein Gerät doppelt in der Liste, verbindest du die Einträge. Vorher siehst du, was
+  danach gilt und was verloren geht.
+- **Regelmäßige Prüfung auf der Seite des Geräts:** Verlauf, Zeitquelle und Fehler stehen dort, auch wenn das Gerät selbst nie
+  nach der Zeit fragt.
+- **Suche nach Kürzel:** Nennt eine Meldung „d3“, findet die Suche das Gerät dazu.
 
 ## [1.19.0] – 2026-12-25
 

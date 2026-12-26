@@ -33,11 +33,11 @@ Windows-Ausgaben gehen auf Deutsch und Englisch.
 ## Woran ntp-gui sich selbst erkennt
 
 ntp-gui vergleicht die Ausgabe mit seinen eigenen Adressen und Namen, mit der **Adresse dieses Servers** unter
-**Geräte → Eigene Geräte** und mit deinen anderen Servern. Namen löst es dabei nicht auf.
+**Geräte → ⚙** und mit deinen anderen Servern. Namen löst es dabei nicht auf.
 
 Steht dort „folgt nicht ntp-gui“, obwohl das Gerät richtig eingestellt ist?
 
-- **ntp-gui im Docker-Bridge-Netz:** Trag die Adresse des Rechners unter **Eigene Geräte → Adresse dieses Servers**
+- **ntp-gui im Docker-Bridge-Netz:** Trag die Adresse des Rechners unter **Geräte → ⚙ → Adresse dieses Servers**
   ein. Der Container kennt sie sonst nicht.
 - **Eigener DNS-Name:** Nimm einen Befehl, der die IP-Adresse zeigt, z. B. `w32tm /query /status`. Oder öffne das
   Dashboard über genau diesen Namen.

@@ -724,10 +724,10 @@ function openSearch() {
 }
 
 async function loadSearch() {
-  const [settingsData, monitor, own] = await Promise.all(["/api/settings", "/api/clients/offsets", "/api/owndevices"]
+  const [settingsData, known] = await Promise.all(["/api/settings", "/api/clients/devices"]
     .map((url) => apiGet(url).catch(() => null)));
   return { fields: (settingsData?.fields || []).filter((f) => f.type !== "clockprofiles"),
-    devices: { clients: state.status?.clients || [], monitor, own: own?.devices || [] } };
+    devices: { clients: state.status?.clients || [], devices: known?.devices || [] } };
 }
 
 function chooseHit(item) {

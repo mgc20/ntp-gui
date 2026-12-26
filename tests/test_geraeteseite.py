@@ -218,5 +218,125 @@ console.log(JSON.stringify({{ codes: ["GPS", "Galileo", "GLONASS", "BeiDou", "SB
             self.assertNotIn("svid", (JS.parents[1] / name).read_text(encoding="utf-8"), name)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class GeraetedialogTest(test_seiten.NodeTest):
+    """Dialog „Gerät verwalten“ (pages/devicedialog.js): was gesendet wird, was die Rückfragen sagen; dazu Kopf und Karten der Einzelansicht."""
+
+    def dialog(self, body: str):
+        de = json.loads((JS.parent / "i18n" / "de.json").read_text(encoding="utf-8"))
+        sample = json.loads((JS.parents[2] / "tests" / "ui" / "devices_beispiel.json").read_text(encoding="utf-8"))
+        return self.run_js(f"""
+const d = await import({mod("pages/devicedialog.js")});
+const detail = await import({mod("pages/clientdetail.js")});
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {json.dumps(de)}, en: {{}} }}, "de");
+const sample = {json.dumps(sample)};
+const nas = sample.details["d:3f9a1c07be"];
+const base = d.draftOf(nas, sample.devices.checks);
+const send = (change, from = base) => d.changes(from, {{ ...from, ...change }}).body;
+{body}
+""")
+
+    def test_nur_geaenderte_felder(self):
+        out = self.dialog("""
+const fresh = d.draftOf(null, { enabled: true, server_ip: "192.0.2.2" });
+console.log(JSON.stringify({ none: d.changes(base, { ...base }).any, spaces: d.changes(base, { ...base, name: " NAS Keller " }).any, name: send({ name: "Neu" }), note: send({ note: "" }),
+  mute: send({ mute: true }), rule: send({ offset_ms: "250,5" }), clear: send({ silent_h: "", offset_min: "" }), off: send({ checked: false }),
+  tolerance: send({ tolerance_ms: "" }), kind: send({ kind: "chrony", interval_s: "" }), hidden: send({ checked: false, address: "192.0.2.9", server_ip: "192.0.2.8" }),
+  bad: d.changes(base, { ...base, silent_h: "viel" }), add: send({ checked: true, name: "Router", address: "nas.lan" }, fresh),
+  wake: send({ checked: true, enabled: true, address: "nas.lan" }, d.draftOf(null, { enabled: false })) }));
+""")
+        self.assertEqual(out, {
+            "none": False, "spaces": False, "name": {"name": "Neu"}, "note": {"note": ""}, "mute": {"mute": True}, "rule": {"rule": {"offset_ms": 250.5}},
+            "clear": {"rule": {"silent_h": None, "offset_min": 0}}, "off": {"check": None}, "tolerance": {"check": {"tolerance_ms": None}},
+            "kind": {"check": {"kind": "chrony"}}, "hidden": {"check": None}, "bad": {"body": {}, "bad": ["silent_h"], "any": True},
+            "add": {"name": "Router", "check": {"address": "nas.lan", "kind": "ntp"}},
+            "wake": {"check": {"address": "nas.lan", "kind": "ntp"}, "checks_enabled": True}})
+
+    def test_getipptes_ueberlebt_neu_laden(self):
+        out = self.dialog("""
+const typed = { ...base, name: "Getippt" };
+const next = { ...base, name: "Vom Server", note: "Neu vom Server" };
+const kept = d.rebase(base, typed, next);
+console.log(JSON.stringify({ name: kept.name, note: kept.note, sent: d.changes(next, kept).body }));
+""")
+        self.assertEqual(out, {"name": "Getippt", "note": "Neu vom Server", "sent": {"name": "Getippt"}})
+
+    def test_zusammenfassungen(self):
+        out = self.dialog("""
+console.log(JSON.stringify([d.limitsText(base), d.checkText(base), d.limitsText({ silent_h: "", offset_ms: "" }), d.checkText({ kind: "chrony", interval_s: "", tolerance_ms: "2,5" })]));
+""")
+        self.assertEqual(out, ["nach 6 h Stille, ab 500 ms", "alle 64 s, Meldung ab 10 ms", "aus", "alle 5 min, Meldung ab 2,5 ms"])
+
+    def test_verbinden_zeigt_was_verloren_geht(self):
+        out = self.dialog("""
+const tablet = sample.details["d:77aa00bb11"];
+const station = sample.details["own:1f2e3d4c5b"];
+const pick = (p) => ({ first: p.first.device.id, second: p.second.device.id, both: p.both, lost: p.lost, two: p.twoChecks, addresses: p.addresses });
+console.log(JSON.stringify([pick(d.joinPlan(nas, tablet)), pick(d.joinPlan(station, tablet))]));
+""")
+        self.assertEqual((out[0]["first"], out[0]["both"], out[0]["two"]), ("d:3f9a1c07be", ["name"], False))
+        self.assertEqual(out[0]["lost"], [{"key": "name", "value": "Tablet"}])
+        self.assertIn("2001:db8::20", out[0]["addresses"])
+        # Eine reine Prüfung geht im fragenden Gerät auf, nie umgekehrt.
+        self.assertEqual((out[1]["first"], out[1]["second"]), ("d:77aa00bb11", "own:1f2e3d4c5b"))
+
+    def test_verbinden_grenzen_gelten_einzeln(self):
+        """Stille, Abweichung und erwartete Software gelten beim Verbinden je für sich, die Vorschau sagt dasselbe."""
+        out = self.dialog("""
+const options = [{ key: "chrony", label: "chrony" }, { key: "ntpd", label: "ntpd" }];
+const make = (id, name, rule) => ({ device: { id, name, addresses: [], check: null }, note: "", rule, expect_options: options });
+const pick = (p) => ({ rule: p.result.rule, expect: p.result.expect, lost: p.lost });
+const quiet = make("d:1", "A", { silent_h: 6, offset_ms: null, offset_min: 0, expect: "" });
+const far = make("ip:192.0.2.9", "", { silent_h: null, offset_ms: 500, offset_min: 5, expect: "chrony" });
+const all = make("d:2", "", { silent_h: 3, offset_ms: 500, offset_min: 0, expect: "ntpd" });
+console.log(JSON.stringify([pick(d.joinPlan(quiet, far)), pick(d.joinPlan(all, far))]));
+""")
+        self.assertEqual(out[0], {"rule": "nach 6 h Stille, ab 500 ms für 5 min", "expect": "chrony", "lost": []})
+        self.assertEqual(out[1], {"rule": "nach 3 h Stille, ab 500 ms", "expect": "ntpd",
+                                  "lost": [{"key": "rule", "value": "ab 500 ms für 5 min"}, {"key": "expect", "value": "chrony"}]})
+
+    def test_abstand_geht_bei_neuer_art_mit(self):
+        """chrony mit 300 s auf NTP umgestellt und 300 eingetragen: ohne den Wert nähme der Server 64 s."""
+        out = self.dialog("""
+const chrony = { ...base, kind: "chrony", interval_s: "300" };
+console.log(JSON.stringify([send({ kind: "ntp" }, chrony), send({ kind: "ntp", interval_s: "" }, chrony),
+  d.changes(chrony, { ...chrony, kind: "ntp", interval_s: "oft" }).bad]));
+""")
+        self.assertEqual(out, [{"check": {"kind": "ntp", "interval_s": 300}}, {"check": {"kind": "ntp"}}, ["interval_s"]])
+
+    def test_rueckfrage_beim_entfernen(self):
+        out = self.dialog("""
+const now = sample.devices.now;
+const old = sample.devices.devices.slice(0, 7).map((x, i) => ({ ...x, last_seen: now - (i < 4 ? 3600 : 30 * 86400), entry: null, check: null }));
+console.log(JSON.stringify([d.removeQuestion(old.slice(0, 1), now), d.removeQuestion(old, now)]));
+""")
+        self.assertEqual((out[0]["title"], out[0]["names"], out[0]["recent"]), ("NAS Keller entfernen?", [], ""))
+        self.assertEqual((out[1]["title"], len(out[1]["names"]), out[1]["more"]), ("7 Geräte entfernen?", 5, "und 2 weitere"))
+        self.assertEqual(out[1]["names"][0], "NAS Keller, zuletzt vor 1 h")
+        self.assertEqual(out[1]["recent"], "4 davon waren in den letzten 7 Tagen da.")
+
+    def test_einzelansicht(self):
+        """Kopf und Karten je Gerät, auch ohne Adresse oder ohne Anfragen; die Notiz bleibt Text."""
+        out = self.dialog("""
+const seen = [];
+const page = (id, change = {}, how = {}) => { seen.length = 0;
+  const ctx = { status: {}, readonly: false, uiState: {}, data: (key, url) => { seen.push(url); return { ...sample.details[id], ...change }; }, dataError: () => null, invalidate() {}, rerender() {}, expire() {} };
+  const nodes = detail.renderDetail(ctx, how.ip, { id: how.id ?? (how.ip ? null : id) }).flat(Infinity).filter(Boolean);
+  return { text: nodes.map((n) => n.textContent).join(" "), url: seen[0], bold: nodes.some((n) => n.querySelector?.("b")) }; };
+console.log(JSON.stringify({ nas: page("d:3f9a1c07be", { note: "<b>links</b>" }), mute: page("d:a4b5c6d7e8"), former: page("ip:192.0.2.35"), gone: page("d:5c20e4d19f"),
+  own: page("own:3b4c5d6e7f"), path: page("own:3b4c5d6e7f", {}, { ip: "geraet/own:3b4c5d6e7f" }).url, byIp: page("d:3f9a1c07be", {}, { ip: "192.0.2.20" }).url }));
+""")
+        self.assertIn("Verwalten", out["nas"]["text"])
+        self.assertIn("<b>links</b>", out["nas"]["text"])
+        self.assertRegex(out["nas"]["text"], r"In Meldungen\s*i?\s*d3")
+        self.assertIn("Stumm:", out["mute"]["text"])
+        self.assertIn("Geprüft wird noch 192.0.2.35", out["mute"]["text"])
+        self.assertIn("Gehörte bis", out["former"]["text"])
+        self.assertIn("gerade keine Adresse", out["gone"]["text"])
+        self.assertIn("Regelmäßige Prüfung", out["own"]["text"])
+        self.assertNotIn("Abstand der Anfragen", out["own"]["text"])
+        self.assertTrue(out["path"].startswith("/api/clients/detail?id=own%3A3b4c5d6e7f&"))
+        self.assertTrue(out["byIp"].startswith("/api/clients/detail?ip=192.0.2.20&"))

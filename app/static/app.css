@@ -2325,3 +2325,95 @@ details.notify-more > summary { flex-wrap: wrap; }
 @media (pointer: coarse) and (max-width: 720px) {
   .src-editor-row { grid-template-columns: 90px repeat(3, minmax(0, 1fr)) 40px; }
 }
+
+/* ---------- Gerätedialog (1.20): „Gerät verwalten“, Einstellungen der Liste, Entfernen; Zeilen der Detailseite ---------- */
+.device-dialog { margin: auto; width: min(560px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px); padding: 0; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 16px 48px #0008; }
+.device-dialog[open] { display: flex; flex-direction: column; }
+.device-dialog.is-small { width: min(460px, calc(100vw - 32px)); }
+.device-dialog::backdrop, .device-cover { background: #0007; }
+.device-cover { position: fixed; inset: 0; z-index: 90; }   /* ohne <dialog> (Safari 15.0 bis 15.3) */
+.device-dialog.is-plain { position: fixed; inset: 0; z-index: 91; height: -webkit-fit-content; height: fit-content; }
+.device-dialog-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.device-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px 12px; border-bottom: 1px solid var(--border-soft); }
+.device-dialog-head > div { min-width: 0; }
+.device-dialog-head h2 { margin: 0; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+.device-dialog-head h2:focus { outline: none; }
+.device-dialog-head .icon-button { flex: none; min-width: 40px; min-height: 40px; justify-content: center; margin: -4px -8px 0 0; background: transparent; border-color: transparent; }
+.device-dialog-sub { margin: 3px 0 0; font-size: 13.5px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.device-dialog-sub:empty { display: none; }
+.device-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 18px; display: grid; gap: 14px;
+  grid-template-columns: minmax(0, 1fr); align-content: start; }
+.device-dialog-body > * { margin: 0; }
+.device-dialog-body h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.device-dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-soft); background: var(--surface); }
+.device-dialog-foot[data-ask="1"] { background: var(--warn-soft); }
+.device-dialog .button { min-height: 40px; }
+.device-dialog-foot .button { justify-content: center; }
+.device-message, .device-question { flex: 1 1 100%; margin: 0; }
+.device-message { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.device-question .field-help { margin-top: 2px; color: var(--ink-2); }
+.device-dialog :is(input:not([type="checkbox"]), select, textarea) { max-width: none; min-height: 40px; }
+.device-dialog textarea { font: inherit; font-size: 14px; }
+.device-field { display: grid; gap: 5px; min-width: 0; justify-items: start; }
+.device-label { font-weight: 600; font-size: 14px; }
+.device-field.has-error :is(input, select, textarea) { border-color: var(--crit); }
+.device-part { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); padding-top: 14px; border-top: 1px solid var(--border-soft); }
+.device-toggle { display: grid; gap: 3px; }
+.device-toggle .switch { width: 100%; justify-content: space-between; min-height: 40px; }
+.device-toggle .switch-track { flex: none; }
+.device-toggle .switch input:disabled + .switch-track { opacity: .5; }
+.device-fold { margin-top: 0; }
+.device-fold[open] { padding-bottom: 14px; }
+.device-fold-body { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); padding-top: 4px; }
+.device-fold-body > * { margin: 0; }
+.device-dialog .device-fold > summary { min-height: 40px; }
+.device-dialog .device-fold[open] > summary { margin-bottom: 0; }
+.device-fold-now { margin-left: auto; font-weight: 400; color: var(--ink-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.device-dialog .device-fold .device-fold { background: var(--surface); }
+.device-dialog .snippet { display: grid; gap: 6px; }
+.device-dialog .snippet pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.device-remark, .device-suggestion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin: 0; padding: 10px 12px;
+  border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.device-remark > span, .device-suggestion > span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.device-remark[data-tone="warn"] { background: var(--warn-soft); border-color: var(--warn); }
+.device-suggestion { background: var(--accent-soft); border-color: var(--accent); }
+.device-addresses, .device-picks, .device-lost { list-style: none; margin: 0; padding: 0; }
+.device-addresses li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 3px 0; }
+.device-addresses li + li { border-top: 1px solid var(--border-soft); }
+.device-address-name { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; }
+.device-address-name .mono, .device-address-list .mono { overflow-wrap: anywhere; }
+.device-address-list { display: grid; }
+.device-lost { list-style: disc; padding-left: 20px; overflow-wrap: anywhere; }
+.device-picks { display: grid; gap: 6px; }
+.device-pick { display: grid; gap: 2px; width: 100%; min-height: 48px; padding: 8px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: 10px; overflow-wrap: anywhere; }
+.device-pick:hover { border-color: var(--accent); }
+.device-pick-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.device-after { margin: 0; display: grid; }
+.device-after > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--border-soft); }
+.device-after > div:first-child { border-top: 0; }
+.device-after dt { color: var(--ink-muted); }
+.device-after dd { margin: 0; overflow-wrap: anywhere; }
+.device-remove { padding-top: 14px; border-top: 1px solid var(--border-soft); }
+.button.device-danger { color: var(--crit-ink); border-color: var(--crit); }
+/* Detailseite */
+.client-head .client-pass-link { flex-wrap: nowrap; }
+.device-lines { display: grid; gap: 8px; margin: -4px 0 14px; }
+.device-lines p { margin: 0; overflow-wrap: anywhere; }
+.device-note { color: var(--ink-2); white-space: pre-line; }
+.device-state-line { font-size: 14px; color: var(--ink-2); }
+.device-check .peer-spark .spark { height: 84px; }
+.device-check .device-remark { margin-bottom: 12px; }
+.device-check > .kv-list { margin-top: 10px; max-width: none; }
+.device-expect { margin-top: 12px; }
+@media (max-width: 640px) {
+  /* Von unten über die volle Breite; der Inhalt rollt, die Fußzeile bleibt stehen. */
+  .device-dialog, .device-dialog.is-small { width: 100vw; margin: auto 0 0; max-height: 92vh; max-height: 92dvh; border-radius: 16px 16px 0 0; border-width: 1px 0 0; }
+  .device-dialog-head { padding: 14px 16px 10px; }
+  .device-dialog-body { padding: 12px 16px 16px; }
+  .device-dialog-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .device-dialog-foot .button { flex: 1 1 auto; }
+  .device-dialog :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; }   /* kleiner zoomt iOS beim Antippen hinein */
+  .client-head .client-pass-link { margin-left: 0; }
+}

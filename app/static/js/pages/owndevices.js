@@ -3,7 +3,7 @@
 // Verlauf (24 h oder 7 Tage) und der Hinweis „folgt nicht ntp-gui“. Namen, Adressen und Referenz-IDs stehen nur
 // hier im lokalen Dashboard – Ereignisse, Benachrichtigungen und /metrics kennen nur das Pseudonym (d1 …).
 // Alles vom Server landet nur per textContent im DOM.
-import { el, apiPost, fmtSeconds, fmtNumber, fmtDate } from "../util.js";
+import { el, apiPost, fmtDuration, fmtSeconds, fmtNumber, fmtDate, isNum } from "../util.js";
 import { card, infoButton, badge, kv, emptyState, toast, notice, copyButton, rangePicker, redrawTo } from "../ui.js";
 import { t } from "../i18n.js";
 import { sparkline } from "../charts.js";
@@ -128,6 +128,43 @@ function offsetBlock(dev, range) {
     el("p", { class: "field-help peer-offset-foot", text: spark
       ? t("pages.owndevices.spark_foot", { tol: tolText, range: range > 86400 ? t("pages.owndevices.range_7d") : t("pages.owndevices.range_24h") })
       : t("pages.owndevices.spark_empty") }));
+}
+
+/** Abstand zweier Prüfungen: „64 s“, „5 min“ – nie auf ganze Minuten gerundet. */
+export const everyText = (seconds) => (isNum(seconds) && (seconds < 60 || seconds % 60) ? `${fmtNumber(seconds, 0, { group: false })} s` : fmtDuration(seconds));
+
+/**
+ * Karte „Regelmäßige Prüfung“ der Detailseite. dev: check_detail aus /api/clients/detail, device: Zeile aus /api/clients/devices.
+ * manage(focus) öffnet den Dialog, settings() die Einstellungen der Liste.
+ */
+export function checkCard(ctx, dev, device, { range = RANGES[0], onRange, manage, settings }) {
+  const st = dev.status || {};
+  const tone = deviceTone(dev);
+  const locked = ctx.readonly;
+  const remark = (text, label, run) => el("div", { class: "device-remark", "data-tone": "warn" }, el("span", { text }),
+    locked ? null : el("button", { type: "button", class: "button", text: label, onclick: run }));
+  const own = String(device?.id || "").startsWith("own:");
+  const moved = device?.check?.current === false && device.main;
+  return card(t("pages.device.check.card"), { id: "device-check", class: "device-check", help: "own_devices", badge: badge(stateText(dev), tone),
+    actions: [rangePicker({ value: range, options: RANGES.map((s) => [s, s > 86400 ? t("pages.owndevices.range_7d") : t("pages.owndevices.range_24h")]),
+      label: t("pages.owndevices.range_label"), focusKey: "device-range", onChange: onRange }),
+    el("button", { type: "button", class: "button", text: t("pages.device.check.adjust"), "data-focus-key": "device-check-edit", onclick: () => manage("check") })] },
+  st.state === "off" ? remark(t("pages.device.check.master_off"), t("pages.device.list.title"), settings) : null,
+  moved ? remark(t("pages.device.check.moved", { old: dev.address, address: device.main }), t("pages.device.check.move"), () => manage("address")) : null,
+  st.state === "error" && !st.last_ok ? remark(t("pages.device.check.never"), t(own ? "pages.device.remove.button" : "pages.device.check.stop"),
+    () => manage(own ? "remove" : "check_off")) : null,
+  offsetBlock(dev, range),
+  kv([
+    [t("pages.device.check.row_address"), el("span", { class: "mono", text: dev.address }), "own_devices_net"],
+    [t("pages.device.check.kind"), t("pages.device.check.row_kind", { kind: dev.kind_label || dev.kind, time: everyText(dev.interval_s) }), "own_devices_kind"],
+    [t("pages.device.check.row_follow"), followBadge(dev) || "–", "own_devices_follow"],
+    [t("pages.owndevices.row.stratum"), st.stratum === null || st.stratum === undefined ? "–" : String(st.stratum), "stratum"],
+    [t("pages.owndevices.row.refid"), el("span", { class: "mono", text: st.refid || "–" }), "own_devices_follow"],
+    [t("pages.owndevices.row.checked"), fmtDate(st.last_attempt, { time: "medium", empty: t("pages.owndevices.never") }), "own_devices"],
+    st.error ? [t("pages.owndevices.row.error"), el("span", { class: "peer-error", text: st.error }), "own_devices"] : null,
+    [t("pages.device.check.row_alias"), el("span", { class: "mono", text: dev.alias }), "own_devices"],
+  ]),
+  dev.kind === "chrony" && dev.snippet ? snippetBlock(ctx, dev) : null);
 }
 
 function deviceTile(ctx, dev, disabled, range) {

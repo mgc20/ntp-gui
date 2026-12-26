@@ -488,6 +488,7 @@ export async function apiPost(path, body, { timeout = POST_TIMEOUT_MS } = {}) {
     const failure = apiFailure(data?.error || `HTTP ${response.status}`, { status: response.status, data, method: "POST", path,
       date: dateOf(response) });
     failure.fields = data?.fields || {};
+    failure.field = data?.field || null;
     throw failure;
   }
   if (data === null || typeof data !== "object") {
