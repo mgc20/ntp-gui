@@ -12,6 +12,13 @@ const DEVICES = [["192.0.2.31", "wohnzimmer-tv", 940, 64, 0.0021], ["192.0.2.32"
   ["192.0.2.34", "kamera-hof", 800, 64, 1.62], ["192.0.2.35", "laptop", 300, 256, 0.0011], ["192.0.2.36", "tablet", 210, 256, 0.003],
   ["192.0.2.37", "heizung", 95, 1024, -0.004], ["192.0.2.38", "steckdose", 40, 1024, 0.02]];
 
+// Antwort von GET /api/clients/devices mit den Uhren aus clock(Gerät, Nummer).
+const devicesAnswer = (clock) => { const now = Date.now() / 1000; return { now, running: true, reason: null, learning: false, groups: [{ id: 1, name: "Leer", network: "198.51.100.0/24" }],
+  checks: { enabled: false, server_ip: null, count: 0, max: 64, error: null },
+  devices: DEVICES.map((device, i) => { const [ip, name, requests, interval] = device; return { id: `ip:${ip}`, rev: 0, name, main: ip, addresses: [ip], group: null, mute: false,
+    auto: false, first_seen: now - 9000, last_seen: now - 20, new: false, chatty: false, chrony: null, check: null, alarms: [], suggestion: null,
+    entry: { state: "ok", measurable: true, ewma: clock(device, i), requests, interval, last_seen: now - 20 } }; }) }; };
+
 async function open(browser, options) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
@@ -21,6 +28,7 @@ async function open(browser, options) {
   await page.route("**/api/clients/offsets*", (route) => route.fulfill({ json: { available: true, running: true,
     names: Object.fromEntries(DEVICES.map(([ip, name]) => [ip, name])),
     clients: Object.fromEntries(DEVICES.map(([ip, , requests, interval, ewma]) => [ip, { state: "ok", measurable: true, ewma, requests, interval, last_seen: Date.now() / 1000 - 20 }])) } }));
+  await page.route("**/api/clients/devices", (route) => route.fulfill({ json: devicesAnswer((device) => device[4]) }));
   await page.goto(`${base}/#/`);
   await page.waitForSelector(".day-canvas");
   await page.waitForTimeout(2600);
@@ -216,7 +224,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     check("Dieses Gerät: 3 s nach, mit Rat", text === "Dieses Gerät geht 3 s nach. Stell die Uhrzeit auf automatisch.", text);
     await page.waitForTimeout(6000);
     check("Fünf Zeitproben beim Öffnen", probes() === 5, probes());
-    const known = ["/api/status", "/api/history", "/api/v1/time", "/api/overview/day", "/api/timeline", "/api/timeline/markers", "/api/clients/offsets", "/api/peers", "/api/events", "/api/setup", "/api/instance"];
+    const known = ["/api/status", "/api/history", "/api/v1/time", "/api/overview/day", "/api/timeline", "/api/timeline/markers", "/api/clients/offsets", "/api/clients/devices", "/api/peers", "/api/events", "/api/setup", "/api/instance"];
     const extra = [...new Set(seen)].filter((x) => x.startsWith("/api/") && !known.includes(x));
     console.log(`Anfragen der Übersicht: ${[...new Set(seen)].filter((x) => x.startsWith("/api/")).join(", ")}`);
     check("Keine weiteren Endpunkte", extra.length === 0, extra);
@@ -234,15 +242,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   // Mehrere falsche Geräte: Die Zeile öffnet die passende Liste, „Geräte“ in den Fakten alle.
   {
     const { context, page } = await open(browser, { viewport: { width: 390, height: 844 } });
-    await page.unroute("**/api/clients/offsets*");
-    await page.route("**/api/clients/offsets*", (route) => route.fulfill({ json: { available: true, running: true, names: {},
-      clients: Object.fromEntries(DEVICES.map(([ip, , requests, interval], i) => [ip, { state: "ok", measurable: true, ewma: i < 3 ? 2 + i : 0.06, requests, interval, last_seen: Date.now() / 1000 - 20 }])) } }));
+    await page.unroute("**/api/clients/devices");
+    await page.route("**/api/clients/devices", (route) => route.fulfill({ json: devicesAnswer((device, i) => (i < 3 ? 2 + i : 0.06)) }));
     await page.reload();
     await page.waitForFunction(() => document.querySelector(".flow-wrong")?.textContent === "3 Geräte gehen falsch", null, { timeout: 15000 });
-    // Eine alte Suche der Geräteseite darf die gemeinten Geräte nicht verstecken.
+    // Eine alte Suche oder Gruppe der Geräteseite darf die gemeinten Geräte nicht verstecken.
     const search = async () => {
       await page.goto(`${base}/#/clients`);
       await page.fill('[data-focus-key="client-filter"]', "gibt es nicht");
+      await page.selectOption('[data-focus-key="client-group"]', "1");
       await page.goto(`${base}/#/`);
       await page.waitForSelector(".flow-wrong:not([hidden])");
     };

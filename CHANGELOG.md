@@ -6,6 +6,41 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.20.0] – 2026-12-26
+
+### Hinzugefügt
+
+- **Name folgt dem Gerät:** Name, Notiz, Regeln und Stumm hängen am Gerät statt an der IP-Adresse. Bekommt ein Gerät eine neue
+  Adresse, geht der Name mit, sobald die alte still ist. Ist ntp-gui nicht sicher, fragt es nach.
+- **API:** `/api/clients/devices` liefert jedes Gerät einmal und ändert mehrere auf einmal
+  ([API](docs/handbuch/api.md#geräte-ändern)).
+- **Ein Gerät, ein Dialog:** Unter „Verwalten“ änderst du Name, Notiz, Nachrichten, eigene Grenzen, regelmäßige Prüfung
+  und Adressen an einer Stelle und speicherst einmal.
+- **Geräte verbinden und trennen:** Steht ein Gerät doppelt in der Liste, verbindest du die Einträge. Vorher siehst du, was
+  danach gilt und was verloren geht.
+- **Regelmäßige Prüfung auf der Seite des Geräts:** Verlauf, Zeitquelle und Fehler stehen dort, auch wenn das Gerät selbst nie
+  nach der Zeit fragt.
+- **Suche nach Kürzel:** Nennt eine Meldung „d3“, findet die Suche das Gerät dazu.
+- **Geräteliste – Namen der Reihe nach:** Im Filter „neu“ oder „ohne Namen“ speichert Enter und springt zum nächsten Gerät.
+- **Geräteliste – Rückfragen in der Zeile:** „Ist das Tablet?“ beantwortest du direkt mit Ja oder Nein.
+- **Geräteliste – mehrere auf einmal:** Geräte auswählen und zusammen stummschalten oder entfernen.
+- **Geräteliste – alter Stand:** Lassen sich keine neuen Daten laden, steht über der Liste „Stand von …“.
+
+### Geändert
+
+- **Kein Name am falschen Gerät:** Fragt unter einer Adresse ein anderes Gerät, gelten Name und Regeln dort sofort nicht mehr.
+  Ältere Meldungen behalten den Namen des Geräts, um das es ging.
+- **Zurück auf 1.19:** 1.19 zeigt die Namen und Regeln aus dieser Version nicht. Nach dem nächsten Update sind sie wieder da.
+  Vergibst du in 1.19 einen neuen Namen, gilt der.
+- **Eine Liste für alle Geräte:** Fragende und regelmäßig geprüfte Geräte stehen zusammen, mit einem Zustand je Gerät. Die
+  Liste steht vor dem Bild, die Zahlen darüber filtern sie.
+- **Geräteliste – ruhige Reihenfolge:** Rückfragen stehen gleich nach den Geräten, die falsch gehen, der Rest nach Namen statt
+  nach der letzten Anfrage.
+- **Geräteliste auf Englisch:** Spalten und Hinweise sind jetzt übersetzt.
+- **Uhr im Sekundenbereich daneben:** Die Seite des Geräts nennt als Ursache eine falsch gestellte Uhr statt WLAN oder VPN.
+- **„Mehr über dein Netz“:** Gruppen, schlechteste Uhren und Anfragen pro Minute stehen zugeklappt unter der Liste. Die
+  Verteilung der Abweichungen entfällt, das Bild zeigt sie.
+
 ## [1.19.0] – 2026-12-25
 
 Schwerpunkt: Antworten statt Zahlen – falsche Geräte auf einen Blick, kürzere Wege, verlässliche Warnungen.
@@ -3041,6 +3076,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.20.0]: https://github.com/mgc20/ntp-gui/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/mgc20/ntp-gui/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/mgc20/ntp-gui/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/mgc20/ntp-gui/compare/v1.16.1...v1.17.0

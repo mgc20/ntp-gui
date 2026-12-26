@@ -223,24 +223,28 @@ const i18n = await import({mod("i18n.js")});
 i18n._setCatalogs({{ de: {de}, en: {{}} }}, "de");
 const g = await import({mod("globalsearch.js")});
 const r = await import({mod("routes.js")});
-const devices = g.deviceEntries({{ clients: [{{ address: "192.0.2.10" }}, {{ address: "2001:db8::1" }}],
-  monitor: {{ names: {{ "192.0.2.20": "<b>Küche</b>" }}, clients: {{ "192.0.2.10": {{}} }} }},
-  own: [{{ name: "Router", address: "192.0.2.1" }}, {{ name: "doppelt", address: "192.0.2.20" }}] }});
+const devices = g.deviceEntries({{ clients: [{{ address: "192.0.2.10" }}, {{ address: "2001:db8::1" }}], devices: [
+  {{ id: "d:0000000001", name: "<b>Küche</b>", main: "192.0.2.20", addresses: ["192.0.2.20", "2001:db8::20"], check: {{ alias: "d3", address: "192.0.2.20" }} }},
+  {{ id: "own:0000000002", name: "Router", main: null, addresses: [], check: {{ alias: "d1", address: "nas.lan" }} }},
+  {{ id: "d:0000000003", name: "Fernseher", main: null, addresses: [], check: null }},
+  {{ id: "ip:192.0.2.10", name: "", main: "192.0.2.10", addresses: ["192.0.2.10"], check: null }}] }});
 const fields = [{{ key: "local_orphan", label: "Inselbetrieb", section: "lan", advanced: true, help: "orphan" }}];
 const groups = [{{ id: "pages", entries: g.pageEntries() }}, {{ id: "devices", entries: devices }},
   {{ id: "settings", entries: g.settingEntries(fields) }}, {{ id: "help", entries: g.helpEntries() }}];
 const find = (q) => Object.fromEntries(g.findAll(groups, q).map((x) => [x.id, x.hits.map((h) => h.title)]));
 const all = groups.flatMap((x) => x.entries);
-console.log(JSON.stringify({{ devices: devices.map((d) => [d.title, d.where, d.href]), kueche: find("KUCHE"), old: find("zeitquellen").pages,
+console.log(JSON.stringify({{ devices: devices.map((d) => [d.title, d.where, d.href]), kueche: find("KUCHE"), alias: find("d3").devices, v6: find("2001:db8::20").devices, net: find("nas.lan").devices, old: find("zeitquellen").pages,
   mail: find("benachrichtigungen").pages, field: find("orphan").settings, pps: find("pps").help, empty: g.findAll(groups, "  "),
   max: Math.max(...g.findAll(groups, "e").map((x) => x.hits.length)), limit: g.PER_GROUP,
   bad: all.filter((x) => !x.title || (x.href.startsWith("#") && r.resolve(x.href).redirect)).map((x) => x.href) }}));
 """)
         self.assertEqual(out["devices"], [["<b>Küche</b>", "192.0.2.20", "#/clients/192.0.2.20"],
-                                          ["Router", "192.0.2.1", "#/clients?s=eigene-geraete"],
+                                          ["Router", "nas.lan", "#/clients/geraet/own%3A0000000002"],
+                                          ["Fernseher", "", "#/clients/geraet/d%3A0000000003"],
                                           ["192.0.2.10", "", "#/clients/192.0.2.10"],
                                           ["2001:db8::1", "", "#/clients/2001%3Adb8%3A%3A1"]])
         self.assertEqual(out["kueche"]["devices"], ["<b>Küche</b>"])
+        self.assertEqual((out["alias"], out["v6"], out["net"]), (["<b>Küche</b>"], ["<b>Küche</b>"], ["Router"]))   # Kürzel und alle Adressen
         self.assertEqual(out["old"][0], "Quellen")          # frühere Namen führen zum Ziel
         self.assertEqual(out["mail"][0], "Meldungen")
         self.assertEqual(out["field"], ["Inselbetrieb"])
@@ -288,7 +292,7 @@ const r = await import({mod("routes.js")});
 const s = await import({mod("pages/settings.js")});
 const fields = {fields};
 const index = s.searchIndex(fields, (await import({mod("help.js")})).HELP);
-const devices = g.deviceEntries({{ monitor: {{ names: {{ "192.0.2.34": "Sicherungsserver" }} }} }});
+const devices = g.deviceEntries({{ devices: [{{ id: "ip:192.0.2.34", name: "Sicherungsserver", main: "192.0.2.34" }}] }});
 const groups = [{{ id: "tasks", entries: g.taskEntries() }}, {{ id: "pages", entries: g.pageEntries() }}, {{ id: "devices", entries: devices }},
   {{ id: "settings", entries: g.settingEntries(fields) }}, {{ id: "help", entries: g.helpEntries() }}];
 const first = (q) => {{ const x = g.findAll(groups, q)[0]; return x && [x.id, x.hits[0].href]; }};
@@ -319,8 +323,8 @@ globalThis.window = {{ addEventListener() {{}}, location: {{ hash: "" }} }};
 const i18n = await import({mod("i18n.js")});
 i18n._setCatalogs({{ de: {de}, en: {{}} }}, "de");
 const g = await import({mod("globalsearch.js")});
-const groups = [{{ id: "pages", entries: g.pageEntries() }}, {{ id: "devices", entries: g.deviceEntries({{ monitor: {{ names:
-  {{ "192.0.2.34": "kamera-hof", "192.0.2.35": "gps-maus", "192.0.2.36": "Altkamera" }} }} }}) }}];
+const groups = [{{ id: "pages", entries: g.pageEntries() }}, {{ id: "devices", entries: g.deviceEntries({{ devices: ["kamera-hof", "gps-maus", "Altkamera"]
+  .map((name, i) => ({{ id: `d:000000000${{i}}`, name, main: `192.0.2.${{34 + i}}` }})) }}) }}];
 const ids = (q, list = groups) => g.findAll(list, q).map((x) => x.id);
 console.log(JSON.stringify([ids("kamera"), ids("gps"), ids("kamera", [groups[0], {{ id: "devices", entries: groups[1].entries.slice(2) }}]), ids("hof")]));
 """)

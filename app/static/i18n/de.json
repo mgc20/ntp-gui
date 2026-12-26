@@ -374,6 +374,28 @@
       }
     },
     "clients": {
+      "just_now": "gerade eben",
+      "star": "* von ntp-gui gemessen: chrony kennt das Gerät seit seinem letzten Neustart nicht",
+      "measurements_one": "{count} Messung",
+      "measurements_other": "{count} Messungen",
+      "measure_off": "Messung nicht verfügbar: ",
+      "no_reason": "kein Grund bekannt.",
+      "column": {
+        "device": "Gerät",
+        "state": "Zustand",
+        "offset": "Uhr geht falsch um",
+        "last": "Zuletzt",
+        "packets": "Anfragen",
+        "dropped": "Verworfen",
+        "interval": "Intervall",
+        "measurable": "messbar",
+        "score": "Güte"
+      },
+      "measurable": {
+        "yes": "messbar",
+        "hidden": "verschleiert",
+        "none": "ohne Zeitstempel"
+      },
       "detail": {
         "last": "zuletzt vor {time}",
         "offset": "Abweichung {value}",
@@ -392,17 +414,21 @@
         "setup": "Gerät einrichten"
       },
       "hero": {
-        "all_one": "Gerät fragt hier",
-        "all_other": "Geräte fragen hier",
+        "all_one": "Gerät",
+        "all_other": "Geräte",
         "wrong_one": "geht falsch",
         "wrong_other": "gehen falsch",
-        "silent_one": "meldet sich nicht mehr",
-        "silent_other": "melden sich nicht mehr",
-        "rate": "Anfragen je Minute",
+        "silent_one": "meldet sich nicht",
+        "silent_other": "melden sich nicht",
         "search": "Gerät suchen",
         "search_hint": "Name oder Adresse",
-        "none": "Kein Gerät passt zur Auswahl.",
-        "all_columns": "Alle Werte"
+        "all_columns": "Alle Werte zeigen",
+        "new_one": "neu",
+        "new_other": "neu",
+        "unnamed_one": "ohne Namen",
+        "unnamed_other": "ohne Namen",
+        "label": "Liste filtern",
+        "few_columns": "Weniger Werte zeigen"
       },
       "state": {
         "wrong": "geht falsch",
@@ -410,7 +436,9 @@
         "chatty": "fragt sehr oft",
         "off": "weicht etwas ab",
         "ok": "läuft richtig",
-        "unknown": "Uhrzeit unbekannt"
+        "unknown": "Uhrzeit unbekannt",
+        "noreply": "antwortet nicht",
+        "unsynced": "ohne gültige Zeit"
       },
       "radar": {
         "verdict": {
@@ -430,7 +458,8 @@
           "single_off": "Das Gerät fällt auf. Einzelheiten stehen in der Liste.",
           "unknown_one": "Bei einem ist die Uhrzeit unbekannt.",
           "unknown_other": "Bei {count} ist die Uhrzeit unbekannt.",
-          "all_unknown": "Bei keinem Gerät ist die Uhrzeit bekannt."
+          "all_unknown": "Bei keinem Gerät ist die Uhrzeit bekannt.",
+          "noreply": "{name} antwortet nicht."
         },
         "title": "Deine Geräte rund um den Server",
         "center": "Server",
@@ -439,7 +468,9 @@
         "label": "Geräte nach Abweichung rund um diesen Server: {total} insgesamt, {ok} laufen richtig, {wrong} gehen falsch, {silent} melden sich nicht mehr. Einzelheiten stehen in der Liste."
       },
       "empty": {
-        "title": "Noch fragt kein Gerät nach der Zeit"
+        "title": "Noch fragt kein Gerät nach der Zeit",
+        "text": "Sobald ein Gerät diesen Server fragt, erscheint es hier. Du kannst auch eins eintragen, das ntp-gui regelmäßig prüft.",
+        "check": "Gerät prüfen lassen"
       },
       "place": {
         "question": "Wo möchtest du die Zeit eintragen?",
@@ -515,6 +546,96 @@
         "odd": "Auffällige Geräte",
         "odd_sub": "Tippe eins an, dann sucht ntp-gui die Ursache.",
         "odd_more": "{count} weitere in der Liste"
+      },
+      "chip": {
+        "all_one": "Alle {n}",
+        "all_other": "Alle {n}",
+        "wrong_one": "{n} geht falsch",
+        "wrong_other": "{n} gehen falsch",
+        "silent_one": "{n} meldet sich nicht",
+        "silent_other": "{n} melden sich nicht",
+        "new_one": "Neu {n}",
+        "new_other": "Neu {n}",
+        "unnamed_one": "Ohne Namen {n}",
+        "unnamed_other": "Ohne Namen {n}"
+      },
+      "state_every": "fragt sehr oft, alle {interval}",
+      "extra": {
+        "new": "neu",
+        "checked": "wird geprüft",
+        "check_pending": "noch nicht geprüft",
+        "check_off": "Prüfung aus",
+        "check_stale": "Prüfung veraltet",
+        "check_ignored": "antwortet nicht auf die Prüfung",
+        "check_answers": "antwortet auf die Prüfung",
+        "not_following": "folgt nicht ntp-gui",
+        "muted": "stumm"
+      },
+      "ago": "vor {time}",
+      "by_device": "laut Gerät",
+      "checked_last": "geantwortet",
+      "no_address": "zurzeit ohne Adresse",
+      "more_addresses": "+{count}",
+      "manage": "Verwalten",
+      "manage_name": "{name} verwalten",
+      "save": "Speichern",
+      "cancel": "Abbrechen",
+      "done": "Fertig",
+      "series": {
+        "next": "Weiter",
+        "keys": "Enter speichert und springt weiter, Esc beendet.",
+        "count": "{n} von {total} benannt",
+        "all": "Alle Geräte haben einen Namen."
+      },
+      "ask": {
+        "move": "Ist das {name}?",
+        "changed": "Hier fragt jetzt ein anderes Gerät als {name}.",
+        "same_address": "Dasselbe Gerät wie {name}?",
+        "yes": "Ja",
+        "no": "Nein",
+        "same": "Doch, das ist {name}",
+        "other": "Neues Gerät"
+      },
+      "select": {
+        "start": "Auswählen",
+        "one": "{name} auswählen",
+        "count_one": "{count} ausgewählt",
+        "count_other": "{count} ausgewählt",
+        "hidden_one": "{count} davon steht nicht in dieser Ansicht.",
+        "hidden_other": "{count} davon stehen nicht in dieser Ansicht.",
+        "all": "Alle",
+        "none": "Keine",
+        "mute": "Stumm",
+        "unmute": "Nicht mehr stumm",
+        "remove": "Entfernen",
+        "long_silent": "Nur, was seit 30 Tagen still ist.",
+        "max": "Höchstens {n} auf einmal.",
+        "muted_one": "{count} Gerät stummgeschaltet",
+        "muted_other": "{count} Geräte stummgeschaltet",
+        "unmuted_one": "Nachrichten für {count} Gerät wieder an",
+        "unmuted_other": "Nachrichten für {count} Geräte wieder an"
+      },
+      "group": {
+        "label": "Gruppe",
+        "all": "Alle Gruppen",
+        "manage": "Gruppen verwalten …"
+      },
+      "found": {
+        "some": "{n} von {total} Geräten",
+        "none": "Kein Gerät passt dazu.",
+        "reset": "Filter aufheben"
+      },
+      "checks_failed": "Die Prüfungen lassen sich gerade nicht laden: {message}",
+      "outdated": "Stand von {time}. Neuere Daten lassen sich gerade nicht laden.",
+      "list": {
+        "title": "Geräte",
+        "add": "Gerät hinzufügen",
+        "settings": "Einstellungen der Liste",
+        "help": "Hier stehen alle Geräte, die diesen Server nach der Zeit fragen oder die du regelmäßig prüfst. Tippe auf eine Zahl, um die Liste zu filtern. Über ⋯ gibst du Namen, schaltest Meldungen stumm oder entfernst ein Gerät."
+      },
+      "net": {
+        "title": "Mehr über dein Netz",
+        "sub": "Gruppen, schlechteste Uhren, Anfragen pro Minute"
       }
     },
     "sources": {
@@ -1269,32 +1390,199 @@
       "cursor_hint": "Pfeiltasten: Messpunkte durchgehen, alle Zeitdiagramme der Seite zeigen denselben Zeitpunkt. Bild auf: größerer Sprung nach später. Bild ab: nach früher. Pos1/Ende: Anfang/Ende. Esc: schließen.",
       "cursor_none": "kein Wert"
     },
-    "owndevices": {
-      "title": "Eigene Geräte",
-      "sub": "Prüft regelmäßig die Uhren von Geräten in deinem Netz, ohne Software auf den Geräten. Ohne Eintrag wird nichts gesendet. Standard: aus.",
+    "device": {
+      "title": "Gerät verwalten",
+      "manage": "Verwalten",
+      "new_title": "Gerät hinzufügen",
+      "new_sub": "Es wird regelmäßig nach seiner Uhrzeit gefragt.",
       "loading": "Wird geladen …",
-      "unavailable": "Eigene Geräte nicht verfügbar.",
-      "empty": "Noch kein Gerät eingetragen. Es wird nichts gesendet.",
-      "add": "Gerät eintragen",
-      "edit": "Ändern",
-      "delete": "Entfernen",
-      "delete_confirm": "Gerät „{name}“ entfernen? Sein Verlauf und offene Meldungen werden gelöscht.",
-      "deleted": "Gerät entfernt",
-      "saved": "Gerät gespeichert",
-      "added": "Gerät eingetragen",
-      "on": "an",
+      "load_failed": "Das Gerät lässt sich gerade nicht laden.",
+      "close": "Schließen",
+      "cancel": "Abbrechen",
+      "back": "Zurück",
+      "save": "Speichern",
+      "saving": "Speichert …",
+      "add": "Hinzufügen",
+      "reload": "Neu laden",
+      "saved": "Gespeichert",
+      "saved_check": "Gespeichert. Die erste Prüfung läuft.",
+      "yes": "Ja",
+      "no": "Nein",
       "off": "aus",
-      "enable": "Regelmäßig prüfen",
-      "enable_off": "Aus. Es wird nichts gesendet.",
-      "enable_running": "An. Die Prüfung läuft.",
-      "enable_idle": "An. Die Prüfung startet, sobald ein Gerät eingetragen ist.",
+      "unnamed": "Gerät ohne Namen",
+      "name": "Name",
+      "name_hint": "z. B. NAS im Keller",
+      "note": "Notiz",
+      "note_hint": "Nur auf diesem Server zu sehen.",
+      "messages": "Nachrichten zu diesem Gerät",
+      "muted": "Stumm: Es steht nur im Protokoll, du bekommst keine Nachricht.",
+      "mute_short": "Stumm:",
+      "mute_text": "Es steht nur im Protokoll, du bekommst keine Nachricht.",
+      "alarm_open": "Alarm offen",
+      "alarm": {
+        "silent": "„fragt nicht mehr“ ist gemeldet",
+        "offset": "„weicht ab“ ist gemeldet"
+      },
+      "need_name": "Gib dem Gerät einen Namen.",
+      "need_address": "Trag eine IP-Adresse oder einen Namen aus deinem Netz ein.",
+      "no_number": "Hier gehört eine Zahl hin.",
+      "save_first": "Speichere zuerst deine Änderungen.",
+      "readonly": "Änderungen sind gesperrt.",
+      "discard": "Änderungen verwerfen?",
+      "discard_yes": "Verwerfen",
+      "discard_no": "Weiter bearbeiten",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "copy_marked": "Markiert, drück Strg+C",
+      "former": "Gehörte bis {time} zu",
+      "no_address": "Dieses Gerät hat gerade keine Adresse.",
+      "no_address_last": "Dieses Gerät hat gerade keine Adresse. Zuletzt {address}, bis {time}.",
+      "expect": {
+        "label": "Erwartete Software",
+        "none": "keine Angabe"
+      },
+      "suggest": {
+        "move": "Ist das {name}?",
+        "changed": "Hier fragt jetzt ein anderes Gerät als {name}.",
+        "same_address": "Dasselbe Gerät wie {name}?",
+        "v6": "Gehört diese IPv6-Adresse zu {name}?",
+        "still": "Doch, das ist {name}",
+        "other": "Neues Gerät"
+      },
+      "limits": {
+        "title": "Eigene Grenzen",
+        "none": "keine",
+        "general": "allgemeine Grenze",
+        "silent": "nach {time} Stille",
+        "offset": "ab {value} ms",
+        "offset_for": "ab {value} ms für {time}",
+        "silent_h": "Melden, wenn es so viele Stunden nicht fragt",
+        "offset_ms": "Melden ab so vielen Millisekunden Abweichung",
+        "offset_hint": "Leer: Es gilt die allgemeine Grenze aus den Einstellungen.",
+        "offset_min": "… für mindestens so viele Minuten"
+      },
+      "check": {
+        "title": "Regelmäßig prüfen",
+        "card": "Regelmäßige Prüfung",
+        "card_off": "Aus. ntp-gui fragt dieses Gerät nicht von selbst.",
+        "start": "Regelmäßig prüfen",
+        "stop": "Ausschalten",
+        "adjust": "Prüfung anpassen",
+        "summary": "alle {time}, Meldung ab {value} ms",
+        "off": "Aus. ntp-gui fragt das Gerät nicht von selbst.",
+        "off_warn": "Beim Speichern werden Kürzel {alias} und Prüfverlauf gelöscht.",
+        "on": "Fragt dieses Gerät alle {time} nach seiner Uhrzeit. Viele Handys und Kameras antworten darauf nicht.",
+        "on_chrony": "Liest alle {time}, was chrony auf dem Gerät meldet.",
+        "only": "Dieses Gerät steht nur wegen der Prüfung hier. Zum Beenden entferne es.",
+        "full": "Höchstens {max} Geräte lassen sich prüfen.",
+        "master_off": "Die Prüfung ist insgesamt aus.",
+        "master_do": "Einschalten",
+        "master_on": "Die Prüfung ist insgesamt aus. Speichern schaltet sie ein.",
+        "master_others_one": "Dann wird auch ein anderes Gerät wieder geprüft.",
+        "master_others_other": "Dann werden auch {count} andere Geräte wieder geprüft.",
+        "never": "Antwortet nicht. Prüfung ausschalten?",
+        "never_own": "Antwortet bisher nicht.",
+        "moved": "Geprüft wird noch {old}, das Gerät fragt jetzt unter {address}.",
+        "move": "Umstellen",
+        "address": "Adresse für die Prüfung",
+        "address_hint": "IP-Adresse oder Name in deinem Netz.",
+        "use": "Auf {address} umstellen",
+        "kind": "Prüfen über",
+        "kind_ntp": "NTP",
+        "kind_chrony": "chrony auf dem Gerät",
+        "kind_ntp_hint": "Für Router, NAS und andere Geräte, die selbst Zeit liefern.",
+        "kind_chrony_hint": "Für Linux-Rechner mit chrony. Das Gerät muss die Abfrage erlauben.",
+        "snippet_later": "Nach dem Speichern stehen hier die Zeilen für das Gerät.",
+        "interval": "Abstand in Sekunden",
+        "interval_hint": "Mindestens {min} s.",
+        "tolerance": "Bei der Prüfung melden ab … ms",
+        "follow": "Soll diesem Server folgen",
+        "follow_hint": "Meldet, wenn das Gerät seine Zeit woanders holt.",
+        "alias": "In Meldungen: {alias}",
+        "row_address": "Geprüfte Adresse",
+        "row_kind": "{kind}, alle {time}",
+        "row_follow": "Folgt diesem Server",
+        "row_alias": "In Meldungen",
+        "from_check": "Abweichung aus der regelmäßigen Prüfung",
+        "from_chrony": "Abweichung laut chrony auf dem Gerät"
+      },
       "server_ip": "Adresse dieses Servers",
-      "server_ip_save": "Übernehmen",
-      "server_ip_note": "Unter dieser Adresse erreichen deine Geräte ntp-gui, meist die LAN-Adresse des Hosts. ntp-gui erkennt daran, ob ein Gerät ihm folgt. Ohne sie bleibt die Meldung „folgt nicht“ aus. Auch „Gerät einrichten“ nutzt sie.",
+      "server_ip_hint": "So erreichen deine Geräte ntp-gui. Daran erkennt es, ob ein Gerät ihm folgt.",
+      "addresses": {
+        "title": "Adressen",
+        "checked": "wird geprüft",
+        "until": "bis {time}",
+        "none": "Gerade keine.",
+        "auto_off": "Neue Adressen übernimmt ntp-gui hier nicht mehr selbst.",
+        "auto_on": "Wieder einschalten",
+        "auto_later": "Nach dem Speichern übernimmt ntp-gui neue Adressen wieder selbst."
+      },
+      "split": {
+        "button": "Trennen",
+        "check_button": "Prüfung trennen",
+        "title": "{what} trennen?",
+        "text": "Die Adresse steht danach ohne Namen in der Liste.",
+        "check": "Prüfung",
+        "check_text": "Die Prüfung steht danach als eigenes Gerät in der Liste.",
+        "done": "Getrennt"
+      },
+      "join": {
+        "button": "Mit anderem Gerät verbinden",
+        "title": "Gerät verbinden",
+        "lead": "Welcher Eintrag ist dasselbe Gerät?",
+        "search": "Name, Adresse oder Kürzel",
+        "hint": "Vorschlag",
+        "nothing": "Kein Gerät passt dazu.",
+        "more_one": "Ein weiteres. Such genauer.",
+        "more_other": "{count} weitere. Such genauer.",
+        "sure": "Ist das dasselbe Gerät?",
+        "row": "{a} und {b} stehen danach in einer Zeile.",
+        "after": "Danach gilt",
+        "lost": "Das geht verloren",
+        "nothing_lost": "Es geht nichts verloren.",
+        "muted": "stumm",
+        "two_checks": "Beide werden geprüft. Schalte zuerst eine der beiden Prüfungen aus.",
+        "do": "Verbinden",
+        "anyway": "Trotzdem verbinden",
+        "done": "Verbunden",
+        "key": {
+          "name": "Name",
+          "note": "Notiz",
+          "rule": "Grenzen",
+          "addresses": "Adressen",
+          "mute": "Nachrichten",
+          "check": "Prüfung"
+        }
+      },
+      "remove": {
+        "button": "Gerät entfernen",
+        "one": "{name} entfernen?",
+        "many": "{count} Geräte entfernen?",
+        "text": "Name, Notiz, Verlauf und Prüfung werden gelöscht. Fragt es wieder, erscheint es als neu.",
+        "text_all": "Namen, Notizen, Verlauf und Prüfungen werden gelöscht. Fragt eins wieder, erscheint es als neu.",
+        "name_seen": "{name}, zuletzt vor {time}",
+        "more_one": "und ein weiteres",
+        "more_other": "und {count} weitere",
+        "recent_one": "Eins davon war in den letzten 7 Tagen da.",
+        "recent_other": "{count} davon waren in den letzten 7 Tagen da.",
+        "final": "Endgültig entfernen",
+        "done_one": "Gerät entfernt",
+        "done_other": "{count} Geräte entfernt"
+      },
+      "list": {
+        "title": "Einstellungen der Liste",
+        "checks": "Eigene Geräte prüfen",
+        "master": "Regelmäßige Prüfung",
+        "off": "Aus. Es wird nichts gesendet.",
+        "on_one": "Ein Gerät wird geprüft.",
+        "on_other": "{count} Geräte werden geprüft.",
+        "on_none": "An. Es ist noch kein Gerät dafür eingetragen."
+      }
+    },
+    "owndevices": {
       "range_label": "Zeitraum des Verlaufs",
       "range_24h": "24 h",
       "range_7d": "7 Tage",
-      "alias_title": "So heißt das Gerät in Ereignissen, Benachrichtigungen und /metrics. Name und Adresse stehen dort nie.",
       "never": "noch nie",
       "follows_yes": "folgt ntp-gui",
       "follows_no": "folgt nicht ntp-gui",
@@ -1308,7 +1596,6 @@
       "snippet_note": "Füge die Zeilen in die chrony.conf des Geräts ein. Dann darf nur dieser Server über UDP 323 dessen Zustand lesen, ändern kann er nichts. Achtung: Lokale Abfragen über 127.0.0.1:323 gehen danach nicht mehr, nur noch über ::1 oder die LAN-Adresse.",
       "snippet_shell_title": "Danach im Terminal",
       "snippet_shell_note": "Diese Befehle gehören ins Terminal, nicht in chrony.conf.",
-      "foot": "Geprüft wird nur im eigenen Netz (OUTBOUND_TARGETS={targets}). Eine Meldung kommt nach {confirm} Prüfungen in Folge.",
       "state": {
         "ok": "in Ordnung",
         "over": "Abweichung",
@@ -1319,34 +1606,12 @@
         "stale": "veraltet"
       },
       "row": {
-        "kind": "Art",
         "stratum": "Stratum",
         "refid": "Zeitquelle",
         "checked": "Zuletzt geprüft",
         "error": "Fehler",
         "offset": "Abweichung zu ntp-gui",
         "offset_chrony": "Abweichung laut chrony"
-      },
-      "editor": {
-        "new": "Gerät eintragen",
-        "edit": "Gerät „{name}“ ändern",
-        "name": "Name",
-        "name_hint": "z. B. Router",
-        "name_note": "Nur für dich. Ereignisse und Metriken nennen nur ein Kürzel wie d1.",
-        "address": "Adresse",
-        "address_note": "IP-Adresse oder Name im eigenen Netz.",
-        "kind": "Art",
-        "kind_ntp": "Fragt das Gerät per NTP. Es muss selbst Zeit liefern, z. B. Router, NAS oder Zeitserver.",
-        "kind_chrony": "Liest den Zustand von chrony auf dem Gerät. Die nötigen Zeilen für chrony.conf siehst du nach dem Speichern.",
-        "interval": "Intervall (s)",
-        "interval_note": "So oft wird geprüft, mindestens alle {min} s.",
-        "tolerance": "Toleranz (ms)",
-        "tolerance_note": "Ab dieser Abweichung kommt eine Meldung. Leer = 10 ms.",
-        "follow": "Soll ntp-gui folgen",
-        "follow_note": "Meldet, wenn das Gerät seine Zeit nicht von diesem oder einem deiner anderen Server holt.",
-        "save": "Speichern",
-        "create": "Eintragen",
-        "cancel": "Abbrechen"
       }
     },
     "clientconf": {
@@ -2304,6 +2569,18 @@
       "peer_invalid": {
         "title": "Eintrag ungültig",
         "cause": "Eine Angabe zum Server stimmt nicht."
+      },
+      "device_changed": {
+        "title": "Anderes Gerät",
+        "cause": "Unter dieser Adresse fragt inzwischen ein anderes Gerät. Lade die Liste neu."
+      },
+      "join_conflict": {
+        "title": "Beide haben eigene Angaben",
+        "cause": "Bestätige, welche Angaben gelten sollen."
+      },
+      "check_both": {
+        "title": "Beide werden geprüft",
+        "cause": "Entferne zuerst eine der beiden Prüfungen."
       },
       "ping_invalid": {
         "title": "Lebenszeichen ungültig",

@@ -13,6 +13,7 @@ import { icon } from "./icons.js";
 import { PAGES, NAV, route, navOf } from "./routes.js";
 import { HELP } from "./help.js";
 import { TOPICS, helpHref, topicHref } from "./helpnav.js";
+import { deviceHref } from "./devicemodel.js";
 import { normalize, search as searchSettings, searchIndex, wordRank, TABS } from "./pages/settings.js";
 
 export const PER_GROUP = 6;
@@ -96,20 +97,22 @@ export function pageEntries() {
     place.href, place.nav, place.words)));
 }
 
-/** Geräte aus Status, passiver Messung (names) und „Eigene Geräte“ – je Adresse ein Eintrag, benannte zuerst. */
-export function deviceEntries({ clients = [], monitor = null, own = [] } = {}) {
-  const names = new Map();
-  const add = (address, name) => {
-    if (typeof address !== "string" || !address) return;
-    if (!names.get(address)) names.set(address, typeof name === "string" ? name : "");
-  };
-  for (const [address, name] of Object.entries(monitor?.names || {})) add(address, name);
-  for (const item of clients) add(item?.address, item?.name);
-  for (const address of Object.keys(monitor?.clients || {})) add(address, "");
-  const out = [...names].map(([address, name]) => entry(name || address, name ? address : "", route("clients", encodeURIComponent(address)), "clients"));
-  for (const item of own) {
-    if (!item?.name || names.has(item.address)) continue;
-    out.push(entry(String(item.name), String(item.address || ""), "#/clients?s=eigene-geraete", "clients"));
+/**
+ * Je Gerät ein Eintrag, benannte zuerst. devices: Zeilen aus /api/clients/devices (alle Adressen und das Kürzel d1 … der
+ * Prüfung sind Suchwörter), clients: Geräte aus dem Status, falls eins davon dort noch fehlt.
+ */
+export function deviceEntries({ clients = [], devices = [] } = {}) {
+  const seen = new Set();
+  const out = [];
+  for (const device of devices) {
+    const addresses = (device.addresses || []).filter((address) => typeof address === "string");
+    const main = device.main || device.check?.address || "";
+    addresses.forEach((address) => seen.add(address));
+    out.push(entry(String(device.name || main || device.id), device.name ? main : "", deviceHref(device), "clients",
+      [...addresses, device.check?.address, device.check?.alias].filter(Boolean).join(" ")));
+  }
+  for (const { address } of clients) {
+    if (typeof address === "string" && address && !seen.has(address)) out.push(entry(address, "", route("clients", encodeURIComponent(address)), "clients"));
   }
   return out.sort((a, b) => Number(!a.where) - Number(!b.where));
 }

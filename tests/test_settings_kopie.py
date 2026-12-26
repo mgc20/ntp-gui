@@ -18,7 +18,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_korrekturen import _TempData  # noqa: E402 – setzt auch die Pfade (_isolation)
+import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
+from test_korrekturen import _TempData  # noqa: E402
 
 from test_anmeldung import _ServerBase  # noqa: E402
 

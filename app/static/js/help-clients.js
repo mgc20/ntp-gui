@@ -17,9 +17,10 @@ export const HELP_CLIENTS = {
   },
   client_state: {
     title: "Zustand eines Geräts",
-    text: "**Geht falsch:** mehr als 0,5 s daneben. **Weicht etwas ab:** mehr als 5 ms. **Meldet sich nicht mehr:** seit "
-      + "dem Dreifachen des üblichen Abstands still. **Fragt sehr oft:** öfter als alle 8 s. **Uhrzeit unbekannt:** Das "
-      + "Gerät verrät seine Uhrzeit nicht oder wurde noch nicht gemessen.",
+    text: "**Geht falsch:** ab 0,5 s daneben. **Weicht etwas ab:** mehr als 5 ms, bei Prüfung mehr als die "
+      + "Toleranz. **Meldet sich nicht mehr:** viel länger still als üblich. **Fragt sehr oft:** öfter als alle 8 s. "
+      + "**Antwortet nicht:** auf die Prüfung. **Ohne gültige Zeit:** weiß selbst nicht, wie spät es ist. **Uhrzeit "
+      + "unbekannt:** verrät sie nicht oder noch nicht gemessen.",
   },
   client_measurable: {
     title: "Messbar?",
@@ -40,7 +41,7 @@ export const HELP_CLIENTS = {
     title: "Ein Gerät im Detail",
     text: "Zeigt alles zu einem Gerät: Verlauf seiner Uhr, Abstand der Anfragen, vermutete Software, Name und "
       + "Hersteller. Die Daten stammen aus den Anfragen des Geräts und bleiben auf diesem Server. ntp-gui "
-      + "fragt das Gerät nur, wenn du **Aktiv nachmessen** drückst oder es unter „Eigene Geräte“ prüfst.",
+      + "fragt das Gerät nur, wenn du **Aktiv nachmessen** drückst oder es regelmäßig prüfen lässt.",
   },
   client_offset_chart: {
     title: "Abweichung über die Zeit",
@@ -99,7 +100,7 @@ export const HELP_CLIENTS = {
     title: "Eigener Name und Notiz",
     text: "Gib dem Gerät einen Namen, den du wiedererkennst, etwa „Drucker Büro“. **Benachrichtigungen** nennen "
       + "diesen Namen. Die LAN-Adresse steht dort nur mit dem Schalter „LAN-Adressen in Nachrichten“. Im "
-      + "**Diagnosepaket** werden Name und Adresse ersetzt, Notizen fehlen ganz. Ändern dürfen nur Admins.",
+      + "**Diagnosepaket** werden Name und Adresse ersetzt, Notizen fehlen ganz. Ändern unter **Verwalten**.",
   },
   client_probe: {
     title: "Aktiv nachmessen",
@@ -161,10 +162,10 @@ export const HELP_CLIENTS = {
       + "kleiner sein. „fester Versatz“ steht statt Werten über 200 ppm. Das ± ist die Unsicherheit.",
   },
   client_rules: {
-    title: "Regeln für ein Gerät",
-    text: "Eigene Meldungen für dieses Gerät: wenn es nicht mehr fragt oder seine Uhr zu weit abweicht. Du "
-      + "kannst es auch stummschalten oder die erwartete Software eintragen. Die Meldungen gehen an deine "
-      + "Benachrichtigungskanäle. Ändern dürfen nur Admins.",
+    title: "Eigene Grenzen für ein Gerät",
+    text: "Unter **Verwalten → Eigene Grenzen** legst du fest, wann ntp-gui meldet: wenn das Gerät nicht mehr "
+      + "fragt oder seine Uhr zu weit abweicht. Dort schaltest du es auch stumm. Die Meldungen gehen an deine "
+      + "Benachrichtigungskanäle.",
   },
   client_rule_silent: {
     title: "Melden, wenn es verstummt",
@@ -255,15 +256,15 @@ export const HELP_CLIENTS = {
   // --- Eigene Geräte (1.16) ----------------------------------------------------
   own_devices: {
     title: "Eigene Geräte prüfen",
-    text: "Prüft bis zu 64 Geräte in deinem Netz regelmäßig, **ohne Software auf dem Gerät**. Standard **aus**, "
-      + "vorher wird nichts gesendet. **Grün**: in Ordnung. **Gelb**: Abweichung zu groß, keine gültige Zeit "
-      + "oder falscher Zeitserver. **Rot**: nicht erreichbar. Meldungen nennen nur ein Kürzel wie d1. Die "
-      + "Geräteliste fehlt in der Sicherung.",
+    text: "ntp-gui fragt bis zu 64 Geräte in deinem Netz von selbst nach ihrer Uhrzeit, **ohne Software auf dem "
+      + "Gerät**. Standard **aus**. Viele Handys und Kameras antworten nicht. Meldungen nennen nur ein Kürzel wie "
+      + "`d1`, die Suche findet das Gerät dazu. Ausschalten löscht Kürzel und Verlauf. Prüfungen fehlen in der "
+      + "Sicherung.",
   },
   own_devices_kind: {
-    title: "Art des Geräts",
+    title: "Prüfen über",
     text: "**NTP-Server** (Router, NAS): eine NTP-Anfrage, höchstens alle **64 s**. **Linux mit chrony**: liest "
-      + "den Zustand von chronyd, höchstens alle **5 min**. Dafür muss das Gerät Abfragen erlauben, die Kachel "
+      + "den Zustand von chronyd, höchstens alle **5 min**. Dafür muss das Gerät Abfragen erlauben, ntp-gui "
       + "zeigt die nötigen Zeilen. Achtung: Auf 127.0.0.1 antwortet chronyd danach nicht mehr. Andere Rechner "
       + "können chronyd nur abfragen, nicht verstellen.",
   },
@@ -276,13 +277,13 @@ export const HELP_CLIENTS = {
   own_devices_offset: {
     title: "Abweichung eines eigenen Geräts",
     text: "**NTP-Server**: Abstand seiner Uhr zu ntp-gui, positiv heißt, sie geht vor. **chrony**: Abstand zur "
-      + "eigenen Quelle, wie das Gerät ihn meldet. Über der **Toleranz** (Standard 10 ms) wird die Kachel "
-      + "gelb. Nach zwei Prüfungen in Folge kommt eine Meldung.",
+      + "eigenen Quelle, wie das Gerät ihn meldet. Über der **Toleranz** (Standard 10 ms) gilt das "
+      + "Gerät als auffällig. Nach zwei Prüfungen in Folge kommt eine Meldung.",
   },
   own_devices_follow: {
     title: "Folgt das Gerät ntp-gui?",
-    text: "Zeigt, ob das Gerät seine Zeit von diesem oder einem deiner anderen Server holt. Ist „Soll ntp-gui "
-      + "folgen“ an, meldet ntp-gui eine andere Quelle. Im Docker-Bridge-Netz trag dafür die **Adresse dieses "
+    text: "Zeigt, ob das Gerät seine Zeit von diesem oder einem deiner anderen Server holt. Ist „Soll diesem "
+      + "Server folgen“ an, meldet ntp-gui eine andere Quelle. Im Docker-Bridge-Netz trag dafür die **Adresse dieses "
       + "Servers** ein. Ohne sie erkennt ntp-gui „folgt nicht“ dort nie.",
   },
   notify_lan_addresses: {
@@ -369,7 +370,7 @@ export const HELP_CLIENTS = {
   output_check_verdict: {
     title: "Befund zur Ausgabe",
     text: "Sagt, ob das Gerät ntp-gui folgt, und nennt den nächsten Schritt. Erkennt die Prüfung diesen Server "
-      + "nicht, trag seine IP unter „Eigene Geräte“ als **Adresse dieses Servers** ein. `timedatectl status` "
+      + "nicht, trag seine IP unter **Geräte → ⚙** als **Adresse dieses Servers** ein. `timedatectl status` "
       + "nennt keinen Server, nimm dafür `timedatectl timesync-status`. Die passenden Einstellungen baut "
       + "**Gerät einrichten**.",
   },

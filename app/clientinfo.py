@@ -2,7 +2,7 @@
 
 Baut auf clientmon.py auf (passive Messung, Verlauf in SQLite) und ergänzt:
 
-  * eigene Namen und Notizen je Client-Adresse (SQLite, Tabelle clientmon_meta) –
+  * eigene Namen und Notizen (stehen seit 1.20 am Gerät, siehe clientdev.py) –
     nur lokal; im Diagnosepaket und in Benachrichtigungen ersetzt egress die Namen
     (diagnostics._known_values, Kategorie „name“);
   * Reverse-DNS über den System-Resolver (nur eingeschaltet, 1 s Zeitlimit, zwischengespeichert),
@@ -25,7 +25,6 @@ import os
 import re
 import socket
 import struct
-import sys
 import threading
 import time
 import unicodedata
@@ -119,25 +118,15 @@ def clean_note(value: Any) -> str:
     return text
 
 
-_META_CACHE: dict[str, Any] = {"t": 0.0, "data": None}
-META_TTL = 30.0
-
-
 def all_meta(fresh: bool = False) -> dict[str, dict]:
-    """{ip: {"name", "note", "updated"}} – 30 s zwischengespeichert (Liste, Alarm, Export)."""
-    now = time.monotonic()
-    if not fresh and _META_CACHE["data"] is not None and now - _META_CACHE["t"] < META_TTL:
-        return _META_CACHE["data"]
+    """{ip: {"name", "note", "updated"}} – nur Adressen, an denen gerade das benannte Gerät fragt (clientdev)."""
     try:
-        import store
-        clientmon._migrate(store)
-        rows = store.query("SELECT ip, name, note, updated FROM clientmon_meta")
-        data = {ip: {"name": name or "", "note": note or "", "updated": updated}
-                for ip, name, note, updated in rows}
+        import clientdev
+        if fresh:
+            clientdev.drop_cache()
+        return clientdev.all_meta()
     except Exception:  # noqa: BLE001 – Namen sind nur ein Zusatz
-        data = {}
-    _META_CACHE.update(t=now, data=data)
-    return data
+        return {}
 
 
 def names() -> dict[str, str]:
@@ -146,38 +135,21 @@ def names() -> dict[str, str]:
 
 
 def export_names() -> list[str]:
-    """Eigene Namen für den Datenschutzfilter (egress, Kategorie „name“)."""
-    out: list[str] = []
-    for meta in all_meta().values():
-        if meta.get("name"):
-            out.append(meta["name"])
-    return sorted(set(out))
+    """Eigene Namen für den Datenschutzfilter (egress, Kategorie „name“) – auch von Geräten ohne aktuelle Adresse."""
+    import clientdev
+    return clientdev.export_names()
 
 
 def set_meta(ip: Any, name: Any = None, note: Any = None) -> dict:
-    """Name/Notiz setzen (None = unverändert, "" = löschen). Beides leer → Eintrag weg."""
+    """Name/Notiz des Geräts hinter dieser Adresse setzen (None = unverändert, "" = löschen)."""
     addr = clean_ip(ip)
     if addr is None:
         raise MetaError("Ungültige IP-Adresse.")
-    current = all_meta(fresh=True).get(addr, {"name": "", "note": ""})
-    new_name = current.get("name", "") if name is None else clean_name(name)
-    new_note = current.get("note", "") if note is None else clean_note(note)
-    import store
-    clientmon._migrate(store)
-    with store.transaction() as conn:
-        if not new_name and not new_note:
-            conn.execute("DELETE FROM clientmon_meta WHERE ip = ?", (addr,))
-        else:
-            conn.execute("INSERT INTO clientmon_meta(ip, name, note, updated) VALUES(?, ?, ?, ?) "
-                         "ON CONFLICT(ip) DO UPDATE SET name=excluded.name, note=excluded.note, "
-                         "updated=excluded.updated", (addr, new_name, new_note, time.time()))
-    _META_CACHE.update(t=0.0, data=None)
-    # Der Filter für Benachrichtigungen merkt sich die bekannten Namen 10 min – ein neuer Name
-    # muss sofort gelten, sonst ginge er in der nächsten Meldung im Klartext hinaus.
-    notify_mod = sys.modules.get("notify")
-    if notify_mod is not None and isinstance(getattr(notify_mod, "_KNOWN", None), dict):
-        notify_mod._KNOWN["t"] = float("-inf")
-    return {"ip": addr, "name": new_name, "note": new_note}
+    import clientdev
+    try:
+        return clientdev.set_meta(addr, None if name is None else clean_name(name), None if note is None else clean_note(note))
+    except clientdev.DeviceApiError as exc:
+        raise MetaError(str(exc)) from None
 
 
 def label(ip: str, meta: dict | None = None) -> str:
@@ -253,21 +225,28 @@ def without_client_name(row: Any) -> Any:
 
 
 def with_display_titles(rows: list, meta: dict | None = None) -> list:
-    """Für die lokale Anzeige: „clients“-Ereignisse bekommen display_title mit dem AKTUELLEN
-    eigenen Namen (der gespeicherte Titel enthält nur die Adresse)."""
+    """Für die lokale Anzeige: „clients“-Ereignisse bekommen display_title mit dem heutigen Namen des Geräts, um das es ging
+    (der gespeicherte Titel enthält nur die Adresse). Gehörte die Adresse damals einem anderen Gerät, steht dessen Name da."""
     out = []
-    current: dict | None = meta
     for row in rows:
         if isinstance(row, dict) and row.get("kind") == "clients":
             title = client_event_title(row)
             if title is not None:
-                if current is None:
-                    current = all_meta()
-                addr = clean_ip((row.get("data") or {}).get("address"))
-                name = (current.get(addr) or {}).get("name") or ""
+                data = row.get("data") or {}
+                addr = clean_ip(data.get("address"))
+                name = event_name(addr, row.get("t"), data.get("device")) if meta is None else (meta.get(addr) or {}).get("name")
                 row = {**row, "display_title": title.replace(addr, name, 1) if addr and name else title}
         out.append(row)
     return out
+
+
+def event_name(addr: str | None, t: Any = None, device: Any = None) -> str:
+    """Name zu einem Ereignis: über die Geräte-ID, sonst wem die Adresse zu dieser Zeit gehörte."""
+    try:
+        import clientdev
+        return clientdev.name_for(addr, t, device)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 # ---------------------------------------------------------------------------
@@ -604,6 +583,14 @@ def silent_reason(entry: dict, now: float) -> str | None:
     return None
 
 
+def is_chatty(entry: dict, now: float) -> bool:
+    """Fragt ungewöhnlich oft (und gerade noch)."""
+    interval, last = entry.get("interval"), entry.get("last_seen")
+    return (isinstance(interval, (int, float)) and 0 < interval < CHATTY_INTERVAL
+            and (entry.get("requests") or 0) >= CHATTY_MIN_REQUESTS
+            and isinstance(last, (int, float)) and now - last < CHATTY_RECENT)
+
+
 def overview(clients: dict[str, dict], meta: dict[str, dict] | None = None,
              now: float | None = None) -> dict:
     """Netzüberblick aus clientmon.status()["clients"]."""
@@ -629,12 +616,9 @@ def overview(clients: dict[str, dict], meta: dict[str, dict] | None = None,
         reason = silent_reason(entry, now)
         if reason:
             silent.append(item(ip, entry, reason=reason))
-        interval = entry.get("interval")
         last = entry.get("last_seen")
-        if (isinstance(interval, (int, float)) and 0 < interval < CHATTY_INTERVAL
-                and (entry.get("requests") or 0) >= CHATTY_MIN_REQUESTS
-                and isinstance(last, (int, float)) and now - last < CHATTY_RECENT):
-            chatty.append(item(ip, entry, rate_per_min=60.0 / interval))
+        if is_chatty(entry, now):
+            chatty.append(item(ip, entry, rate_per_min=60.0 / entry["interval"]))
         if not entry.get("measurable") or not isinstance(entry.get("ewma"), (int, float)):
             unmeasurable += 1
             continue
@@ -834,10 +818,13 @@ def detail(ip: Any, cfg: dict, since: float | None = None,
     addr = clean_ip(ip)
     if addr is None:
         raise MetaError("Ungültige IP-Adresse.")
+    import clientdev
     entry = clientmon.client(addr)
     meta = all_meta().get(addr, {})
     try:
-        history = clientmon.samples(addr, since)
+        # Nur, was zu diesem Gerät gehört – auch von seinen früheren Adressen, nie vom Vorgänger an dieser.
+        entry = clientdev.own_part(entry, clientdev.start_of(addr))
+        history = clientmon.samples(addr, since, spans=clientdev.spans_at(addr))
     except Exception:  # noqa: BLE001
         history = []
     if entry is None and not history and not meta and not chrony_row:
@@ -852,7 +839,7 @@ def detail(ip: Any, cfg: dict, since: float | None = None,
     software = guess_software(entry, mac, [rdns or "", meta.get("name") or ""])
     out = {
         "address": addr,
-        "entry": {k: v for k, v in entry.items() if k != "mac"},
+        "entry": {k: v for k, v in entry.items() if k not in clientmon.MAC_KEYS},
         "samples": history,
         "name": meta.get("name") or "",
         "note": meta.get("note") or "",
@@ -870,6 +857,14 @@ def detail(ip: Any, cfg: dict, since: float | None = None,
         "chrony": _chrony_view(chrony_row),
     }
     return out
+
+
+def blank_detail(cfg: dict, name: str = "", note: str = "") -> dict:
+    """Detailseite eines Geräts ohne aktuelle Adresse (nur geprüft oder lange weg) – gleiche Felder, keine Messwerte."""
+    return {"address": None, "entry": {}, "samples": [], "name": name, "note": note, "rdns": None,
+            "rdns_skipped": None if cfg.get("clients_rdns", False) else rdns_allowed("", cfg), "mac": None,
+            "measurable_reason": "", "software": {"candidates": [], "basis": []}, "silent": None, "probe_allowed": False,
+            "probe_blocked": None, "retention_days": clientmon.SAMPLE_RETENTION // 86400, "chrony": None}
 
 
 def _chrony_view(row: dict | None) -> dict | None:

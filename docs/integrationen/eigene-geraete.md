@@ -1,20 +1,31 @@
 # Eigene Geräte regelmäßig prüfen
 
 ntp-gui prüft auf Wunsch, ob die Uhren von Router, NAS oder Raspberry Pi richtig gehen und ob sie ihre Zeit von
-ntp-gui holen. Auf den Geräten installierst du nichts. Du findest das unter **Geräte → Eigene Geräte**.
+ntp-gui holen. Auf den Geräten installierst du nichts. Du findest das unter **Geräte**, bei jedem Gerät unter **Verwalten**.
 
 ## Einschalten
 
-1. **Gerät eintragen:** Name, Adresse und Art.
-2. **Adresse dieses Servers** eintragen: die LAN-Adresse, unter der die Geräte ntp-gui erreichen. Ohne sie kann
-   ntp-gui im Docker-Bridge-Netz nicht erkennen, ob ein Gerät ihm folgt.
-3. **Regelmäßig prüfen** einschalten.
+1. **Gerät steht schon in der Liste:** **Verwalten** öffnen und **Regelmäßig prüfen** einschalten.
+   **Es fehlt:** **Gerät hinzufügen** und Name und Adresse eintragen.
+2. **Adresse dieses Servers** unter **Prüfung anpassen** eintragen: die LAN-Adresse, unter der die Geräte ntp-gui
+   erreichen. Ohne sie kann ntp-gui im Docker-Bridge-Netz nicht erkennen, ob ein Gerät ihm folgt. Später änderst
+   du sie unter **Geräte → ⚙ → Eigene Geräte prüfen**.
+3. **Speichern.**
 
-Standard ist **aus**. Ohne Schalter oder ohne Gerät sendet ntp-gui nichts.
+Standard ist **aus**. Dann sendet ntp-gui nichts. Alle Prüfungen zusammen schaltest du unter **Geräte → ⚙** aus. Schaltest
+du die Prüfung eines einzelnen Geräts aus, löscht ntp-gui sein Kürzel und den Prüfverlauf.
 
-## Die zwei Arten
+Viele Handys, Fernseher und Kameras antworten nicht auf solche Anfragen. Dann schalte die Prüfung wieder aus. Fragt das
+Gerät bei ntp-gui nach der Zeit, siehst du seine Uhr oft trotzdem.
 
-### NTP-Server
+### Das Gerät hat eine neue Adresse
+
+Geprüft wird die eingetragene Adresse, ntp-gui stellt sie nicht von selbst um. Fragt das Gerät unter einer neuen
+Adresse, steht das auf seiner Seite. **Umstellen** übernimmt sie.
+
+## Prüfen über NTP oder chrony
+
+### NTP
 
 Für Geräte, die selbst Zeit liefern: Router, NAS oder ein weiterer Zeitserver. ntp-gui stellt eine NTP-Anfrage,
 höchstens alle **64 s**. Du siehst:
@@ -23,7 +34,7 @@ höchstens alle **64 s**. Du siehst:
 - **Stratum** und **Zeitquelle** des Geräts
 - ob es antwortet
 
-### Linux mit chrony
+### chrony auf dem Gerät
 
 Für Linux-Rechner mit chrony. ntp-gui ruft höchstens alle **5 min** nur diese beiden lesenden Befehle auf:
 
@@ -32,8 +43,8 @@ chronyc -h <IP des Geräts> -c -n tracking
 chronyc -h <IP des Geräts> -c -n sources
 ```
 
-Damit chrony auf dem Gerät antwortet, braucht seine `chrony.conf` zwei Zeilen. Die Kachel zeigt sie mit den
-richtigen Adressen zum Kopieren:
+Damit chrony auf dem Gerät antwortet, braucht seine `chrony.conf` zwei Zeilen. ntp-gui zeigt sie nach dem
+Speichern mit den richtigen Adressen zum Kopieren:
 
 ```
 # /etc/chrony/chrony.conf (bzw. /etc/chrony.conf) auf dem Gerät
@@ -59,13 +70,15 @@ Was das bewirkt:
 
 Die **Abweichung** meldet hier chrony auf dem Gerät selbst. ntp-gui misst sie nicht.
 
-## Was die Kachel zeigt
+## Was die Seite des Geräts zeigt
 
-- **Ampel:** grün in Ordnung. Gelb: Abweichung über der Toleranz, keine gültige Zeit oder „folgt nicht ntp-gui“.
+Die Karte **Regelmäßige Prüfung** zeigt:
+
+- **Zustand:** grün in Ordnung. Gelb: Abweichung über der Toleranz, keine gültige Zeit oder „folgt nicht ntp-gui“.
   Rot: nicht erreichbar.
 - **Abweichung** mit Toleranz (Standard **10 ms**, je Gerät einstellbar) und Verlauf über 24 Stunden oder 7 Tage.
 - **Folgt ntp-gui?** Auch deine anderen Server zählen. Für Geräte mit eigener Quelle, z. B. GPS, schalte „Soll
-  ntp-gui folgen“ aus.
+  diesem Server folgen“ aus.
 - **veraltet:** Das letzte Ergebnis ist älter als drei Intervalle (mindestens 15 min).
 
 ## Ereignisse und Benachrichtigungen
@@ -78,7 +91,8 @@ haben die Stufe Warnung und die Art **Eigene Geräte** (`device`):
 - Eigenes Gerät d3 hat keine gültige Zeit
 - Eigenes Gerät d3 folgt nicht ntp-gui
 
-Meldungen und Metriken nennen nur das Kürzel `d1` bis `d64` von der Kachel, nie Name oder Adresse.
+Meldungen und Metriken nennen nur das Kürzel `d1` bis `d64`, nie Name oder Adresse. Welches Gerät
+das ist, steht unter **Verwalten**. Die Suche im Dashboard findet es auch über das Kürzel.
 
 ## Prometheus
 
@@ -97,7 +111,7 @@ Ist die Prüfung aus oder ein Ergebnis veraltet, fehlen die Zeilen.
   ntp-gui keine Geräte.
 - **Gebremst:** höchstens 64 Geräte und eine Prüfung je Sekunde. ntp-gui sucht nicht selbst nach Geräten.
 - **Nur zur Anzeige:** Die Ergebnisse werden nie zur Zeitquelle.
-- **Daten:** Namen und Adressen bleiben in der lokalen Datenbank. Die Geräteliste ist **nicht in der Sicherung**.
+- **Daten:** Namen und Adressen bleiben in der lokalen Datenbank. Die Prüfungen sind **nicht in der Sicherung**.
   Nach einem Umzug trägst du sie neu ein. Im Diagnosepaket stehen nur Kürzel, Art und Zustand.
 
 ## API

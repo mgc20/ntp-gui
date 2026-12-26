@@ -25,7 +25,6 @@ Nur Standardbibliothek.
 from __future__ import annotations
 
 import ipaddress
-import json
 import math
 import threading
 import time
@@ -41,7 +40,6 @@ import clientmon
 
 MAX_GROUPS = 64
 MAX_GROUP_NAME = 40
-MAX_RULES = 4 * clientmon.MAX_CLIENTS
 HOURLY_RETENTION_H = 30 * 24
 HOURLY_BACKFILL_H = 7 * 24        # beim ersten Lauf: so weit zurück (so lange halten die Messpunkte)
 HOURLY_PER_TICK = 24              # höchstens so viele Stunden je Durchlauf nachrechnen
@@ -440,6 +438,8 @@ def clock_quality(entry: dict, points: list | None = None) -> dict:
         out["text"] = (f"Die Uhr läuft höchstens ≈ {bound} ppm falsch. Genauer geht es nicht, weil das Gerät "
                        f"in gleichmäßigen Abständen fragt. Abweichung "
                        f"{clientinfo.fmt_offset(med)} je {clientinfo._fmt_seconds(interval)}.")
+    elif out["method"] == "versatz" and abs(med) >= 0.5:
+        out["text"] = f"Die Abweichung bleibt bei etwa {clientinfo.fmt_offset(med)}. Die Uhr ist vermutlich falsch gestellt."
     elif out["method"] == "versatz":
         out["text"] = (f"Die Abweichung bleibt bei etwa {clientinfo.fmt_offset(med)}. Das ist eher ein fester Versatz, "
                        "z. B. durch WLAN oder VPN, als eine weglaufende Uhr.")
@@ -516,7 +516,7 @@ def _stored_points(ips: list[str], since: float) -> dict[str, list]:
     return out
 
 
-def _with_backfill(snap: dict[str, dict], wall: float) -> dict[str, list]:
+def _with_backfill(snap: dict[str, dict], wall: float, starts: dict[str, float] | None = None) -> dict[str, list]:
     """{ip: Messpunkte} für Geräte mit zu kurzem Ring – Ring plus gespeicherte Punkte der letzten 24 h."""
     short = [ip for ip, e in snap.items() if isinstance(e, dict) and len(e.get("recent") or []) < QUALITY_MIN_POINTS
              and e.get("state") in (clientmon.OK, clientmon.WRONG_CLOCK)]
@@ -530,12 +530,21 @@ def _with_backfill(snap: dict[str, dict], wall: float) -> dict[str, list]:
         stored = _BACKFILL.get(ip)
         if not stored:
             continue
-        merged = {float(p[0]): p for p in stored if p[0] >= wall - 86400}
+        since = max(wall - 86400, (starts or {}).get(ip, 0.0))   # ältere Punkte gehören dem Vorgänger an dieser Adresse
+        merged = {float(p[0]): p for p in stored if p[0] >= since}
         for p in snap[ip].get("recent") or []:
             if isinstance(p, (list, tuple)) and len(p) >= 2 and _num(p[0]) is not None:
                 merged[float(p[0])] = p
         out[ip] = [list(merged[t]) for t in sorted(merged)][-clientmon.RECENT_KEPT:]
     return out
+
+
+def _starts(snap: dict[str, dict]) -> dict[str, float]:
+    try:
+        import clientdev
+        return clientdev.starts(snap)
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def quality_all(snapshot: dict[str, dict] | None = None, fresh: bool = False,
@@ -546,7 +555,13 @@ def quality_all(snapshot: dict[str, dict] | None = None, fresh: bool = False,
             and now - _QUALITY_CACHE["t"] < QUALITY_TTL:
         return _QUALITY_CACHE["data"]
     snap = clientmon.private_snapshot() if snapshot is None else snapshot
-    extra = _with_backfill(snap, time.time() if wall is None else wall) if snapshot is None else {}
+    extra: dict[str, list] = {}
+    if snapshot is None:
+        starts = _starts(snap)
+        if starts:
+            import clientdev
+            snap = {ip: clientdev.own_part(e, starts[ip]) if ip in starts else e for ip, e in snap.items()}
+        extra = _with_backfill(snap, time.time() if wall is None else wall, starts)
     data = {ip: clock_quality(entry, extra.get(ip)) for ip, entry in snap.items() if isinstance(entry, dict)}
     if snapshot is None:
         _QUALITY_CACHE.update(t=now, data=data)
@@ -759,9 +774,6 @@ def view(clients: dict[str, dict], by: str = "group", meta: dict | None = None, 
 # Regeln je Gerät
 # ---------------------------------------------------------------------------
 
-_RULE_CACHE: dict[str, Any] = {"t": None, "data": None}
-
-
 def _bounded(value: Any, lo: float, hi: float, label: str, integer: bool = False) -> float | int | None:
     if value is None or value == "" or value is False:
         return None
@@ -791,29 +803,14 @@ def clean_rule(data: dict) -> dict:
 
 
 def rules(fresh: bool = False) -> dict[str, dict]:
-    """{ip: {silent_h, offset_ms, offset_min, mute, expect, state}} – 30 s zwischengespeichert."""
-    now = time.monotonic()
-    cached = _RULE_CACHE["data"]
-    if not fresh and cached is not None and _RULE_CACHE["t"] is not None and now - _RULE_CACHE["t"] < CACHE_TTL:
-        return cached
+    """{ip: {silent_h, offset_ms, offset_min, mute, expect, state}} – nur Adressen, an denen das Gerät mit der Regel fragt."""
     try:
-        rows = _store().query("SELECT ip, silent_h, offset_ms, offset_min, mute, expect, state FROM client_rules")
+        import clientdev
+        if fresh:
+            clientdev.drop_cache()
+        return clientdev.rules()
     except Exception:  # noqa: BLE001
-        rows = []
-    data = {}
-    for ip, silent, offset, minutes, mute, expect, state in rows:
-        try:
-            st = json.loads(state or "{}")
-        except ValueError:
-            st = {}
-        data[ip] = {"silent_h": silent, "offset_ms": offset, "offset_min": int(minutes or 0),
-                    "mute": bool(mute), "expect": expect or "", "state": st if isinstance(st, dict) else {}}
-    _RULE_CACHE.update(t=now, data=data)
-    return data
-
-
-def _drop_rule_cache() -> None:
-    _RULE_CACHE.update(t=None, data=None)
+        return {}
 
 
 def public_rule(rule: dict | None) -> dict:
@@ -826,66 +823,35 @@ def public_rule(rule: dict | None) -> dict:
 
 
 def save_rule(ip: Any, data: Any, emit: Callable[..., Any] | None = None) -> dict:
-    """Regel speichern (leere Regel = löschen). Schließt dabei offene Alarme der geänderten Regel mit
-    einem stillen „info“-Ereignis (emit, Standard events.emit) – sonst bliebe der Betreff in den
-    Benachrichtigungen offen und jeder spätere Alarm für das Gerät gälte als „schon gemeldet“."""
+    """Regel des Geräts hinter dieser Adresse speichern (leere Regel = löschen). Schließt dabei offene Alarme der geänderten
+    Regel mit einem stillen „info“-Ereignis (emit, Standard events.emit)."""
+    import clientdev
     addr = clientinfo.clean_ip(ip)
     if addr is None:
         raise Clients3Error("Ungültige IP-Adresse.")
     if not isinstance(data, dict):
         raise Clients3Error("Erwartet: {\"ip\": …, \"silent_h\": …, \"offset_ms\": …}")
-    rule = clean_rule(data)
-    current = rules(fresh=True).get(addr) or {}
-    state = dict(current.get("state") or {})
-    # Geänderte Regel: ihren Alarmzustand vergessen (sonst bliebe „still“ nach dem Löschen offen) –
-    # und einen offenen Alarm ausdrücklich schließen.
-    closing = []
-    if rule["silent_h"] != current.get("silent_h"):
-        if state.pop("silent", None):
-            closing.append(("still", "silent", f"Regel „fragt nicht mehr“ für {addr} geändert – Alarm beendet"))
-        state.pop("silent_last", None)
-    if rule["offset_ms"] != current.get("offset_ms") or rule["offset_min"] != current.get("offset_min"):
-        if state.pop("offset", None):
-            closing.append(("abw", "offset", f"Eigene Schwelle für {addr} geändert – Alarm beendet"))
-    store = _store()
-    empty = rule["silent_h"] is None and rule["offset_ms"] is None and not rule["mute"] and not rule["expect"]
-    with store.transaction() as conn:
-        if empty:
-            conn.execute("DELETE FROM client_rules WHERE ip=?", (addr,))
-        else:
-            if not current:
-                count = conn.execute("SELECT COUNT(*) FROM client_rules").fetchone()[0]
-                if count >= MAX_RULES:
-                    raise Clients3Error(f"Höchstens {MAX_RULES} Geräte mit eigenen Regeln.")
-            conn.execute("INSERT INTO client_rules(ip, silent_h, offset_ms, offset_min, mute, expect, state, updated) "
-                         "VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(ip) DO UPDATE SET silent_h=excluded.silent_h, "
-                         "offset_ms=excluded.offset_ms, offset_min=excluded.offset_min, mute=excluded.mute, "
-                         "expect=excluded.expect, state=excluded.state, updated=excluded.updated",
-                         (addr, rule["silent_h"], rule["offset_ms"], rule["offset_min"], int(rule["mute"]),
-                          rule["expect"], json.dumps(state), time.time()))
-    _drop_rule_cache()
-    WATCH.forget(addr)
-    if closing:
-        if emit is None:
-            import events
-            emit = events.emit
-        for suffix, kind, title in closing:
-            try:
-                emit("clients", "info", title, {"address": addr, "subject": f"{addr}#{suffix}", "rule": kind,
-                                                "resolves": True, "notify": False})
-            except Exception:  # noqa: BLE001 – Ereignisse sind nie kritisch
-                pass
-    return {"ip": addr, **public_rule({**rule, "state": state})}
-
-
-def _save_state(ip: str, state: dict) -> None:
     try:
-        _store().execute("UPDATE client_rules SET state=? WHERE ip=?", (json.dumps(state), ip))
+        rule, closing = clientdev.set_rule(addr, clean_rule(data))
+    except clientdev.DeviceApiError as exc:
+        raise Clients3Error(str(exc)) from None
+    if closing and emit is None:
+        import events
+        emit = events.emit
+    for event in closing:
+        try:
+            emit(*event)
+        except Exception:  # noqa: BLE001 – Ereignisse sind nie kritisch
+            pass
+    return {"ip": addr, **public_rule(rule)}
+
+
+def _save_state(key: str, state: dict) -> None:
+    try:
+        import clientdev
+        clientdev.save_state(key, state)
     except Exception:  # noqa: BLE001
         pass
-    cached = _RULE_CACHE["data"]
-    if cached is not None and ip in cached:
-        cached[ip]["state"] = state
 
 
 def is_muted(ip: str) -> bool:
@@ -911,7 +877,10 @@ def _fmt_hours(seconds: float) -> str:
 class RuleWatch:
     """Wertet die Regeln je Gerät aus. Reine Logik: Uhr und emit werden eingespeist.
 
-    Alarmzustände („still“, „über der Schwelle“) stehen in client_rules.state – nach einem Neustart
+    Schlüssel ist die Geräte-ID, der Eintrag nennt dann die Adresse („address“), unter der das Gerät zuletzt fragte. Ohne sie ist
+    der Schlüssel selbst die Adresse. Ein Alarm merkt sich seine Adresse, damit die Entwarnung denselben Betreff trägt.
+
+    Alarmzustände („still“, „über der Schwelle“) stehen in client_devices.state – nach einem Neustart
     wird nichts doppelt gemeldet, und „wieder da“ kommt trotzdem. Flüchtig (nur im Speicher): seit
     wann eine Abweichung über der Schwelle liegt und der letzte gezählte Messzähler.
 
@@ -950,18 +919,23 @@ class RuleWatch:
                 state = dict(rule.get("state") or {})
                 before = dict(state)
                 extra = {"notify": False} if rule.get("mute") else {}
+                if entry.get("address"):
+                    extra["device"] = ip
                 self._silent(ip, rule, entry, state, now, mono, listening, emit, monitor_since, extra)
                 self._offset(ip, rule, entry, state, now, mono, emit, extra)
                 if state != before:
                     save(ip, state)
 
-    def _silent(self, ip, rule, entry, state, now, mono, listening, emit, monitor_since, extra) -> None:
+    def _silent(self, key, rule, entry, state, now, mono, listening, emit, monitor_since, extra) -> None:
+        ip = entry.get("address") or key
         hours = rule.get("silent_h")
         last = entry.get("last_seen")
         if not hours or not isinstance(last, (int, float)):
             return
-        live = self._live.setdefault(ip, {"count": None, "over_since": None, "streak": 0})
-        marker = (entry.get("requests"), last)
+        live = self._live.setdefault(key, {"count": None, "over_since": None, "streak": 0})
+        marker = (ip, entry.get("requests"), last)
+        # Andere Adresse oder nur ein Ersatz aus der Datenbank: Eine neue Anfrage ist es erst mit späterem Zeitpunkt.
+        later_only = bool(entry.get("stand_in"))
         asked = False
         if live.get("seen") is None:
             # Erste Sicht (Start, Regel neu): Stille aus der Wanduhr schätzen, aber nur die Zeit, in der
@@ -972,7 +946,7 @@ class RuleWatch:
             if isinstance(listening, (int, float)):
                 guess = min(guess, max(0.0, listening))
             live.update(seen=marker, quiet_since=mono - guess)
-        elif marker != live["seen"]:
+        elif marker != live["seen"] and (last > live["seen"][2] or live["seen"][2] > now >= last or not later_only and ip == live["seen"][0]):
             live.update(seen=marker, quiet_since=mono)
             asked = True
         quiet = mono - live["quiet_since"]
@@ -980,13 +954,16 @@ class RuleWatch:
             silent_last = state.get("silent_last")
             # Neue Anfrage seit dem Alarm: in diesem Lauf gesehen, oder (nach einem Neustart) last_seen
             # anders als beim Alarm – „anders“, nicht „größer“: nach einem Rücksprung der Uhr ist es kleiner.
-            if asked or (isinstance(silent_last, (int, float)) and last != silent_last):
+            at = state.get("silent_at") or ip
+            newer = isinstance(silent_last, (int, float)) and (
+                last > silent_last or last != silent_last and not later_only and ip == at)
+            if asked or newer:
                 was = live.get("alarm_mono")   # nur im Speicher: monoton gilt nur bis zum nächsten Neustart
                 quiet_was = (mono - was) if was is not None else max(0.0, last - (silent_last or last))
-                emit("clients", "info", f"{ip} fragt wieder nach der Zeit (war {_fmt_hours(quiet_was)} still)",
-                     {"address": ip, "subject": f"{ip}#still", "rule": "silent", **extra})
-                state.pop("silent", None)
-                state.pop("silent_last", None)
+                emit("clients", "info", f"{at} fragt wieder nach der Zeit (war {_fmt_hours(quiet_was)} still)",
+                     {"address": at, "subject": f"{at}#still", "rule": "silent", **extra})
+                for name in ("silent", "silent_last", "silent_at"):
+                    state.pop(name, None)
                 live.pop("alarm_mono", None)
             return
         if quiet > hours * 3600:
@@ -997,9 +974,12 @@ class RuleWatch:
                   "last_seen": last, **extra})
             state["silent"] = True
             state["silent_last"] = last
+            if ip != key:
+                state["silent_at"] = ip
             live["alarm_mono"] = live["quiet_since"]
 
-    def _offset(self, ip, rule, entry, state, now, mono, emit, extra) -> None:
+    def _offset(self, key, rule, entry, state, now, mono, emit, extra) -> None:
+        ip = entry.get("address") or key
         threshold_ms = rule.get("offset_ms")
         if not threshold_ms or not entry.get("measurable"):
             return
@@ -1007,10 +987,10 @@ class RuleWatch:
         count = entry.get("count")
         if value is None:
             return
-        live = self._live.setdefault(ip, {"count": None, "over_since": None, "streak": 0})
-        if count == live["count"]:
+        live = self._live.setdefault(key, {"count": None, "over_since": None, "streak": 0})
+        if (ip, count) == live["count"]:
             return
-        live["count"] = count
+        live["count"] = (ip, count)
         threshold = threshold_ms / 1000.0
         minutes = rule.get("offset_min") or 0
         fmt = clientinfo.fmt_offset
@@ -1025,6 +1005,8 @@ class RuleWatch:
                          {"address": ip, "subject": f"{ip}#abw", "rule": "offset", "offset": value,
                           "threshold_ms": threshold_ms, "minutes": minutes, **extra})
                     state["offset"] = True
+                    if ip != key:
+                        state["offset_at"] = ip
                     live.update(streak=0, over_since=None)
             else:
                 live.update(streak=0, over_since=None)
@@ -1032,8 +1014,9 @@ class RuleWatch:
             if abs(value) < threshold / 2:
                 live["streak"] += 1
                 if live["streak"] >= self.CONFIRM:
-                    emit("clients", "info", f"Uhr von {ip} wieder im Rahmen ({fmt(value)})",
-                         {"address": ip, "subject": f"{ip}#abw", "rule": "offset", "offset": value,
+                    at = state.pop("offset_at", None) or ip
+                    emit("clients", "info", f"Uhr von {at} wieder im Rahmen ({fmt(value)})",
+                         {"address": at, "subject": f"{at}#abw", "rule": "offset", "offset": value,
                           "threshold_ms": threshold_ms, **extra})
                     state.pop("offset", None)
                     live.update(streak=0, over_since=None)
@@ -1074,6 +1057,12 @@ class Inventory:
             self._since = None
             self._sent = []
             self._held = 0
+
+    def forget(self, keys) -> None:
+        """Entfernte Geräte: Fragen sie wieder, sind sie neu. Die Zeilen selbst löscht clientdev."""
+        with self._lock:
+            if self._known is not None:
+                self._known.difference_update(keys)
 
     def _load(self, now: float) -> None:
         store = _store()
@@ -1209,12 +1198,18 @@ def aggregate_hours(now: float | None = None, store_mod=None) -> int:
     return hours
 
 
-def hourly(ip: str, since: float | None = None) -> list[list]:
-    """[[Stundenbeginn, n, Median, P95 |Abw.|, min, max], …] aufsteigend (höchstens 30 Tage)."""
-    since = time.time() - HOURLY_RETENTION_H * 3600 if since is None else since
-    rows = _store().query("SELECT hour, n, med, p95, lo, hi FROM client_hourly WHERE ip=? AND hour >= ? "
-                          "ORDER BY hour", (ip, int(since // 3600)))
-    return [[h * 3600, n, med, p95, lo, hi] for h, n, med, p95, lo, hi in rows]
+def hourly(ip: str, since: float | None = None, spans: list[tuple] | None = None) -> list[list]:
+    """[[Stundenbeginn, n, Median, P95 |Abw.|, min, max], …] aufsteigend (höchstens 30 Tage). spans [(Adresse, von, bis|None)]:
+    nur Stunden, die ganz im Abschnitt liegen; bei zwei Adressen in derselben Stunde gilt die mit mehr Messungen."""
+    first = int((time.time() - HOURLY_RETENTION_H * 3600 if since is None else since) // 3600)
+    best: dict[int, tuple] = {}
+    for addr, start, end in [(ip, 0.0, None)] if spans is None else spans:
+        rows = _store().query("SELECT hour, n, med, p95, lo, hi FROM client_hourly WHERE ip=? AND hour >= ? AND hour * 3600.0 >= ? "
+                              "AND (? IS NULL OR (hour + 1) * 3600.0 <= ?)", (addr, first, start, end, end))
+        for row in rows:
+            if row[0] not in best or row[1] > best[row[0]][1]:
+                best[row[0]] = row
+    return [[h * 3600, *best[h][1:]] for h in sorted(best)]
 
 
 # ---------------------------------------------------------------------------
@@ -1232,7 +1227,9 @@ def tick(cfg: dict, emit: Callable[..., Any], now: float | None = None) -> None:
         status = clientmon.status()
         running = bool(status.get("running"))
         if running:
-            WATCH.evaluate(status.get("clients") or {}, rules(), now, emit, status.get("since"), running,
+            import clientdev
+            entries, rule_map = clientdev.watch_inputs(status.get("clients") or {})
+            WATCH.evaluate(entries, rule_map, now, emit, status.get("since"), running,
                            mono=time.monotonic(), listening=clientmon.listening_seconds())
             if cfg.get("clientmon_enable", True):
                 INVENTORY.check(clientmon.private_snapshot(), now, bool(cfg.get("clients_new_device_alarm")), emit)
@@ -1253,7 +1250,8 @@ def tick(cfg: dict, emit: Callable[..., Any], now: float | None = None) -> None:
 
 def _recent_from_samples(ip: str, now: float) -> list:
     try:
-        rows = clientmon.samples(ip, now - 86400)
+        import clientdev
+        rows = clientmon.samples(ip, now - 86400, spans=clientdev.spans_at(ip))
     except Exception:  # noqa: BLE001
         return []
     return [[r[0], r[1]] for r in rows if _num(r[1]) is not None][-clientmon.RECENT_KEPT:]
@@ -1272,17 +1270,17 @@ def expect_mismatch(rule: dict | None, guess: dict) -> str | None:
             "Wurde das Gerät getauscht oder hat es eine andere Adresse?")
 
 
-def detail_extras(ip: str, detail: dict, cfg: dict, now: float | None = None) -> dict:
-    """Ergänzt clientinfo.detail(): Uhrgüte, Regel, Gruppe, Software-Abgleich, NTS."""
+def detail_extras(ip: str | None, detail: dict, cfg: dict, now: float | None = None, rule: dict | None = None) -> dict:
+    """Ergänzt clientinfo.detail(): Uhrgüte, Regel, Gruppe, Software-Abgleich, NTS. rule: Regel eines Geräts ohne Adresse."""
     now = time.time() if now is None else now
     entry = detail.get("entry") or {}
     points = entry.get("recent") or []
-    if len(points) < QUALITY_MIN_POINTS:
+    if ip and len(points) < QUALITY_MIN_POINTS:
         # Nach einem Neustart oder bei seltenen Anfragen: die gespeicherten Messpunkte der letzten 24 h.
         points = _recent_from_samples(ip, now) or points
     quality = clock_quality(entry, points)
-    rule = rules().get(ip)
-    group = GroupIndex(groups()).find(ip)
+    rule = rule or rules().get(ip)
+    group = GroupIndex(groups()).find(ip) if ip else None
     key, origin = software_key(ip, entry, rule, guess=detail.get("software") or {})
     return {
         "quality": quality,
@@ -1375,7 +1373,8 @@ def device_pass(ip: Any, cfg: dict, now: float | None = None, chrony_row: dict |
             days.setdefault(int(row[0] // 86400), []).append(row[1])
     daily = [[d * 86400, _median(v), len(v)] for d, v in sorted(days.items())]
     try:
-        hours = hourly(addr)
+        import clientdev
+        hours = hourly(addr, spans=clientdev.spans_at(addr))
     except Exception:  # noqa: BLE001
         hours = []
     month = [h[2] for h in hours if _num(h[2]) is not None]

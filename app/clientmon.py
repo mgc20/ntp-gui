@@ -280,6 +280,7 @@ def _attach_filter(sock: socket.socket, port: int) -> bool:
 # ---------------------------------------------------------------------------
 
 INTERVALS_KEPT = 16       # so viele Abstände zwischen Anfragen je Client (Median = typisches Intervall)
+ROUNDING = 0.001          # Messzeiten in „recent“ sind auf ms gerundet
 RECENT_KEPT = 32          # letzte Messungen [Zeit, Abweichung] je Client – für die Uhrgüte (clients3)
 MIN_INTERVAL = 0.2        # kürzere Abstände sind Wiederholungen/Bursts, kein Intervall
 BURST_GAP = 4.0           # kürzere Abstände gehören zu einem Burst (ntpd iburst: 2 s, ntpdate/sntp-Serien)
@@ -305,6 +306,42 @@ def _new_entry(now: float | None) -> dict:
     return {"requests": 0, "count": 0, "obfuscated": 0, "no_timestamp": 0,
             "last_offset": None, "ewma": None, "min": None, "max": None,
             "first_seen": now, "absurd": None, "state": None, "intervals": [], "recent": []}
+
+
+def _note_mac(entry: dict, mac: str, now: float) -> None:
+    """MAC der Anfrage merken und seit wann sie hier fragt (clientdev entscheidet daraus, wem die Adresse gehört).
+    mac_since: Beginn dieser MAC an dieser Adresse, mac_watch: seit wann wir das selbst beobachten (Zeilen aus älteren
+    Versionen kennen den Beginn nicht), mac_n: Anfragen seit dem Wechsel. Kein Datenbankzugriff im Paketweg."""
+    if entry.get("mac") != mac:
+        entry.update(mac=mac, mac_since=now, mac_watch=now, mac_n=1)
+        return
+    entry["mac_n"] = (entry.get("mac_n") or 0) + 1
+    if entry.get("mac_since") is None:
+        entry["mac_since"] = entry.get("first_seen") or now
+    if entry.get("mac_watch") is None:
+        entry["mac_watch"] = now
+
+
+def _restarted(entry: dict) -> dict:
+    """Eintrag für das Gerät, das jetzt unter dieser Adresse fragt: nur, was seit dem Wechsel der MAC gemessen wurde."""
+    since = entry.get("mac_since") or 0.0
+    out = _new_entry(since)
+    recent = entry.get("recent") or []
+    if entry.get("mac_watch") == since and entry.get("mac_n"):
+        recent = recent[-entry["mac_n"]:]   # ältere stammen vom Vorgänger, auch wenn die Uhr zurücksprang
+    recent = [p for p in recent if p[0] >= since - ROUNDING]
+    values = [p[1] for p in recent]
+    for value in values:
+        out["ewma"] = value if out["ewma"] is None else out["ewma"] + EWMA_ALPHA * (value - out["ewma"])
+    out.update(requests=max(entry.get("mac_n") or 0, len(recent)), count=len(recent), recent=recent, state=entry.get("state"),
+               last_offset=values[-1] if values else None, min=min(values, default=None), max=max(values, default=None))
+    rest = out["requests"] - out["count"]
+    if entry.get("state") == NO_TIMESTAMP:
+        out["no_timestamp"] = rest
+    elif entry.get("state") == OBFUSCATED:
+        out["obfuscated"] = rest
+    out.update({key: entry[key] for key in RESTORED_KEYS if key in entry})
+    return out
 
 
 def typical_interval(intervals: list) -> float | None:
@@ -376,7 +413,7 @@ class ClientTable:
             if req.get("vlan") is not None:
                 entry["vlan"] = req["vlan"]
             if req.get("mac"):
-                entry["mac"] = req["mac"]
+                _note_mac(entry, req["mac"], now)
             state = classify(req["xmit"], offset if offset is not None else 0.0, entry.get("absurd"))
             if offset is not None and abs(offset) > ABSURD:
                 entry["absurd"] = offset
@@ -439,12 +476,41 @@ class ClientTable:
         wiederhergestellte Zeile."""
         with self.lock:
             prepared = self._prepare(rows)  # vor dem Leeren: Scheitert es, bleibt die Tabelle stehen
+            for ip, entry in prepared:      # Wer dort jetzt fragt, weiß die laufende Messung besser als die Sicherung.
+                live = self.clients.get(ip) or {}
+                if live.get("mac") and live["mac"] != entry.get("mac") and (live.get("last_seen") or 0) > (entry.get("last_seen") or 0):
+                    entry.update({key: live.get(key) for key in MAC_KEYS})
             self.clients.clear()
             self.pending = []
             self._stored.clear()
             self._new_pending = 0
             self.generation += 1
             self._restore_locked(prepared)
+
+    def restart(self, ip: str) -> None:
+        """Unter dieser Adresse fragt ein anderes Gerät: Statistik beginnt mit dem Wechsel der MAC."""
+        with self.lock:
+            entry = self.clients.get(ip)
+            if entry is not None:
+                self.clients[ip] = _restarted(entry)
+                self._stored.pop(ip, None)
+
+    def forget(self, ips: Any) -> int:
+        """Adressen ganz vergessen (entfernte Geräte). Zählt als neuer Stand: Ein Speichern, das vorher begonnen hat,
+        schreibt nichts mehr, sonst kämen die Zeilen zurück."""
+        gone = set(ips)
+        with self.lock:
+            found = [self.clients.pop(ip) for ip in gone if ip in self.clients]
+            for ip in gone:
+                self._stored.pop(ip, None)
+            self.pending = [row for row in self.pending if row[0] not in gone]
+            self.generation += 1
+            return len(found)
+
+    def macs(self) -> dict[str, dict]:
+        """{Adresse: {mac, mac_since, mac_watch, mac_n, last_seen, first_seen}} – nur Adressen mit bekannter MAC."""
+        with self.lock:
+            return {ip: _mac_view(e) for ip, e in self.clients.items() if e.get("mac")}
 
     def get(self, ip: str) -> dict | None:
         with self.lock:
@@ -490,7 +556,12 @@ class ClientTable:
             self.clients.popitem(last=False)
 
 
-RESTORED_KEYS = ("version", "poll", "last_seen", "vlan", "mac", "stratum", "precision", "bare")
+MAC_KEYS = ("mac", "mac_since", "mac_watch", "mac_n")   # nie in public_entry, nie in einer Antwort der API
+RESTORED_KEYS = ("version", "poll", "last_seen", "vlan", "stratum", "precision", "bare", *MAC_KEYS)
+
+
+def _mac_view(entry: dict) -> dict:
+    return {key: entry.get(key) for key in (*MAC_KEYS, "last_seen", "first_seen")}
 
 
 def public_entry(entry: dict) -> dict:
@@ -535,7 +606,7 @@ def private_entry(entry: dict) -> dict:
     out["no_timestamp"] = entry.get("no_timestamp") or 0
     out["intervals"] = list(entry.get("intervals") or [])
     out["recent"] = [list(p) for p in entry.get("recent") or []]
-    for key in ("mac", "stratum", "precision", "bare"):
+    for key in ("stratum", "precision", "bare", *MAC_KEYS):
         if entry.get(key) is not None:
             out[key] = entry[key]
     return out
@@ -800,8 +871,10 @@ def _from_stored(entry: dict) -> dict:
     for key in ("vlan", "stratum", "precision"):
         if header[key] is not None:
             out[key] = header[key]
-    if isinstance(entry.get("mac"), str):
-        out["mac"] = entry["mac"]
+    if isinstance(entry.get("mac"), str) and entry["mac"]:
+        since = _number(entry.get("mac_since"), 0, _MAX_TIME)
+        out.update(mac=entry["mac"], mac_since=out["first_seen"] if since is None else since,
+                   mac_watch=_number(entry.get("mac_watch"), 0, _MAX_TIME), mac_n=_integer(entry.get("mac_n"), 0, 1e13) or 0)
     if isinstance(entry.get("bare"), bool):
         out["bare"] = entry["bare"]
     # Zeilen aus 1.3 kannten die Zähler nicht: Zustand über die Zahl der Anfragen halten.
@@ -819,6 +892,8 @@ def reload_from_store() -> bool:
     if monitor is None:
         return False
     monitor.table.reset(stored_clients())
+    # Was vorher zu hören war, sagt nichts über den eingespielten Stand: Stille zählt ab jetzt.
+    monitor.since, monitor.since_mono = time.time(), time.monotonic()
     return True
 
 
@@ -888,17 +963,24 @@ def prune_samples(store_mod, now: float | None = None, keep: int = MAX_SAMPLES_P
                          "WHERE ip = ? ORDER BY t DESC LIMIT 1 OFFSET ?)", (addr, addr, keep - 1))
 
 
-def samples(ip: str, since: float | None = None, limit: int = MAX_SAMPLES_PER_CLIENT) -> list[list]:
-    """Verlauf eines Clients: [[t, Abweichung|None, Poll, Version, Abstand|None], …] aufsteigend."""
+def samples(ip: str, since: float | None = None, limit: int = MAX_SAMPLES_PER_CLIENT,
+            spans: list[tuple] | None = None) -> list[list]:
+    """Verlauf eines Clients: [[t, Abweichung|None, Poll, Version, Abstand|None], …] aufsteigend.
+    spans [(Adresse, von, bis|None)]: nur diese Zeitabschnitte (ein Gerät mit wechselnden Adressen)."""
     import store
     _migrate(store)
     monitor = _MONITOR
     if monitor is not None:
         monitor.flush_samples(prune=False)  # frisch Vorgemerktes mitnehmen
     since = time.time() - SAMPLE_RETENTION if since is None else since
-    rows = store.query("SELECT t, offset, poll, version, interval FROM clientmon_samples "
-                       "WHERE ip = ? AND t >= ? ORDER BY t DESC LIMIT ?", (ip, since, int(limit)))
-    return [list(row) for row in reversed(rows)]
+    rows: list = []
+    for addr, start, end in spans if spans is not None else [(ip, 0.0, None)]:
+        rows += store.query("SELECT t, offset, poll, version, interval FROM clientmon_samples "
+                            "WHERE ip = ? AND t >= ? AND t <= ? ORDER BY t DESC LIMIT ?",
+                            (addr, max(since, start), time.time() + 1 if end is None else end, int(limit)))   # später: vor einem Rücksprung der Uhr gemessen
+    if spans is not None and len(spans) > 1:
+        rows.sort(key=lambda row: row[0], reverse=True)
+    return [list(row) for row in reversed(rows[:int(limit)])]
 
 
 def _migrate(store_mod) -> None:
@@ -1167,3 +1249,32 @@ def client(ip: str) -> dict | None:
     except Exception:  # noqa: BLE001
         stored = None
     return private_entry(stored) if stored else None
+
+
+_STORED_MACS: dict = {"key": None, "data": {}}
+
+
+def macs() -> dict[str, dict]:
+    """{Adresse: {mac, mac_since, mac_n, …}} aus der laufenden Messung, sonst aus dem gespeicherten Stand."""
+    monitor = _MONITOR
+    if monitor is not None:
+        return monitor.table.macs()
+    try:
+        import store
+        _migrate(store)
+        key = (store.path(), *store.query("SELECT max(updated), count(*) FROM clientmon_clients")[0])
+        if _STORED_MACS["key"] != key:
+            _STORED_MACS.update(key=key, data={ip: _mac_view(e) for ip, e in stored_clients().items() if e.get("mac")})
+        return _STORED_MACS["data"]
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def restart(ip: str) -> None:
+    if _MONITOR is not None:
+        _MONITOR.table.restart(ip)
+
+
+def forget(ips: Any) -> None:
+    if _MONITOR is not None:
+        _MONITOR.table.forget(ips)

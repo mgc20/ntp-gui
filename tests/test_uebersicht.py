@@ -196,13 +196,18 @@ console.log(JSON.stringify(m.deviceList([{ address: "192.0.2.9", ntp_packets: 60
     def test_zeile_zu_falschen_geraeten(self):
         out = self.js("""
 const now = 1783000200; const names = { "192.0.2.1": "kamera-hof" };
-const line = (...list) => v.wrongLine(m.deviceList([], { names, clients: Object.fromEntries(list.map((ewma, i) =>
-  [`192.0.2.${i + 1}`, { measurable: true, ewma, requests: 50, interval: 64, last_seen: now - 20 }])) }, now));
-console.log(JSON.stringify([line(), line(0.06, 0.001), line(1.62), line(-0.7, 0.002), line(2, -3, 0.001, 400)]));""")
+const row = (main, extra) => ({ id: `ip:${main}`, main, addresses: [main], name: names[main] || null, last_seen: now - 20, entry: null, chrony: null, check: null, ...extra });
+const line = (...list) => v.wrongLine({ now, devices: list.map((ewma, i) => row(`192.0.2.${i + 1}`,
+  { entry: { measurable: true, ewma, requests: 50, interval: 64, last_seen: now - 20 } })) });
+// Dasselbe Gerät, nur regelmäßig geprüft: Beide Wege zählen, und bei beiden heißt plus „geht vor“.
+const checked = (offset_s) => v.wrongLine({ now, devices: [row("192.0.2.1", { check: { state: "ok", kind: "ntp", tolerance_ms: 10, offset_s } })] });
+console.log(JSON.stringify([line(), line(0.06, 0.001), line(1.62), line(-0.7, 0.002), line(2, -3, 0.001, 400), checked(1.62), checked(-0.7), checked(0.2), v.wrongLine(undefined)]));""")
         self.assertEqual(out[:2], [None, None])
         self.assertEqual(out[2], {"text": "1 Gerät geht falsch: kamera-hof, 1,6 s vor", "href": "#/clients/192.0.2.1", "all": False})
         self.assertEqual(out[3]["text"], "1 Gerät geht falsch: kamera-hof, 0,7 s nach")
         self.assertEqual(out[4], {"text": "3 Geräte gehen falsch", "href": "#/clients", "all": True})
+        self.assertEqual((out[5], out[6]["text"]), (out[2], out[3]["text"]))
+        self.assertEqual(out[7:], [None, None])
         # Dieselbe Richtung nennt die Hilfe: positiv = geht vor.
         self.assertIn("**Positiv**: Sie geht vor", (JS / "help-clients.js").read_text(encoding="utf-8"))
 

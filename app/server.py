@@ -69,6 +69,7 @@ import clientinfo
 import clockprofiles
 import clocksignal
 import clientmon
+import clientdev
 import clients3
 import daystats
 import dayview
@@ -121,7 +122,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.19.0")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.20.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
@@ -265,9 +266,21 @@ apiv1.endpoint("GET", "/clients/overview", "/api/clients/overview", "read",
                ["histogram", "measured", "unmeasurable", "total", "worst", "silent", "chatty"])
 apiv1.endpoint("GET", "/clients/detail", "/api/clients/detail", "read",
                "Ein Client im Detail: Verlauf der Abweichung (7 Tage), Abfrageintervall, Zustand mit Grund, "
-               "vermutete Software, Name aus dem DNS, MAC/Hersteller (nur im selben Netz), eigener Name und Notiz.",
-               ["address", "entry", "samples", "name", "note", "rdns", "mac", "software", "measurable_reason"],
-               {"ip": "Adresse des Clients (Pflicht)", "range": "Zeitraum in Sekunden (Standard 7 Tage)"})
+               "vermutete Software, Name aus dem DNS, MAC/Hersteller (nur im selben Netz), eigener Name und Notiz. Dazu die Zeile aus "
+               "der Geräteliste (device), alle Adressen mit Zeitraum (address_list) und die regelmäßige Prüfung (check_detail).",
+               ["address", "entry", "samples", "name", "note", "rdns", "mac", "software", "measurable_reason", "device",
+                "address_list", "former", "check_detail"],
+               {"ip": "Adresse des Clients", "id": "statt ip: Kennung aus /clients/devices",
+                "range": "Zeitraum in Sekunden (Standard 7 Tage)", "check_range": "Verlauf der Prüfung: 86400 (Standard) oder 604800"})
+apiv1.endpoint("GET", "/clients/devices", "/api/clients/devices", "read",
+               "Geräteliste: jedes Gerät einmal, mit allen aktuellen Adressen, Messwert, offenen Alarmen, regelmäßiger Prüfung "
+               "und Vorschlag („Ist das …?“). id: d:… (Gerät mit Name oder Regel), ip:… (nur Adresse), own:… (nur geprüft).",
+               ["now", "running", "reason", "learning", "checks", "groups", "devices"])
+apiv1.endpoint("POST", "/clients/devices", "/api/clients/devices", "admin",
+               "Geräte ändern, alles oder nichts. Body: {\"action\": \"update\", \"items\": [{\"id\": …, \"rev\": …}], …}. action: update "
+               "(name, note, mute, auto, rule, check, checks_enabled, server_ip; leere items = neues geprüftes Gerät), mute, remove, "
+               "join, split, confirm, reject. Bei ip:… gehört rev aus der Liste dazu: Fragt dort inzwischen ein anderes "
+               "Gerät, kommt 409 DEVICE_CHANGED.", ["device", "updated", "removed"])
 apiv1.endpoint("POST", "/clients/meta", "/api/clients/meta", "admin",
                "Eigenen Namen und Notiz eines Clients setzen. Body: {\"ip\": …, \"name\": …, \"note\": …} "
                "(weglassen = unverändert, \"\" = löschen). Bleibt lokal, im Export steht ein Pseudonym.",
@@ -679,6 +692,7 @@ def collector() -> None:
             daystats.tick(HISTORY)         # Tageswerte für den Jahreskalender im Hintergrund; wirft nie
             STATE_WATCH.sample(sample)
             ptp_track()
+            clientdev.tick()       # Wem gehört welche Adresse? Vor den Alarmen; wirft nie
             client_alarms()
             clients3.tick(settings.values(), events.emit)  # Regeln je Gerät, Inventar, Stundenwerte; wirft nie
             gpsquality.note_offset(settings.values())  # Offset-Änderung merken (Schranke, Kalibrierung)
@@ -777,9 +791,9 @@ def client_alarms() -> None:
         # Den Namen setzt erst die Anzeige ein (/api/events → display_title).
         # 1.5: Geräte mit eigener Schwelle prüft clients3 (Regeln je Gerät); stumme bleiben lokal.
         rule_map = clients3.rules()
-        STATE_WATCH.clients(clients3.global_alarm_filter(clientmon.status()["clients"], rule_map), threshold,
-                            fmt=clientinfo.fmt_offset,
-                            data_for=lambda ip: {"notify": False} if (rule_map.get(ip) or {}).get("mute") else {},
+        clients = clientdev.alarm_clients(clientmon.status()["clients"])
+        STATE_WATCH.clients(clients3.global_alarm_filter(clients, rule_map), threshold,
+                            fmt=clientinfo.fmt_offset, data_for=clientdev.event_data,
                             handover=clients3.own_threshold_ips(rule_map))
         _client_alarms_persist()
     except Exception as exc:  # ein Alarm darf die Messung nie aufhalten
@@ -1255,6 +1269,23 @@ def auth_public(info: dict, ident: dict | None) -> dict:
     return out
 
 
+def _visible_rows(rows: list[dict]) -> list[dict]:
+    """Zeilen aus „chronyc clients“ ohne entfernte Geräte und ohne verlassene Adressen."""
+    try:
+        return clientdev.visible_rows(rows)
+    except Exception as exc:  # noqa: BLE001 – lieber eine Zeile zu viel als gar keine
+        print(f"[web] Verlassene Adressen nicht gefiltert: {type(exc).__name__}", flush=True)
+        return rows
+
+
+def _visible(clients: dict) -> dict:
+    try:
+        return clientdev.visible(clients)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[web] Verlassene Adressen nicht gefiltert: {type(exc).__name__}", flush=True)
+        return clients
+
+
 def build_status() -> dict:
     cfg = settings.values()
     tracking = chrony.tracking()
@@ -1262,7 +1293,7 @@ def build_status() -> dict:
     if tracking:
         # Woher die Zeit wirklich kommt (sharedtime.STATES), null = keine Aussage.
         tracking = {**tracking, "reference_state": reference_state_now(tracking, interval=cfg.get("history_interval"))}
-    clients = chrony.clients()
+    clients = _visible_rows(chrony.clients())
     status = {
         "system": system_info(cfg),
         "tracking": tracking,
@@ -3707,28 +3738,26 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(dnsfwd.api_status(settings.values()))
         elif path == "/api/clients/offsets":
             payload = clientmon.status()
+            payload["clients"] = _visible(payload["clients"])
             payload["names"] = clientinfo.names()
             self._send_json(payload)
+        elif path == "/api/clients/devices":
+            self._send_json(clientdev.View(chrony.clients(), alarm_ips=STATE_WATCH.client_alarm_ips()).payload())
         elif path == "/api/clients/overview":
-            self._send_json(clientinfo.overview(clientmon.status()["clients"], clientinfo.all_meta()))
+            self._send_json(clientinfo.overview(_visible(clientmon.status()["clients"]), clientinfo.all_meta()))
         elif path == "/api/clients/detail":
             seconds = env_like(query.get("range"), float(clientmon.SAMPLE_RETENTION))
             seconds = max(60.0, min(seconds, float(clientmon.SAMPLE_RETENTION)))
             try:
                 # Auch Geräte, die nur chronyd kennt, haben eine Detailseite (die Liste verlinkt jedes).
-                row = chrony_client_row(clientinfo.clean_ip(query.get("ip")))
-                result = clientinfo.detail(query.get("ip"), settings.values(), time.time() - seconds,
-                                           chrony_row=row)
+                result = clientdev.detail(query, settings.values(), time.time() - seconds, chrony.clients(),
+                                          STATE_WATCH.client_alarm_ips())
             except clientinfo.MetaError as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
                 return
             if result is None:
                 self._error(HTTPStatus.NOT_FOUND, "Dieses Gerät ist (noch) nicht bekannt.")
                 return
-            try:
-                result.update(clients3.detail_extras(result["address"], result, settings.values()))
-            except Exception as exc:  # noqa: BLE001 – Clients 3 ist ein Zusatz zur Detailseite
-                print(f"[web] Uhrgüte/Regeln für die Detailseite fehlgeschlagen: {exc}", flush=True)
             self._send_json(result)
         elif path == "/api/clients/troubleshoot":
             try:
@@ -3748,12 +3777,13 @@ class Handler(BaseHTTPRequestHandler):
             status = clientmon.status()
             # Wie Detailseite und Uhrgüte: private Einträge (MAC, Kopffelder) – sonst fiele die
             # Software-Vermutung schwächer aus als auf der Detailseite. Ohne Messung: gespeicherter Stand.
-            snap = clientmon.private_snapshot()
+            snap = _visible(clientmon.private_snapshot())
             self._send_json(clients3.view(snap, str(query.get("by") or "group"), clientinfo.all_meta(),
                                           clients3.rules(), clients3.quality_all(), now=time.time(),
                                           monitor_since=status.get("since"), running=bool(status.get("running"))))
         elif path == "/api/clients/quality":
-            self._send_json(clients3.quality_overview(clients3.quality_all()))
+            seen = _visible(clientmon.private_snapshot())
+            self._send_json(clients3.quality_overview({ip: q for ip, q in clients3.quality_all().items() if ip in seen}))
         elif path == "/api/clients/rules":
             self._send_json({"rules": {ip: clients3.public_rule(r) for ip, r in clients3.rules().items()},
                              "inventory": clients3.INVENTORY.status()})
@@ -4270,6 +4300,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
                 return
             self._send_json(result)
+        elif path == "/api/clients/devices":
+            try:
+                self._send_json(clientdev.act(data, chrony.clients, STATE_WATCH.client_alarm_ips()))
+            except clientdev.DeviceApiError as exc:
+                self._error(HTTPStatus(exc.status), str(exc), code=exc.code, **exc.extra)
         elif path == "/api/clients/outputcheck":
             # Der Text wird nur ausgewertet: nicht gespeichert, nicht protokolliert, nichts ausgeführt.
             try:

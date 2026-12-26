@@ -34,7 +34,8 @@ Der Rundgang öffnet jede Route bei 1440 und 390 px, hell und dunkel, und meldet
   Suche über alle Themen mit Sprung auf den Treffer (Suche danach leer), „Mehr in der Hilfe“ aus einem ⓘ, Verweis
   unter `#/uhr/ptp`, keine Überbreite, Tippflächen der neuen Links ≥ 24 px,
 - auf der Clients-Seite: bei 390 px Karten statt Tabelle ohne Überbreite, bei 1440 px die Tabelle, Name direkt in
-  der Liste (✎ öffnet das Feld, Esc bricht ab, Enter speichert; der Name wird danach wieder entfernt),
+  der Liste (✎ öffnet das Feld, Esc bricht ab, Enter speichert; der Name wird danach wieder entfernt). Die Geräte sind
+  erfunden: `geraetedaten.js` beantwortet `/api/clients/devices` aus `devices_beispiel.json`,
 - die Uhr-Werkstatt `/clock` (1.6, T6): jedes Design (digital, Bahnhofsuhr, Nixie, Klappzahlen, Wortuhr) mit fester
   Serverzeit (Browseruhr per `page.clock` 5 min daneben, `/api/v1/time` erfunden) zeigt bei 390 und 1440 px, normal und
   im Rotlicht-Modus, die richtige Uhrzeit (DOM: Ziffern, Wortuhr-Satz, Zeigerwinkel und Phase des Sekundenzeigers) samt
@@ -150,8 +151,8 @@ Prüfsummen festgelegt; beim Anheben beide Dateien mit `npm install --package-lo
    statt übersprungen zu werden;
 2. `tests/ui/ci.sh` mit den Varianten `routen` (`TOUR_ROUTES_ONLY=1`: Assistent, Navigation, Einstellungen,
    Clients und alle Routen in beiden Themen und Breiten), `seiten`, `zeitleiste`, `kontrast`, `statusband`, `hilfe`,
-   `korrekturen` (`TOUR_FIXES_ONLY=1`) und `uhr` (`TOUR_CLOCK_BASIC_ONLY=1`: jedes Design mit fester Serverzeit,
-   Rotlicht, Kiosk, E-Ink und unzulässige Parameter). Jede Variante hat eine Höchstdauer (`TOUR_CI_LIMIT`,
+   `korrekturen` (`TOUR_FIXES_ONLY=1`), `uhr` (`TOUR_CLOCK_BASIC_ONLY=1`: jedes Design mit fester Serverzeit,
+   Rotlicht, Kiosk, E-Ink und unzulässige Parameter) und `geraete` (eigener Rundgang `geraete.sh`, gut 3 min). Jede Variante hat eine Höchstdauer (`TOUR_CI_LIMIT`,
    Standard 900 s): Danach endet sie mit Rückgabecode 124, ihr Testserver wird beendet und die nächste
    Variante startet. Die Schritte haben eigene Zeitgrenzen, der Job eine größere als ihre Summe. Der
    vollständige Rundgang dauert lokal etwa eine halbe Stunde.
@@ -163,7 +164,7 @@ lange und hängen von der Rechenleistung des Runners ab.
 
 Bei einem Fehlschlag oder Abbruch lädt der Job den Ausgabeordner als Artefakt `rundgang-befund` hoch (7 Tage): die
 JSON-Ausgabe je Variante, Fehlerausgabe und Serverprotokoll, dazu Bildschirmfotos der Varianten `routen`,
-`statusband` und `hilfe` (die übrigen Varianten machen keine Fotos). Alles stammt aus dem Testaufbau mit erfundenen
+`kontrast`, `statusband`, `hilfe` und `geraete` (die übrigen Varianten machen keine Fotos). Alles stammt aus dem Testaufbau mit erfundenen
 Werten und Beispieladressen.
 
 Lokal mit denselben Parametern:
@@ -232,27 +233,29 @@ Schalter „NTS prüfen“ (allein mit `TOUR_COMPARE_ONLY=1`). `TOUR_SHOTS=<Ordn
 ## Varianten von 1.16: hell und dunkel (dunkel.js)
 
 Die Varianten `konfigurator`, `ausgabe`, `mail` und `abholen` laufen je bei 390 und 1440 px im hellen und im dunklen
-Thema (`colorScheme` und gemerktes Thema); `geraete` prüft die Karte mit Kacheln, Snippet und Editor zusätzlich
-dunkel. Im Dunkelmodus meldet `dunkel.js` sichtbare Flächen mit hellem Hintergrund als Befund. Bildschirmfotos
+Thema (`colorScheme` und gemerktes Thema); `geraete` prüft Dialog und Detailseite ebenso, dazu 820 px. Im Dunkelmodus meldet `dunkel.js` sichtbare Flächen mit hellem Hintergrund als Befund. Bildschirmfotos
 der dunklen Durchläufe tragen die Endung `_dunkel`. Der vollständige Rundgang (`rundgang.sh`) besucht
 `#/clients/einrichten` zudem in den Routen, bei mehr Kontrast und im Kontrastmodus und zählt dort die Wörter.
 
-## Eigene Geräte (geraete.sh)
+## Gerät verwalten (geraete.sh)
 
 `tests/ui/geraete.sh [Port] [NTP-Port]` (Standard 20300 20301) startet einen Testserver mit erfundenem chronyc und
 `OUTBOUND_TARGETS=loopback` sowie einen Test-NTP-Server (+3 ms, Referenz-ID 192.168.1.10, über
-`NTPGUI_DEVICE_NTP_PORT`). `geraete.js` prüft unter **Clients → Eigene Geräte**: Leerzustand mit Schalter,
-`169.254.169.254` und eine öffentliche Adresse abgelehnt, NTP-Server und Linux mit chrony grün mit „folgt ntp-gui“, ein
-unerreichbares Gerät rot, das Snippet mit `bindcmdaddress`/`cmdallow`, nach der zweiten Prüfung genau ein Ereignis
-„Eigenes Gerät d3 nicht erreichbar“ (`TOUR_EVENT_WAIT=0` überspringt das Warten von gut einer Minute), `/metrics` nur
-mit Pseudonymen, keine Konsolenfehler oder Überbreite bei 390 und 1440 px. `TOUR_SHOTS=<Ordner>` legt die
-Bildschirmfotos ab.
+`NTPGUI_DEVICE_NTP_PORT`). `geraete.js` prüft in zwei Teilen (`TOUR_PART=1` oder `2` führt nur einen aus):
+
+1. Dialog und Detailseite mit den Antworten aus `devices_beispiel.json` bei 390, 820 und 1440 px, hell und dunkel: Speichern
+   nur der Änderung, abgelehnte Adresse am Feld, Verbinden, Trennen, Entfernen und Tastatur.
+2. Die regelmäßige Prüfung mit dem echten Server: `169.254.169.254` und eine öffentliche Adresse abgelehnt, Zeilen für chrony,
+   nach der zweiten Prüfung genau ein Ereignis „Eigenes Gerät d3 nicht erreichbar“ (`TOUR_EVENT_WAIT=0` überspringt das
+   Warten von gut einer Minute), `/metrics` nur mit Kürzeln.
+
+`TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
 ## Client-Konfigurator (konfigurator.sh)
 
 `tests/ui/konfigurator.sh [Port]` (Standard 20310) startet einen Testserver mit erfundenem chronyc (Clients
 192.0.2.10 und 192.0.2.20). `konfigurator.js` öffnet **Geräte → Gerät einrichten** (`#/clients/einrichten`),
-prüft, dass „Dieser Server“ mit der unter „Eigene Geräte“ gespeicherten Adresse vorausgefüllt und angehakt ist
+prüft, dass „Dieser Server“ mit der gespeicherten „Adresse dieses Servers“ vorausgefüllt und angehakt ist
 und nicht breiter als die übrigen Felder wird, füllt Server, Poll-Intervall und Notfall-Quelle, prüft je Format die Prüfzeile, lädt die `.reg`-Datei herunter
 (Kopfzeile, CRLF), prüft die Ablehnung eingeschleuster Zeichen, die passive Erkennung „fragt diesen Server“, dass
 NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
@@ -272,7 +275,8 @@ dem Betreff „[ntp-gui] Test: …“ ankommt – ohne Konsolenfehler oder Über
 `tests/ui/wege.sh [Port]` (Standard 20440, belegt auch den Port darüber) startet einen Testserver mit Pool-Mitgliedern und
 einen mit Leserechten. `wege.js` prüft den Sprung zu einem Feld (`?f=`, auch mit unbekannten und bösartigen Werten), die Wege
 von einer Quelle zu ihrem Eintrag, das Anlegen eines ntfy-Kanals gegen einen eigenen Empfänger auf 127.0.0.1 (genau eine
-Testnachricht, „Nur anlegen“ sendet nichts) und mit Finger bei 390 und 820 px alle Tippflächen (mindestens 40 px, keine
+Testnachricht, „Nur anlegen“ sendet nichts), die Geräteliste mit erfundenen Geräten (`geraetedaten.js`: zehn Namen der Reihe
+nach mit Enter, Fehler am Feld, Fokus über den Seitentakt, „Stand von …“ bei Ausfall, Auswahl nur lange stiller Geräte, Stummschalten) und mit Finger bei 390 und 820 px alle Tippflächen (mindestens 40 px, keine
 Überlappung). `TOUR_SHOTS=<Ordner>` legt Bildschirmfotos ab.
 
 ## Lebenszeichen empfangen (lebenszeichen.sh)

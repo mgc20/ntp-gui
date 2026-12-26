@@ -306,5 +306,20 @@ class HintsForDiagnosticsTest(unittest.TestCase):
             build.assert_called_once()
 
 
+class IsolationTest(unittest.TestCase):
+    def test_jeder_test_mit_app_modulen_nutzt_einen_wegwerfordner(self):
+        """Ohne _isolation legt schon der Import von server.py eine Datenbank in /var/lib/chrony/ntp-gui an."""
+        tests = Path(__file__).resolve().parent
+        apps = "|".join(path.stem for path in (tests.parent / "app").glob("*.py"))
+        imports = re.compile(rf"^\s*(?:import|from) (?:{apps})\b", re.M)
+        missing = []
+        for path in sorted(tests.glob("test_*.py")):
+            source = path.read_text(encoding="utf-8")
+            first = imports.search(source)
+            if first and not 0 <= source.find("import _isolation") < first.start():
+                missing.append(path.name)
+        self.assertEqual(missing, [])
+
+
 if __name__ == "__main__":
     unittest.main()

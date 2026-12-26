@@ -154,6 +154,12 @@ function dataError(key, url) {
   return entry && entry.url === url && entry.data === undefined ? entry.error || null : null;
 }
 
+// Es gibt schon eine Antwort, die letzte Abfrage ist aber gescheitert: Gezeigt wird ein alter Stand.
+function isOutdated(key) {
+  const entry = state.cache.get(key);
+  return Boolean(entry && entry.data !== undefined && entry.error);
+}
+
 function invalidate(key) { state.cache.delete(key); }
 
 // Beim nächsten data() neu holen; bis die Antwort da ist (oder wenn sie ausbleibt), bleibt der bisherige Stand stehen.
@@ -214,7 +220,7 @@ function render({ background = false } = {}) {
     setRange: (seconds) => { state.range = seconds; storageSet("ntp-gui-range", seconds); refresh(); },
     rerender: () => render(),
     afterRender: (fn) => after.add(fn),
-    data, dataError, invalidate, expire, put,
+    data, dataError, isOutdated, invalidate, expire, put,
     watchReload,
     refresh: () => refresh(),
   };
@@ -724,10 +730,10 @@ function openSearch() {
 }
 
 async function loadSearch() {
-  const [settingsData, monitor, own] = await Promise.all(["/api/settings", "/api/clients/offsets", "/api/owndevices"]
+  const [settingsData, known] = await Promise.all(["/api/settings", "/api/clients/devices"]
     .map((url) => apiGet(url).catch(() => null)));
   return { fields: (settingsData?.fields || []).filter((f) => f.type !== "clockprofiles"),
-    devices: { clients: state.status?.clients || [], monitor, own: own?.devices || [] } };
+    devices: { clients: state.status?.clients || [], devices: known?.devices || [] } };
 }
 
 function chooseHit(item) {

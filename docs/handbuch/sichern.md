@@ -3,11 +3,14 @@
 **Einstellungen → Sichern → Sicherung herunterladen** speichert alles in einer Datei: Einstellungen, Verlauf,
 Jahreskalender, Ereignisse, Geräte mit Namen und Notizen, Gruppen, Regeln, GPS-Kalibrierung und Benachrichtigungskanäle.
 
+Geräte, die ntp-gui nur prüft („Eigene Geräte“), sind nicht dabei. Fragt ein geprüftes Gerät auch selbst nach der Zeit, sichert
+ntp-gui davon nur den Namen, den du dem Gerät gegeben hast, nicht die Prüfung.
+
 **Nie enthalten** sind GPS-Position, Passwörter, API-Schlüssel, Tokens und Ziele der Kanäle, eigene DNS-Server, NTS-Schlüssel und
 -Zertifikate, „Meine Server“, „Eigene Geräte“ und empfangene Lebenszeichen. Das trägst du auf einem neuen Gerät neu ein.
 
-> **Nicht teilen:** Die Sicherung enthält Adressen, Namen und Notizen der Geräte in deinem Netz und wann sie nach der Zeit
-> gefragt haben. Für Fehlerberichte nimm das gefilterte [Diagnosepaket](diagnose.md#diagnosepaket). ntp-gui lädt die Sicherung
+> **Nicht teilen:** Die Sicherung enthält IP- und MAC-Adressen, Namen und Notizen der Geräte in deinem Netz und wann sie
+> nach der Zeit gefragt haben. Für Fehlerberichte nimm das gefilterte [Diagnosepaket](diagnose.md#diagnosepaket). ntp-gui lädt die Sicherung
 > nirgendwohin hoch.
 >
 > **Sicherungen aus Versionen vor 1.16.1** enthalten auch Satellitenzahlen und Empfangswerte. Daraus lässt sich über Tage deine

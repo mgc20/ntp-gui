@@ -9,7 +9,9 @@ from contextlib import redirect_stderr
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
+sys.path.insert(0, os.path.dirname(__file__))
 
+import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 import server  # noqa: E402
 
 

@@ -3,10 +3,10 @@
 #   tests/ui/ci.sh [Port] [Ausgabeordner]          (Standard 18300 und ${TMPDIR:-/tmp}/ntpgui-ui-ci)
 #
 # Führt nacheinander die Varianten aus TOUR_CI_VARIANTS aus (Standard: alle aus CI_VARIANTS unten). Jede
-# Variante startet über rundgang.sh einen eigenen Testserver mit frischem Datenverzeichnis. Fehlendes
+# Variante startet über rundgang.sh (geraete: geraete.sh) einen eigenen Testserver mit frischem Datenverzeichnis. Fehlendes
 # Playwright ist ein Fehler, kein stilles Überspringen. Je Variante landen im Ausgabeordner:
 #   <variante>.json (Ausgabe von tour.js), <variante>.err (Fehlerausgabe), <variante>-server.log und,
-#   Bildschirmfotos unter <variante>-fotos/ – nur bei routen, kontrast, statusband und hilfe; die übrigen Varianten
+#   Bildschirmfotos unter <variante>-fotos/ – nur bei routen, kontrast, statusband, hilfe und geraete; die übrigen Varianten
 #   haben keine Fotofunktion und liefern nur JSON und Protokolle.
 # Rückgabecode 0, wenn alle Varianten ohne Befund durchliefen, sonst 1.
 set -uo pipefail
@@ -19,7 +19,7 @@ LIMIT="${TOUR_CI_LIMIT:-900}"
 
 # Variante → Umgebung für tour.js. Die Studiouhr-Prüfungen in Echtzeit (Long Tasks, Bildschleife) und die
 # großen Flächenmatrizen der Uhr bleiben lokal: Sie dauern lange und hängen von der Rechenleistung ab.
-CI_VARIANTS="routen seiten zeitleiste kontrast statusband hilfe korrekturen uhr"
+CI_VARIANTS="routen seiten zeitleiste kontrast statusband hilfe korrekturen uhr geraete"
 env_for() {
   case "$1" in
     routen) echo "TOUR_ROUTES_ONLY=1 TOUR_SHOTS=$OUT/routen-fotos" ;;   # Assistent, Navigation, Einstellungen, Routen
@@ -29,6 +29,7 @@ env_for() {
     statusband) echo "TOUR_HERO_ONLY=1 TOUR_HERO_SHOTS=$OUT/statusband-fotos" ;;
     seiten) echo "TOUR_PAGES_ONLY=1" ;;
     korrekturen) echo "TOUR_FIXES_ONLY=1" ;;
+    geraete) echo "TOUR_SHOTS=$OUT/geraete-fotos" ;;   # eigener Rundgang geraete.sh: Dialog, Detailseite, regelmäßige Prüfung
     uhr) echo "TOUR_CLOCK_BASIC_ONLY=1" ;;   # Designs, Kiosk, E-Ink, Allowlist – ohne Studiouhr-Matrizen
     *) return 1 ;;
   esac
@@ -45,10 +46,12 @@ for variant in ${TOUR_CI_VARIANTS:-$CI_VARIANTS}; do
   for pair in $settings; do
     case "$pair" in TOUR_SHOTS=*|TOUR_HERO_SHOTS=*) mkdir -p "${pair#*=}" ;; esac
   done
+  tour=("$HERE/rundgang.sh" "$PORT")
+  if [ "$variant" = geraete ]; then tour=("$HERE/geraete.sh" "$PORT" "$((PORT + 1))"); fi
   start=$SECONDS
   # shellcheck disable=SC2086 – $settings ist eine Liste NAME=WERT ohne Leerzeichen in den Werten
   env TOUR_REQUIRE_PLAYWRIGHT=1 TOUR_SERVER_LOG="$OUT/$variant-server.log" $settings \
-    timeout -k 30 -s TERM "$LIMIT" "$HERE/rundgang.sh" "$PORT" >"$OUT/$variant.json" 2>"$OUT/$variant.err"
+    timeout -k 30 -s TERM "$LIMIT" "${tour[@]}" >"$OUT/$variant.json" 2>"$OUT/$variant.err"
   rc=$?
   echo "$variant: Rückgabecode $rc nach $((SECONDS - start)) s"
   if [ "$rc" -ne 0 ]; then

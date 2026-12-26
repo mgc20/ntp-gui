@@ -134,6 +134,9 @@ class ValidateTest(unittest.TestCase):
         with self.assertRaises(owndevices.DeviceError) as ctx:
             owndevices.clean_address("169.254.169.254", {})
         self.assertEqual(ctx.exception.code, "NETGUARD_BLOCKED")
+        with self.assertRaises(owndevices.DeviceError) as ctx:
+            owndevices.clean_address("93.184.216.34", {})
+        self.assertEqual(str(ctx.exception), "ntp-gui prüft nur Geräte im eigenen Netz (privat oder VPN).")
 
     def test_loopback_only_with_permission(self):
         self.assertEqual(owndevices.clean_address("127.0.0.1", LOOPBACK), "127.0.0.1")
@@ -748,6 +751,29 @@ class RouteTest(unittest.TestCase):
     @staticmethod
     def bearer(token):
         return {"Authorization": f"Bearer {token}"}
+
+    def test_geraeteliste_rechte_und_fehlerform(self):
+        path, body = "/api/v1/clients/devices", {"action": "update", "items": [], "name": "Router", "check": {"address": "192.0.2.1"}}
+        self.assertEqual(self.request("GET", path)[0], 401)
+        status, answer = self.request("GET", path, headers=self.bearer(self.read_key))
+        self.assertEqual((status, set(answer)), (200, {"now", "running", "reason", "learning", "checks", "groups", "devices"}))
+        self.assertEqual(self.request("POST", path, body, self.bearer(self.read_key))[0], 403)
+        self.assertEqual(self.request("POST", "/api/clients/devices", body, self.basic(csrf=False))[0], 403)
+        self.assertEqual(owndevices.list_raw(), [])
+        status, answer = self.request("POST", path, {**body, "check": {"address": "169.254.169.254"}}, self.bearer(self.admin_key))
+        self.assertEqual((status, answer["code"], answer["field"]), (422, "NETGUARD_BLOCKED", "address"))
+        status, answer = self.request("POST", path, {"action": "mute", "mute": True, "items": [{"id": "ip:192.0.2.9", "rev": 5}]},
+                                      self.bearer(self.admin_key))
+        self.assertEqual((status, answer["code"]), (409, "DEVICE_CHANGED"))
+        status, answer = self.request("POST", path, {**body, "check": {"address": "192.168.1.1"}}, self.bearer(self.admin_key))
+        self.assertEqual((status, answer["device"]["name"]), (200, "Router"))
+        ident = answer["device"]["id"]
+        status, detail = self.request("GET", f"/api/clients/detail?id={ident}", headers=self.basic())
+        self.assertEqual((status, detail["address"], detail["device"]["id"], detail["samples"]), (200, None, ident, []))
+        self.assertEqual(self.request("GET", "/api/clients/detail?id=d:0000000000", headers=self.basic())[0], 404)
+        self.assertEqual(self.request("GET", "/api/clients/detail", headers=self.basic())[0], 400)
+        self.assertEqual(self.request("POST", "/api/clients/devices", {"action": "remove", "items": [{"id": ident}]}, self.basic()),
+                         (200, {"removed": 1}))
 
     def test_write_needs_admin_and_csrf(self):
         body = {"name": "Router", "address": "192.168.1.1"}

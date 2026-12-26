@@ -33,6 +33,7 @@ import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenk
 from _support import JoiningHTTPServer, stop_http_server  # noqa: E402
 
 import chrony  # noqa: E402
+import clientdev  # noqa: E402
 import clientinfo  # noqa: E402
 import clientmon  # noqa: E402
 import clients3  # noqa: E402
@@ -47,9 +48,8 @@ T0 = 1_800_000_000.0
 
 
 def reset_caches():
-    clientinfo._META_CACHE.update(t=0.0, data=None)
+    clientdev.reset()
     clients3._drop_group_cache()
-    clients3._drop_rule_cache()
     clients3._QUALITY_CACHE.update(t=None, data=None)
     clients3._NTS_CACHE.update(t=None, data={})
     clients3.INVENTORY.reset()
@@ -175,6 +175,9 @@ class QualityTest(unittest.TestCase):
         self.assertEqual(q["method"], "versatz")
         self.assertIsNone(q["drift_ppm"])
         self.assertIn("fester Versatz", q["text"])
+        q = clients3.clock_quality(entry_with([[t, 2.77 + off] for t, off in recent], [64.0] * 16))
+        self.assertIn("vermutlich falsch gestellt", q["text"])   # Sekunden macht kein WLAN
+        self.assertNotIn("WLAN", q["text"])
 
     def test_free_running_slope(self):
         rng = random.Random(3)

@@ -174,14 +174,17 @@ console.log(JSON.stringify(res));
 
     # --- K4 ---------------------------------------------------------------------------------
     def test_groups_card_does_not_contradict_client_list(self):
+        import test_seiten  # hier: test_seiten baut selbst auf dieser Datei auf
+        seen = [{"address": "192.0.2.10", "ntp_packets": 50, "ntp_last_rx": 3}, {"address": "192.0.2.11", "ntp_packets": 9, "ntp_last_rx": 8}]
         out = self.run_js(f"""
 const clients = await import({mod("pages/clients.js")});
 const D = {{ clientgroups: {{ by: "group", groups: [], total: 0, defined: [], suggestions: [] }},
-  clientoverview: {{ histogram: [], total: 0 }}, clientquality: {{ scores: {{}}, worst: [], rated: 0 }}, clientoffsets: {{ clients: {{}} }} }};
-const status = {{ system: {{ time: 1783000000 }}, serverstats: {{}},
-  clients: [{{ address: "192.0.2.10", ntp_packets: 50, ntp_last_rx: 3 }}, {{ address: "192.0.2.11", ntp_packets: 9, ntp_last_rx: 8 }}] }};
-const withChrony = text(clients.render(ctx({{ status, data: (k) => D[k] }})));
-const empty = text(clients.render(ctx({{ data: (k) => D[k] }})));
+  clientoverview: {{ histogram: [], total: 0 }}, clientquality: {{ scores: {{}}, worst: [], rated: 0 }}, clientdevices: {json.dumps(test_seiten.devices_answer())} }};
+const status = {{ system: {{ time: 1783000000 }}, serverstats: {{}}, clients: {json.dumps(seen)} }};
+const open = () => ({{ clientNet: true }});
+const empty = text(clients.render(ctx({{ uiState: open(), data: (k) => D[k] }})));
+D.clientdevices = {json.dumps(test_seiten.devices_answer(seen))};
+const withChrony = text(clients.render(ctx({{ status, uiState: open(), data: (k) => D[k] }})));
 console.log(JSON.stringify({{ withChrony, empty }}));
 """)
         self.assertIn("192.0.2.10", out["withChrony"])
@@ -401,7 +404,7 @@ const clients = await import({mod("pages/clients.js")});
 const ov = await import({mod("clockhistory.js")});
 const sparse = [{{ t: 0, served: 0 }}, {{ t: 144, served: 0 }}, {{ t: 288, served: 10 }}];
 const dense = []; for (let i = 0; i < 12; i++) dense.push({{ t: 1000 + i * 10, served: i }});
-const render = (history) => text(clients.render(ctx({{ history }})));
+const render = (history) => text(clients.render(ctx({{ history, uiState: {{ clientNet: true }} }})));
 console.log(JSON.stringify({{ sparse: render(sparse), dense: render(dense), none: ov.rateWindowText(null),
   min: ov.rateWindowText(120), h: ov.rateWindowText(7200) }}));
 """)

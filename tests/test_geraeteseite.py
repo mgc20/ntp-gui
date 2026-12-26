@@ -52,11 +52,11 @@ console.log(JSON.stringify({ ok: s(m(0.0003), null, 10), off: s(m(-0.02), null, 
 
     def test_auffaellige_zuerst(self):
         out = self.page("""
-const d = (id, state, offset, age) => ({ id, state, offset, age });
-console.log(JSON.stringify([d("ok-alt", "ok", 0, 90), d("ok-neu", "ok", 0, 5), d("still", "silent", null, 999), d("etwas", "off", 0.02, 1),
+const d = (id, state, offset, age) => ({ id, name: id, state, offset, age });
+console.log(JSON.stringify([d("ok-alt", "ok", 0, 5), d("ok-neu", "ok", 0, 90), d("still", "silent", null, 999), d("etwas", "off", 0.02, 1),
   d("falsch", "wrong", 2, 50), d("ganz-falsch", "wrong", -90, 60)].sort(st.byNotice).map((x) => x.id)));
 """)
-        self.assertEqual(out, ["ganz-falsch", "falsch", "still", "etwas", "ok-neu", "ok-alt"])
+        self.assertEqual(out, ["ganz-falsch", "falsch", "still", "etwas", "ok-alt", "ok-neu"])   # sonst nach Name, nicht nach „zuletzt“
 
     def test_bild_nur_echte_anfragen_und_feste_plaetze(self):
         out = self.page("""
@@ -84,11 +84,12 @@ const hits = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 const p = [300, 200], dot = [290, 190, 310, 210], right = [310, 190, 400, 210];
 const free = radar.labelPlace(p, 60, 420, 420, [dot]), left = radar.labelPlace(p, 60, 420, 420, [dot, right]);
 console.log(JSON.stringify({ top: Math.min(...many.map((d) => Math.abs(Math.atan2(Math.sin(d.angle + Math.PI / 2), Math.cos(d.angle + Math.PI / 2))))),
-  free: free[0] > 300, clash: hits(free, dot) || hits(left, dot) || hits(left, right), none: radar.labelPlace(p, 60, 420, 420, [[0, 0, 420, 420]]),
+  free: free[0] > 300, foreign: radar.labelPlace(p, 60, 420, 420, [dot], [[free[2] + 2, p[1]]])[0] < 300, clash: hits(free, dot) || hits(left, dot) || hits(left, right), none: radar.labelPlace(p, 60, 420, 420, [[0, 0, 420, 420]]),
   edge: radar.labelPlace([415, 200], 60, 420, 420, [])[2] <= 420 }));
 """)
         self.assertGreater(out["top"], 0.5, "oben bleibt Platz für die Ringskala")
         self.assertEqual((out["free"], out["clash"], out["none"], out["edge"]), (True, False, None, True))
+        self.assertTrue(out["foreign"], "das Schild steht näher an einem fremden Punkt")
 
     def test_auffaellige_bekommen_ihren_namen(self):
         """Handy (326 × 300) mit 9 Geräten, 40 Geräte mit 5 falschen: Der größte Fehler trägt seinen Namen im Bild."""
@@ -107,6 +108,7 @@ const far = radar.labelFar([200, 150], 60, 420, 420, [[120, 130, 280, 170]]);
 console.log(JSON.stringify({ nine: show(plan(nine)), hot: show(plan(nine, { hot: "192.0.2.13" })), wide: show(plan(nine, { w: 700 })).length,
   forty: crowded.names.map((n) => n.d.address), clash: boxes.some((a, i) => boxes.some((b, k) => k > i && hits(a, b))),
   inside: boxes.every((b) => b[0] >= 0 && b[1] >= 0 && b[2] <= 326 && b[3] <= 300),
+  foreign: far.box[0] === radar.labelFar([200, 150], 60, 420, 420, [[120, 130, 280, 170]], [], [[far.box[2] + 9, far.box[1]]]).box[0],
   far: [far.line.slice(0, 2), hits(far.box, [120, 130, 280, 170])], none: radar.labelFar([200, 150], 60, 420, 420, [[0, 0, 420, 420]]) }));
 """)
         self.assertEqual(out["nine"], ["Kamera Einfahrt"], "schmal nur die Auffälligen")
@@ -116,6 +118,7 @@ console.log(JSON.stringify({ nine: show(plan(nine)), hot: show(plan(nine, { hot:
         self.assertEqual(out["forty"][0], "192.0.2.14", "größte Abweichung zuerst")
         self.assertEqual((out["clash"], out["inside"], out["none"]), (False, True, None))
         self.assertEqual(out["far"], [[200, 150], False])
+        self.assertFalse(out["foreign"], "das Schild klebt an einem fremden Punkt")
 
     def test_fazit(self):
         out = self.page("""
@@ -144,14 +147,15 @@ console.log(JSON.stringify({ none: say(ok(9)), one: say(ok(6), d("Kamera Einfahr
             "chattyBlind": "2 von 3 laufen richtig. Bei einem ist die Uhrzeit unbekannt."})
 
     def test_handy_liste_vor_bild(self):
-        source = (JS / "pages" / "clients.js").read_text(encoding="utf-8")
-        self.assertIn("mobile ? [list, radar] : [radar, list]", source)
+        source = (JS / "pages" / "clientlist.js").read_text(encoding="utf-8")
+        self.assertIn("listCard, radarCard(ctx", source)
 
     def test_drei_bereiche(self):
-        out = self.page("""
-const status = { system: { time: 1783000000, addresses: ["192.168.1.10"] }, serverstats: {},
-  clients: [{ address: "192.0.2.10", ntp_packets: 50, ntp_interval: 6, ntp_last_rx: 3 }, { address: "192.0.2.11", ntp_packets: 9, ntp_interval: 6, ntp_last_rx: 9000 }] };
-const show = (subpath, uiState = {}) => { const n = clients.render(ctx({ status, subpath, uiState }));
+        seen = [{"address": "192.0.2.10", "ntp_packets": 50, "ntp_interval": 6, "ntp_last_rx": 3},
+                {"address": "192.0.2.11", "ntp_packets": 9, "ntp_interval": 6, "ntp_last_rx": 9000}]
+        out = self.page(f"const D = {json.dumps(test_seiten.devices_answer(seen))};" + """
+const status = { system: { time: 1783000000, addresses: ["192.168.1.10"] }, serverstats: {}, clients: [] };
+const show = (subpath, uiState = {}) => { const n = clients.render(ctx({ status, subpath, uiState, data: (key) => (key === "clientdevices" ? D : undefined) }));
   return { text: text(n), at: withAttr(n, "aria-current", "page").map((x) => x.textContent), rows: withAttr(n, "data-address", "192").map((x) => x.attrs["data-address"]) }; };
 console.log(JSON.stringify({ list: show(""), silent: show("", { clientShow: "silent" }), problems: show("probleme"), setup: show("einrichten"),
   force: show("einrichten/umleiten"), mac: show("einrichten/mac"), odd: show("einrichten/gibtsnicht") }));
@@ -218,5 +222,125 @@ console.log(JSON.stringify({{ codes: ["GPS", "Galileo", "GLONASS", "BeiDou", "SB
             self.assertNotIn("svid", (JS.parents[1] / name).read_text(encoding="utf-8"), name)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class GeraetedialogTest(test_seiten.NodeTest):
+    """Dialog „Gerät verwalten“ (pages/devicedialog.js): was gesendet wird, was die Rückfragen sagen; dazu Kopf und Karten der Einzelansicht."""
+
+    def dialog(self, body: str):
+        de = json.loads((JS.parent / "i18n" / "de.json").read_text(encoding="utf-8"))
+        sample = json.loads((JS.parents[2] / "tests" / "ui" / "devices_beispiel.json").read_text(encoding="utf-8"))
+        return self.run_js(f"""
+const d = await import({mod("pages/devicedialog.js")});
+const detail = await import({mod("pages/clientdetail.js")});
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {json.dumps(de)}, en: {{}} }}, "de");
+const sample = {json.dumps(sample)};
+const nas = sample.details["d:3f9a1c07be"];
+const base = d.draftOf(nas, sample.devices.checks);
+const send = (change, from = base) => d.changes(from, {{ ...from, ...change }}).body;
+{body}
+""")
+
+    def test_nur_geaenderte_felder(self):
+        out = self.dialog("""
+const fresh = d.draftOf(null, { enabled: true, server_ip: "192.0.2.2" });
+console.log(JSON.stringify({ none: d.changes(base, { ...base }).any, spaces: d.changes(base, { ...base, name: " NAS Keller " }).any, name: send({ name: "Neu" }), note: send({ note: "" }),
+  mute: send({ mute: true }), rule: send({ offset_ms: "250,5" }), clear: send({ silent_h: "", offset_min: "" }), off: send({ checked: false }),
+  tolerance: send({ tolerance_ms: "" }), kind: send({ kind: "chrony", interval_s: "" }), hidden: send({ checked: false, address: "192.0.2.9", server_ip: "192.0.2.8" }),
+  bad: d.changes(base, { ...base, silent_h: "viel" }), add: send({ checked: true, name: "Router", address: "nas.lan" }, fresh),
+  wake: send({ checked: true, enabled: true, address: "nas.lan" }, d.draftOf(null, { enabled: false })) }));
+""")
+        self.assertEqual(out, {
+            "none": False, "spaces": False, "name": {"name": "Neu"}, "note": {"note": ""}, "mute": {"mute": True}, "rule": {"rule": {"offset_ms": 250.5}},
+            "clear": {"rule": {"silent_h": None, "offset_min": 0}}, "off": {"check": None}, "tolerance": {"check": {"tolerance_ms": None}},
+            "kind": {"check": {"kind": "chrony"}}, "hidden": {"check": None}, "bad": {"body": {}, "bad": ["silent_h"], "any": True},
+            "add": {"name": "Router", "check": {"address": "nas.lan", "kind": "ntp"}},
+            "wake": {"check": {"address": "nas.lan", "kind": "ntp"}, "checks_enabled": True}})
+
+    def test_getipptes_ueberlebt_neu_laden(self):
+        out = self.dialog("""
+const typed = { ...base, name: "Getippt" };
+const next = { ...base, name: "Vom Server", note: "Neu vom Server" };
+const kept = d.rebase(base, typed, next);
+console.log(JSON.stringify({ name: kept.name, note: kept.note, sent: d.changes(next, kept).body }));
+""")
+        self.assertEqual(out, {"name": "Getippt", "note": "Neu vom Server", "sent": {"name": "Getippt"}})
+
+    def test_zusammenfassungen(self):
+        out = self.dialog("""
+console.log(JSON.stringify([d.limitsText(base), d.checkText(base), d.limitsText({ silent_h: "", offset_ms: "" }), d.checkText({ kind: "chrony", interval_s: "", tolerance_ms: "2,5" })]));
+""")
+        self.assertEqual(out, ["nach 6 h Stille, ab 500 ms", "alle 64 s, Meldung ab 10 ms", "keine", "alle 5 min, Meldung ab 2,5 ms"])
+
+    def test_verbinden_zeigt_was_verloren_geht(self):
+        out = self.dialog("""
+const tablet = sample.details["d:77aa00bb11"];
+const station = sample.details["own:1f2e3d4c5b"];
+const pick = (p) => ({ first: p.first.device.id, second: p.second.device.id, both: p.both, lost: p.lost, two: p.twoChecks, addresses: p.addresses });
+console.log(JSON.stringify([pick(d.joinPlan(nas, tablet)), pick(d.joinPlan(station, tablet))]));
+""")
+        self.assertEqual((out[0]["first"], out[0]["both"], out[0]["two"]), ("d:3f9a1c07be", ["name"], False))
+        self.assertEqual(out[0]["lost"], [{"key": "name", "value": "Tablet"}])
+        self.assertIn("2001:db8::20", out[0]["addresses"])
+        # Eine reine Prüfung geht im fragenden Gerät auf, nie umgekehrt.
+        self.assertEqual((out[1]["first"], out[1]["second"]), ("d:77aa00bb11", "own:1f2e3d4c5b"))
+
+    def test_verbinden_grenzen_gelten_einzeln(self):
+        """Stille, Abweichung und erwartete Software gelten beim Verbinden je für sich, die Vorschau sagt dasselbe."""
+        out = self.dialog("""
+const options = [{ key: "chrony", label: "chrony" }, { key: "ntpd", label: "ntpd" }];
+const make = (id, name, rule) => ({ device: { id, name, addresses: [], check: null }, note: "", rule, expect_options: options });
+const pick = (p) => ({ rule: p.result.rule, expect: p.result.expect, lost: p.lost });
+const quiet = make("d:1", "A", { silent_h: 6, offset_ms: null, offset_min: 0, expect: "" });
+const far = make("ip:192.0.2.9", "", { silent_h: null, offset_ms: 500, offset_min: 5, expect: "chrony" });
+const all = make("d:2", "", { silent_h: 3, offset_ms: 500, offset_min: 0, expect: "ntpd" });
+console.log(JSON.stringify([pick(d.joinPlan(quiet, far)), pick(d.joinPlan(all, far))]));
+""")
+        self.assertEqual(out[0], {"rule": "nach 6 h Stille, ab 500 ms für 5 min", "expect": "chrony", "lost": []})
+        self.assertEqual(out[1], {"rule": "nach 3 h Stille, ab 500 ms", "expect": "ntpd",
+                                  "lost": [{"key": "rule", "value": "ab 500 ms für 5 min"}, {"key": "expect", "value": "chrony"}]})
+
+    def test_abstand_geht_bei_neuer_art_mit(self):
+        """chrony mit 300 s auf NTP umgestellt und 300 eingetragen: ohne den Wert nähme der Server 64 s."""
+        out = self.dialog("""
+const chrony = { ...base, kind: "chrony", interval_s: "300" };
+console.log(JSON.stringify([send({ kind: "ntp" }, chrony), send({ kind: "ntp", interval_s: "" }, chrony),
+  d.changes(chrony, { ...chrony, kind: "ntp", interval_s: "oft" }).bad]));
+""")
+        self.assertEqual(out, [{"check": {"kind": "ntp", "interval_s": 300}}, {"check": {"kind": "ntp"}}, ["interval_s"]])
+
+    def test_rueckfrage_beim_entfernen(self):
+        out = self.dialog("""
+const now = sample.devices.now;
+const old = sample.devices.devices.slice(0, 7).map((x, i) => ({ ...x, last_seen: now - (i < 4 ? 3600 : 30 * 86400), entry: null, check: null }));
+console.log(JSON.stringify([d.removeQuestion(old.slice(0, 1), now), d.removeQuestion(old, now)]));
+""")
+        self.assertEqual((out[0]["title"], out[0]["names"], out[0]["recent"]), ("NAS Keller entfernen?", [], ""))
+        self.assertEqual((out[1]["title"], len(out[1]["names"]), out[1]["more"]), ("7 Geräte entfernen?", 5, "und 2 weitere"))
+        self.assertEqual(out[1]["names"][0], "NAS Keller, zuletzt vor 1 h")
+        self.assertEqual(out[1]["recent"], "4 davon waren in den letzten 7 Tagen da.")
+
+    def test_einzelansicht(self):
+        """Kopf und Karten je Gerät, auch ohne Adresse oder ohne Anfragen; die Notiz bleibt Text."""
+        out = self.dialog("""
+const seen = [];
+const page = (id, change = {}, how = {}) => { seen.length = 0;
+  const ctx = { status: {}, readonly: false, uiState: {}, data: (key, url) => { seen.push(url); return { ...sample.details[id], ...change }; }, dataError: () => null, invalidate() {}, rerender() {}, expire() {} };
+  const nodes = detail.renderDetail(ctx, how.ip, { id: how.id ?? (how.ip ? null : id) }).flat(Infinity).filter(Boolean);
+  return { text: nodes.map((n) => n.textContent).join(" "), url: seen[0], bold: nodes.some((n) => n.querySelector?.("b")) }; };
+console.log(JSON.stringify({ nas: page("d:3f9a1c07be", { note: "<b>links</b>" }), mute: page("d:a4b5c6d7e8"), former: page("ip:192.0.2.35"), gone: page("d:5c20e4d19f"),
+  own: page("own:3b4c5d6e7f"), path: page("own:3b4c5d6e7f", {}, { ip: "geraet/own:3b4c5d6e7f" }).url, byIp: page("d:3f9a1c07be", {}, { ip: "192.0.2.20" }).url }));
+""")
+        self.assertIn("Verwalten", out["nas"]["text"])
+        self.assertIn("<b>links</b>", out["nas"]["text"])
+        self.assertRegex(out["nas"]["text"], r"In Meldungen\s*i?\s*d3")
+        self.assertIn("Stumm:", out["mute"]["text"])
+        self.assertIn("Geprüft wird noch 192.0.2.35", out["mute"]["text"])
+        self.assertIn("Gehörte bis", out["former"]["text"])
+        self.assertIn("gerade keine Adresse", out["gone"]["text"])
+        self.assertIn("Regelmäßige Prüfung", out["own"]["text"])
+        self.assertNotIn("Abstand der Anfragen", out["own"]["text"])
+        self.assertTrue(out["path"].startswith("/api/clients/detail?id=own%3A3b4c5d6e7f&"))
+        self.assertTrue(out["byIp"].startswith("/api/clients/detail?ip=192.0.2.20&"))

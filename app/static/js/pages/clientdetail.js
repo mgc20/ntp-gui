@@ -1,25 +1,29 @@
 // Detailseite eines Clients: #/clients/<adresse>
-// Verlauf der Abweichung, Abstand/Poll, Zustand mit Grund, vermutete Software, Name/Notiz,
-// „Aktiv nachmessen“. Alles kommt aus /api/clients/detail; geschrieben wird nur über
-// /api/clients/meta und /api/clients/probe (Admin).
-import { el, apiPost, fmtDuration, fmtNumber, fmtSeconds, fmtTime, fmtLogInterval, fmtPpm, fmtDate, isNum, rich, serverTime } from "../util.js";
+// (#/clients/geraet/<kennung>, wenn es gerade keine Adresse hat).
+// Verlauf der Abweichung, Abstand/Poll, Zustand mit Grund, vermutete Software, regelmäßige Prüfung, „Aktiv nachmessen“.
+// Alles kommt aus /api/clients/detail. Name, Notiz, Grenzen und Prüfung ändert der Dialog „Verwalten“ (devicedialog.js);
+// hier wird nur die erwartete Software gespeichert und nachgemessen (Admin).
+import { el, apiPost, fmtDuration, fmtNumber, fmtSeconds, fmtTime, fmtLogInterval, fmtPpm, fmtDate, isNum, serverTime } from "../util.js";
 import { card, statCard, statGroup, infoButton, badge, kv, emptyState, toast, rangePicker, chartCard, explainLine } from "../ui.js";
 import { lineChart } from "../charts.js";
 import { axisSeconds } from "../clockhistory.js";
 import { t as tr } from "../i18n.js";
 import { STATES, deviceState, isSilent } from "./clientstate.js";
 import { run as findCause } from "./troubleshoot.js";
+import { checkCard } from "./owndevices.js";
+import { openDevice, openListSettings, suggestionNote, answerSuggestion } from "./devicedialog.js";
+import { agoText, deviceView, refreshDevices } from "../devicemodel.js";
 
 // --- Gemeinsame Helfer (auch für die Client-Liste) -----------------------------
 export const STATE_TONE = { ok: "good", "falsche Uhr": "crit", verschleiert: "muted", "ohne Zeitstempel": "muted" };
 export const STATE_SHORT = { ok: "messbar", "falsche Uhr": "messbar", verschleiert: "verschleiert",
   "ohne Zeitstempel": "ohne Zeitstempel" };
 
-export function fmtOffset(value) {
+export function fmtOffset(value, digits = 3) {
   if (!isNum(value)) return "–";
   const abs = Math.abs(value);
   if (abs >= 86400) return `${value > 0 ? "+" : "−"}${fmtDuration(abs)}`;
-  return fmtSeconds(value, 3, true);
+  return fmtSeconds(value, digits, true);
 }
 
 export function offsetTone(value) {
@@ -39,47 +43,11 @@ export function clientHref(address) {
 }
 
 const RANGES = [3600, 21600, 86400, 604800];
+const CHECK_RANGE = 86400;   // Standard des Servers für den Verlauf der Prüfung
+const BY_ID = "geraet/";
 
 function rangeGroup(current, onChange) {
   return rangePicker({ value: current, onChange, options: RANGES, focusKey: "clientrange" });
-}
-
-// --- Name und Notiz ---------------------------------------------------------------
-function metaCard(ctx, ip, detail) {
-  const drafts = ctx.uiState.clientMeta || (ctx.uiState.clientMeta = {});
-  const draft = drafts[ip] || (drafts[ip] = { name: detail.name || "", note: detail.note || "", dirty: false });
-  if (!draft.dirty) { draft.name = detail.name || ""; draft.note = detail.note || ""; }
-  const readonly = ctx.readonly;
-  const name = el("input", { type: "text", maxlength: "64", value: draft.name, disabled: readonly || null,
-    placeholder: "z. B. NAS im Keller", "aria-label": "Eigener Name des Geräts" });
-  const note = el("textarea", { rows: "3", maxlength: "500", disabled: readonly || null,
-    placeholder: "z. B. stellt die Zeit nur nach einem Neustart", "aria-label": "Notiz zum Gerät" });
-  note.value = draft.note;
-  name.addEventListener("input", () => { draft.name = name.value; draft.dirty = true; });
-  note.addEventListener("input", () => { draft.note = note.value; draft.dirty = true; });
-  const save = async () => {
-    try {
-      const result = await apiPost("/api/clients/meta", { ip, name: draft.name, note: draft.note });
-      draft.dirty = false;
-      draft.name = result.name;
-      draft.note = result.note;
-      toast("Gespeichert");
-      ctx.invalidate(`clientdetail:${ip}`);
-      ctx.invalidate("clientoffsets");
-      ctx.invalidate("clientoverview");
-      ctx.rerender();
-    } catch (error) {
-      toast(`Nicht gespeichert: ${error.message}`, "crit");
-    }
-  };
-  return card("Eigener Name und Notiz", { help: "client_meta",
-    sub: "Nur für dich: Name und Notiz bleiben auf diesem Server. Im Diagnosepaket ersetzt ntp-gui den Namen "
-      + "durch einen Platzhalter. Benachrichtigungen nennen ihn statt der Adresse." },
-  el("div", { class: "fields" },
-    el("label", { class: "field" }, el("span", { class: "field-label", text: "Name" }), name),
-    el("label", { class: "field" }, el("span", { class: "field-label", text: "Notiz" }), note)),
-  readonly ? emptyState("Änderungen sind gesperrt (WEB_READONLY).")
-    : el("div", { class: "button-row" }, el("button", { type: "button", class: "button primary", text: "Speichern", onclick: save })));
 }
 
 // --- Aktiv nachmessen ---------------------------------------------------------------
@@ -125,7 +93,43 @@ function probeCard(ctx, ip, detail) {
 }
 
 // --- Vermutete Software -------------------------------------------------------------
-function softwareCard(detail) {
+/** „Erwartete Software“: gespeichert wird nur diese Angabe, die Grenzen des Geräts bleiben, wie sie sind. */
+function expectRow(ctx, detail) {
+  const device = detail.device;
+  if (!device || !(detail.expect_options || []).length) return null;
+  const saved = detail.rule?.expect || "";
+  const drafts = ctx.uiState.clientExpect || (ctx.uiState.clientExpect = {});
+  const label = tr("pages.device.expect.label");
+  const select = el("select", { disabled: ctx.readonly || null, "aria-label": label, "data-focus-key": "device-expect" },
+    el("option", { value: "", text: tr("pages.device.expect.none") }), detail.expect_options.map((o) => el("option", { value: o.key, text: o.label })));
+  select.value = drafts[device.id] ?? saved;
+  const save = async () => {
+    button.disabled = true;
+    try {
+      await apiPost("/api/clients/devices", { action: "update", items: [{ id: device.id, rev: device.rev || 0 }], rule: { expect: select.value } });
+      delete drafts[device.id];
+      toast(tr("pages.device.saved"));
+      ctx.expire?.(`clientdetail:${device.id}`);
+      ctx.expire?.(`clientdetail:${detail.address}`);
+      ctx.expire?.("clientgroups");
+      refreshDevices(ctx);
+    } catch (error) {
+      toast(error.message, "crit");
+      button.disabled = false;
+    }
+  };
+  const button = el("button", { type: "button", class: "button", text: tr("pages.device.save"), disabled: ctx.readonly || select.value === saved || null,
+    "data-focus-key": "device-expect-save", onclick: save });
+  select.addEventListener("change", () => {
+    if (select.value === saved) delete drafts[device.id]; else drafts[device.id] = select.value;
+    button.disabled = Boolean(ctx.readonly) || select.value === saved;
+  });
+  return el("div", { class: "field device-expect" },
+    el("div", { class: "field-head" }, el("span", { class: "field-label" }, label, " ", infoButton("client_rule_expect", label))),
+    el("div", { class: "inline-input" }, select, ctx.readonly ? null : button));
+}
+
+function softwareCard(ctx, detail) {
   const sw = detail.software || {};
   const list = sw.candidates || [];
   return card("Vermutete Client-Software", { help: "client_software",
@@ -136,7 +140,8 @@ function softwareCard(detail) {
       badge(c.confidence, c.confidence === "wahrscheinlich" ? "good" : "muted")),
     el("ul", { class: "client-guess-reasons" }, (c.reasons || []).map((r) => el("li", { text: r }))))))
     : emptyState("Zu wenig Hinweise für eine Vermutung."),
-  (sw.basis || []).length ? el("p", { class: "field-help", text: `Grundlage: ${sw.basis.join(" · ")}` }) : null);
+  (sw.basis || []).length ? el("p", { class: "field-help", text: `Grundlage: ${sw.basis.join(" · ")}` }) : null,
+  expectRow(ctx, detail));
 }
 
 // --- Clients 3 (1.5): Uhrgüte, Regeln, NTS -------------------------------------------
@@ -182,80 +187,6 @@ function qualityCard(detail) {
         el("span", { class: "quality-part-fill", style: `width:${(c.points / c.max) * 100}%` })),
       el("span", { class: "quality-part-points", text: `${c.points}/${c.max}` }),
       el("span", { class: "field-help", text: c.text })))) : null);
-}
-
-// Das ⓘ bleibt beim letzten Wort und rutscht am Handy nie allein in die nächste Zeile.
-function withInfo(label, help) {
-  const cut = label.lastIndexOf(" ") + 1;
-  return [label.slice(0, cut), el("span", { class: "explain-tail" }, label.slice(cut), " ", infoButton(help, label))];
-}
-
-function numberInput(value, attrs) {
-  return el("input", { type: "number", inputmode: "decimal", value: isNum(value) ? String(value) : "", ...attrs });
-}
-
-function rulesCard(ctx, ip, detail) {
-  const rule = detail.rule || {};
-  const drafts = ctx.uiState.clientRules || (ctx.uiState.clientRules = {});
-  const fresh = { silent_h: rule.silent_h ?? null, offset_ms: rule.offset_ms ?? null, offset_min: rule.offset_min || 0,
-    mute: Boolean(rule.mute), expect: rule.expect || "" };
-  const draft = drafts[ip] && drafts[ip].dirty ? drafts[ip] : (drafts[ip] = { ...fresh, dirty: false });
-  const readonly = ctx.readonly;
-  const touch = (key, value) => { draft[key] = value; draft.dirty = true; };
-  const silent = numberInput(draft.silent_h, { min: "0.25", max: "720", step: "0.25", disabled: readonly || null,
-    placeholder: "aus", "aria-label": "Stunden ohne Anfrage" });
-  silent.addEventListener("input", () => touch("silent_h", silent.value === "" ? null : Number(silent.value)));
-  const offset = numberInput(draft.offset_ms, { min: "1", max: "86400000", step: "1", disabled: readonly || null,
-    placeholder: "aus", "aria-label": "Eigene Schwelle in Millisekunden" });
-  offset.addEventListener("input", () => touch("offset_ms", offset.value === "" ? null : Number(offset.value)));
-  const minutes = numberInput(draft.offset_min, { min: "0", max: "1440", step: "1", disabled: readonly || null,
-    "aria-label": "Minuten über der Schwelle" });
-  minutes.addEventListener("input", () => touch("offset_min", minutes.value === "" ? 0 : Number(minutes.value)));
-  const mute = el("input", { type: "checkbox", role: "switch", checked: draft.mute, disabled: readonly || null,
-    "aria-label": "Gerät stummschalten" });
-  const muteText = el("span", { class: "switch-text", text: draft.mute ? "an" : "aus" });
-  mute.addEventListener("change", () => { touch("mute", mute.checked); muteText.textContent = mute.checked ? "an" : "aus"; });
-  const expect = el("select", { disabled: readonly || null, "aria-label": "Erwartete Client-Software" },
-    el("option", { value: "", text: "keine Angabe" }),
-    (detail.expect_options || []).map((o) => el("option", { value: o.key, text: o.label })));
-  expect.value = draft.expect;
-  expect.addEventListener("change", () => touch("expect", expect.value));
-  const save = async () => {
-    try {
-      await apiPost("/api/clients/rules", { ip, silent_h: draft.silent_h, offset_ms: draft.offset_ms,
-        offset_min: draft.offset_min, mute: draft.mute, expect: draft.expect });
-      drafts[ip] = { ...draft, dirty: false };
-      toast("Regeln gespeichert");
-      ctx.invalidate(`clientdetail:${ip}`);
-      ctx.invalidate("clientgroups");
-      ctx.rerender();
-    } catch (error) {
-      toast(`Nicht gespeichert: ${error.message}`, "crit");
-    }
-  };
-  const field = (label, help, control, note) => el("div", { class: "field" },
-    el("div", { class: "field-head" }, el("span", { class: "field-label" }, ...withInfo(label, help))),
-    control, note ? el("p", { class: "field-help", text: note }) : null);
-  const open = [rule.silent_alarm ? "„fragt nicht mehr“ ist gemeldet" : null,
-    rule.offset_alarm ? "„weicht ab“ ist gemeldet" : null].filter(Boolean);
-  return card("Regeln für dieses Gerät", { help: "client_rules",
-    badge: open.length ? badge("Alarm offen", "warn", open.join(", ")) : null,
-    sub: "Eigene Meldungen nur für dieses Gerät. Benachrichtigungen nennen den "
-      + "**eigenen Namen** des Geräts" + (detail.lan_addresses_in_messages ? " und seine LAN-Adresse." : ", nie seine Adresse.") },
-  el("div", { class: "fields" },
-    field("Melden, wenn es so lange nicht fragt (Stunden)", "client_rule_silent", silent,
-      "Für Geräte, die immer fragen sollten (Kamera, SPS, NAS). Leer = aus. Zählt nur, solange ntp-gui misst."),
-    field("Eigene Alarm-Schwelle (ms)", "client_rule_offset", offset,
-      "Leer = allgemeine Schwelle aus den Einstellungen."),
-    field("… für mindestens (Minuten)", "client_rule_offset", minutes,
-      "0 = schon bei zwei Messungen hintereinander über der Schwelle."),
-    field("Stumm", "client_rule_mute", el("label", { class: "switch" }, mute,
-      el("span", { class: "switch-track", "aria-hidden": "true" }), muteText),
-    "Ereignisse stehen nur im Protokoll, du bekommst keine Benachrichtigung."),
-    field("Erwartete Client-Software", "client_rule_expect", expect,
-      "Was auf dem Gerät läuft, wenn du es weißt. Ersetzt die Vermutung in „nach Software“ und im Steckbrief.")),
-  readonly ? emptyState("Änderungen sind gesperrt (WEB_READONLY).")
-    : el("div", { class: "button-row" }, el("button", { type: "button", class: "button primary", text: "Regeln speichern", onclick: save })));
 }
 
 function ntsCard(detail) {
@@ -322,16 +253,22 @@ export function deviceAnswer(ctx, detail, seen, { actions = true } = {}) {
   const entry = detail.entry || {};
   const current = seen.stale ? { ...entry, measurable: false } : entry;
   const chatty = (ctx.data("clientoverview", "/api/clients/overview", 15)?.chatty || []).some((item) => item.address === detail.address);
-  const state = seen.silent ? "silent" : deviceState({ entry: current, client: detail.chrony, age: seen.age, chatty });
-  const { tone, shape } = STATES[state];
-  const last = isNum(seen.age) ? tr("pages.clients.detail.last", { time: fmtDuration(seen.age) }) : "";
-  const offset = current.measurable && isNum(entry.ewma) ? fmtOffset(entry.ewma) : "";
+  // Wird das Gerät auch geprüft, gilt derselbe Zustand wie in der Liste: Der auffälligere Befund gewinnt.
+  const view = detail.device && !seen.stale && (detail.device.check || !detail.address) ? deviceView(detail.device, serverTime()) : null;
+  const state = view ? view.state : seen.silent ? "silent" : deviceState({ entry: current, client: detail.chrony, age: seen.age, chatty });
+  const { tone, shape } = STATES[state] || STATES.unknown;
+  const last = isNum(seen.age) ? agoText(seen.age, "pages.clients.detail.last") : "";
+  const offset = view ? (isNum(view.offset) ? fmtOffset(view.offset) : "") : current.measurable && isNum(entry.ewma) ? fmtOffset(entry.ewma) : "";
   // „fragt sehr oft“ sagt nichts über die Uhr: Die Abweichung steht deshalb mit ihrem Namen dabei.
   const value = { wrong: offset, off: offset, ok: offset, silent: last,
     chatty: offset && tr("pages.clients.detail.offset", { value: offset }) }[state];
   const why = state === "silent" ? seen.silent
     : seen.stale ? tr("pages.clients.detail.stale", { time: fmtDuration(seen.ownAge) })
+    : !detail.address && detail.device ? null
     : state === "unknown" ? detail.measurable_reason || entry.state_text : detail.quality?.text;
+  // „stumm“ steht schon mit Erklärung im Kopf. Die Zahl oben kann aus der Prüfung stammen, die Kacheln darunter zeigen die mitgelesene Uhr.
+  const extras = [...(view?.extras || []).filter((key) => !key.endsWith(".muted")).map((key) => tr(key)),
+    ["check", "chrony"].includes(view?.offsetFrom) ? tr(`pages.device.check.from_${view.offsetFrom}`) : null].filter(Boolean).join(" · ");
   const search = () => {
     window.location.hash = "#/clients/probleme";
     findCause(ctx, detail.address);
@@ -340,8 +277,9 @@ export function deviceAnswer(ctx, detail, seen, { actions = true } = {}) {
     el("span", { class: "state-mark", "data-shape": shape, "data-tone": tone, "aria-hidden": "true" }),
     el("div", { class: "device-answer-text" },
       el("h2", {}, el("span", { class: "device-answer-state", text: tr(`pages.clients.state.${state}`) }), value ? el("span", { class: "device-answer-value", text: value }) : null),
-      why ? el("p", { text: why }) : null),
-    actions && tone !== "good" && state !== "off" && state !== "unknown"
+      why ? el("p", { text: why }) : null,
+      extras ? el("p", { text: extras }) : null),
+    actions && detail.address && tone !== "good" && state !== "off" && state !== "unknown"
       ? el("button", { type: "button", class: "button primary no-print", text: tr("pages.clients.detail.find_cause"), onclick: search }) : null);
 }
 
@@ -355,12 +293,81 @@ function columns(...sides) {
   return el("div", { class: "grid-2 grid-natural" }, sides.map((cards) => el("div", { class: "card-column" }, cards)));
 }
 
-export function renderDetail(ctx, ip) {
+/** Kopf: Name, Adresse, Notiz, „Verwalten“ und was gerade für das Gerät gilt (stumm, Alarm offen, frühere Adresse, Vorschlag). */
+function head(ctx, detail, id) {
+  const device = detail.device || {};
+  const manage = (focus = null) => openDevice(ctx, id, { focus });
+  const name = detail.name || device.name;
+  const address = detail.address || device.check?.address;
+  const former = detail.former;
+  const answer = async (action) => {
+    try {
+      const after = await answerSuggestion(ctx, device, action);
+      toast(tr("pages.device.saved"));
+      if (after?.id && window.location.hash.startsWith(`#/clients/${BY_ID}`)) window.location.hash = `#/clients/${BY_ID}${encodeURIComponent(after.id)}`;
+    } catch (error) {
+      toast(error.message, "crit");
+    }
+  };
+  const lines = [
+    detail.note ? el("p", { class: "device-note", text: detail.note }) : null,
+    device.mute ? el("p", { class: "device-state-line" }, el("strong", { text: tr("pages.device.mute_short") }), ` ${tr("pages.device.mute_text")}`) : null,
+    former ? el("p", { class: "device-state-line" }, tr("pages.device.former", { time: fmtDate(former.until) }), " ",
+      el("a", { href: `#/clients/${BY_ID}${encodeURIComponent(former.id)}`, text: former.name || tr("pages.device.unnamed") })) : null,
+    !detail.address && !device.check ? el("p", { class: "device-state-line", text: lastAddress(detail) }) : null,
+    ctx.readonly || device.suggestion?.kind === "v6" ? null : suggestionNote(device, answer),
+  ].filter(Boolean);
+  return [el("div", { class: "client-head" },
+    el("h1", { class: "client-title", text: name || address || id }),
+    (device.alarms || []).length ? badge(tr("pages.device.alarm_open"), "warn",
+      device.alarms.map((key) => tr(`pages.device.alarm.${key === "silent" ? "silent" : "offset"}`)).join(", ")) : null,
+    name && address ? el("span", { class: "mono client-sub", text: address }) : null,
+    detail.rdns ? el("span", { class: "mono client-sub", text: detail.rdns }) : null,
+    el("div", { class: "button-row client-pass-link" },
+      el("button", { type: "button", class: "button primary", text: tr("pages.device.manage"), "data-focus-key": "device-manage", onclick: () => manage() }),
+      detail.address ? el("a", { class: "button", href: `${clientHref(detail.address)}/pass`, text: "Steckbrief" }) : null,
+      detail.address ? infoButton("client_pass", "Steckbrief") : null)),
+  lines.length ? el("div", { class: "device-lines" }, lines) : null];
+}
+
+/** Alle aktuellen Adressen untereinander, die gerade benutzte zuerst. */
+function addressText(detail) {
+  const all = [detail.address, ...(detail.device?.addresses || [])].filter((ip, i, list) => ip && list.indexOf(ip) === i);
+  return el("span", { class: "device-address-list" }, all.length ? all.map((ip) => el("span", { class: "mono", text: ip })) : "–");
+}
+
+function lastAddress(detail) {
+  const last = (detail.address_list || []).filter((item) => isNum(item.until)).sort((a, b) => b.until - a.until)[0];
+  return last ? tr("pages.device.no_address_last", { address: last.ip, time: fmtDate(last.until) }) : tr("pages.device.no_address");
+}
+
+/** Karte der regelmäßigen Prüfung, oder der Weg dorthin. */
+function checkPart(ctx, detail, id, range) {
+  if (!detail.device) return null;
+  if (detail.check_detail) {
+    return checkCard(ctx, detail.check_detail, detail.device, { range, manage: (focus) => openDevice(ctx, id, { focus }), settings: () => openListSettings(ctx),
+      onRange: (seconds) => { ctx.uiState.deviceCheckRange = seconds; ctx.rerender(); } });
+  }
+  return card(tr("pages.device.check.card"), { id: "device-check", help: "own_devices",
+    actions: ctx.readonly ? null : el("button", { type: "button", class: "button", text: tr("pages.device.check.start"), "data-focus-key": "device-check-edit",
+      onclick: () => openDevice(ctx, id, { focus: "check" }) }) },
+  el("p", { class: "empty-note", text: tr("pages.device.check.card_off") }));
+}
+
+/** Detailseite. ip: Adresse aus #/clients/<ip>. Mit id (Kennung aus /api/clients/devices) wird statt der Adresse das
+ * Gerät geholt, auch wenn es gerade keine hat (#/clients/geraet/<id>). */
+export function renderDetail(ctx, ip, { id = null } = {}) {
+  // Auch der Unterpfad als Ganzes (geraet/<id>) führt zum Gerät.
+  if (!id && ip?.startsWith(BY_ID)) { id = ip.slice(BY_ID.length); ip = null; }
   const range = ctx.uiState.clientRange || 86400;
-  const url = `/api/clients/detail?ip=${encodeURIComponent(ip)}&range=${range}`;
-  const detail = ctx.data(`clientdetail:${ip}`, url, 15);
+  const checkRange = ctx.uiState.deviceCheckRange || CHECK_RANGE;
+  const key = `clientdetail:${id || ip}`;
+  const url = `/api/clients/detail?${id ? `id=${encodeURIComponent(id)}` : `ip=${encodeURIComponent(ip)}`}&range=${range}`
+    + (checkRange === CHECK_RANGE ? "" : `&check_range=${checkRange}`);
+  const detail = ctx.data(key, url, 15);
+  ip = ip || detail?.address || detail?.device?.name || id;
   const back = el("p", { class: "client-back" }, el("a", { href: "#/clients", text: "← Alle Geräte" }));
-  const failed = detail === undefined ? ctx.dataError?.(`clientdetail:${ip}`, url) : null;
+  const failed = detail === undefined ? ctx.dataError?.(key, url) : null;
   if (failed && failed.status === 400) {
     return [back, card(ip, { help: "client_detail" },
       emptyState("Im Link steht keine gültige IPv4- oder IPv6-Adresse. Wähle das Gerät unter **Alle Geräte**."))];
@@ -370,14 +377,19 @@ export function renderDetail(ctx, ip) {
       emptyState(`Konnte die Daten des Geräts nicht laden (${failed.message}). Neuer Versuch läuft.`))];
   }
   if (detail === undefined && !failed) return [back, emptyState("Lade Daten des Geräts …")];
-  if (!detail || !detail.address) {
+  if (!detail || !(detail.address || detail.device)) {
     return [back, card(ip, { help: "client_detail" },
       emptyState("Zu diesem Gerät gibt es keine Daten. Es hat diesen Server nicht gefragt, seit die Messung läuft, "
         + "oder seine Daten sind älter als 30 Tage."))];
   }
+  const target = detail.device?.id || `ip:${detail.address}`;
+  // Nur geprüft oder gerade ohne Adresse: Es gibt keine Anfragen, also auch keine Kennzahlen und Verläufe dazu.
+  if (!detail.address && !(detail.samples || []).length) {
+    return [back, ...head(ctx, detail, target), deviceAnswer(ctx, detail, seenFacts(detail)), checkPart(ctx, detail, target, checkRange)];
+  }
   const entry = detail.entry || {};
   const samples = detail.samples || [];
-  const title = detail.name || detail.address;
+  const title = detail.name || detail.device?.name || detail.address;
   const seen = seenFacts(detail);
   const age = seen.age;
   const viaChrony = seen.source === "chrony";
@@ -402,12 +414,7 @@ export function renderDetail(ctx, ip) {
 
   return [
     back,
-    el("div", { class: "client-head" },
-      el("h1", { class: "client-title", text: title }),
-      detail.name ? el("span", { class: "mono client-sub", text: detail.address }) : null,
-      detail.rdns ? el("span", { class: "mono client-sub", text: detail.rdns }) : null,
-      el("a", { class: "button client-pass-link", href: `${clientHref(detail.address)}/pass`, text: "Steckbrief" }),
-      infoButton("client_pass", "Steckbrief")),
+    ...head(ctx, detail, target),
     deviceAnswer(ctx, detail, seen),
     statGroup([
       statCard({ label: "Abweichung", help: "client_offset", value: entry.measurable ? fmtOffset(entry.ewma) : "–",
@@ -454,7 +461,7 @@ export function renderDetail(ctx, ip) {
     sectionHead(tr("pages.clients.detail.facts")),
     columns([card("Gerät", { help: "client_detail" },
         kv([
-          ["Adresse", el("span", { class: "mono", text: detail.address }), "client_address"],
+          ["Adresse", addressText(detail), "client_address"],
           ["Name aus dem DNS", detail.rdns || (detail.rdns_skipped ? "nicht abgefragt" : "kein Eintrag"), "client_rdns"],
           ["MAC-Adresse", macText, "client_mac"],
           ["Hersteller", vendorText, "client_mac"],
@@ -467,9 +474,9 @@ export function renderDetail(ctx, ip) {
         ]),
         explainLine([detail.measurable_reason, detail.rdns_skipped ? `DNS: ${detail.rdns_skipped}` : ""].filter(Boolean).join(" "),
           { class: "field-help", title: "Gerät", max: 120 })),
-      softwareCard(detail)], [qualityCard(detail), known ? chronyCard(detail) : null, ntsCard(detail)]),
+      softwareCard(ctx, detail)], [qualityCard(detail), known ? chronyCard(detail) : null, ntsCard(detail)]),
     sectionHead(tr("pages.clients.detail.adjust")),
-    columns([metaCard(ctx, ip, detail), probeCard(ctx, ip, detail)], [rulesCard(ctx, ip, detail)]),
+    columns([checkPart(ctx, detail, target, checkRange)], [detail.address ? probeCard(ctx, detail.address, detail) : null]),
   ];
 }
 

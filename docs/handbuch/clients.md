@@ -3,6 +3,28 @@
 Die Seite **Geräte** zeigt, wer deinen Zeitserver fragt und wie genau die Uhren gehen. Für Geräte, die ihn nicht von
 selbst nutzen, gibt es [Zeitserver erzwingen](erzwingen.md).
 
+## Die Geräteliste
+
+Jedes Gerät hat eine Zeile, egal ob es selbst fragt, regelmäßig geprüft wird oder beides. Auffällige stehen oben.
+
+- **Zahlen oben:** Ein Klick filtert die Liste: *geht falsch*, *melden sich nicht*, *neu*, *ohne Namen*. Gesucht wird nach
+  Name, Adresse und dem Kürzel einer Prüfung (`d3`).
+- **Namen geben:** direkt in der Zeile. Im Filter *neu* oder *ohne Namen* geht es der Reihe nach: Enter speichert und
+  springt zum nächsten Gerät, am Handy die Taste „Weiter“.
+- **Rückfragen:** „Ist das Tablet?“ steht da, wenn ntp-gui ein bekanntes Gerät an einer neuen Adresse vermutet. „Ja“
+  übernimmt Namen und Einstellungen, „Nein“ lässt die Geräte getrennt.
+- **Auswählen:** mehrere Geräte auf einmal stummschalten oder entfernen. „Alle“ nimmt im Filter *melden sich nicht* nur
+  Geräte, die seit über 30 Tagen still sind, und nie solche, die nur geprüft werden.
+- **⋯ und ⚙:** alles zu einem Gerät und die Einstellungen der Liste.
+
+| Zustand | Bedeutung |
+|---|---|
+| geht falsch | mindestens 0,5 s daneben |
+| meldet sich nicht mehr | Das Gerät hat regelmäßig gefragt und schweigt jetzt. |
+| antwortet nicht | Die regelmäßige Prüfung bekommt keine Antwort. Geht die Uhr laut den eigenen Anfragen des Geräts richtig, ist das nur ein Hinweis. |
+| ohne gültige Zeit | Das geprüfte Gerät hat selbst keine Zeit. |
+| Uhrzeit unbekannt | Das Gerät verrät seine Uhrzeit nicht. Kein Fehler. |
+
 ## Per DHCP verteilen (Option 42)
 
 DHCP teilt den Geräten die Adresse des Zeitservers mit. Trag sie im DHCP-Server ein, hier mit `192.168.1.10`:
@@ -87,12 +109,12 @@ MAC-Adresse (nur im selben Netz).
 
 ## Überblick und Alarm
 
-- **Liste und Bild:** Auffällige Geräte stehen oben. Im Bild daneben heißt weiter außen: Die Uhr geht falscher.
+- **Bild neben der Liste:** Weiter außen heißt: Die Uhr geht falscher.
 - **Uhrgüte:** Note von 0 bis 100 je Gerät. Ab 70 ist sie gut. Die Gangabweichung sagt in ppm, wie schnell die Uhr
   wegläuft.
 - **Gruppen und Netze:** Fass Geräte nach Netz zusammen, etwa `IoT = 192.168.1.0/24`. Fragt aus einem Netz niemand, fehlt
   dort meist DHCP-Option 42 oder die Umleitung.
-- **Netzüberblick:** größte Abweichungen, verstummte Geräte und Geräte, die öfter als alle 8 s fragen.
+- **Mehr über dein Netz** unter der Liste: Gruppen, schlechteste Uhren und Anfragen pro Minute.
 - **Alarm:** Mit `CLIENTS_ALARM_MS=1000` meldet ntp-gui ein Gerät, das zweimal in Folge mehr als eine Sekunde
   danebenliegt. Aufs Handy kommt das über einen [Benachrichtigungskanal](benachrichtigungen.md) für „Clients“.
 
@@ -125,14 +147,14 @@ Details: [Ausgabe vom Gerät prüfen](../integrationen/ausgabe-pruefen.md).
 
 ## Eigene Geräte regelmäßig prüfen
 
-Unter **Geräte → Eigene Geräte** trägst du Router, NAS oder andere Server ein. ntp-gui prüft bis zu 64 davon, ohne
-Software auf dem Gerät:
+ntp-gui prüft auf Wunsch bis zu 64 Geräte wie Router, NAS oder andere Server, ohne Software auf dem Gerät. Schalte dazu
+beim Gerät unter **Verwalten** die Zeile **Regelmäßig prüfen** ein. Fehlt es in der Liste: **Gerät hinzufügen**.
 
 - **NTP-Server:** eine NTP-Anfrage, höchstens alle 64 s.
-- **Linux mit chrony:** liest den Zustand von chronyd, höchstens alle 5 min. Die Kachel zeigt die zwei nötigen Zeilen für
-  die `chrony.conf` des Geräts.
+- **Linux mit chrony:** liest den Zustand von chronyd, höchstens alle 5 min. Die Seite des Geräts zeigt die zwei nötigen
+  Zeilen für seine `chrony.conf`.
 
-Die Kachel zeigt Ampel, Abweichung (Toleranz 10 ms) und ob das Gerät ntp-gui folgt. Trag dafür die **Adresse dieses
+Die Seite des Geräts zeigt Ampel, Abweichung (Toleranz 10 ms) und ob es ntp-gui folgt. Trag dafür die **Adresse dieses
 Servers** ein. Nach zwei schlechten Prüfungen in Folge kommt ein Ereignis. Standard ist **aus**, dann wird nichts
 gesendet. Geprüft werden nur Adressen im eigenen Netz oder VPN. Details:
 [Eigene Geräte](../integrationen/eigene-geraete.md).

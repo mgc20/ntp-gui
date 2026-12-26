@@ -80,6 +80,8 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | Pfad | Inhalt |
 |---|---|
 | `/api/clients/overview`, `/api/clients/offsets`, `/api/clients/detail?ip=&range=` | Netzüberblick, Abweichungen, ein Gerät |
+| `/api/clients/devices` | Geräteliste: jedes Gerät einmal, mit Adressen, Messwert, Alarmen, Prüfung und Vorschlag. `detail` nimmt statt `ip=` auch `id=` daraus |
+| `POST /api/clients/devices` | [Geräte ändern](#geräte-ändern) |
 | `/api/clients/groups?by=group`, `/quality`, `/rules`, `/pass?ip=` | Gruppen (auch `vlan`, `software`), Uhrgüte, Regeln, Steckbrief (`&share=1` = gefiltert) |
 | `/api/clients/troubleshoot?ip=` | „Mein Gerät bekommt keine Zeit“ |
 | `POST /api/clients/outputcheck` | [Ausgabe vom Gerät prüfen](../integrationen/ausgabe-pruefen.md#api), Recht `read` |
@@ -122,6 +124,30 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/readyz` | `200` nur, wenn die Zeit stimmt, siehe [/readyz](betrieb.md#readyz). Ohne Anmeldung. |
 | `/metrics` | [Prometheus](#prometheus) |
 
+## Geräte ändern
+
+`GET /api/clients/devices` nennt je Gerät eine Kennung (`id`): `d:…` für ein Gerät mit Name oder Regel, `ip:…` für eine Adresse
+ohne Namen, `own:…` für ein Gerät, das ntp-gui nur prüft. Nach dem Speichern kann aus `ip:…` ein `d:…` werden, es gilt die `id`
+der Antwort. MAC-Adressen stehen nirgends.
+
+`POST /api/clients/devices` nimmt `action` und höchstens 200 `items`, alles oder nichts:
+
+```json
+{"action": "update", "items": [{"id": "ip:192.0.2.44", "rev": 1766990000}], "name": "Tablet", "rule": {"silent_h": 6}}
+```
+
+| `action` | Wirkung |
+|---|---|
+| `update` | nur die mitgeschickten Felder: `name`, `note`, `mute`, `auto`, `rule`, `check`, `checks_enabled`, `server_ip`. Ohne `items` ein neues geprüftes Gerät, mit `name` und `check.address` |
+| `mute` | `mute`: `true` oder `false` |
+| `remove` | Gerät samt Verlauf entfernen |
+| `join` | zwei Geräte zusammenlegen. Was das erste hat, gilt. Haben beide Angaben, brauchst du `confirm: true` |
+| `split` | `address` abtrennen oder mit `check: true` die Prüfung |
+| `confirm`, `reject` | Vorschlag annehmen oder ablehnen, `device` aus dem Vorschlag |
+
+Bei `ip:…` gehört `rev` aus der Liste dazu. Fragt dort inzwischen ein anderes Gerät, kommt `409 DEVICE_CHANGED`. Beim Zusammenlegen
+gibt es außerdem `JOIN_CONFLICT` (mit `fields`) und `CHECK_BOTH`, wenn beide geprüft werden.
+
 ## Fehlercodes
 
 Jede Fehlerantwort in JSON hat neben dem Text `error` einen festen `code`. Werte in Skripten nur den Code aus, der Text kann sich
@@ -143,6 +169,7 @@ Jede Fehlerantwort in JSON hat neben dem Text `error` einen festen `code`. Werte
 | `HOST_NOT_ALLOWED` | [Name nicht erlaubt](zugang.md#erlaubte-namen) (403) |
 | `READONLY` | `WEB_READONLY=true` (403) |
 | `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `TOO_LARGE`, `RATE_LIMITED` | 404, 405, 409, 413, 429 |
+| `DEVICE_CHANGED`, `JOIN_CONFLICT`, `CHECK_BOTH` | [Geräte ändern](#geräte-ändern) (409) |
 | `INTERNAL`, `NOT_IMPLEMENTED`, `UNAVAILABLE`, `AUTH_SETUP_REQUIRED`, `SETTINGS_UNREADABLE` | 500, 501, 503 |
 | `CHRONY_TIMEOUT`, `CHRONY_UNREACHABLE`, `CHRONY_UNSUPPORTED`, `CHRONY_FAILED` | chronyd zu langsam, nicht erreichbar, kennt den Befehl nicht, anderer Fehler |
 
@@ -191,7 +218,7 @@ Die Antwort selbst:
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.19.0", "generated": 1790000000,
+#  "holdover": false, "version": "1.20.0", "generated": 1790000000,
 #  "ready": true, "own_source": true, "place": null}
 ```
 

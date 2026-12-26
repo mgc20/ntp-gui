@@ -235,6 +235,20 @@ console.log(JSON.stringify({{ name: base.name, mail: n.blankDraft(cfg, "email").
         self.assertEqual((out["topics"], out["unique"]), (True, 50))   # 18 Zeichen aus 32 = 90 Bit
 
 
+def devices_answer(clients=(), offsets=None, names=None, now=1783000000):
+    """Antwort von GET /api/clients/devices aus der Client-Liste von chronyd und der passiven Messung."""
+    clients, offsets, names = {c["address"]: c for c in clients}, offsets or {}, names or {}
+    rows = []
+    for address in dict.fromkeys([*clients, *offsets]):
+        entry, chrony = offsets.get(address), clients.get(address)
+        last = now - chrony["ntp_last_rx"] if chrony else entry.get("last_seen")
+        rows.append({"id": f"ip:{address}", "rev": now, "name": names.get(address), "main": address, "addresses": [address],
+                     "group": None, "mute": False, "auto": False, "first_seen": None, "last_seen": last, "new": False, "chatty": False,
+                     "entry": entry, "chrony": chrony, "alarms": [], "check": None, "suggestion": None})
+    return {"now": now, "running": True, "reason": None, "learning": False, "groups": [], "devices": rows,
+            "checks": {"enabled": False, "server_ip": None, "count": 0, "max": 64, "error": None}}
+
+
 class ClientsTest(NodeTest):
     STATUS = {"system": {"time": 1783000000}, "serverstats": {},
               "clients": [{"address": "192.0.2.10", "ntp_packets": 50, "ntp_dropped": 0, "ntp_interval": 6, "ntp_last_rx": 3},
@@ -244,10 +258,12 @@ class ClientsTest(NodeTest):
                "192.0.2.12": {"measurable": False, "state": "verschleiert", "requests": 4, "last_seen": 1783000000}}
 
     def render(self, mobile=False, readonly=False, scores=None, offsets=None, every=True):
-        data = {"clientoffsets": {"available": True, "clients": offsets or {}, "names": {"192.0.2.10": "NAS im Keller"}},
+        data = {"clientdevices": devices_answer(self.STATUS["clients"], offsets, {"192.0.2.10": "NAS im Keller"}),
                 "clientquality": {"scores": scores or {}, "worst": [], "rated": 0}}
         return self.run_js(f"""
 const clients = await import({mod("pages/clients.js")});
+const i18n = await import({mod("i18n.js")});
+i18n._setCatalogs({{ de: {(JS.parent / "i18n" / "de.json").read_text(encoding="utf-8")}, en: {{}} }}, "de");
 const D = {json.dumps(data)};
 const status = {json.dumps(self.STATUS)};
 const nodes = clients.render(ctx({{ status, readonly: {json.dumps(readonly)}, uiState: {{ clientAll: {json.dumps(every)} }},
@@ -259,9 +275,9 @@ const walk = (n, inCell) => {{ if (!n) return; if (n.tagName === "TH") allTh.pus
   if (inCell && (n.tagName === "TD" || n.tagName === "TH")) nested += 1;
   for (const c of n.childNodes || []) walk(c, inCell || ["TD", "TH", "DD", "DT"].includes(n.tagName)); }};
 [].concat(nodes).forEach((n) => walk(n, false));
-const list = withAttr(nodes, "class", "card").find((n) => /Geräte, die diesen Server fragen/.test(n.textContent)) || null;
+const list = withAttr(nodes, "class", "card").find((n) => /client-list/.test(n.attrs.class)) || null;
 const infos = list ? withAttr(list, "class", "info").filter((n) => n.attrs.class === "info").map((n) => n.attrs["aria-label"]) : [];
-console.log(JSON.stringify({{ th: allTh, nested, infos, cards: withAttr(nodes, "class", "client-card").filter((n) => n.attrs.class === "client-card").length,
+console.log(JSON.stringify({{ th: allTh, nested, infos, cards: withAttr(nodes, "class", "client-card").filter((n) => n.tagName === "LI").length,
   tables: withAttr(nodes, "class", "clients-table").length, edit: withAttr(nodes, "class", "name-edit").length,
   text: text(nodes) }}));
 """, mobile=mobile)
@@ -286,12 +302,11 @@ console.log(JSON.stringify({{ th: allTh, nested, infos, cards: withAttr(nodes, "
 
     def test_visible_columns_rein(self):
         out = self.run_js(f"""
-const clients = await import({mod("pages/clients.js")});
-const cols = clients.clientColumns({{ offsets: {{}}, scores: {{}}, lastAge: () => null }});
-const rows = [{{ address: "192.0.2.10", ntp_packets: 3 }}, {{ address: "192.0.2.11" }}];
-console.log(JSON.stringify(clients.visibleColumns(cols, rows).map((c) => c.key)));
+const list = await import({mod("pages/clientlist.js")});
+const row = (chrony) => ({{ device: {{ main: "192.0.2.10", entry: null, check: null, chrony }}, state: "unknown", offset: null, age: null }});
+console.log(JSON.stringify(list.visibleColumns(list.clientColumns(), [row({{ ntp_packets: 3, ntp_interval: 127 }}), row(null)]).map((c) => c.key)));
 """)
-        self.assertEqual(out, ["packets"])
+        self.assertEqual(out, ["status", "packets"])   # 127 heißt bei chrony „Abstand unbekannt“
 
     def test_handy_karten_statt_tabelle(self):
         out = self.render(mobile=True)

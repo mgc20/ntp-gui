@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 from _support import JoiningHTTPServer, fake_hostnames, stop_http_server  # noqa: E402
 
+import clientdev  # noqa: E402
 import clientinfo  # noqa: E402
 import clientmon  # noqa: E402
 import diagnostics  # noqa: E402
@@ -51,7 +52,7 @@ class TempDataMixin:
         self.tmp = tempfile.mkdtemp()
         self.saved_dir = settings.DATA_DIR
         settings.DATA_DIR = os.path.join(self.tmp, "data")
-        clientinfo._META_CACHE.update(t=0.0, data=None)
+        clientdev.reset()
         clientinfo._reset_probe_limits()
         import events
         events._CLOCK.update(plausible=None, at=None, noted=False, held=False)
@@ -59,7 +60,7 @@ class TempDataMixin:
     def tearDown(self):
         store.close_all()
         settings.DATA_DIR = self.saved_dir
-        clientinfo._META_CACHE.update(t=0.0, data=None)
+        clientdev.reset()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
@@ -959,7 +960,7 @@ class HttpTest(unittest.TestCase):
         apikeys._READY["db"] = None
         apikeys.clear_cache()
         server.AUTH_CACHE.clear()
-        clientinfo._META_CACHE.update(t=0.0, data=None)
+        clientdev.reset()
         cls.httpd = JoiningHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -979,7 +980,7 @@ class HttpTest(unittest.TestCase):
         apikeys._READY["db"] = None
         apikeys.clear_cache()
         cls.server.AUTH_CACHE.clear()
-        clientinfo._META_CACHE.update(t=0.0, data=None)
+        clientdev.reset()
         cls.tmp.cleanup()
 
     def request(self, method, path, body=None, headers=None):

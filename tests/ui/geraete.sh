@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Rundgang „Eigene Geräte“ (1.16, Clients → Eigene Geräte): ein Testserver mit erfundenem chronyc und
-# OUTBOUND_TARGETS=loopback, dazu ein Test-NTP-Server (tests/fake_ntp.py, +3 ms, Referenz-ID 192.168.1.10) für
-# Port 123 der Geräte (NTPGUI_DEVICE_NTP_PORT). geraete.js trägt einen NTP-Server, einen Linux-Rechner mit chrony
-# und ein unerreichbares Gerät ein und prüft Ampel, Werte, „folgt ntp-gui“, abgelehnte Ziele, das Snippet, genau ein
-# Ereignis „nicht erreichbar“ und /metrics nur mit Pseudonymen; Bildschirmfotos bei 390 und 1440 px.
+# Rundgang „Gerät verwalten“: ein Testserver mit erfundenem chronyc und OUTBOUND_TARGETS=loopback, dazu ein
+# Test-NTP-Server (tests/fake_ntp.py, +3 ms, Referenz-ID 192.168.1.10) für Port 123 der Geräte
+# (NTPGUI_DEVICE_NTP_PORT). geraete.js prüft im ersten Teil Dialog und Detailseite mit den Beispielantworten aus
+# devices_beispiel.json bei 390, 820 und 1440 px, hell und dunkel, im zweiten Teil die regelmäßige Prüfung mit dem
+# echten Server: Zustand, abgelehnte Ziele, Zeilen für chrony, genau ein Ereignis, /metrics nur mit Kürzeln.
 # Aufruf aus dem Repository: tests/ui/geraete.sh [Port des Servers] [NTP-Port] (Standard 20300 20301).
 #   TOUR_SHOTS=<Ordner> legt die Bildschirmfotos dort ab. TOUR_EVENT_WAIT=0 überspringt das Warten auf das
-#   Ereignis (das braucht eine zweite Prüfung nach 64 s).
+#   Ereignis (das braucht eine zweite Prüfung nach 64 s). TOUR_PART=1 oder 2 läuft nur einen Teil.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"

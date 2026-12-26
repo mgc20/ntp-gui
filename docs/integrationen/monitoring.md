@@ -197,5 +197,5 @@ Monitore ohne Schlüssel und das Lebenszeichen beschreibt [uptime-kuma.md](uptim
 ## Und die Rechner im Haus?
 
 Die Statusabfrage beurteilt nur den Zeitserver. Ob andere Rechner ihm folgen, zeigen
-[Prometheus und Grafana](uhren-im-haus.md) oder ntp-gui selbst unter
-[Geräte → Eigene Geräte](eigene-geraete.md).
+[Prometheus und Grafana](uhren-im-haus.md) oder ntp-gui selbst: unter **Geräte** beim Gerät
+**Verwalten → [Regelmäßig prüfen](eigene-geraete.md)**.

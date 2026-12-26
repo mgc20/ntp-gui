@@ -32,6 +32,7 @@ nur Anzahl und Zustände.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import ipaddress
 import math
@@ -42,7 +43,7 @@ import socket
 import subprocess
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import chrony
 import clientinfo
@@ -109,17 +110,33 @@ _SCHEMA = [
     CREATE INDEX IF NOT EXISTS own_device_samples_id_t ON own_device_samples(id, t);
     CREATE TABLE IF NOT EXISTS own_devices_meta (key TEXT PRIMARY KEY, value TEXT);
     """,
+    # device: Gerät aus client_devices, das hier geprüft wird. NULL = noch nie zugeordnet, '' = bewusst getrennt.
+    # mute gilt nur ohne verknüpftes Gerät.
+    """
+    ALTER TABLE own_devices ADD COLUMN device TEXT;
+    ALTER TABLE own_devices ADD COLUMN mute INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 _READY: dict[str, Any] = {"db": None}
 _DB_LOCK = threading.Lock()
 
 
 class DeviceError(ValueError):
-    """Eingabe ungültig (→ HTTP 422). code: Fehlercode (VALIDATION, bei gesperrtem Ziel NETGUARD_BLOCKED)."""
+    """Eingabe ungültig (→ HTTP 422). code: Fehlercode (VALIDATION, bei gesperrtem Ziel NETGUARD_BLOCKED), field: Eingabefeld."""
 
-    def __init__(self, message: str = "", code: str = "VALIDATION"):
+    def __init__(self, message: str = "", code: str = "VALIDATION", field: str | None = None):
         super().__init__(message)
-        self.code = code
+        self.code, self.field = code, field
+
+
+@contextlib.contextmanager
+def _field(name: str) -> Iterator[None]:
+    """Fehler aus dem Block gehören zu diesem Eingabefeld."""
+    try:
+        yield
+    except DeviceError as exc:
+        exc.field = exc.field or name
+        raise
 
 
 class CheckError(Exception):
@@ -186,29 +203,41 @@ def clean_server_ip(value: Any, env: dict | None = None) -> str:
     return str(ip)
 
 
-def save_config(data: Any) -> dict:
-    """Schalter (enabled) und Adresse dieser Instanz (server_ip) – fehlende Felder bleiben unverändert."""
-    if not isinstance(data, dict):
-        raise DeviceError("JSON-Objekt erwartet")
+def config_in(conn, data: dict) -> Callable[[], None]:
+    """Schalter (enabled) und Adresse dieser Instanz (server_ip) in der Transaktion des Aufrufers speichern; fehlende Felder
+    bleiben. Rückgabe: was nach dem Commit folgt."""
     changes = {}
     if "server_ip" in data:
-        changes["server_ip"] = clean_server_ip(data.get("server_ip"))
+        with _field("server_ip"):
+            changes["server_ip"] = clean_server_ip(data.get("server_ip"))
     if "enabled" in data:
         if not isinstance(data["enabled"], bool):
-            raise DeviceError("enabled: true oder false")
+            raise DeviceError("enabled: true oder false", field="enabled")
         changes["enabled"] = "1" if data["enabled"] else "0"
-    with _DB_LOCK:
-        for key, value in changes.items():
-            _meta_set(key, value)
-    _OWN.update(t=None)
-    if "enabled" in changes:
-        _emit("settings", "info", "Eigene Geräte prüfen " + ("eingeschaltet" if changes["enabled"] == "1"
-                                                              else "ausgeschaltet"), {})
-        if changes["enabled"] == "0":
+    before = dict(conn.execute("SELECT key, value FROM own_devices_meta").fetchall())
+    conn.executemany("INSERT INTO own_devices_meta(key, value) VALUES(?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value", list(changes.items()))
+
+    def after() -> None:
+        _OWN.update(t=None)
+        if "enabled" in changes and changes["enabled"] != before.get("enabled"):
+            _emit("settings", "info", "Eigene Geräte prüfen " + ("eingeschaltet" if changes["enabled"] == "1"
+                                                                  else "ausgeschaltet"), {})
+        if changes.get("enabled") == "0":
             poller().close_all("Prüfung ausgeschaltet")
-    if "server_ip" in changes:
-        poller().refollow()
-    ensure_running()
+        if "server_ip" in changes and changes["server_ip"] != (before.get("server_ip") or ""):
+            poller().refollow()
+        ensure_running()
+    return after
+
+
+def save_config(data: Any) -> dict:
+    if not isinstance(data, dict):
+        raise DeviceError("JSON-Objekt erwartet")
+    _ensure()
+    with _DB_LOCK, store.transaction() as conn:
+        after = config_in(conn, data)
+    after()
     return {"enabled": enabled(), "server_ip": server_ip()}
 
 
@@ -226,7 +255,7 @@ def target_reason(ip, env: dict | None = None) -> str | None:
     if ip.version == 6 and ip.ipv4_mapped is None and netguard.unwrap(ip) != ip:
         return "6to4- und NAT64-Adressen prüft ntp-gui nicht. Trage die IPv4- oder direkte IPv6-Adresse ein."
     if not netguard.local_address(ip):
-        return "Öffentliche Adresse: ntp-gui prüft nur Geräte im eigenen Netz (privat oder VPN)."
+        return "ntp-gui prüft nur Geräte im eigenen Netz (privat oder VPN)."
     return None
 
 
@@ -247,7 +276,7 @@ def clean_address(value: Any, env: dict | None = None) -> str:
     if ip is not None:
         why = target_reason(ip, env)
         if why:
-            raise DeviceError(f"Adresse: {why}", code="NETGUARD_BLOCKED")
+            raise DeviceError(why, code="NETGUARD_BLOCKED")
         if netguard.parse(text) is None:
             return str(ip)   # Kurzform wie 10.1 → ausgeschrieben speichern
         return str(netguard.parse(text))
@@ -280,24 +309,27 @@ def validate(data: Any, existing: dict | None = None, env: dict | None = None) -
     base = dict(existing or {})
     name = " ".join(str(data.get("name", base.get("name", "")) or "").split())
     if not name or len(name) > 64 or clientinfo._has_control(name):
-        raise DeviceError("Name: 1 bis 64 Zeichen, ohne Steuerzeichen")
+        raise DeviceError("Name: 1 bis 64 Zeichen, ohne Steuerzeichen", field="name")
     raw = data.get("address")
-    address = clean_address(raw if raw not in (None, "") else base.get("address", ""), env)
+    with _field("address"):
+        address = clean_address(raw if raw not in (None, "") else base.get("address", ""), env)
     kind = str(data.get("kind", base.get("kind", "ntp")) or "ntp")
     if kind not in KINDS:
-        raise DeviceError("Art: „ntp“ (NTP-Server) oder „chrony“ (Linux mit chrony)")
+        raise DeviceError("Art: „ntp“ (NTP-Server) oder „chrony“ (Linux mit chrony)", field="kind")
     low = min_interval(kind)
     interval_raw = data.get("interval_s", base.get("interval_s") if base.get("kind") == kind else None)
-    interval = int(round(_number(interval_raw, low, MAX_INTERVAL, low,
-                                 f"Intervall: {low} bis {MAX_INTERVAL} Sekunden (leer = {low})")))
-    tolerance = round(_number(data.get("tolerance_ms", base.get("tolerance_ms")), TOLERANCE_MIN, TOLERANCE_MAX,
-                              DEFAULT_TOLERANCE_MS,
-                              f"Toleranz: {numfmt.number(TOLERANCE_MIN, 2, group=False)} bis "
-                              f"{numfmt.number(TOLERANCE_MAX, 0, group=False)} ms (leer = "
-                              f"{numfmt.number(DEFAULT_TOLERANCE_MS, 0, group=False)} ms)"), 3)
+    with _field("interval_s"):
+        interval = int(round(_number(interval_raw, low, MAX_INTERVAL, low,
+                                     f"Intervall: {low} bis {MAX_INTERVAL} Sekunden (leer = {low})")))
+    with _field("tolerance_ms"):
+        tolerance = round(_number(data.get("tolerance_ms", base.get("tolerance_ms")), TOLERANCE_MIN, TOLERANCE_MAX,
+                                  DEFAULT_TOLERANCE_MS,
+                                  f"Toleranz: {numfmt.number(TOLERANCE_MIN, 2, group=False)} bis "
+                                  f"{numfmt.number(TOLERANCE_MAX, 0, group=False)} ms (leer = "
+                                  f"{numfmt.number(DEFAULT_TOLERANCE_MS, 0, group=False)} ms)"), 3)
     follow = data["expect_follow"] if "expect_follow" in data else bool(base.get("expect_follow", True))
     if not isinstance(follow, bool):
-        raise DeviceError("Soll ntp-gui folgen (expect_follow): true oder false")
+        raise DeviceError("Soll ntp-gui folgen (expect_follow): true oder false", field="expect_follow")
     return {"name": name, "address": address, "kind": kind, "interval_s": interval, "tolerance_ms": tolerance,
             "expect_follow": follow}
 
@@ -307,17 +339,30 @@ def validate(data: Any, existing: dict | None = None, env: dict | None = None) -
 # ---------------------------------------------------------------------------
 
 _COLUMNS = ("id", "slot", "name", "address", "kind", "interval_s", "tolerance_ms", "expect_follow", "created",
-            "updated")
+            "updated", "device", "mute")
+
+
+def rows(conn) -> list[dict]:
+    """Alle Einträge über diese Verbindung (auch mitten in einer Transaktion)."""
+    out = []
+    for row in conn.execute("SELECT " + ", ".join(_COLUMNS) + " FROM own_devices ORDER BY slot, id").fetchall():
+        item = dict(zip(_COLUMNS, row))
+        item.update(expect_follow=bool(item["expect_follow"]), mute=bool(item["mute"]))
+        out.append(item)
+    return out
 
 
 def list_raw() -> list[dict]:
+    """Alle Einträge. muted: stumm, bei einem verknüpften Gerät gilt dessen Schalter."""
     _ensure()
-    rows = store.query("SELECT " + ", ".join(_COLUMNS) + " FROM own_devices ORDER BY slot, id")
-    out = []
-    for row in rows:
-        item = dict(zip(_COLUMNS, row))
-        item["expect_follow"] = bool(item["expect_follow"])
-        out.append(item)
+    with store.lock():
+        out = rows(store.connect())
+    known: dict[str, bool] = {}
+    if any(d["device"] for d in out):
+        import clientdev
+        known = {key: dev["mute"] for key, dev in clientdev.state().devices.items()}
+    for item in out:
+        item["muted"] = known.get(item["device"], item["mute"])
     return out
 
 
@@ -338,66 +383,99 @@ def alias(device: dict) -> str:
     return f"d{slot}" if isinstance(slot, int) and not isinstance(slot, bool) and slot > 0 else "d?"
 
 
+_CHECK_KEYS = ("address", "kind", "interval_s", "tolerance_ms", "expect_follow")
+
+
+def save_in(conn, data: dict) -> dict:
+    """Eintrag anlegen (ohne id) oder ändern, in der Transaktion des Aufrufers (unter _DB_LOCK). Rückgabe: {id, after};
+    after läuft nach dem Commit. Nur geänderte Prüfwerte lösen eine neue Prüfung aus, ein neuer Name nicht."""
+    now = time.time()
+    devices = rows(conn)
+    device_id = data.get("id")
+    if device_id:
+        old = next((d for d in devices if d["id"] == device_id), None)
+        if old is None:
+            raise DeviceError("Dieses Gerät gibt es nicht (mehr)")
+        clean = validate(data, old)
+        slot, title = old["slot"], "Eigenes Gerät geändert"
+        retarget = clean["address"] != old["address"] or clean["kind"] != old["kind"]
+        retune = any(clean[key] != old[key] for key in _CHECK_KEYS)
+        if retarget:
+            conn.execute("DELETE FROM own_device_samples WHERE id=?", (device_id,))
+    else:
+        if len(devices) >= MAX_DEVICES:
+            raise DeviceError(f"Höchstens {MAX_DEVICES} eigene Geräte", field="check")
+        old = {"device": None, "mute": False, "created": now}
+        clean = validate(data)
+        device_id = secrets.token_hex(5)
+        used = {d["slot"] for d in devices}
+        slot = next(n for n in range(1, MAX_DEVICES + 1) if n not in used)
+        retarget, title = True, "Eigenes Gerät eingetragen"
+        retune = True
+    row = {"id": device_id, "slot": slot, **clean, "created": old["created"], "updated": now,
+           "device": data.get("device", old["device"]), "mute": int(data.get("mute", old["mute"])),
+           "expect_follow": int(clean["expect_follow"])}
+    conn.execute(f"INSERT OR REPLACE INTO own_devices({', '.join(_COLUMNS)}) VALUES ({', '.join('?' * len(_COLUMNS))})",
+                 [row[key] for key in _COLUMNS])
+
+    def after() -> None:
+        _emit("settings", "info", f"{title}: d{slot}", {"device": device_id})   # nur das Pseudonym, nie Name/Adresse
+        if retarget:
+            _forget_history(device_id)
+            poller().reset(device_id)
+        elif retune:
+            poller().retune(device_id)
+        ensure_running()
+    return {"id": device_id, "after": after}
+
+
 def save_device(data: Any) -> dict:
+    import clientdev
     if not isinstance(data, dict):
         raise DeviceError("JSON-Objekt erwartet")
-    with _DB_LOCK:
-        device_id = str(data.get("id") or "").strip()
-        now = time.time()
-        if device_id:
-            existing = _get(device_id) if _ID_RE.match(device_id) else None
-            if existing is None:
-                raise DeviceError("Dieses Gerät gibt es nicht (mehr)")
-            clean = validate(data, existing)
-            with store.transaction() as conn:
-                conn.execute("UPDATE own_devices SET name=?, address=?, kind=?, interval_s=?, tolerance_ms=?, "
-                             "expect_follow=?, updated=? WHERE id=?",
-                             (clean["name"], clean["address"], clean["kind"], clean["interval_s"],
-                              clean["tolerance_ms"], int(clean["expect_follow"]), now, device_id))
-                retarget = clean["address"] != existing["address"] or clean["kind"] != existing["kind"]
-                if retarget:
-                    conn.execute("DELETE FROM own_device_samples WHERE id=?", (device_id,))
-            slot = existing["slot"]
-            title = "Eigenes Gerät geändert"
-        else:
-            devices = list_raw()
-            if len(devices) >= MAX_DEVICES:
-                raise DeviceError(f"Höchstens {MAX_DEVICES} eigene Geräte")
-            clean = validate(data)
-            device_id = secrets.token_hex(5)
-            used = {d["slot"] for d in devices}
-            slot = next(n for n in range(1, MAX_DEVICES + 1) if n not in used)
-            with store.transaction() as conn:
-                conn.execute("INSERT INTO own_devices(id, slot, name, address, kind, interval_s, tolerance_ms, "
-                             "expect_follow, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                             (device_id, slot, clean["name"], clean["address"], clean["kind"], clean["interval_s"],
-                              clean["tolerance_ms"], int(clean["expect_follow"]), now, now))
-            retarget = True
-            title = "Eigenes Gerät eingetragen"
-    _emit("settings", "info", f"{title}: d{slot}", {"device": device_id})   # nur das Pseudonym, nie Name/Adresse
-    if retarget:
+    fields = {key: data[key] for key in ("name", *_CHECK_KEYS) if key in data}
+    device_id = str(data.get("id") or "").strip()
+    clientdev.ensure()
+    with _DB_LOCK, store.transaction() as conn:
+        saved = save_in(conn, {**fields, "id": device_id})
+        # Der Name eines verknüpften Geräts steht beim Gerät. Hat es keinen, bleibt der Name nur bei der Prüfung.
+        row = next(d for d in rows(conn) if d["id"] == saved["id"])
+        if row["device"] and "name" in fields:
+            conn.execute("UPDATE client_devices SET name=?, updated=? WHERE id=? AND name NOT IN ('', ?)",
+                         (row["name"], time.time(), row["device"], row["name"]))
+    clientdev._changed()
+    saved["after"]()
+    return public(_get(saved["id"]))
+
+
+def delete_in(conn, device: dict) -> Callable[[], None]:
+    """Eintrag samt Verlauf löschen, in der Transaktion des Aufrufers. Rückgabe: was nach dem Commit folgt."""
+    device_id = device["id"]
+    conn.execute("DELETE FROM own_devices WHERE id=?", (device_id,))
+    conn.execute("DELETE FROM own_device_samples WHERE id=?", (device_id,))
+
+    def after() -> None:
         _forget_history(device_id)
-        poller().reset(device_id)
-    else:
-        poller().retune(device_id)
-    ensure_running()
-    return public(_get(device_id) or {"id": device_id, "slot": slot, **clean})
+        poller().forget(device_id)
+        _emit("settings", "info", f"Eigenes Gerät entfernt: {alias(device)}", {"device": device_id})
+    return after
 
 
 def delete_device(device_id: Any) -> bool:
+    import clientdev
     device_id = str(device_id or "")
     if not _ID_RE.match(device_id):
         return False
-    with _DB_LOCK:
-        existing = _get(device_id)
+    clientdev.ensure()
+    with _DB_LOCK, store.transaction() as conn:
+        existing = next((d for d in rows(conn) if d["id"] == device_id), None)
         if existing is None:
             return False
-        with store.transaction() as conn:
-            conn.execute("DELETE FROM own_devices WHERE id=?", (device_id,))
-            conn.execute("DELETE FROM own_device_samples WHERE id=?", (device_id,))
-    _forget_history(device_id)
-    poller().forget(device_id)
-    _emit("settings", "info", f"Eigenes Gerät entfernt: {alias(existing)}", {"device": device_id})
+        after = delete_in(conn, existing)
+        if existing["device"]:
+            clientdev.drop_if_empty(conn, existing["device"])
+    clientdev._changed()
+    after()
     return True
 
 
@@ -966,7 +1044,7 @@ class Poller:
     @staticmethod
     def _event(device: dict, what: str, level: str, title: str, resolves: bool, quiet: bool = False) -> tuple:
         data = {"subject": f"{device['id']}:{what}", "device": device["id"], "resolves": resolves}
-        if quiet:
+        if quiet or device.get("muted"):
             data["notify"] = False
         return ("device", level, title, data, "owndevices")
 
