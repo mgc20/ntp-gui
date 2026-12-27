@@ -6,6 +6,12 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Autopilot:** Eine neue Seite zeigt, was ntp-gui von selbst tut, und schlägt Verbesserungen vor: nachts sichern oder eine
+  dauerhaft falsche Quelle nur noch beobachten. Auf Wunsch erledigt er das selbst, höchstens einen Schritt am Tag, einen Tag
+  vorher angekündigt. Alles lässt sich zurücknehmen ([Betrieb](docs/handbuch/betrieb.md#autopilot)).
+
 ### Behoben
 
 - **Quellen-Bewertung – neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse,

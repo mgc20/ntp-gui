@@ -10,6 +10,7 @@ import { HELP_UPDATE, HELP_GROUP_UPDATE } from "./help-update.js";
 import { HELP_GNSS, HELP_GROUP_GNSS } from "./help-gnss.js";
 import { HELP_WEB, HELP_GROUP_WEB } from "./help-web.js";
 import { HELP_BACKUP, HELP_GROUP_BACKUP } from "./help-backup.js";
+import { HELP_AUTOPILOT, HELP_GROUP_AUTOPILOT } from "./help-autopilot.js";
 import { HELP_BETRIEB, HELP_GROUP_BETRIEB } from "./help-betrieb.js";
 import { HELP_FEHLER, HELP_GROUP_FEHLER } from "./help-fehler.js";
 
@@ -955,6 +956,7 @@ export const HELP_GROUPS = [
   HELP_GROUP_BACKUP,
   HELP_GROUP_API,
   HELP_GROUP_NOTIFY,
+  HELP_GROUP_AUTOPILOT,
   HELP_GROUP_BETRIEB,
   HELP_GROUP_DNS,
   HELP_GROUP_UHR,
@@ -978,4 +980,5 @@ Object.assign(HELP, HELP_GNSS);
 Object.assign(HELP, HELP_WEB);
 Object.assign(HELP, HELP_BACKUP);
 Object.assign(HELP, HELP_BETRIEB);
+Object.assign(HELP, HELP_AUTOPILOT);
 Object.assign(HELP, HELP_FEHLER);

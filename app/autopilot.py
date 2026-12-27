@@ -832,7 +832,7 @@ class Autopilot:
         observed = {subject_of(s) for s in cfg["ntp_sources"] if s["noselect"]}
         running = noselect_running(cfg)
         rows = []
-        for step in self._steps("state IN ('done', 'undone', 'superseded', 'dismissed', 'failed')", (), f"DESC LIMIT {LOG_ROWS}"):
+        for step in self._steps("state IN ('done', 'undone', 'superseded', 'dismissed', 'failed')"):   # höchstens KEEP_ROWS
             done, source = step["state"] == "done", step["rule"] == "source_observe"
             holds = step["subject"] in observed if source else bool(cfg.get("backup_nightly"))
             rows.append({"id": step["id"], "t": step["changed"], "kind": "step", "rule": step["rule"], "state": step["state"],
@@ -846,7 +846,9 @@ class Autopilot:
             found = []
         rows += [{"id": None, "t": e["t"], "kind": e["kind"], "rule": None, "state": None, "actor": "auto", "name": None,
                   "title": e["title"], "can_undo": False, "waiting": False} for e in found if _belongs(e)]
-        return sorted(rows, key=lambda r: -r["t"])[:LOG_ROWS]
+        # Was sich zurücknehmen lässt, bleibt immer dabei, auch hinter vielen neueren Einträgen.
+        rows.sort(key=lambda r: (not r["can_undo"], -r["t"]))
+        return sorted(rows[:LOG_ROWS], key=lambda r: -r["t"])
 
     def automations(self, cfg: dict) -> list[dict]:
         cached = self._inventory
@@ -964,7 +966,7 @@ def _holdover(cfg: dict, now: float) -> dict:
     import holdover
     result = holdover.TEST.last_result() or {}
     running = holdover.TEST.running()
-    return _row("waiting" if running else "on", result.get("ended"), {"key": "tested"} if result.get("ended") else None,
+    return _row(_on(running), result.get("ended"), {"key": "tested"} if result.get("ended") else None,
                 {"key": "running"} if running else {"key": "by_hand"})
 
 

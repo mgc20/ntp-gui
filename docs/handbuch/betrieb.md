@@ -18,6 +18,27 @@ eines Freilauf-Tests wartet es. Was du selbst auslöst, wirkt sofort und zählt 
 30 Minuten und läuft dann trotzdem. Speicherst du selbst etwas, das die Zeitdienste neu startet, fragt das Dashboard vorher nach.
 Verhindern kann ein anderer Server einen Neustart nie. Ohne Eintrag unter **Meine Server** bleibt alles wie oben.
 
+## Autopilot
+
+Unter **Verwalten → Autopilot** siehst du, was ntp-gui von selbst tut, was es vorschlägt und was zuletzt geschah.
+
+| Stufe | Wirkung |
+|---|---|
+| **Aus** (`off`) | Keine Vorschläge. Kalibrierung, Sicherung und andere Automatiken laufen weiter. |
+| **Vorschlagen** (`suggest`, Standard) | Du entscheidest per Klick. |
+| **Selbst erledigen** (`auto`) | Höchstens ein Schritt in 24 Stunden, einen Tag vorher angekündigt. |
+
+- **Nächtliche Sicherung einschalten:** nur bei genug freiem Platz und wenn du sie nie selbst ausgeschaltet hast.
+- **Falsche Quelle nur noch beobachten:** Sie widersprach in 7 Tagen und am letzten Tag mehr als die Hälfte der Zeit, und mindestens drei
+  gute fremde Quellen sind sich einig. Deine eigenen Server zählen dabei nicht. Von selbst höchstens zwei Quellen gleichzeitig.
+- **NTS-Server ohne Zertifikat:** nur ein Hinweis mit Link.
+
+Sonst ändert der Autopilot nichts. Quellen aus der Compose-Datei und alles bei `WEB_READONLY` lässt er in Ruhe. Nach „Nein, danke“ schweigt
+er 90 Tage. Nimmst du etwas zurück oder änderst es selbst, macht er es nicht noch einmal allein. Eine abgewählte Quelle zählt erst
+wieder mit, wenn du sie zurücknimmst, auch wenn sie sich erholt.
+
+**Zurück auf 1.20:** Eine abgewählte Quelle bleibt dort abgewählt, aber ohne „Rückgängig“. Nimm den Schritt vorher zurück.
+
 ## /readyz
 
 `/healthz` sagt nur, ob chronyd antwortet. `/readyz` sagt, ob die Zeit auch stimmt. Das brauchen keepalived, Load-Balancer und

@@ -984,6 +984,19 @@ class DisplayTest(Harness):
                 self.assertIs(title in [r["title"] for r in self.pilot.payload()["log"]], shown)
         self.assertFalse(any(r["can_undo"] for r in self.pilot.payload()["log"]))
 
+    def test_ruecknehmbares_bleibt_im_protokoll(self):
+        self.check()
+        ident = self.step("backup_nightly")["id"]
+        self.pilot.action("apply", ident)
+        for i in range(80):
+            events.emit("calibration", "info", "GPS-Offset automatisch angepasst", {"n": i})
+        self.now[0] = time.time() + 60
+        store.execute("UPDATE autopilot_steps SET changed = ? WHERE id = ?", (self.now[0] - DAY, ident))
+        log = self.pilot.payload()["log"]
+        self.assertEqual(len(log), autopilot.LOG_ROWS)
+        self.assertEqual([r["id"] for r in log if r["can_undo"]], [ident])
+        self.assertEqual(log, sorted(log, key=lambda r: -r["t"]))
+
     def test_aufraeumen_behaelt_zuruecknehmbares(self):
         self.pilot._db()
         for i in range(260):

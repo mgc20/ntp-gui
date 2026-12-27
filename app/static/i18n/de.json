@@ -85,9 +85,12 @@
     "manage": "Verwalten",
     "displays": "Anzeigen",
     "instances": "Meine Server",
-    "report": "Bericht"
+    "report": "Bericht",
+    "autopilot": "Autopilot"
   },
   "overview": {
+    "autopilot_one": "{count} Vorschlag vom Autopiloten",
+    "autopilot_other": "{count} Vorschläge vom Autopiloten",
     "band_label": "Gesamtzustand",
     "verdict": {
       "check_count_one": "{count} Punkt prüfen",
@@ -171,7 +174,8 @@
       "holdover": "wartet auf Freilauf-Test",
       "who": {
         "autocal": "GPS-Kalibrierung (Offset)",
-        "gps_bound": "GPS: max. Fehler"
+        "gps_bound": "GPS: max. Fehler",
+        "autopilot": "Autopilot"
       },
       "peers": "wartet auf anderen Server"
     }
@@ -2656,5 +2660,136 @@
   "restart": {
     "alone": "Der Neustart unterbricht den Zeitdienst kurz, und kein anderer Server meldet sich als bereit.",
     "ask": "Trotzdem neu starten?"
+  },
+  "autopilot": {
+    "intro": "ntp-gui hält sich selbst in Ordnung. Du bestimmst, wie viel es darf.",
+    "mode": {
+      "label": "Was darf der Autopilot?",
+      "off": "Aus",
+      "off_hint": "Keine Vorschläge. Die Automatiken unten laufen weiter.",
+      "suggest": "Vorschlagen",
+      "suggest_hint": "Du entscheidest per Klick.",
+      "auto": "Selbst erledigen",
+      "auto_hint": "Kleine Schritte, einen Tag vorher auf dieser Seite angekündigt.",
+      "saved": "Gespeichert",
+      "env": "In der Compose-Datei festgelegt (AUTOPILOT_MODE)."
+    },
+    "readonly": "Nur Ansicht: Der Autopilot ändert hier nichts.",
+    "limits": "Der Autopilot fasst nie Passwörter, Zugriff, Netzfreigaben, neue Verbindungen nach außen oder Updates an.",
+    "proposals": {
+      "title": "Vorschläge",
+      "none": "Gerade nichts zu tun.",
+      "off": "Der Autopilot ist aus."
+    },
+    "scheduled": "Geschieht {when} von selbst",
+    "btn": {
+      "apply": "Übernehmen",
+      "now": "Jetzt erledigen",
+      "dismiss": "Nein, danke",
+      "undo": "Rückgängig",
+      "cert": "Zertifikat einrichten"
+    },
+    "restart_note": "Der Zeitdienst startet dabei kurz neu.",
+    "env_source": "Die Quelle steht in der Compose-Datei. Ändere sie dort.",
+    "guard": "Geht gerade nicht. Der Vorschlag bleibt stehen.",
+    "applied": "Erledigt",
+    "dismissed": "Kommt frühestens in 3 Monaten wieder.",
+    "proposal": {
+      "r1": {
+        "title": "Jede Nacht sichern?",
+        "why": "Gegen 3 Uhr, die letzten 7 bleiben. Alles bleibt auf diesem Gerät."
+      },
+      "r2": {
+        "title": "{name} nur noch beobachten?",
+        "why": "Widersprach in 7 Tagen {pct} der Zeit den anderen. {count} andere sind sich einig."
+      },
+      "r4": {
+        "title": "Gesicherte Zeit (NTS) ist an, aber ohne Zertifikat",
+        "why": "Deine Geräte bekommen so keine gesicherte Zeit."
+      }
+    },
+    "list": {
+      "title": "Läuft gerade",
+      "off": "Aus ({count})"
+    },
+    "col": {
+      "last": "zuletzt",
+      "done": "getan",
+      "next": "steht an"
+    },
+    "state": {
+      "on": "läuft",
+      "off": "aus",
+      "waiting": "wartet",
+      "problem": "Problem",
+      "unknown": "unklar"
+    },
+    "a": {
+      "autocal": "GPS-Kalibrierung",
+      "gps_bound": "GPS-Fehlergrenze",
+      "gnss_guard": "Schutz vor GPS-Störungen",
+      "restarts": "Gesammelte Neustarts",
+      "restart_peers": "Neustarts nacheinander",
+      "holdover": "Freilauf-Test",
+      "source_report": "Quellen-Bewertung",
+      "client_devices": "Geräte erkennen",
+      "backup": "Nächtliche Sicherung",
+      "backup_update": "Sicherung vor Updates",
+      "cert": "NTS-Zertifikat",
+      "update_check": "Update-Prüfung",
+      "heartbeat": "Lebenszeichen",
+      "mqtt": "MQTT",
+      "notify": "Meldungen",
+      "disk": "Speicherplatz"
+    },
+    "value": {
+      "offset": "Offset angepasst am {when}",
+      "bound": "Grenze jetzt ± {ms} ms",
+      "locked": "GPS zählt gerade nicht mit",
+      "release": "Freigabe von selbst",
+      "restarts": "{count} von {limit} Neustarts in 24 h",
+      "restart": "Neustart des Zeitdienstes",
+      "proposal": "Ein Vorschlag auf der Seite GPS",
+      "peer": "wartet auf einen anderen Server",
+      "tested": "Test beendet",
+      "running": "Test läuft",
+      "by_hand": "Startest du selbst",
+      "grade": "Schlechteste Note: {grade}",
+      "devices_one": "{count} Gerät erkannt",
+      "devices_other": "{count} Geräte erkannt",
+      "stored_one": "{count} Sicherung liegt bereit",
+      "stored_other": "{count} Sicherungen liegen bereit",
+      "failed": "Die letzte Sicherung ist gescheitert",
+      "update": "Beim nächsten Update",
+      "renewed": "Zertifikat erneuert",
+      "days_one": "noch {count} Tag gültig",
+      "days_other": "noch {count} Tage gültig",
+      "version": "Version {version} ist da",
+      "failures_one": "{count} Fehlversuch",
+      "failures_other": "{count} Fehlversuche",
+      "channels_one": "{count} Kanal aktiv",
+      "channels_other": "{count} Kanäle aktiv",
+      "failing_one": "{count} Kanal mit Fehler",
+      "failing_other": "{count} Kanäle mit Fehler",
+      "free": "{gb} GB frei"
+    },
+    "log": {
+      "title": "Protokoll",
+      "none": "Noch nichts passiert.",
+      "more": "Mehr anzeigen",
+      "by_auto": "von selbst",
+      "by_user": "von dir",
+      "r1": "Nächtliche Sicherung eingeschaltet",
+      "r2": "{name} wird nur noch beobachtet",
+      "undone": "Rückgängig gemacht",
+      "dismissed": "Abgelehnt",
+      "superseded": "Du hast es inzwischen selbst geändert",
+      "waiting": "Gespeichert, wartet auf den Neustart",
+      "failed": "Hat nicht geklappt. Nächster Versuch frühestens morgen."
+    },
+    "undo": {
+      "done": "Zurückgenommen",
+      "gone": "Geht nicht mehr: Der Wert wurde inzwischen geändert."
+    }
   }
 }
