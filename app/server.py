@@ -1207,6 +1207,9 @@ def request_nts(action: str, seconds: float) -> tuple[bool, int]:
         wait = _NTS_REQUESTED.get(action, float("-inf")) + seconds - now
         if wait > 0:
             return False, math.ceil(wait)
+        # Eine noch nicht abgeholte Anforderung nicht überschreiben („scan“ direkt nach „replace“).
+        if os.path.lexists(os.path.join(os.environ.get("NTPGUI_REQUEST_DIR") or RUN_DIR, NTS_CA_REQUEST)):
+            return False, 2
         if not _write_request(NTS_CA_REQUEST, action):
             return False, 0
         _NTS_REQUESTED[action] = now
