@@ -100,7 +100,8 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/nts/found` | Ergebnis der Suche nach vorhandenen Zertifikaten, Recht `admin` |
 | `POST /api/nts/replace` | `{"confirm": true}` stellt alles neu aus. Nur mit Benutzer und Passwort, einmal je Minute. |
 
-Lehnt ntp-gui ab, steht der Grund in `reason`: `name_missing`, `source_fixed`, `stale_scan` oder `password_required`.
+Lehnt ntp-gui ab, steht der Grund in `reason`: `name_missing`, `source_fixed`, `config_locked`, `stale_scan` oder
+`password_required`.
 
 **Einstellungen und Betrieb**
 

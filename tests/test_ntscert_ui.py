@@ -68,6 +68,12 @@ class CatalogTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertRegex(text, rf"(?m)^\| .*`{name}`.*\|")
 
+    def test_handbook_lists_every_reason(self):
+        text = (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8")
+        for reason in FAILS:
+            with self.subTest(reason=reason):
+                self.assertIn(f"`{reason}`", text)
+
     def test_compose_files_name_the_port(self):
         for name in ("docker-compose.yml", "docker-compose.gps.yml"):
             with self.subTest(file=name):
