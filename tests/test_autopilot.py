@@ -837,6 +837,21 @@ class CrashTest(Harness):
             self.assertTrue(finished)
             self.assertLessEqual({"scheduled", "failed", "done"}, seen)
 
+    def test_abbruch_beim_ankuendigen_plant_nie_still(self):
+        settings.reset(["backup_nightly"])
+        settings.save({"autopilot_mode": "auto"})
+        execute = store.execute
+
+        def crash(sql, params=()):
+            out = execute(sql, params)
+            if "scheduled" in params:
+                raise self.Crash
+            return out
+        with mock.patch.object(store, "execute", crash), self.assertRaises(self.Crash):
+            self.check()
+        self.assertEqual(self.states("backup_nightly"), ["scheduled"])
+        self.assertIn("scheduled", [e[2]["state"] for e in self.events])
+
     def test_klaeren_bei_schreibschutz_ohne_neustart(self):
         self.scenario("source_observe")
         settings.save({"ntp_sources": [{**s, "noselect": s["host"] == BAD} for s in self.sources]})

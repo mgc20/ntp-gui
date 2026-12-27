@@ -677,9 +677,10 @@ class Autopilot:
                               "VALUES(?, ?, 'open', ?, ?, ?)", (rule, subject, now, now, json.dumps(facts)))
 
     def _announce(self, step: dict, now: float, mono: float) -> None:
-        self._mono_due[step["id"]] = mono + NOTICE
+        """Erst melden, dann speichern: Ein Abbruch dazwischen kündigt noch einmal an, statt still zu planen."""
+        self._event("scheduled", step, due=round(now + NOTICE))
         self._set(step, state="scheduled", due=now + NOTICE)
-        self._event("scheduled", step, due=round(step["due"]))
+        self._mono_due[step["id"]] = mono + NOTICE
 
     def _auto(self, cfg: dict, now: float, mono: float) -> int | None:
         """Eigene Schritte: fälligen ausführen oder den nächsten ankündigen. Rückgabe: Nummer des angekündigten."""
