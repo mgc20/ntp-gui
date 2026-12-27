@@ -228,7 +228,8 @@ endpoint("GET", "/summary", None, "summary",
          "Nie dabei: Quellennamen, Client-Adressen, Position, Satellitenwerte, Einstellungen. Lesbar mit "
          "Anmeldung oder einem Schlüssel mit Recht „summary“ (darf nur diesen Endpunkt), „read“ oder „admin“.",
          ["schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",
-          "gps_fix", "holdover", "version", "generated", "title", "ready", "own_source", "place"])
+          "gps_fix", "holdover", "version", "generated", "title", "ready", "own_source", "place",
+          "nts_own_ca"])
 
 # --- Prüf-Endpunkt für das vorhandene Monitoring (eigenes Recht „check“) ---------
 endpoint("GET", "/check", None, "check",
