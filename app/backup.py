@@ -1859,9 +1859,13 @@ def _label(key: str) -> str:
 
 def _nts_ca_note(clean: dict) -> list[str]:
     """Die eigene Zertifizierungsstelle steckt nie in der Sicherung – vorher und nachher sagen, was das heißt."""
+    import confgen
     ca = os.path.join(os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui"), "ntp-gui-ca.crt")
-    if not clean.get("nts_own_ca") or os.path.exists(ca):
+    if not clean.get("nts_own_ca") or os.path.exists(ca) or os.path.isfile(confgen.CUSTOM_CHRONY):
         return []
+    after = {key: entry["value"] for key, entry in settings.effective(saved=clean).items()}
+    if not after["nts_server_enable"] or settings.nts_cert_source(after)["source"] != "own":
+        return []                    # es entsteht keine: NTS-Server aus oder andere Dateien gehen vor
     return ["Die Zertifizierungsstelle für NTS steckt nie in der Sicherung und fehlt hier. ntp-gui erzeugt eine neue. "
             "Deine Geräte brauchen dann die neue Datei."]
 
@@ -2783,8 +2787,8 @@ class _FileSwap:
     das (oder danach das COMMIT), setzt undo() die alten Dateien zurück: Kein Fehler beim Einsetzen der
     Dateien führt so mehr zu einem Stand nach dem COMMIT, der zurückgespielt werden müsste."""
 
-    def __init__(self, cal_tmp: str, staged: dict) -> None:
-        self.cal_tmp, self.staged = cal_tmp, staged
+    def __init__(self, cal_tmp: str, staged: dict, exact: bool = False) -> None:
+        self.cal_tmp, self.staged, self.exact = cal_tmp, staged, exact
         self.done: list[tuple[str, str | None]] = []   # (Ziel, Kopie des alten Stands)
         self.copies: list[str] = []
         self.result: dict = {}
@@ -2815,7 +2819,9 @@ class _FileSwap:
             os.replace(self.cal_tmp, autocal.path())
 
     def _settings(self) -> None:
-        self.result = settings.commit_replace(self.staged)
+        # Seit der Vorschau kann jemand die Stufe des Autopiloten geändert haben (hier unter settings._LOCK).
+        notes = [] if self.exact else cap_autopilot(self.staged["values"])
+        self.result = {**settings.commit_replace(self.staged), "notes": notes}
 
     def undo(self) -> None:
         import autocal
@@ -2846,7 +2852,7 @@ def _install(parts: str, created: float, settings_plan: dict, autocal_state: dic
     import autocal
     staged = settings.stage_replace(settings_plan["values"], keep=SECRET_SETTINGS if exact else SECRET_SETTINGS | KEPT_SETTINGS)
     cal_tmp = _autocal_tmp()
-    swap = _FileSwap(cal_tmp, staged)
+    swap = _FileSwap(cal_tmp, staged, exact)
     try:
         autocal.save(autocal_state, cal_tmp)
         # Sperren in derselben Reihenfolge wie autocal.tick (autocal._LOCK, darin store.lock über events.emit):
@@ -2968,4 +2974,4 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
             reenter.append(OWN_DEVICES_REENTER)
         return {"ok": True, "created": created, "rows": counts, "before": before,
                 "changed": result.get("changed") or [], "restart": bool(result.get("restart")),
-                "reenter": reenter, "notes": plan["notes"]}
+                "reenter": reenter, "notes": [*plan["notes"], *result.get("notes", [])]}

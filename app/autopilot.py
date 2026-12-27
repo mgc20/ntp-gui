@@ -495,10 +495,11 @@ class Autopilot:
         return mode
 
     # --- Schreiben: der einzige Weg --------------------------------------------------------------------
-    def _write(self, step: dict, value: bool, auto: bool = False) -> str:
+    def _write(self, step: dict, value: bool, auto: bool = False, checked: dict | None = None) -> str:
         """„ok“, „changed“ (jemand war schneller), „gone“ oder „mode“. Ändert genau den Wert dieses Schritts.
         auto: ein eigener Schritt. Er gilt nur, wenn die Stufe im Moment des Schreibens noch „auto“ ist – die Prüfung davor
-        dauert, und wer so lange umschaltet, hat schon gespeichert."""
+        dauert, und wer so lange umschaltet, hat schon gespeichert.
+        checked: die Einstellungen, mit denen _valid() gerechnet hat. Gelten beim Abwählen andere, ist die Prüfung hinfällig."""
         if step["rule"] == "backup_nightly":
             with settings._LOCK:
                 if auto and settings.values()["autopilot_mode"] != "auto":
@@ -513,15 +514,18 @@ class Autopilot:
         if step["rule"] != "source_observe":
             raise Conflict("rule")
         kind, _, host = step["subject"].partition("|")
-        expected = settings.values()["ntp_sources"]
+        expected = (checked or settings.values())["ntp_sources"]
         changed = [{**s, "noselect": value} if subject_of(s) == step["subject"] else s for s in expected]
         if changed == expected:
             return "gone"
         self.check_shared({"ntp_sources": changed})
         self.check_chrony({"ntp_sources": changed})
         with settings._LOCK:
-            if auto and settings.values()["autopilot_mode"] != "auto":
+            cfg = settings.values()
+            if auto and cfg["autopilot_mode"] != "auto":
                 return "mode"
+            if checked is not None and cfg != checked:
+                return "changed"
             return settings.set_noselect(kind, host, value, expected)
 
     def _value(self, step: dict) -> bool | None:
@@ -548,13 +552,15 @@ class Autopilot:
             else:
                 self._set(step, state="superseded")
 
-    def _apply(self, step: dict, actor: str) -> str:
-        """Den Schritt ausführen (alle Bedingungen sind eben geprüft). Rückgabe: der neue Zustand."""
+    def _apply(self, step: dict, actor: str, cfg: dict) -> str:
+        """Den Schritt ausführen (alle Bedingungen sind eben mit cfg geprüft). Rückgabe: der neue Zustand."""
         self._set(step, state="applying", actor=actor, before=False, after=True, due=None)
         try:
-            result = self._write(step, True, actor == "auto")
-            if result == "changed" and self._valid(step):
-                result = self._write(step, True, actor == "auto")
+            result = self._write(step, True, actor == "auto", cfg)
+            if result == "changed":
+                cfg = settings.values()
+                if self._valid(step, cfg):
+                    result = self._write(step, True, actor == "auto", cfg)
         except Exception:
             self._set(step, state="failed", reason="rejected")
             self._lock_subject(step, FAILED_DAYS)
@@ -615,9 +621,9 @@ class Autopilot:
         return judge_sources(cfg, sourcereport.build(self.history, 7, now), sourcereport.last_day(self.history, now),
                              self.live(), own_servers(cfg))
 
-    def _valid(self, step: dict) -> bool:
-        """Gelten in diesem Moment alle Bedingungen des Schritts?"""
-        cfg, now = settings.values(), self.wall()
+    def _valid(self, step: dict, cfg: dict) -> bool:
+        """Gelten in diesem Moment mit den Einstellungen cfg alle Bedingungen des Schritts?"""
+        now = self.wall()
         if step["rule"] == "backup_nightly":
             return self._judge_backup(cfg)["propose"]
         if step["rule"] != "source_observe" or self.guard(cfg, now) or self._from_env():
@@ -697,8 +703,9 @@ class Autopilot:
                 return ident
             if now < due or mono < self._mono_due[ident] or mono - self.started < MIN_UPTIME:
                 return ident
-            if self._valid(step) and self._room(step, cfg):
-                self._apply(step, "auto")
+            cfg = settings.values()
+            if self._valid(step, cfg) and self._room(step, cfg):
+                self._apply(step, "auto", cfg)
                 return None
             self._set(step, state="open", due=None)         # gilt gerade nicht: beim nächsten Mal neu ankündigen
         if mono - self.started < MIN_UPTIME:
@@ -759,9 +766,10 @@ class Autopilot:
             raise Conflict("rule")
         if step["rule"] == "source_observe" and self._from_env():
             raise Conflict("env")
-        if self._blocked() or not self._valid(step):
+        cfg = settings.values()
+        if self._blocked() or not self._valid(step, cfg):
             raise Conflict("guard")
-        if self._apply(step, "user") != "done":
+        if self._apply(step, "user", cfg) != "done":
             raise Conflict("changed")
         return self._restart_now() if step["rule"] == "source_observe" else {"restart": False}
 
@@ -1038,10 +1046,10 @@ def _cert(cfg: dict, now: float) -> dict:
     status = chrony.nts_server_status(cfg, {})
     if not status.get("enabled"):
         return _row("off")
-    renewed = next((e for e in events.query(kinds=["cert"], limit=50) if "erneuert" in e["title"]), None)
+    renewed = next((e for e in events.query(kinds=["cert"], limit=50) if e["level"] == "info" and "erneuert" in e["title"]), None)
     days = status.get("days_left")
     problem = not (status.get("cert_exists") and status.get("key_exists")) or status.get("own_state") == "error" \
-        or (days is not None and days < status.get("warn_days", 0))
+        or bool(status.get("cert_pending")) or (days is not None and days < status.get("warn_days", 0))
     return _row("problem" if problem else "on", renewed["t"] if renewed else None, {"key": "renewed"} if renewed else None,
                 None if days is None else {"key": "days", "count": max(0, int(days))})
 

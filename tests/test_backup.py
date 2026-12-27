@@ -36,6 +36,7 @@ import clientdev  # noqa: E402
 import clientinfo  # noqa: E402
 import clientmon  # noqa: E402
 import clients3  # noqa: E402
+import confgen  # noqa: E402
 import daystats  # noqa: E402
 import events  # noqa: E402
 import gnssguard  # noqa: E402
@@ -1335,6 +1336,23 @@ class RestoreSafetyTest(BackupTestBase):
             self.assertIs(settings.values()["nts_own_ca"], True)
             open(os.path.join(run, "ntp-gui-ca.crt"), "w").close()      # die Stelle ist da: nichts zu sagen
             self.assertFalse([n for n in self.staged(data)["preview"]["settings"]["notes"] if "Zertifizierungsstelle" in n])
+
+    def test_new_nts_authority_is_only_announced_when_one_is_made(self):
+        own = {"nts_own_ca": True, "nts_server_enable": True, "nts_server_name": "zeit.example.com"}
+        chrony_conf = os.path.join(self.tmp, "eigene-chrony.conf")
+        env = {"NTPGUI_RUN_DIR": os.path.join(self.tmp, "run")}
+        with mock.patch.dict(os.environ, env), mock.patch.object(confgen, "CUSTOM_CHRONY", chrony_conf), \
+                mock.patch.object(settings, "NTS_CONFIG_FILES", (self.tmp + "/nts.crt", self.tmp + "/nts.key")):
+            os.environ.pop("NTS_SERVER", None)
+            self.assertEqual(len(backup._nts_ca_note(own)), 1)
+            self.assertEqual(backup._nts_ca_note({**own, "nts_server_cert": "/certs/a.pem", "nts_server_key": "/certs/a.key"}), [])
+            self.assertEqual(backup._nts_ca_note({**own, "nts_server_enable": False}), [])
+            only_env = {k: v for k, v in own.items() if k != "nts_server_enable"}
+            self.assertEqual(backup._nts_ca_note(only_env), [])
+            with mock.patch.dict(os.environ, {"NTS_SERVER": "true"}):       # eingeschaltet über die Umgebung
+                self.assertEqual(len(backup._nts_ca_note(only_env)), 1)
+            open(chrony_conf, "w").close()
+            self.assertEqual(backup._nts_ca_note(own), [])
 
     # --- Kanäle --------------------------------------------------------------------------------------
     def test_restore_into_same_instance_keeps_channel_secrets(self):

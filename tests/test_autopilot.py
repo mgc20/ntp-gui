@@ -689,6 +689,44 @@ class UndoTest(Harness):
         self.assertEqual(settings.values()["ntp_sources"][-1]["host"], "neu0.example.net")
         self.assertFalse(self.noselect())
 
+    def after_check(self, *changes):
+        """Direkt nach der Prüfung der Bedingungen speichert jemand, je Prüfung eine Änderung."""
+        valid, left = self.pilot._valid, list(changes)
+
+        def then_save(*args):
+            out = valid(*args)
+            if left:
+                settings.save(left.pop(0))
+            return out
+        patch = mock.patch.object(self.pilot, "_valid", then_save)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_speichern_nach_der_pruefung_gilt(self):
+        for actor in ("user", "auto"):
+            for change in ({"ntp_sources": self.sources[:3]}, {"local_orphan": True}):
+                with self.subTest(actor=actor, change=list(change)):
+                    store.close_all()
+                    self.setUp()
+                    if actor == "auto":
+                        settings.save({"autopilot_mode": "auto", "backup_nightly": True})
+                        self.check()
+                        self.go(DAY + 1)
+                        self.after_check(change)
+                        self.check()
+                    else:
+                        self.after_check(change)
+                        with self.assertRaises(autopilot.Conflict):
+                            self.pilot.action("apply", self.ident)
+                    self.assertEqual((self.noselect(), self.fired), (False, []))
+                    self.assertEqual({k: settings.values()[k] for k in change}, change)
+                    self.assertNotIn("done", self.states("source_observe"))
+
+    def test_unbeteiligte_aenderung_nach_der_pruefung(self):
+        self.after_check({"web_title": "Neu"})
+        self.assertEqual(self.pilot.action("apply", self.ident)["state"], "done")
+        self.assertEqual((self.noselect(), settings.values()["web_title"]), (True, "Neu"))
+
     def test_zweimal_ueberholt(self):
         self.race(2)
         with self.assertRaises(autopilot.Conflict):
@@ -1079,6 +1117,21 @@ class DisplayTest(Harness):
         self.assertEqual(self.states("nts_cert"), ["done"])
 
 
+    def test_zertifikat_erneuert_nur_wenn_es_gilt(self):
+        status = {"enabled": True, "cert_exists": True, "key_exists": True, "days_left": 80, "warn_days": 14}
+
+        def row(**extra):
+            with mock.patch.object(chrony, "nts_server_status", return_value={**status, **extra}):
+                return autopilot._cert({}, time.time())
+        events.emit("cert", "warn", "Zertifikat erneuert, aber Konfiguration fehlerhaft – chronyd behält das alte", {})
+        shown = row(cert_pending=True)
+        self.assertEqual((shown["state"], shown["last"], shown["done"]), ("problem", None, None))
+        events.emit("cert", "info", "NTS-Zertifikat erneuert – chronyd neu gestartet", {})
+        shown = row(cert_pending=False)
+        self.assertEqual((shown["state"], shown["done"]), ("on", {"key": "renewed"}))
+        self.assertIsNotNone(shown["last"])
+
+
 class RestoreTest(Harness):
     def test_import_hebt_nie_auf_auto(self):
         for before, value, expected, hint in (("suggest", "auto", "suggest", True), ("off", "auto", "suggest", True),
@@ -1124,6 +1177,23 @@ class RestoreTest(Harness):
                 self.assertEqual(settings.values()["autopilot_mode"], expected)
                 if saved == "auto" and before != "auto":
                     self.assertIn("Vorschlagen", json.dumps(staged["preview"], ensure_ascii=False))
+
+    def test_stufe_zwischen_vorschau_und_uebernehmen_geaendert(self):
+        for preview, now, expected, hint in (("auto", "off", "suggest", 1), ("auto", "suggest", "suggest", 1),
+                                             ("off", "suggest", "suggest", 1), ("auto", "auto", "auto", 0)):
+            with self.subTest(preview=preview, now=now):
+                settings.save({"autopilot_mode": preview})
+                staged = self.apply_backup(lambda v: v.update(autopilot_mode="auto"))
+                settings.save({"autopilot_mode": now})
+                notes = backup.apply(staged["token"])["notes"]
+                self.assertEqual((settings.values()["autopilot_mode"], notes.count(backup.AUTOPILOT_NOTE)), (expected, hint))
+
+    def test_ruecknahme_behaelt_selbst_erledigen(self):
+        settings.save({"autopilot_mode": "auto"})
+        before = backup.save_local(backup.AUTO_PREFIX, backup.KEEP_AUTO, "1.21.0")
+        settings.save({"autopilot_mode": "suggest"})
+        backup._rollback(before, None)
+        self.assertEqual(settings.values()["autopilot_mode"], "auto")
 
     def test_schritte_stehen_nicht_in_der_sicherung(self):
         self.check()
@@ -1200,8 +1270,8 @@ class HttpTest(Harness):
                     self.go(DAY + 60)
                     valid, answers, threads = self.pilot._valid, [], []
 
-                    def slow(which):
-                        out = valid(which)
+                    def slow(which, cfg):
+                        out = valid(which, cfg)
                         threads.append(threading.Thread(target=lambda: answers.append(
                             self.call("POST", "/api/settings", {"changes": {"autopilot_mode": mode}})[0])))
                         threads[-1].start()
