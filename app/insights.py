@@ -72,11 +72,14 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
         (nts.get("cert"), nts.get("cert_exists"), nts.get("cert_readable")),
         (nts.get("key"), nts.get("key_exists"), nts.get("key_readable", True))) if exists and not ok]
     own = nts.get("source") == "own"
+    custom = nts.get("source") == "custom"   # eigene chrony.conf: Was sie benutzt, weiß ntp-gui nicht
     if nts.get("cert_pending"):
         add("warn", "Neues NTS-Zertifikat wartet",
             "Neues Zertifikat noch nicht aktiv. Starte den Container neu.", "nts_cert_pending")
     if own:
         _own_nts(nts, add)
+    elif custom:
+        pass
     elif missing:
         add("warn", "NTS-Server ohne Zertifikat",
             f"Der NTS-Server ist eingeschaltet, aber {' und '.join(p or '(kein Pfad)' for p in missing)} "
@@ -90,8 +93,8 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
             "aber nicht lesen. Meist stimmen die Dateirechte nicht. Gib dem Container Leserechte, "
             "z. B. mit chmod 640 und passender Gruppe.", "nts_server_files")
     name = nts.get("name") or ""
-    if own:
-        pass   # der Name steht schon im Zustand
+    if own or custom:
+        pass   # eigene Stelle: Der Name steht schon im Zustand
     elif name and nts.get("name_matches_cert") is False:
         cert_names = ", ".join(nts.get("names") or []) or "keine"
         add("warn", "Zertifikat passt nicht zum Namen",
@@ -124,7 +127,7 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
                 + ("ntp-gui erneuert es sonst selbst. Starte den Container neu und sieh ins Protokoll." if own else
                    "Erneuere es rechtzeitig, ntp-gui startet chronyd dann selbst neu. "
                    "Erneuert es sonst ein Programm wie certbot, sieh in dessen Protokoll."), "nts_cert_expiring")
-    if nts.get("cert_chain_missing") and not missing and not unreadable:
+    if nts.get("cert_chain_missing") and not custom and not missing and not unreadable:
         add("warn", "Zwischenzertifikat fehlt",
             "In der Zertifikatsdatei fehlt das Zwischenzertifikat der Zertifizierungsstelle. Die meisten "
             "Clients lehnen NTS dann ab. Trag die Datei mit der ganzen Kette ein, "

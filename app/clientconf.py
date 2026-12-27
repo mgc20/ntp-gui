@@ -558,15 +558,25 @@ def api_payload(query: dict, cfg: dict, peer_list: list[dict] | None = None) -> 
     params = parse_params(query, available)
     ntp_port = _int(cfg.get("ntp_port"), NTP_DEFAULT_PORT)
     nts_port = _int(cfg.get("nts_server_port"), NTS_DEFAULT_PORT)
-    name = cfg.get("nts_server_name") or ""
+    name, changed = cfg.get("nts_server_name") or "", False
+    own_ca = settings.nts_cert_source(cfg)["source"] == "own"
+    if own_ca:   # gültig ist der Name im Zertifikat, auch wenn die Einstellung schon anders lautet
+        import chrony
+        own = chrony.nts_own_status(cfg)
+        name, changed = own["name"] or name, own["state"] == "name_changed"
     try:
         name = clean_host(name) if name else ""
     except ConfigError:
         name = ""
-    own_ca = settings.nts_cert_source(cfg)["source"] == "own"
+    formats = generate(params, ntp_port, nts_port, only, ca_certificate() if own_ca else "", name)
+    if changed and params.get("nts"):
+        for entry in formats:
+            if entry["id"] in ("chrony", "cloudinit", "ansible"):
+                entry["notes"].insert(0, f"Der Name hat sich geändert, das Zertifikat gilt noch für {name}. Stell es "
+                                         "zuerst neu aus. Danach brauchen die Geräte die neue Datei.")
     return {
         "params": params,
-        "formats": generate(params, ntp_port, nts_port, only, ca_certificate() if own_ca else "", name),
+        "formats": formats,
         "format_ids": list(FORMATS),
         "peers": peer_hosts(peer_list or []),
         "nts": {"available": available, "name": name, "port": nts_port, "own_ca": own_ca},

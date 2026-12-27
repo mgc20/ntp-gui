@@ -895,6 +895,9 @@ process_nts_request() {
       if timeout -k 5 60 python3 "${APP_DIR}/ntsca.py" replace; then
         log nts "Eigene Zertifizierungsstelle ersetzt – chronyd lädt neu"
         reload_chronyd_cert
+      else
+        # Der Grund der Ablehnung bleibt kurz sichtbar, dann stellt ensure den wahren Zustand her.
+        NEXT_NTS_OWN=$(( $(mono) + 60 ))
       fi ;;
     scan)
       # Im Hintergrund: Die Suche darf den Watchdog nicht aufhalten.

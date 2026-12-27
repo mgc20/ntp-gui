@@ -608,7 +608,7 @@ class Autopilot:
     def _judge_nts(self, cfg: dict) -> dict:
         import chrony
         status = chrony.nts_server_status(cfg, {})          # {}: keine Zähler von chronyd holen
-        missing = bool(status.get("enabled") and status.get("source") != "own"
+        missing = bool(status.get("enabled") and status.get("source") not in ("own", "custom")
                        and not (status.get("cert_exists") and status.get("key_exists")))
         if not status.get("enabled"):
             self._put("lock:nts_cert:", None)               # wieder eingeschaltet: neu fragen
@@ -1048,8 +1048,9 @@ def _cert(cfg: dict, now: float) -> dict:
         return _row("off")
     renewed = next((e for e in events.query(kinds=["cert"], limit=50) if e["level"] == "info" and "erneuert" in e["title"]), None)
     days = status.get("days_left")
-    problem = not (status.get("cert_exists") and status.get("key_exists")) or status.get("own_state") == "error" \
-        or bool(status.get("cert_pending")) or (days is not None and days < status.get("warn_days", 0))
+    exists = status.get("source") == "custom" or (status.get("cert_exists") and status.get("key_exists"))
+    problem = not exists or status.get("own_state") == "error" or bool(status.get("cert_pending")) \
+        or (days is not None and days < status.get("warn_days", 0))
     return _row("problem" if problem else "on", renewed["t"] if renewed else None, {"key": "renewed"} if renewed else None,
                 None if days is None else {"key": "days", "count": max(0, int(days))})
 

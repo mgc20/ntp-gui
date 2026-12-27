@@ -21,9 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _isolation  # noqa: E402,F401 – vor jedem App-Import: Host-Pfade umlenken
 
+import autopilot  # noqa: E402
+import certwatch  # noqa: E402
 import chrony  # noqa: E402
 import confgen  # noqa: E402
 import events  # noqa: E402
+import hardware  # noqa: E402
 import insights  # noqa: E402
 import ntsca  # noqa: E402
 import rootsafe  # noqa: E402
@@ -360,6 +363,27 @@ class LifecycleTest(Base):
         self.cfg["nts_server_name"] = "2001:DB8:0::10".lower()
         self.assertEqual(self.ensure(), "ok", "andere Schreibweise derselben Adresse")
 
+    def test_openssl_not_running_says_nothing_about_the_files(self):
+        """Zeitüberschreitung oder Abbruch durch ein Signal: weder beschädigt noch neuer Name, und nichts Neues ausstellen."""
+        self.ensure()
+        before = self.file("ca.pem"), self.file("server.pem")
+        real = subprocess.run
+        for command in ("verify", "x509", "pkey"):
+            for how in ("timeout", "signal"):
+                def run(args, _command=command, _how=how, **kw):
+                    if args[1] != _command:
+                        return real(args, **kw)
+                    if _how == "timeout":
+                        raise subprocess.TimeoutExpired(args, 1)
+                    return subprocess.CompletedProcess(args, -9, b"", b"")
+                with self.subTest(command=command, how=how):
+                    with mock.patch.object(subprocess, "run", run):
+                        self.ensure()
+                    self.assertEqual(self.outcome(), ("error", "failed"))
+                    self.assertEqual((self.file("ca.pem"), self.file("server.pem")), before)
+        self.assertEqual(self.ensure(), "ok")
+        self.assertEqual((self.file("ca.pem"), self.file("server.pem")), before)
+
     def test_replace(self):
         self.ensure()
         ca = self.file("ca.pem")
@@ -528,6 +552,42 @@ class SourceTest(Base):
         os.symlink("/fehlt/ganz", cert)
         self.assertEqual(self.source(nts_own_ca=True), ("files", "config"))
 
+    def test_locked_config_folder(self):
+        """Ordner für das Dashboard gesperrt: Es gilt, was der Supervisor gesehen hat."""
+        folder = os.path.join(self.tmp, "config")
+        os.mkdir(folder)
+        files = (folder + "/nts.crt", folder + "/nts.key")
+        real = os.lstat
+
+        def lstat(path, **kw):
+            if str(path) in files:
+                raise PermissionError(13, "gesperrt")
+            return real(path, **kw)
+
+        def dashboard():
+            with mock.patch.object(settings.os, "lstat", lstat), mock.patch.object(settings.os, "geteuid", return_value=65534):
+                return self.source(nts_own_ca=True)
+
+        def supervisor():
+            with mock.patch.object(confgen.os, "geteuid", return_value=0):
+                confgen._note_nts_config({"NTPGUI_RUN_DIR": self.run_dir})
+        with mock.patch.object(settings, "NTS_CONFIG_FILES", files):
+            self.assertEqual(dashboard(), ("files", "locked"), "keine Angabe: kein stiller Wechsel")
+            supervisor()
+            self.assertEqual(dashboard(), ("own", None), "leerer Ordner sperrt nichts")
+            os.symlink("/fehlt/ganz", files[1])
+            supervisor()
+            self.assertEqual(dashboard(), ("files", "config"))
+            Path(confgen.CUSTOM_CHRONY).write_text("")
+            supervisor()
+            self.assertEqual(dashboard(), ("files", "locked"), "eigene chrony.conf sähe das Dashboard dort auch nicht")
+
+    @unittest.skipUnless(os.getuid() == 0, "wie im Supervisor: root")
+    def test_apply_notes_the_config_folder(self):
+        with mock.patch.object(settings, "load_error", side_effect=RuntimeError("danach")), self.assertRaises(RuntimeError):
+            confgen.apply({"NTPGUI_RUN_DIR": self.run_dir})
+        self.assertEqual(Path(self.run_dir, settings.NTS_CONFIG_MARK).read_text(), "0")
+
     def test_paths_always_filled(self):
         result = settings.nts_cert_source(DEFAULTS, {})
         self.assertEqual((result["cert"], result["key"]), ("/config/nts.crt", "/config/nts.key"))
@@ -556,7 +616,8 @@ class CopiesTest(Base):
 
     def test_copies_and_never_the_original(self):
         self.assertIsNone(self.prepare())
-        self.assertEqual(confgen.nts_watch_paths(self.cfg), [self.ca + "/server.pem"], "auch solange sie fehlt")
+        self.assertEqual(confgen.nts_watch_paths(self.cfg), [self.ca + "/server.pem", *settings.NTS_CONFIG_FILES],
+                         "auch solange sie fehlen: Eigene Dateien gehen vor, sobald es sie gibt")
         self.ensure()
         expected = (self.certs + "/server.crt", self.certs + "/server.key")
         self.assertEqual(self.prepare(dry_run=True), expected)
@@ -662,6 +723,28 @@ class StatusTest(Base):
         self.assertEqual(self.own(), ("creating", None))
         chrony._OWN_MISSING["since"] -= 3 * 3600 + 1
         self.assertEqual(self.own(), ("error", "stale"))
+
+    def test_custom_chrony_conf_is_no_alarm(self):
+        """Mit eigener chrony.conf ruht die eigene Stelle: weder Hinweis noch Ereignis, auch nach Stunden nicht."""
+        Path(confgen.CUSTOM_CHRONY).write_text("")
+        sent = []
+        watch = certwatch.NtsCertWatch(lambda *a: sent.append(a), lambda since: [], lambda: True)
+        os.mkdir(self.certs)
+        Path(self.certs, "server.crt").write_text("alte Kopie")
+        for own_ca in (True, False):
+            self.cfg["nts_own_ca"] = own_ca
+            self.assertIsNone(self.ensure())
+            for hours in (0, 4):
+                with self.subTest(own_ca=own_ca, hours=hours), mock.patch.object(events, "clock_state", return_value=True), \
+                        mock.patch.object(time, "monotonic", lambda t=time.monotonic(), h=hours: t + h * 3600):
+                    status = chrony.nts_server_status(self.cfg, {})
+                    self.assertEqual((status["source"], status["own_state"], status["cert_exists"]), ("custom", None, False))
+                    self.assertEqual(insights.nts_server_insights(status), [])
+                    watch.check(status, now=self.now + hours * 3600)
+                    with mock.patch.object(events, "query", return_value=[]):
+                        self.assertEqual(autopilot._cert(self.cfg, self.now)["state"], "on")
+                    self.assertTrue(hardware._nts_files_readable(self.cfg))
+        self.assertEqual(sent, [])
 
     def test_status_object_has_no_lasting_identifier(self):
         self.ensure()

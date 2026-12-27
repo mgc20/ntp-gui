@@ -370,6 +370,7 @@
       "name_changed": "Der Name hat sich geändert. Das Zertifikat gilt noch für {old}. Stell es neu aus und verteil die neue Datei.",
       "fixed_env": "Zertifikat kommt aus NTS_SERVER_CERT. Nimm die Variable heraus, um eines zu erzeugen.",
       "fixed_config": "Zertifikat kommt aus /config/nts.crt und geht vor.",
+      "fixed_locked": "Das Dashboard darf den Ordner /config nicht lesen. Gib ihn auf dem Host mit chmod 755 frei.",
       "custom": "Du nutzt eine eigene chrony.conf. Trag das Zertifikat dort ein."
     },
     "error": {
@@ -386,6 +387,7 @@
     "fail": {
       "name_missing": "Trag zuerst einen Namen ein.",
       "source_fixed": "Ein Zertifikat aus Dateien geht vor. Nimm es zuerst heraus.",
+      "config_locked": "Das Dashboard darf den Ordner /config nicht lesen. Gib ihn auf dem Host mit chmod 755 frei.",
       "stale_scan": "Die Liste ist veraltet. Such noch einmal.",
       "password_required": "Setz zuerst ein Passwort.",
       "clock_unsynced": "Die Uhr ist noch nicht gestellt. Versuch es später noch einmal.",

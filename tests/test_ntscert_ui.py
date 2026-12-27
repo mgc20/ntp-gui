@@ -23,7 +23,7 @@ import settings  # noqa: E402
 STATES = ["off", "name_missing", "waiting_clock", "creating", "ok", "name_changed"]
 ERRORS = ["no_volume", "ca_untrusted", "ca_broken", "ca_missing", "too_often", "stale", "renew_overdue", "clock_unsynced", "failed"]
 FOUND = ["ok", "no_key", "key_mismatch", "key_encrypted", "unreadable", "expired", "chain_missing", "name_mismatch", "outside", "dangling"]
-FAILS = ["name_missing", "source_fixed", "stale_scan", "password_required"]
+FAILS = ["name_missing", "source_fixed", "config_locked", "stale_scan", "password_required"]
 
 
 def flat(node, prefix=""):
@@ -40,7 +40,7 @@ def catalog(lang):
 
 class CatalogTest(unittest.TestCase):
     def test_every_state_and_reason_in_both_languages(self):
-        want = [f"nts_cert.state.{s}" for s in [*STATES, "waiting_no_source", "fixed_env", "fixed_config", "custom"]]
+        want = [f"nts_cert.state.{s}" for s in [*STATES, "waiting_no_source", "fixed_env", "fixed_config", "fixed_locked", "custom"]]
         want += [f"nts_cert.error.{r}" for r in ERRORS] + [f"nts_cert.reason.{r}" for r in FOUND] + [f"nts_cert.fail.{r}" for r in FAILS]
         for lang in ("de", "en"):
             texts = catalog(lang)
@@ -59,6 +59,20 @@ class CatalogTest(unittest.TestCase):
             if key.startswith("nts_cert.") and not key.startswith(("nts_cert.error.", "nts_cert.reason.", "nts_cert.fail.")):
                 with self.subTest(left_over=key):
                     self.assertIn(re.sub(r"_(one|other)$", "", key), used)
+
+    def test_handbook_lists_every_nts_variable(self):
+        text = (ROOT / "docs" / "handbuch" / "nts.md").read_text(encoding="utf-8")
+        for key in ("nts_own_ca", "nts_server_enable", "nts_server_cert", "nts_server_key", "nts_server_name", "nts_server_port"):
+            name = settings.FIELDS[key]["env"]
+            name = name if isinstance(name, str) else name[0]
+            with self.subTest(name=name):
+                self.assertRegex(text, rf"(?m)^\| .*`{name}`.*\|")
+
+    def test_handbook_lists_every_reason(self):
+        text = (ROOT / "docs" / "handbuch" / "api.md").read_text(encoding="utf-8")
+        for reason in FAILS:
+            with self.subTest(reason=reason):
+                self.assertIn(f"`{reason}`", text)
 
     def test_compose_files_name_the_port(self):
         for name in ("docker-compose.yml", "docker-compose.gps.yml"):
@@ -90,7 +104,7 @@ console.log(JSON.stringify({{
   noSource: own("waiting_clock", "no_source").tone,
   errors: {json.dumps(ERRORS + ["ganz_neu"])}.map((r) => own("error", r).tone),
   others: ["files", "none", "custom"].map((source) => page.stateLine({{ source, state: null }})),
-  fixed: [page.fixedText({{ fixed: null }}) === null, page.fixedText({{ fixed: "env" }}) !== page.fixedText({{ fixed: "config" }})],
+  fixed: [page.fixedText({{ fixed: null }}) === null, page.fixedText({{ fixed: "env" }}) !== page.fixedText({{ fixed: "config" }}), page.fixedText({{ fixed: "locked" }})?.includes("chmod 755")],
   fails: {json.dumps(FAILS)}.map((reason) => page.failText({{ reason, message: "vom Server" }})),
   peer: inst.ntsState({{ problem: "own_ca" }}),
   unknown: page.failText({{ reason: "ganz_neu", message: "vom Server" }}),
@@ -101,7 +115,7 @@ console.log(JSON.stringify({{
         self.assertEqual(out["noSource"], "warn")
         self.assertEqual(set(out["errors"]), {"crit"})
         self.assertEqual(out["others"], [None, None, None])
-        self.assertEqual(out["fixed"], [True, True])
+        self.assertEqual(out["fixed"], [True, True, True])
         self.assertNotIn("vom Server", out["fails"])
         self.assertEqual(out["unknown"], "vom Server")
         self.assertEqual(out["peer"], {"tone": "muted", "text": "eigene Stelle, von hier nicht prüfbar"})
