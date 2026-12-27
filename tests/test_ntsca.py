@@ -804,10 +804,12 @@ class OtherUsersTest(Base):
 
     def as_user(self, code, uid=None):
         uid = uid or self.USER
-        script = f"import os;os.setgroups([]);os.setgid({uid});os.setuid({uid});os.chdir({self.lib!r});{code}"
+        # Erst in den Ordner, dann den Benutzer wechseln: So zählt der Ordner selbst, nicht der Weg dorthin.
+        script = f"import os;os.chdir({self.lib!r});os.setgroups([]);os.setgid({uid});os.setuid({uid});{code}"
         return subprocess.run([sys.executable, "-c", script], capture_output=True, check=False).returncode == 0
 
     def closed(self, folder):
+        self.assertTrue(self.as_user("open('drift').read()"), "Gegenprobe: Der Ordner ist erreichbar")
         for uid in (self.USER, 990):
             for name in ("ca.pem", "server.pem"):
                 self.assertFalse(self.as_user(f"open({folder + '/' + name!r}).read()", uid), (uid, name))

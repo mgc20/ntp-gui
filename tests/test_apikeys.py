@@ -298,7 +298,7 @@ class ApiV1Test(unittest.TestCase):
         for entry in doc["endpoints"]:
             self.assertIn(entry["scope"], {"public", "read", "admin", "clock", "summary", "check", "backup", "session"})
             self.assertTrue(entry["description"])
-            self.assertTrue(re.match(r"^/api/v1/[a-z/]+$", entry["path"]), entry["path"])
+            self.assertTrue(re.match(r"^/api/v1/[a-z/]+(\.crt)?$", entry["path"]), entry["path"])
 
     def test_described_legacy_paths_exist_or_are_planned(self):
         """Jeder beschriebene alte Pfad ist in server.py geroutet – oder steht auf der Liste,
