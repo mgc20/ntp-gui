@@ -7,7 +7,7 @@ MAX_DAYS ganzen Tagen (Ortszeit des Servers, bis einschließlich „bis“; der 
   die Regel des Tagesberichts), Anteil innerhalb 1 ms und 10 ms, größter |Offset| und P99,
 * Holdover-Zeit und die längsten Holdover-Abschnitte, Neustarts, GPS-Verfügbarkeit (Anteil der Messpunkte mit
   Fix), Zahl der Clients (nur die Anzahl: höchste und mittlere),
-* je Quelle Verfügbarkeit, Zahl und Länge der Ausfälle – benannt nur nach Kategorie (GPS, PPS, PTP, NTP …), mit
+* je Quelle (Server, nicht Adresse) Verfügbarkeit, Zahl und Länge der Ausfälle – benannt nur nach Kategorie (GPS, PPS, PTP, NTP …), mit
   Namen nur bei bekannten öffentlichen Zeitdiensten (egress.is_public_host); nie eine eigene Adresse oder ein
   eigener Hostname,
 * Zustandsband je Tag (5-Minuten-Fenster wie die Zeitleiste), Tageswerte, |Offset| je Stunde für das Diagramm und
@@ -37,6 +37,7 @@ from typing import Any, Callable
 
 import egress
 import history
+import sourcereport
 import timeline
 
 SCHEMA_VERSION = 1
@@ -282,12 +283,30 @@ def selected(sources: Any) -> str | None:
     return None
 
 
-def source_table(points: list[tuple[int, dict]], kind_of) -> list[dict]:
+def source_names() -> tuple[Callable[[str], str | None], set[str]]:
+    """Name je Adresse und Namen der Pools, wie sie auch die Quellen-Bewertung nimmt (sourcereport.build)."""
+    literal = sourcereport._literal_hosts()
+    return (lambda address: address if address in literal else sourcereport._cached_name(address)), sourcereport._pool_hosts()
+
+
+def source_table(points: list[tuple[int, dict]], kind_of, names: Callable[[str], str | None] | None = None,
+                 pools: set[str] | None = None) -> list[dict]:
     """Je Quelle: Verfügbarkeit (Fenster mit Messung vom ersten bis zum letzten Auftreten in der Quellenliste),
     Ausfälle (zusammenhängende Fenster ohne Messung, auch ein noch offener am Ende), längster Ausfall und Ausfallzeit.
     Eine entfernte Quelle zählt nach ihrem letzten Auftreten nicht mehr. Fehlen am Ende alle Quellen (chronyd aus),
-    ist das für die zuletzt gelisteten ein Ausfall. Bezeichnung nur nach Kategorie."""
-    listed = [p.get("sources") if isinstance(p.get("sources"), dict) else {} for _b, p in points]
+    ist das für die zuletzt gelisteten ein Ausfall. Bezeichnung nur nach Kategorie.
+
+    Gezählt wird je Server, nicht je Adresse (sourcereport._merge_addresses). Ohne Namen (alter Verlauf) zählen Fenster, in
+    denen der Server womöglich unter anderer Adresse lief, weder als Messung noch als Ausfall (sourcereport._replaced)."""
+    rows = [(b, p.get("sources") if isinstance(p.get("sources"), dict) else {}) for b, p in points]
+    known = {}
+    for address in set().union(*(sourcereport._net_names(entries) for _b, entries in rows)) if names else ():
+        name = sourcereport._norm_name(names(address))
+        if name:
+            known[address] = name
+    rows, _members = sourcereport._merge_addresses(rows, known, {sourcereport._norm_name(p) for p in pools or ()})
+    listed = [entries for _b, entries in rows]
+    replaced = _replaced_windows(rows, known)
     ends: dict[str, int] = {}     # je Quelle: Zahl der Fenster bis einschließlich des letzten, das für sie zählt
     newest = max((i for i, sources in enumerate(listed) if sources), default=-1)
     for index, sources in enumerate(listed):
@@ -299,11 +318,14 @@ def source_table(points: list[tuple[int, dict]], kind_of) -> list[dict]:
             entry = stats.get(name)
             if entry is None:
                 entry = stats[name] = {"first": index, "up": 0, "kind": category(name, values, kind_of),
-                                       "outages": 0, "longest": 0, "down": 0, "run": 0}
+                                       "outages": 0, "longest": 0, "down": 0, "run": 0, "elsewhere": 0}
             if isinstance(values, dict) and values.get("k") == "#":
                 entry["kind"] = category(name, values, kind_of)
         for name, entry in stats.items():
             if index >= ends[name]:
+                continue
+            if index in replaced.get(name, ()):
+                entry["elsewhere"] += 1
                 continue
             if _measured(sources.get(name)):
                 entry["up"] += 1
@@ -319,7 +341,7 @@ def source_table(points: list[tuple[int, dict]], kind_of) -> list[dict]:
         if entry["run"]:
             entry["outages"] += 1
             entry["longest"] = max(entry["longest"], entry["run"])
-        span = ends[name] - entry["first"]
+        span = ends[name] - entry["first"] - entry["elsewhere"]
         out.append({"name": name, "kind": entry["kind"],
                     "available_pct": 100.0 * entry["up"] / span if span else None,
                     "outages": entry["outages"], "longest_s": entry["longest"] * BUCKET,
@@ -340,6 +362,18 @@ def source_table(points: list[tuple[int, dict]], kind_of) -> list[dict]:
                           else entry["kind"])
     out.sort(key=lambda e: (e["available_pct"] if e["available_pct"] is not None else 101.0, e["label"]))
     return out[:SOURCES_SHOWN]
+
+
+def _replaced_windows(rows: list[tuple[int, dict]], known: dict[str, str]) -> dict[str, set[int]]:
+    """Je Netzquelle die Fenster ohne sie, in denen eine andere, sonst nicht gelistete an ihrer Stelle da war."""
+    last: dict[str, int] = {}
+    out: dict[str, set[int]] = {}
+    for index, (_b, entries) in enumerate(rows):
+        for name in sourcereport._net_names(entries):
+            if name in last and index - last[name] > 1:
+                out.setdefault(name, set()).update(sourcereport._replaced(rows, name, last[name], index, known))
+            last[name] = index
+    return out
 
 
 def _band(points_by_b: dict[int, dict], start: float, end: float) -> str:
@@ -411,7 +445,7 @@ def build(hist, von: Any = None, bis: Any = None, now: float | None = None, kind
         "gps_used": total.gps > 0,
         "clients": {"max": total.clients_max,
                     "mean": total.clients_sum / total.clients_buckets if total.clients_buckets else None},
-        "sources": source_table(points, kind_of),
+        "sources": source_table(points, kind_of, *source_names()),
         "days_detail": days, "band": band,
         "hourly": [[t, hourly[t]] for t in sorted(hourly)],
         "events": events, "events_total": len(marks), "events_truncated": truncated or len(marks) > len(shown),

@@ -38,6 +38,12 @@ KNOWN = {"titel": [TITLE], "seriennummer": ["ABCDEF", "0042A7F1C3"], "schnittste
 
 # (Rohtext, Teilstrings, die verschwinden müssen, schlägt backstop auf dem Rohtext an?)
 TEXT_CASES = [
+    # 0 – Schlüssel und Zertifikate als Text, Fingerabdruck und Name der eigenen Stelle (1.21)
+    ("-----BEGIN " + "PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49\n-----END PRIVATE KEY-----", ["MIGHAgEAMBMG"], True),
+    ("key: -----BEGIN EC " + "PRIVATE KEY-----\\nMHcCAQEEIBerfundenerText", ["MHcCAQEEIB"], True),
+    ("MIGHAgEAMBMGByqG\n-----END CERTIFICATE-----", ["MIGHAgEAMBMG"], True),
+    ("SHA256 Fingerprint=" + ":".join(["A1", "0B"] * 16), ["A1:0B"], True),
+    ("issuer=CN=ntp-gui Zertifikatsstelle 1a2b3c4d", ["1a2b3c4d"], True),
     # 1 – MAC im Interface-Namen
     ("iface enx001122334455", ["001122334455"], True),
     ("hwtimestamp enx001122334455", ["001122334455"], True),

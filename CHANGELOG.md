@@ -15,6 +15,9 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   Ein Kanal, der es melden soll, bekommt es nach dem Neustart.
 - **Diagnosepaket:** Update-Ereignisse behalten ihre Kennung, und der Hinweis zu fehlenden NTS-Dateien nennt die Datei statt
   eines Platzhalters.
+- **Bericht – neue Adresse ist kein Ausfall:** Auch der Wochen- und Monatsbericht zählt je Server statt je IP-Adresse.
+- **Datenschutzfilter – Schlüssel und Zertifikate:** Diagnosepaket, Meldungen und Bericht ersetzen jetzt auch Schlüssel und
+  Zertifikate als Text sowie deren Fingerabdrücke.
 
 ## [1.20.0] – 2026-12-26
 
