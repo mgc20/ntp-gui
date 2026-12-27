@@ -334,7 +334,7 @@
       "until": "valid until {date}",
       "no_name": "No name",
       "traefik": "Traefik keeps certificates in acme.json. ntp-gui needs separate files, which traefik-certs-dumper can create.",
-      "proxy": "The proxy must pass port 4460 through unchanged (TCP). If it decrypts the connection, NTS will not work."
+      "proxy": "If NTS runs through the proxy, it must pass port 4460 through unchanged (TCP). If it decrypts the connection, NTS will not work."
     },
     "files": {
       "active": "In use for {names}, valid until {date}.",
@@ -397,8 +397,8 @@
     },
     "http": {
       "text": "This page is not encrypted. Get the fingerprint on the server itself and compare it with the file.",
-      "server": "On the server:",
-      "device": "On the device:"
+      "server": "On the server (if your container has another name, replace “ntp-gui” after “exec”):",
+      "device": "On the device, once the file is there:"
     },
     "replace": {
       "button": "Reissue",

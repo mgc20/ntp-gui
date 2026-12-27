@@ -186,7 +186,7 @@ async function main() {
       await show(plain("none"));
       all = await text();
       need(all.includes("Ohne Host-Netzwerk muss in der Compose-Datei 4460:4460/tcp stehen."), `${tag}: Port-Satz fehlt`);
-      need(all.includes("Der Proxy muss Port 4460 unverändert durchreichen"), `${tag}: Proxy-Satz fehlt`);
+      need(all.includes("Läuft NTS über den Proxy, muss er Port 4460 unverändert durchreichen"), `${tag}: Proxy-Satz fehlt`);
       need(!all.includes("Nichts gefunden"), `${tag}: „nichts gefunden“ ohne Suche`);
       const boxes = await page.locator(".ntscert-way").evaluateAll((nodes) => nodes.map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top]; }));
       need(mode.width < 700 ? boxes[1][1] > boxes[0][1] && boxes[0][0] === boxes[1][0] : boxes[0][1] === boxes[1][1], `${tag}: Wege stehen falsch: ${boxes}`);
@@ -255,8 +255,10 @@ async function main() {
       await page.waitForSelector(".ntscert [role=alert]:has-text('Zu viele Versuche.')", { timeout: 5000 }).catch(() => need(false, `${tag}: 429 nicht übersetzt`));
       delete api.answers.create;
       api.cert = own("creating", null, { ca: null });
-      await button("Zertifikat erzeugen").click();
+      await button("Zertifikat erzeugen").focus();
+      await page.keyboard.press("Enter");
       await page.waitForSelector(".ntscert [data-state=creating]", { timeout: 5000 });
+      await page.waitForFunction(() => document.activeElement?.closest(".ntscert"), null, { timeout: 3000 }).catch(() => need(false, `${tag}: Fokus nach „Zertifikat erzeugen“ verloren`));
       api.cert = own("ok");
       await page.waitForSelector(".ntscert [data-state=ok]", { timeout: 6000 }).catch(() => need(false, `${tag}: Zustand aktualisiert sich nicht`));
 
@@ -278,12 +280,14 @@ async function main() {
       await dialog.locator("button", { hasText: "Neu ausstellen" }).click();
       await page.waitForSelector(".ntscert [role=alert]:has-text('Setz zuerst ein Passwort.')", { timeout: 5000 }).catch(() => need(false, `${tag}: password_required nicht übersetzt`));
       delete api.answers.replace;
-      await button("Neu ausstellen").click();
-      await dialog.locator("button", { hasText: "Neu ausstellen" }).click();
+      await button("Neu ausstellen").focus();
+      await page.keyboard.press("Enter");
+      await dialog.locator("button", { hasText: "Neu ausstellen" }).press("Enter");
       await page.waitForSelector(".ntscert:has-text('Zertifikat wird neu ausgestellt …')", { timeout: 5000 }).catch(() => need(false, `${tag}: Lauf nicht sichtbar`));
       need(last() === JSON.stringify({ where: "replace", body: { confirm: true } }), `${tag}: Anfrage replace: ${last()}`);
       api.cert = own("ok", null, { ca: { ...CA, fingerprint: Array(32).fill("CD").join(":") } });
       await page.waitForSelector(".ntscert:has-text('Neu ausgestellt.')", { timeout: 6000 }).catch(() => need(false, `${tag}: neues Zertifikat nicht gemeldet`));
+      need(await page.evaluate(() => document.activeElement?.textContent) === "Neu ausstellen", `${tag}: Fokus nach „Neu ausstellen“ verloren`);
       need((await text()).includes("wenn die alte Datei dort weg ist"), `${tag}: Satz zur alten Datei nach „Neu ausstellen“ fehlt`);
 
       // Nicht mehr selbst erzeugen
@@ -307,6 +311,7 @@ async function main() {
       api.found = { ...FULL, truncated: false };
       await page.waitForSelector(".ntscert-item", { timeout: 6000 }).catch(() => need(false, `${tag}: Fund erscheint nicht`));
       need((await text()).includes("10 Zertifikate gefunden"), `${tag}: Zahl der Funde fehlt`);
+      need(await page.evaluate(() => document.activeElement?.textContent) === "Zertifikate suchen", `${tag}: Fokus nach der Suche verloren`);
       const use = page.locator('.ntscert-item[data-reason="ok"] button');
       need((await use.getAttribute("aria-label")).includes("ok.example.com"), `${tag}: „Dieses nutzen“ ohne Namen für den Vorleser`);
       api.answers.select = [409, { error: "alt", code: "CONFLICT", reason: "stale_scan" }];

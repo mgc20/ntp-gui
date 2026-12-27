@@ -42,7 +42,7 @@ ntp-gui legt eine eigene kleine Zertifizierungsstelle an, stellt das Zertifikat 
 Fingerabdruck auf dem Server selbst und vergleich ihn mit der Datei auf dem Gerät:
 
 ```bash
-# auf dem Server
+# auf dem Server; heißt dein Container anders, etwa ntp-gui-gps, nimm dessen Namen
 docker exec ntp-gui openssl x509 -noout -fingerprint -sha256 -in /run/ntp-gui/ntp-gui-ca.crt
 # auf dem Gerät
 openssl x509 -noout -fingerprint -sha256 -in /etc/chrony/ntp-gui-ca.crt
@@ -61,7 +61,8 @@ nicht prüfbar“.
 ### Vorhandenes Zertifikat nutzen
 
 **Zertifikate suchen** sieht in `/config`, `/certs` und `/etc/letsencrypt` nach und zeigt, welches passt. Häng den **ganzen** Ordner
-schreibgeschützt ein, denn oft sind die Dateien nur Verweise. ntp-gui ändert daran nichts.
+schreibgeschützt ein, denn oft sind die Dateien nur Verweise. ntp-gui ändert daran nichts. Der Proxy wird nur gebraucht, wenn die
+Geräte NTS über ihn erreichen, siehe [NTS hinter einem Reverse Proxy](#nts-hinter-einem-reverse-proxy).
 
 > **Ohne Passwort** sieht jeder in deinem Netz, der das Dashboard öffnet, die gefundenen Zertifikatsnamen und Pfade.
 

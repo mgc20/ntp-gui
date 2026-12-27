@@ -632,6 +632,17 @@ class CertificateTextTest(unittest.TestCase):
                 self.assert_gone(raw + "\nLeap status : Normal", body)
                 self.assertIn("Leap status : Normal", egress.sanitize_text(raw + "\nLeap status : Normal", "diagnostics")[0])
 
+    def test_cut_off_pem_in_a_log(self):
+        """Mit Vorsatz je Zeile: Auch die kurze letzte Zeile des Schlüssels fällt weg, die Zeile danach bleibt."""
+        rows = fake_pem("PRIVATE KEY").split("\n")[:-1]
+        body = "\n".join(rows[1:-1])
+        self.assertLess(len(rows[-2]), 40)
+        for prefix in ("ntp-gui  | ", "Nov 01 10:00:05 box ntp-gui[12]: "):
+            for name, part in {"ohne Ende": rows[:-1], "ohne Anfang": rows[1:]}.items():
+                with self.subTest(prefix=prefix, form=name):
+                    raw = "\n".join([prefix + "Leap status : Normal", *(prefix + r for r in part), prefix + "Leap status : Normal"])
+                    self.assertEqual(self.assert_gone(raw, body).count("Leap status : Normal"), 2)
+
     def test_text_around_a_block_is_still_filtered(self):
         pem = fake_pem("CERTIFICATE")
         clean, _ = egress.sanitize_text(f"zeit.haus-am-see.club{pem}8.8.8.8\n" + json.dumps({"lat": LAT}), "diagnostics")

@@ -334,7 +334,7 @@
       "until": "gültig bis {date}",
       "no_name": "Ohne Namen",
       "traefik": "Traefik speichert Zertifikate in acme.json. ntp-gui braucht einzelne Dateien, die etwa traefik-certs-dumper anlegt.",
-      "proxy": "Der Proxy muss Port 4460 unverändert durchreichen (TCP). Entschlüsselt er die Verbindung, klappt NTS nicht."
+      "proxy": "Läuft NTS über den Proxy, muss er Port 4460 unverändert durchreichen (TCP). Entschlüsselt er die Verbindung, klappt NTS nicht."
     },
     "files": {
       "active": "In Benutzung für {names}, gültig bis {date}.",
@@ -397,8 +397,8 @@
     },
     "http": {
       "text": "Diese Seite ist unverschlüsselt. Hol den Fingerabdruck auf dem Server selbst und vergleich ihn mit der Datei.",
-      "server": "Auf dem Server:",
-      "device": "Auf dem Gerät:"
+      "server": "Auf dem Server (heißt dein Container anders, ersetz „ntp-gui“ nach „exec“):",
+      "device": "Auf dem Gerät, sobald die Datei dort liegt:"
     },
     "replace": {
       "button": "Neu ausstellen",

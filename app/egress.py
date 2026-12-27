@@ -523,7 +523,7 @@ def _pem_rest(lines: list[str]) -> set[int]:
     """Zeilen, die ganz zu einem PEM-Block gehören. Die Zeilen mit BEGIN und END selbst leert _plain.
 
     Mit BEGIN und END fällt alles dazwischen weg, auch mit Zeitstempel davor. Fehlt eines, fallen die Zeilen weg, die nach
-    Base64 aussehen. JSON-Zeilen bleiben stehen: Sie werden als Daten gefiltert, das ist strenger."""
+    Base64 aussehen, auch hinter einem gleich langen Vorsatz wie bei der Marke (Protokollzeilen). JSON-Zeilen bleiben stehen: Sie werden als Daten gefiltert, das ist strenger."""
     def is_json(i: int) -> bool:
         text = lines[i].strip()
         return text.startswith("{") and text.endswith("}")
@@ -531,9 +531,14 @@ def _pem_rest(lines: list[str]) -> set[int]:
     marks = []
     for i, line in enumerate(lines):
         if "----" in line and not is_json(i):
-            marks += [(i, m.group(1).upper()) for m in _PEM_MARK_RE.finditer(line)]
+            marks += [(i, m.group(1).upper(), m.start()) for m in _PEM_MARK_RE.finditer(line)]
     drop: set[int] = set()
-    for n, (i, kind) in enumerate(marks):
+    for n, (i, kind, column) in enumerate(marks):
+        while column and lines[i][column - 1] == "-":
+            column -= 1
+
+        def body(j: int, column: int = column) -> bool:
+            return _pem_body(lines[j]) or bool(lines[j][column:].strip()) and _pem_body(lines[j][column:])
         if kind == "BEGIN":
             following = marks[n + 1] if n + 1 < len(marks) else None
             if following and following[1] == "END" and following[0] - i <= PEM_MAX_LINES:
@@ -546,17 +551,17 @@ def _pem_rest(lines: list[str]) -> set[int]:
                     header = True
                 elif not lines[j].strip() and header:
                     pass
-                elif _pem_body(lines[j]):
+                elif body(j):
                     header = False
                 else:
                     break
                 drop.add(j)
         elif not (n and marks[n - 1][1] == "BEGIN" and i - marks[n - 1][0] <= PEM_MAX_LINES):
             for j in range(i - 1, max(-1, i - 1 - PEM_MAX_LINES), -1):
-                if not _pem_body(lines[j]):
+                if not body(j):
                     break
                 drop.add(j)
-    return drop - {i for i, _kind in marks}
+    return drop - {i for i, _kind, _column in marks}
 
 
 def _refid_match_harmless(m: re.Match) -> bool:

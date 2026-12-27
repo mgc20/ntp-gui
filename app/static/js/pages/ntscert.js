@@ -112,7 +112,7 @@ export function forget(ui) {
 export function certBlock(ctx, opts) {
   const ui = ctx.uiState;
   const st = ui.ntscert = ui.ntscert || {};
-  const box = el("div", { class: "ntscert", id: BLOCK_ID });
+  const box = el("div", { class: "ntscert", id: BLOCK_ID, tabindex: "-1", role: "group", "aria-label": t("nts_cert.title") });
   // Beim Betreten der Seite und nach einer Änderung der NTS-Felder neu fragen; bis zur Antwort bleibt das Bisherige stehen.
   if (st.saved !== opts.saved) {
     if (st.saved !== undefined) st.until = Date.now() + POLL_LIMIT_MS;
@@ -132,15 +132,19 @@ export function certBlock(ctx, opts) {
 
   const cert = () => st.cert || cachedCert;
   const found = () => st.found || cachedFound || null;
+  const shownName = (c) => String(st.name ?? (c?.name || opts.name || ""));
   const busy = () => Boolean(st.busy || st.scan || st.replace);
 
   const snapshot = () => JSON.stringify([st.cert, st.found, st.scan, st.replace, st.note, st.busy]);
   let drawn = "";
+  const nowhere = () => !document.activeElement || document.activeElement === document.body;
   const draw = () => {
     drawn = snapshot();
-    const focus = captureFocus(box, document.activeElement);
+    const focus = captureFocus(box, document.activeElement) || (nowhere() ? st.focus : null);
     box.replaceChildren(...content().filter(Boolean));
     restoreFocus(box, focus, document.activeElement, document.body);
+    // Der Knopf ist während der Arbeit aus und nimmt keinen Fokus an: merken und danach zurückgeben.
+    st.focus = focus && nowhere() ? focus : null;
   };
 
   // --- Nachfragen ------------------------------------------------------------------------------
@@ -200,6 +204,8 @@ export function certBlock(ctx, opts) {
     st.note = note;
     st.renewed = false;
     st.busy = null;
+    st.focus = null;
+    st.land = true;
     st.until = Date.now() + POLL_LIMIT_MS;
     toast(result.restart && !result.reload_triggered && result.reload_note ? result.reload_note : text);
     for (const note of result.warnings || []) toast(note, "warn");
@@ -209,7 +215,7 @@ export function certBlock(ctx, opts) {
     ctx.rerender();
   }
   const create = () => {
-    const name = String(st.name ?? opts.name ?? "").trim();
+    const name = shownName(cert()).trim();
     if (!name) { st.note = { at: "own", tone: "crit", text: t("nts_cert.fail.name_missing") }; draw(); return; }
     if (!confirmRestart(ctx)) return;
     act("own", async () => {
@@ -264,7 +270,7 @@ export function certBlock(ctx, opts) {
     if (blocked) {
       return [line("muted", blocked), el("button", { type: "button", class: "button", disabled: true, text: t("nts_cert.own.button") })];
     }
-    const input = el("input", { type: "text", id: "f-ntscert-name", value: st.name ?? (c.name || opts.name || ""), maxlength: "253",
+    const input = el("input", { type: "text", id: "f-ntscert-name", value: shownName(c), maxlength: "253",
       autocomplete: "off", spellcheck: "false", class: "mono", placeholder: "zeit.example.com", "aria-describedby": "ntscert-name-help" });
     input.addEventListener("input", () => { st.name = input.value; });
     input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); create(); } });
@@ -356,7 +362,7 @@ export function certBlock(ctx, opts) {
     if (!c) return [head, loadingOr(ctx, "nts-cert", CERT_URL, t("nts_cert.title"))];
     if (c.source === "custom") return [head, line("muted", t("nts_cert.state.custom"))];
     return [head,
-      c.source === "none" ? el("p", { class: "card-sub", text: t("nts_cert.intro") }) : null,
+      c.source === "none" && !viewOnly ? el("p", { class: "card-sub", text: t("nts_cert.intro") }) : null,
       viewOnly ? line("muted", t("nts_cert.view_only")) : null,
       el("div", { class: "ntscert-ways" }, ownWay(c), foundWay(c))];
   }
@@ -365,5 +371,13 @@ export function certBlock(ctx, opts) {
   drawn = snapshot();
   box.replaceChildren(...content().filter(Boolean));
   schedule();
+  // Nach dem Speichern gibt es den gedrückten Knopf oft nicht mehr: mit der Tastatur geht es in diesem Block weiter.
+  if (st.land) {
+    setTimeout(() => {
+      if (!box.isConnected || !st.land) return;
+      st.land = false;
+      if (nowhere()) box.focus({ preventScroll: true });
+    }, 0);
+  }
   return box;
 }
