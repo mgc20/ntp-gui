@@ -4777,6 +4777,8 @@ def main() -> None:
         HISTORY.save(force=True)
         # „Container wird beendet“ steht erst seit eben in RUN_DIR. Beim Neuerstellen des Containers ist die Datei weg,
         # der nächste Durchgang des Einlesens (alle EVENTS_INTERVAL s) käme zu spät.
+        # Benachrichtigt wird darüber erst nach dem Neustart: Jetzt endet der Prozess, bevor die Meldung hinausgeht.
+        notify.hold()
         ingest_events()
         notify.flush()  # Position der verteilten Ereignisse – sonst kommt Zugestelltes nach dem Neustart doppelt
         if _CLIENT_ALARMS["loaded"]:

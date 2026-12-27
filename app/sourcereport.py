@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import bisect
 import copy
+import ipaddress
 import math
 import threading
 import time
@@ -274,7 +275,8 @@ def _replaced(rows: list[tuple[int, dict]], name: str, before: int, after: int, 
 
 def compute(buckets: list[tuple[int, dict]], days: int, now: float,
             names: Callable[[str], str | None] | None = None, pools: set[str] | None = None) -> dict:
-    """Zeugnis aus History.source_buckets (ohne Zwischenspeicher). names: Adresse → Name, pools: Namen der Pools."""
+    """Zeugnis aus History.source_buckets (ohne Zwischenspeicher). names: Adresse → Name (die Adresse selbst, wenn die
+    Quelle als Adresse eingetragen ist), pools: Namen der Pools."""
     rows = [(int(b), entries) for b, entries in buckets if isinstance(entries, dict) and entries]
     base = {"schema_version": 1, "days": days, "generated": int(now), "from": int(now - days * 86400),
             "to": int(now), "buckets": len(rows),
@@ -287,7 +289,7 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float,
     known = {}
     for address in set().union(*(_net_names(entries) for _b, entries in rows)) if names else ():
         name = _norm_name(names(address))
-        if name and name != address:
+        if name:
             known[address] = name
     rows, addresses = _merge_addresses(rows, known, {_norm_name(pool) for pool in pools or ()})
     acc: dict[str, _Acc] = {}
@@ -427,6 +429,22 @@ def _pool_hosts() -> set[str]:
         return set()
 
 
+def _literal_hosts() -> set[str]:
+    """Quellen, die als IP-Adresse eingetragen sind: Sie haben keinen Namen und sind nie die neue Adresse eines anderen Servers."""
+    try:
+        import settings
+        hosts = [str(s.get("host") or "").strip() for s in settings.values().get("ntp_sources") or [] if isinstance(s, dict)]
+    except Exception:  # noqa: BLE001 – ohne Einstellungen gilt der Name als unbekannt
+        return set()
+    out = set()
+    for host in hosts:
+        try:
+            out.add(str(ipaddress.ip_address(host.strip("[]"))))
+        except ValueError:
+            pass
+    return out
+
+
 def _stored_names() -> dict[str, tuple[str, float]]:
     """Gemerkte Namen je Adresse, einmal aus der Datenbank gelesen (unter _NAMES_LOCK aufrufen)."""
     import store
@@ -531,7 +549,10 @@ def build(history, days: int = DEFAULT_DAYS, now: float | None = None,
         cached = _fresh(entry, time.monotonic())
         if not cached:
             wall = time.time() if now is None else now
-            result = compute(history.source_buckets(wall - days * 86400, wall), days, wall, names or _cached_name,
+            literal = _literal_hosts()
+            lookup = names or _cached_name
+            result = compute(history.source_buckets(wall - days * 86400, wall), days, wall,
+                             lambda address: address if address in literal else lookup(address),
                              _pool_hosts() if pools is None else pools)
             entry = (time.monotonic(), result)
             with _CACHE_LOCK:

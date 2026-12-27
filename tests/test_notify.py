@@ -940,6 +940,29 @@ class PositionTest(TempData):
         finally:
             target.close()
 
+    def test_event_from_shutdown_is_delivered_once_after_restart(self):
+        """Beim Beenden Eingelesenes geht erst nach dem Neustart hinaus: Der endende Prozess käme nicht mehr zum Senden."""
+        target = Target()
+        self.addCleanup(target.close)
+        notify.save_channel({"name": "Hook", "type": "webhook", "url": target.url + "/hook"})
+        notify.start("test")
+        events.emit("gps", "warn", "GPS-Fix verloren")
+        self.assertTrue(target.wait(1, timeout=10))
+        notify.hold()
+        events.emit("service", "crit", "Container wird wegen eines ausgefallenen Pflichtdienstes beendet", {"exit": 1})
+        time.sleep(0.3)                                                       # der geweckte Verteiler hätte jetzt Zeit gehabt
+        notify.flush()
+        self.assertEqual(len(target.requests), 1)
+        rows = store.query("SELECT value FROM notify_meta WHERE key='last_id'")
+        self.assertLess(int(rows[0][0]), events.max_id())
+        for _ in range(2):                                                    # zwei Neustarts: genau eine Meldung
+            notify._reset_for_tests()
+            notify.start("test")
+            events.emit("settings", "info", "weckt den Verteiler")
+            self.assertTrue(target.wait(2, timeout=10))
+            time.sleep(0.3)
+            self.assertEqual(len(target.requests), 2)
+
     def test_emit_right_after_start_is_delivered(self):
         """Regression: start() legt die Position selbst fest. Vorher tat das erst der Router-Thread;
         ein Ereignis vor seinem ersten Lauf galt als „schon gesehen“ und ging nie hinaus."""

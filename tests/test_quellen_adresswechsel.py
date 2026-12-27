@@ -130,6 +130,19 @@ class RealOutageTest(unittest.TestCase):
         rows = buckets(48, swap)
         self.assertIn(f"report_reach:{A}", hint_keys(report(rows, {A: NAME, B: "anders.example.net"})))
 
+    def test_als_adresse_eingetragene_quelle_ist_kein_ersatz(self):
+        """Eine neue Quelle, die als IP-Adresse eingetragen ist, hat keinen Namen – und ist trotzdem eine andere."""
+        rows = buckets(48, lambda h: {} if h < 12 else {B: net()} if h < 38 else {A: net(), B: net()})
+        rows = [(b, {**entries, **({A: net()} if i < 100 else {})}) for i, (b, entries) in enumerate(rows)]
+        hist = mock.Mock(source_buckets=lambda lo, hi: rows)
+        self.addCleanup(sourcereport.reset)
+        for hosts, hint in (([{"type": "server", "host": NAME}, {"type": "server", "host": B}], True),
+                            ([{"type": "server", "host": NAME}], False)):
+            sourcereport.reset()
+            with mock.patch("settings.values", return_value={"ntp_sources": hosts}):
+                result = sourcereport.build(hist, 7, now=NOW, names={A: NAME}.get, pools=set())
+            self.assertEqual(f"report_reach:{A}" in hint_keys(result), hint, hosts)
+
     def test_ausfall_vor_dem_wechsel(self):
         def extra(h):
             return {A: net() if h < 5 or h >= 40 else dead()} if not 30 <= h < 40 else {B: net()}

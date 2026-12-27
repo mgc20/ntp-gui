@@ -403,6 +403,12 @@ class ShutdownTest(unittest.TestCase):
                     proc.wait()
         shutil.rmtree(run)
         self.assertEqual(titles(), ["ntp-gui gestartet", "Container wird beendet", "DNS-Weiterleiter beendet"])
+        # Benachrichtigt wird erst nach dem Neustart: Die Position steht noch vor dem Ereignis.
+        with contextlib.closing(sqlite3.connect(os.path.join(data, store.DB_NAME), timeout=10)) as conn:
+            position = conn.execute("SELECT value FROM notify_meta WHERE key = 'last_id'").fetchone()
+            ident = conn.execute("SELECT id FROM events WHERE title = 'Container wird beendet'").fetchone()[0]
+        self.assertIsNotNone(position)
+        self.assertLess(int(position[0]), ident)
 
 
 if __name__ == "__main__":

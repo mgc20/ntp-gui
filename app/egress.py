@@ -1528,9 +1528,13 @@ class Sanitizer:
                 out[raw_key] = self._systems_without_seen(value)
                 continue
             if raw_key == "data" and _update_event_subject(d.get("kind"), value):
-                # Nur die feste Kennung bleibt stehen, der Rest von data läuft durch den Filter wie sonst.
-                rest = self.obj({k: v for k, v in value.items() if k != "subject"})
-                out[raw_key] = {"subject": value["subject"], **rest}
+                # Nur die feste Kennung bleibt stehen. Alles andere läuft durch denselben Weg wie sonst (_value, nicht nur obj:
+                # sonst blieben Himmelsrichtungen wie n/e stehen); „heartbeat“ hält dabei den Platz der Kennung.
+                result = self._value(raw_key, nk, {**value, "subject": "heartbeat"}, gps_like, has_host, refclock)
+                if isinstance(result, dict) and result.get("subject") == "heartbeat":
+                    result["subject"] = value["subject"]
+                if result is not _DROP:
+                    out[raw_key] = result
                 continue
             result = self._value(raw_key, nk, value, gps_like, has_host, refclock)
             if result is _DROP:

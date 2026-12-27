@@ -12,6 +12,7 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
   heißt es nicht mehr „oft nicht erreichbar“. Echte Ausfälle fallen weiter auf.
 - **Quellen-Bewertung:** „1 Lücke“ statt „1 Lücken“.
 - **Protokoll:** „Container wird beendet“ steht jetzt auch nach dem Neuerstellen des Containers im Protokoll.
+  Ein Kanal, der es melden soll, bekommt es nach dem Neustart.
 - **Diagnosepaket:** Update-Ereignisse behalten ihre Kennung, und der Hinweis zu fehlenden NTS-Dateien nennt die Datei statt
   eines Platzhalters.
 

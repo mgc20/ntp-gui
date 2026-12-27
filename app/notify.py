@@ -2064,6 +2064,7 @@ class Notifier:
         self.unsaved: dict[tuple, None] = {}  # schon verteilte Ereignisse, die noch nicht in der Datenbank stehen
         self.batch_full = False
         self.stopped = False
+        self.held = False   # beim Beenden: gespeicherte Ereignisse erst nach dem Neustart verteilen (hold)
         self.saved_states: dict[str, SavedState] = {}
         self.states_saved_at = float("-inf")
         self.digest_checked = float("-inf")  # monotonic – Tageszusammenfassungen höchstens jede Minute prüfen
@@ -2092,6 +2093,11 @@ class Notifier:
         with self.lock:
             for sender in self.senders.values():
                 sender.stop()
+
+    def hold(self) -> None:
+        """Beim Herunterfahren, vor dem letzten Einlesen: Ab jetzt gespeicherte Ereignisse verteilt erst der nächste Start.
+        Sonst gälten sie als zugestellt, obwohl der Prozess endet, bevor die Meldung hinausgeht."""
+        self.held = True
 
     def flush(self) -> None:
         """Position und Zustand der Kanäle sofort speichern (SIGTERM): sonst schickt ein Neustart schon
@@ -2215,6 +2221,8 @@ class Notifier:
             if self.last_id != before:  # skip_to() kam dazwischen: dessen Position gilt
                 return
             self.last_id = self.saved_id = current if saved is None or saved > current else saved
+            if saved is None:
+                self.saved_id = -1   # steht noch nirgends: flush() muss sie auch ohne neues Ereignis schreiben
 
     def _save_position(self, force: bool = False) -> None:
         with self.id_lock:
@@ -2238,6 +2246,8 @@ class Notifier:
         now = time.time() if now is None else now
         count = 0
         batch = events.after_id(self.last_id, BATCH)
+        if self.held:   # nach dem Lesen prüfen: Was erst nach hold() gespeichert wurde, bleibt so sicher liegen
+            batch = []
         self.batch_full = len(batch) >= BATCH
         batch += events.pending()
         with self.lock:
@@ -2327,6 +2337,11 @@ NOTIFIER = Notifier()
 def start(version: str = "") -> None:
     NOTIFIER.start(version)
     warn_blocked_channels()
+
+
+def hold() -> None:
+    """Beim Herunterfahren (SIGTERM), vor dem letzten Einlesen: nichts Neues mehr verteilen."""
+    NOTIFIER.hold()
 
 
 def flush() -> None:

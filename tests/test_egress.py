@@ -153,6 +153,17 @@ class PositionTest(unittest.TestCase):
                                                                "lat": 48.137154}}, "diagnostics")
         self.assertEqual(clean["data"], {"subject": "version_change", "subject_cn": "<zertifikatsname>"})
 
+    def test_update_event_filters_the_rest_like_any_event(self):
+        """Neben der Kennung gilt für data dasselbe wie an jedem anderen Ereignis, auch für Himmelsrichtungen."""
+        for extra in ({"n": 48.1372, "e": 11.5754}, {"N": 48.137154, "n": 11.575}, {"nord": 48.1372, "ost": 11.5754},
+                      {"lat": 48.1372, "host": "zeit.mueller-family.de"}, {"position": [48.1372, 11.5754]},
+                      {"password": "geheim", "address": "203.0.113.9", "san": ["zeit.mueller-family.de"]}):
+            def rest(kind):
+                clean, _ = egress.sanitize({"kind": kind, "data": {"subject": "version_change", **extra}}, "diagnostics")
+                return {k: v for k, v in clean["data"].items() if k != "subject"}
+            self.assertEqual(rest("update"), rest("cert"), extra)
+            self.assertNotIn("48.1372", json.dumps(rest("update")))
+
     def test_key_file_names_stay_hosts(self):
         """„nts.key“ für sich bleibt ein möglicher Hostname, mit Pfad davor ist es eine Datei."""
         self.assertNotIn("nts.key", egress.sanitize({"text": "Antwort von nts.key"}, "diagnostics")[0]["text"])
