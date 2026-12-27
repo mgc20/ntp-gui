@@ -340,6 +340,18 @@ class AutoTest(Harness):
         self.assertEqual(self.pilot.action("apply", step["id"])["state"], "done")   # von Hand geht es
 
 
+    def test_dritte_quelle_auch_nach_der_ankuendigung(self):
+        others = ["alt1.example.net", "alt2.example.net"]
+        settings.save({"backup_nightly": True, "ntp_sources": [*self.sources, *(source(h, noselect=True) for h in others)]})
+        self.check()
+        self.assertEqual(self.states("source_observe"), ["scheduled"])
+        for host in others:
+            store.execute("INSERT INTO autopilot_steps(rule, subject, state, created, changed, before, after) "
+                          "VALUES('source_observe', ?, 'done', ?, ?, 'false', 'true')", (f"server|{host}", T0, T0))
+        self.hours(48)
+        self.assertFalse(self.noselect())
+
+
 class BackupRuleTest(Harness):
     def judge(self):
         return self.pilot._judge_backup(settings.values())["propose"]
@@ -450,6 +462,15 @@ class SourceRuleTest(Harness):
             start = self.now[0] - days * DAY
             with mock.patch.object(self.history, "source_buckets",
                                    lambda lo, hi, start=start, real=FakeHistory(rows): real.source_buckets(max(lo, start), hi)):
+                self.assertIs(self.judge(), expected)
+
+    def test_abdeckung_mit_luecken(self):
+        """Der Verlauf reicht sieben Tage zurück, hat aber Löcher (ntp-gui stand)."""
+        rows = self.history.rows
+        for off, expected in ((2, True), (3, False)):            # von zehn Stunden fehlen zwei bzw. drei
+            real = FakeHistory(rows)
+            with mock.patch.object(self.history, "source_buckets", lambda lo, hi, off=off, real=real: [
+                    r for r in real.source_buckets(lo, hi) if r[0] * 300 > self.now[0] - DAY or r[0] // 12 % 10 >= off]):
                 self.assertIs(self.judge(), expected)
 
     def test_quelle_erst_seit_gestern(self):
