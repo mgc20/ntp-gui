@@ -434,6 +434,23 @@ class OwnCaTest(unittest.TestCase):
             for part in ("/etc/chrony/ntp-gui-ca.crt", "ntstrustedcerts", "0644", "TUlJQg=="):
                 self.assertIn(part, text, name)
 
+    def test_changed_name_until_reissued(self):
+        """Neuer Name, altes Zertifikat: Gültig ist noch der alte, und der Konfigurator sagt es."""
+        self.ready()
+        self.cfg["nts_server_name"] = "neu.heim.lan"
+        self.assertEqual(self.payload()["nts"]["name"], "neu.heim.lan", "noch kein Zustand: die Einstellung")
+        Path(self.tmp, "nts-own.json").write_text(json.dumps({"state": "name_changed", "name": "zeit.heim.lan"}))
+        for server, wrong in (("zeit.heim.lan", False), ("neu.heim.lan", True)):
+            data = self.payload(servers=server)
+            self.assertEqual(data["nts"]["name"], "zeit.heim.lan")
+            for name in ("chrony", "cloudinit", "ansible"):
+                with self.subTest(server=server, name=name):
+                    notes = " ".join(fmt(data["formats"], name)["notes"])
+                    self.assertIn("gilt noch für zeit.heim.lan. Stell es zuerst neu aus.", notes)
+                    self.assertEqual("gilt nur für zeit.heim.lan" in notes, wrong)
+                    self.assertNotIn("gilt nur für neu", notes)
+        self.assertNotIn("neu aus", json.dumps(self.payload(nts="")["formats"]))
+
     def test_nothing_extra_without_nts_or_with_files(self):
         self.ready()
         self.assertNotIn("BEGIN CERTIFICATE", json.dumps(self.payload(nts="")["formats"]))

@@ -51,7 +51,12 @@ export function stateLine(cert) {
 
 /** Warum ein Zertifikat aus Dateien vorgeht und sich hier keines erzeugen lässt; null, wenn nichts sperrt. */
 export function fixedText(cert) {
-  return cert?.fixed === "env" ? t("nts_cert.state.fixed_env") : cert?.fixed === "config" ? t("nts_cert.state.fixed_config") : null;
+  switch (cert?.fixed) {
+    case "env": return t("nts_cert.state.fixed_env");
+    case "config": return t("nts_cert.state.fixed_config");
+    case "locked": return t("nts_cert.state.fixed_locked");
+    default: return null;
+  }
 }
 
 /** Satz zu einem Fund der Suche. */

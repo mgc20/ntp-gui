@@ -171,6 +171,17 @@ x' 0
         self.assertEqual(out, ["leer", "ordner", "py:ntsca.py:replace", "[nts] Eigene Zertifizierungsstelle ersetzt – chronyd lädt neu",
                                "reload:cert", "--", "py:ntsca.py:replace", "--", "py:ntsca.py:scan", "--", "--", "--", "--"])
 
+    def test_refused_replace_is_checked_again_after_a_minute(self):
+        """Die Ablehnung ändert nichts: Der Fehler steht nicht bis zur nächsten stündlichen Prüfung da."""
+        body = """
+python3() { case "$1" in *rootsafe.py) cat "$3" ;; *) return "$RC" ;; esac; }
+timeout() { shift 3; "$@"; }
+for RC in 0 4; do
+  NEXT_NTS_OWN=4600; printf replace > "$REQUEST_DIR/nts-ca.request"; process_nts_request >/dev/null 2>&1; echo "$RC:$NEXT_NTS_OWN"
+done
+"""
+        self.assertEqual(self.bash(body, "process_nts_request", "reload_chronyd_cert"), ["0:4600", "4:1060"])
+
     def test_stop_right_after_a_start_does_not_hang(self):
         """SIGTERM zwischen Start und Eintrag des Dienstes: Er wird trotzdem beendet, statt ewig zu warten."""
         body = """

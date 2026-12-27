@@ -1242,6 +1242,9 @@ def nts_found() -> dict:
         return empty
 
 
+CONFIG_LOCKED = "Das Dashboard darf den Ordner /config nicht lesen. Gib ihn auf dem Host mit chmod 755 frei."
+
+
 def nts_certificate(cfg: dict, can_replace: bool) -> dict:
     """GET /api/nts/certificate."""
     source = settings.nts_cert_source(cfg)
@@ -2130,7 +2133,8 @@ def peer_summary_payload(now: float | None = None) -> dict:
 def _own_peer_fields(cfg: dict, tracking: dict) -> dict:
     ready = current_readiness(tracking)
     state = reference_state_now(tracking, interval=cfg.get("history_interval"))
-    own_ca = bool(cfg.get("nts_server_enable")) and settings.nts_cert_source(cfg)["source"] == "own"
+    own_ca = bool(cfg.get("nts_server_enable")) and settings.nts_cert_source(cfg)["source"] == "own" \
+        and not os.path.isfile(confgen.CUSTOM_CHRONY)
     return summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg), own_ca)
 
 
@@ -4282,6 +4286,9 @@ class Handler(BaseHTTPRequestHandler):
             changes = {"nts_own_ca": True, "nts_server_enable": True, "nts_server_name": name}
             defaults = ["nts_server_cert", "nts_server_key"]
             after = settings.nts_cert_source(settings.preview_values(changes, defaults))
+            if after["fixed"] == "locked":
+                self._error(HTTPStatus.CONFLICT, CONFIG_LOCKED, reason="config_locked")
+                return
             if after["source"] != "own" or os.path.isfile(confgen.CUSTOM_CHRONY):
                 self._error(HTTPStatus.CONFLICT, "Eigene Zertifikatsdateien oder eine eigene chrony.conf gehen vor. "
                             "Nimm sie zuerst heraus.", reason="source_fixed")
@@ -4314,6 +4321,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.FORBIDDEN, "Setz zuerst ein Passwort.", reason="password_required")
         elif data.get("confirm") is not True:
             raise settings.ValidationError("„confirm“ muss true sein")
+        elif settings.nts_cert_source(cfg)["fixed"] == "locked":
+            self._error(HTTPStatus.CONFLICT, CONFIG_LOCKED, reason="config_locked")
         elif os.path.isfile(confgen.CUSTOM_CHRONY) or settings.nts_cert_source(cfg)["source"] != "own":
             self._error(HTTPStatus.CONFLICT, "ntp-gui stellt das Zertifikat hier nicht selbst aus.", reason="source_fixed")
         elif not cfg.get("nts_server_name"):

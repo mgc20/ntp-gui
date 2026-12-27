@@ -275,6 +275,7 @@ class AutoTest(Harness):
         for status, expected in (({"enabled": True, "cert_exists": True, "key_exists": True, "cert_readable": False}, False),
                                  ({"enabled": True, "cert_exists": False, "key_exists": True}, True),
                                  ({"enabled": True, "cert_exists": False, "key_exists": True, "source": "own"}, False),
+                                 ({"enabled": True, "cert_exists": False, "key_exists": False, "source": "custom"}, False),
                                  ({"enabled": False}, False)):
             with self.subTest(status=status), mock.patch.object(chrony, "nts_server_status", return_value=status):
                 self.assertIs(self.pilot._judge_nts({})["propose"], expected)

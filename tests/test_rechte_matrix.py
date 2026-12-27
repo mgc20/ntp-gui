@@ -278,6 +278,18 @@ class NtsCertificateTest(unittest.TestCase):
         settings.save({"nts_server_name": ""})
         self.assertEqual(answer("/api/nts/replace", {"confirm": True}), (422, "VALIDATION", "name_missing"))
 
+    def test_locked_config_folder_and_custom_chrony(self):
+        self.put("supervisor.pid", "1")
+        self.own()
+        with mock.patch.object(settings, "_present", return_value=None):
+            self.assertEqual(self.request("GET", "/api/nts/certificate")[1]["fixed"], "locked")
+            for path, body in (("certificate", {"action": "create", "name": "zeit.example.com"}), ("replace", {"confirm": True})):
+                status, payload = self.request("POST", "/api/nts/" + path, body)
+                self.assertEqual((status, payload["reason"]), (409, "config_locked"))
+        self.assertIs(server._own_peer_fields(settings.values(), {})["nts_own_ca"], True)
+        self.put("custom.conf", "")
+        self.assertIs(server._own_peer_fields(settings.values(), {})["nts_own_ca"], False)
+
     def test_waiting_request_is_not_overwritten(self):
         self.put("supervisor.pid", "1")
         self.own()

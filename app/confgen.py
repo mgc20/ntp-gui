@@ -786,6 +786,8 @@ def _public_key(args: list[str], data: bytes) -> bytes | None:
                                    "OPENSSL_CONF": "/dev/null"})
     except (OSError, subprocess.TimeoutExpired):
         return None
+    if proc.returncode < 0:   # durch ein Signal beendet (etwa Speichermangel): sagt nichts über die Datei
+        return None
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else b""
 
 
@@ -984,7 +986,9 @@ def nts_watch_paths(cfg: dict) -> list[str]:
     if not cfg.get("nts_server_enable") or os.path.isfile(CUSTOM_CHRONY):
         return []
     source = settings.nts_cert_source(cfg)
-    return list(dict.fromkeys(p for p in (source["cert"], source["key"]) if p))
+    # Später abgelegte Dateien in /config gehen der eigenen Stelle vor: Auch auf sie achten.
+    extra = settings.NTS_CONFIG_FILES if source["source"] == "own" else ()
+    return list(dict.fromkeys(p for p in (source["cert"], source["key"], *extra) if p))
 
 
 # Experten-Variablen ohne Dashboard-Feld: (Name, Standard, Minimum, Maximum, ganzzahlig)
@@ -1243,6 +1247,22 @@ def _note_config_error(env: dict, reason: str | None) -> None:
             os.unlink(path)
 
 
+def _note_nts_config(env: dict) -> None:
+    """Für das Dashboard, falls /config für es gesperrt ist: Liegt dort ein NTS-Zertifikat oder -Schlüssel?
+    Mit eigener chrony.conf keine Angabe – auch die sähe das Dashboard dort nicht."""
+    run_dir = env.get("NTPGUI_RUN_DIR")
+    if not run_dir or os.geteuid() != 0:
+        return
+    path = os.path.join(run_dir, settings.NTS_CONFIG_MARK)
+    with contextlib.suppress(OSError):
+        if os.path.isfile(CUSTOM_CHRONY):
+            os.unlink(path)
+            return
+        with open(path + ".tmp", "w", encoding="ascii") as handle:
+            handle.write("1" if any(os.path.lexists(p) for p in settings.NTS_CONFIG_FILES) else "0")
+        os.replace(path + ".tmp", path)
+
+
 def _rejected(files: list[tuple[str, str]]) -> str | None:
     content = dict(files).get(CHRONY_CONF)
     return check_chrony(content) if content is not None else None
@@ -1336,6 +1356,7 @@ def apply(env: dict | None = None, fallback: bool = False) -> dict:
     gespeicherter Fehler soll nicht jeden weiteren Start verhindern; schützende Einstellungen fallen dabei
     nie weg (_start_fallback)."""
     env = dict(os.environ if env is None else env)
+    _note_nts_config(env)
     unreadable = settings.load_error()
     cfg = settings.values(env)
     if unreadable:

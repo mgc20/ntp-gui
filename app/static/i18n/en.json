@@ -370,6 +370,7 @@
       "name_changed": "The name has changed. The certificate is still for {old}. Reissue it and distribute the new file.",
       "fixed_env": "The certificate comes from NTS_SERVER_CERT. Remove the variable to create one here.",
       "fixed_config": "The certificate comes from /config/nts.crt and takes precedence.",
+      "fixed_locked": "The dashboard cannot read the folder /config. Allow it on the host with chmod 755.",
       "custom": "You use your own chrony.conf. Set the certificate there."
     },
     "error": {
@@ -386,6 +387,7 @@
     "fail": {
       "name_missing": "Enter a name first.",
       "source_fixed": "A certificate from files takes precedence. Remove it first.",
+      "config_locked": "The dashboard cannot read the folder /config. Allow it on the host with chmod 755.",
       "stale_scan": "The list is outdated. Search again.",
       "password_required": "Set a password first.",
       "clock_unsynced": "The clock is not set yet. Try again later.",

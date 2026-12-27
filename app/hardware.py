@@ -1576,6 +1576,8 @@ def _nts_files_readable(cfg: dict) -> bool:
     """Zertifikat und Schlüssel des NTS-Servers lesbar – im Original oder als Kopie für chronyd."""
     import chrony
     state = chrony.nts_server_status(cfg, {})
+    if state.get("source") == "custom":
+        return True   # eigene chrony.conf: Die Dateien stehen dort
     return bool(state.get("cert_readable") and state.get("key_readable"))
 
 

@@ -93,6 +93,7 @@ Ablauf, bei kurzlebigen Zertifikaten entsprechend später.
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `NTS_NOCERTTIMECHECK` | `true` | Zertifikatszeit beim Start nicht prüfen |
+| `NTS_OWN_CA` | `false` | Zertifikat selbst ausstellen und erneuern. Braucht `NTS_SERVER=true`, `NTS_SERVER_NAME` und `/var/lib/chrony` als Volume. Eigene Dateien gehen vor. |
 | `NTS_SERVER` | `false` | NTS-Server für das LAN anbieten |
 | `NTS_SERVER_CERT` / `NTS_SERVER_KEY` | `/config/nts.crt` / `/config/nts.key` | Zertifikat und privater Schlüssel (PEM) |
 | `NTS_SERVER_NAME` | – | Öffentlicher Name, unter dem die Clients ntp-gui per UDP 123 erreichen |

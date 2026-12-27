@@ -323,14 +323,25 @@ def nts_ca_dir() -> str:
     return os.environ.get("NTPGUI_NTS_CA_DIR") or "/var/lib/chrony/nts-ca"
 
 
-def _present(path: str) -> bool:
-    """Gibt es den Namen, auch als toter Link oder unlesbar? Im Zweifel (Ordner gesperrt) ja: Wer Dateien
-    hinlegt, meint sie – ein stiller Wechsel zur eigenen Stelle wäre falsch."""
+# In RUN_DIR: Liegt eine der NTS_CONFIG_FILES im Ordner? "1" oder "0", schreibt der Supervisor (confgen.py).
+NTS_CONFIG_MARK = "nts-config-files"
+
+
+def _present(path: str) -> bool | None:
+    """Gibt es den Namen, auch als toter Link oder unlesbar? Ist der Ordner für das Dashboard gesperrt, gilt, was
+    der Supervisor gesehen hat; None = unbekannt."""
     try:
         os.lstat(path)
         return True
     except PermissionError:
-        return True
+        if os.geteuid() == 0:
+            return True
+        try:
+            with open(os.path.join(os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui"), NTS_CONFIG_MARK),
+                      encoding="ascii") as handle:
+                return {"1": True, "0": False}.get(handle.read(8).strip())
+        except (OSError, ValueError):
+            return None
     except OSError:
         return False
 
@@ -340,7 +351,8 @@ def nts_cert_source(cfg: dict[str, Any], env: dict[str, str] | None = None) -> d
 
     Reihenfolge: Pfad aus der Umgebung oder im Dashboard gewählt → files; /config/nts.crt oder .key da
     (auch nur eine, auch unlesbar) → files; nts_own_ca → own; sonst none. Kaputte Dateien führen nie zur
-    eigenen Stelle. fixed: „env“, wenn die Umgebung gilt, „config“ bei Dateien in /config."""
+    eigenen Stelle. fixed: „env“, wenn die Umgebung gilt, „config“ bei Dateien in /config, „locked“, wenn der
+    Ordner gesperrt ist und niemand weiß, was darin liegt: Ein stiller Wechsel zur eigenen Stelle wäre falsch."""
     env = os.environ if env is None else env
     paths, chosen, from_env = [], False, False
     for key in ("nts_server_cert", "nts_server_key"):
@@ -359,8 +371,9 @@ def nts_cert_source(cfg: dict[str, Any], env: dict[str, str] | None = None) -> d
     result = {"source": "none", "cert": paths[0], "key": paths[1], "fixed": None}
     if chosen or from_env:
         return {**result, "source": "files", "fixed": None if chosen else "env"}
-    if any(_present(path) for path in NTS_CONFIG_FILES):
-        return {**result, "source": "files", "fixed": "config"}
+    present = [_present(path) for path in NTS_CONFIG_FILES]
+    if any(state is not False for state in present):
+        return {**result, "source": "files", "fixed": "config" if True in present else "locked"}
     if cfg.get("nts_own_ca"):
         bundle = os.path.join(nts_ca_dir(), "server.pem")
         return {**result, "source": "own", "cert": bundle, "key": bundle}

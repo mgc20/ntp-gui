@@ -828,8 +828,12 @@ def nts_own_status(cfg: dict, now: float | None = None) -> dict[str, Any]:
 
 def nts_server_status(cfg: dict, stats: dict | None = None) -> dict:
     """Zustand des eigenen NTS-Servers: Dateien, Ablaufdatum, Zähler aus serverstats."""
+    import confgen   # spät, wie json und events oben
     enabled = bool(cfg.get("nts_server_enable"))
     origin = settings.nts_cert_source(cfg)
+    if os.path.isfile(confgen.CUSTOM_CHRONY):
+        # Mit eigener chrony.conf ruht die eigene Stelle: Ihr Ordner und alte Kopien sagen nichts.
+        origin = {**origin, "source": "custom", **({"cert": "", "key": ""} if origin["source"] == "own" else {})}
     own = origin["source"] == "own"
     cert, key = origin["cert"], origin["key"]
     name = cfg.get("nts_server_name") or ""

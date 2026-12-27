@@ -71,6 +71,10 @@ class Failed(Exception):
     """openssl oder die Prüfung danach ist gescheitert. Der Text enthält nie einen Schlüssel."""
 
 
+class Unavailable(Failed):
+    """openssl lief nicht oder nicht zu Ende. Das sagt nichts über Zertifikat, Schlüssel oder Namen."""
+
+
 def run_dir() -> str:
     return os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 
@@ -91,7 +95,9 @@ def openssl(args: list[str], data: bytes = b"", timeout: float = 20.0) -> bytes:
     try:
         proc = subprocess.run(["openssl", *args], input=data, capture_output=True, env=ENV, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Failed(f"openssl {args[0]}: {type(exc).__name__}") from None
+        raise Unavailable(f"openssl {args[0]}: {type(exc).__name__}") from None
+    if proc.returncode < 0:   # durch ein Signal beendet, etwa bei Speichermangel
+        raise Unavailable(f"openssl {args[0]}: Signal {-proc.returncode}")
     if proc.returncode:
         lines = proc.stderr.decode("utf-8", "replace").strip().splitlines()
         raise Failed(f"openssl {args[0]}: {lines[-1][:160] if lines else proc.returncode}")
@@ -205,6 +211,8 @@ def verify(ca_cert: bytes, cert: bytes, name: str, check_time: bool = True) -> b
         try:
             openssl(["verify", "-x509_strict", "-purpose", "sslserver", *([] if check_time else ["-no_check_time"]),
                      "-CAfile", ca_path, *(["-verify_hostname", name] if ip is None else ["-verify_ip", str(ip)]), leaf])
+        except Unavailable:
+            raise
         except Failed:
             return False
     return True
@@ -241,11 +249,13 @@ def _pair(data: bytes | None) -> tuple[bytes, bytes, dict[str, Any]] | None:
         return None
     fits = confgen.nts_pair_matches(*parts)
     if fits is None:
-        raise Failed("openssl fehlt oder antwortet nicht")   # sagt nichts über die Datei
+        raise Unavailable("openssl fehlt oder antwortet nicht")
     if not fits:
         return None
     try:
         info = cert_info(parts[0])
+    except Unavailable:
+        raise
     except (Failed, ValueError):
         return None
     if info.get("not_after") is None or info.get("not_before") is None:
