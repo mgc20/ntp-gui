@@ -268,6 +268,12 @@ und nicht breiter als die übrigen Felder wird, füllt Server, Poll-Intervall un
 NTS ohne aktiven NTS-Server nicht angeboten wird, und dass es bei 390 und 1440 px keine Konsolenfehler oder
 Überbreite gibt. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## Autopilot (autopilot.sh)
+
+`tests/ui/autopilot.sh [Port]` (Standard 20360) zeigt **Autopilot** in sechs Zuständen (leer, Vorschlag, geplant, wartet,
+schreibgeschützt, Quelle aus der Umgebung), je mit eigenem Testserver und Daten aus `seed_autopilot.py`, bei 390 und 1280 px, hell
+und dunkel. Danach klickt er: ablehnen, Stufe wechseln, rückgängig. `TOUR_SHOTS=<Ordner>` legt Bilder ab.
+
 ## E-Mail-Kanal (mail.sh)
 
 `tests/ui/mail.sh [Port]` (Standard 20340) startet einen Testserver mit `OUTBOUND_TARGETS=loopback` und daneben den

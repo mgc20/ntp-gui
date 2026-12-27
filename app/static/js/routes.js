@@ -1,7 +1,7 @@
 // Routentabelle des Dashboards (1.6, T2 „Navigation“) – ohne DOM, damit Tests sie in Node prüfen können.
 //
-// Zehn Einträge in der Seitenleiste: Übersicht · Quellen · GPS · Geräte · Meine Server, dann unter „Verwalten“
-// Uhr & Hardware · Meldungen · Einstellungen · Diagnose · Hilfe. Schmal (unter 1000 px) steht stattdessen unten
+// Elf Einträge in der Seitenleiste: Übersicht · Quellen · GPS · Geräte · Meine Server, dann unter „Verwalten“
+// Uhr & Hardware · Autopilot · Meldungen · Einstellungen · Diagnose · Hilfe. Schmal (unter 1000 px) steht stattdessen unten
 // eine Leiste mit den ersten vier und „Mehr“. „Uhr & Hardware“ und „Diagnose“ haben Reiter (erster = Standard).
 // Die Hash-Routen sind deutsch und kurz (#/uhr/ptp, #/system/einstellungen) und bleiben stabil, auch wenn ein
 // Eintrag in der Navigation umzieht. Alte Routen (#/ptp, #/einstellungen?s=gps, #/hardware/…) leiten per
@@ -19,6 +19,7 @@ export const NAV = [
   { id: "clients", href: "#/clients", titleKey: "nav.clients", key: "c", bottom: true },
   { id: "instances", href: "#/system/instanzen", titleKey: "nav.instances", key: "m" },
   { id: "uhr", href: "#/uhr/qualitaet", titleKey: "nav.uhr", key: "u", manage: true, group: true },
+  { id: "autopilot", href: "#/system/autopilot", titleKey: "nav.autopilot", key: "a", manage: true },
   { id: "notify", href: "#/system/benachrichtigungen", titleKey: "nav.notify", key: "n", manage: true },
   { id: "settings", href: "#/system/einstellungen", titleKey: "nav.settings", key: "e", manage: true },
   { id: "diagnose", href: "#/system/diagnose", titleKey: "nav.diagnose", key: "y", manage: true, group: true },
@@ -40,6 +41,8 @@ export const PAGES = [
   // Studiouhr A6: Link-Baukasten und Profile der Vollbild-Uhr.
   { id: "displays", path: "uhr/anzeigen", nav: "uhr", tab: true, titleKey: "nav.displays", history: false },
   { id: "diagnose", path: "system/diagnose", nav: "diagnose", tab: true, titleKey: "nav.diagnose", history: false },
+  // 1.21: Was ntp-gui von selbst tut, Vorschläge und Protokoll (pages/autopilot.js).
+  { id: "autopilot", path: "system/autopilot", nav: "autopilot", titleKey: "nav.autopilot", history: false },
   { id: "notify", path: "system/benachrichtigungen", nav: "notify", titleKey: "nav.notify", history: false },
   // 1.14: Verbund eigener Instanzen – Kacheln der anderen eigenen Server (pages/instances.js).
   { id: "instances", path: "system/instanzen", nav: "instances", titleKey: "nav.instances", history: false },

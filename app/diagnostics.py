@@ -322,6 +322,11 @@ def _collect_meta(cfg: dict, options: dict) -> dict:
     elif os.path.exists("/run/.containerenv"):
         meta["container"] = "podman"
     try:
+        import autopilot
+        meta["autopilot"] = autopilot.PILOT.diagnostics()   # Stufe, Regel, Zustand, Zeitpunkt – keine Quelle
+    except Exception as exc:  # noqa: BLE001
+        meta["autopilot"] = {"fehler": type(exc).__name__}
+    try:
         import chrony
         meta["chronyc"] = chrony.CHRONYC
     except ImportError:

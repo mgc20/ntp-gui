@@ -107,7 +107,8 @@ KIND_LABELS = {
     "gps": "GPS", "pps": "PPS", "calibration": "Kalibrierung", "cert": "Zertifikat",
     "leap": "Schaltsekunde", "startup": "Start", "clients": "Clients", "api": "API", "dns": "DNS für ntp-gui",
     "update": "Update-Hinweis", "pi": "Pi-Zustand", "access": "Zugang", "heartbeat": "Lebenszeichen",
-    "backup": "Sicherung", "peer": "Meine Server", "ptp": "PTP", "device": "Eigene Geräte", "other": "Sonstiges",
+    "backup": "Sicherung", "peer": "Meine Server", "ptp": "PTP", "device": "Eigene Geräte",
+    "autopilot": "Autopilot", "other": "Sonstiges",
 }
 # Seite im Dashboard, auf die der Link einer Meldung zeigt – Pfade wie die Routen in
 # app/static/js/routes.js (seit 1.6; alte Pfade leitet das Dashboard weiter).
@@ -117,7 +118,7 @@ KIND_PAGES = {"gps": "gps", "pps": "gps", "calibration": "gps", "source": "quell
               "update": "system/einstellungen", "pi": "uhr/hardware",
               "access": "system/einstellungen", "heartbeat": "system/benachrichtigungen",
               "backup": "system/einstellungen", "peer": "system/instanzen", "ptp": "uhr/ptp",
-              "device": "clients"}
+              "device": "clients", "autopilot": "system/autopilot"}
 
 MAX_CHANNELS = 10
 QUEUE_MAX = 50                     # Meldungen je Kanal; bei Überlauf fällt die älteste weg

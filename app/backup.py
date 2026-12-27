@@ -1866,8 +1866,23 @@ def _nts_ca_note(clean: dict) -> list[str]:
             "Deine Geräte brauchen dann die neue Datei."]
 
 
-def _settings_plan(data: Any) -> dict:
-    """Welche Einstellungen übernommen würden, welche übersprungen werden – und ob danach Neustart."""
+# Die Stufe des Autopiloten gehört zu diesem Gerät: Eine Sicherung ohne sie (vor 1.21) lässt sie, wie sie ist.
+KEPT_SETTINGS = frozenset({"autopilot_mode"})
+AUTOPILOT_NOTE = "Der Autopilot steht auf „Vorschlagen“. „Selbst erledigen“ schaltest du bei Bedarf selbst wieder ein."
+
+
+def cap_autopilot(values: dict) -> list[str]:
+    """Import und Wiederherstellung schalten nie „Selbst erledigen“ ein: aus „auto“ wird „suggest“, wenn nicht schon vorher
+    „auto“ galt. Ändert values, gibt Hinweise zurück."""
+    if str(values.get("autopilot_mode")).strip() != "auto" or settings.values().get("autopilot_mode") == "auto":
+        return []
+    values["autopilot_mode"] = "suggest"
+    return [AUTOPILOT_NOTE]
+
+
+def _settings_plan(data: Any, own: bool = False) -> dict:
+    """Welche Einstellungen übernommen würden, welche übersprungen werden – und ob danach Neustart.
+    own: der eigene, eben gesicherte Stand (Rücknahme), dann gilt er unverändert."""
     if not isinstance(data, dict) or not isinstance(data.get("values"), dict):
         raise RestoreError("einstellungen.json enthält keine Einstellungen – abgelehnt.")
     try:
@@ -1883,8 +1898,12 @@ def _settings_plan(data: Any) -> dict:
             clean[key] = settings.validate({key: raw})[key]
         except settings.ValidationError as exc:
             skipped.append({"key": key, "label": _label(key), "why": str(exc)[:200]})
+    if not own:
+        notes = [*notes, *cap_autopilot(clean)]
     omitted = [k for k in (data.get("omitted") or []) if isinstance(k, str) and k in settings.FIELDS]
     current = settings.export_values(secrets=True).get("values") or {}
+    for key in KEPT_SETTINGS - set(clean):
+        current.pop(key, None)       # bleibt, wie es ist – keine Änderung
     reenter = [{"key": k, "label": _label(k)} for k in sorted(set(omitted) | (SECRET_SETTINGS & set(values)))
                if k not in current]
     kept = [{"key": k, "label": _label(k)} for k in sorted(set(omitted)) if k in current]
@@ -2825,7 +2844,7 @@ def _install(parts: str, created: float, settings_plan: dict, autocal_state: dic
     os.replace einsetzen (bei einem Fehler davor oder beim COMMIT kommen die alten Dateien zurück).
     Jeder Fehler vor dem COMMIT lässt alles, wie es war; ein Fehler danach wirft _AfterCommit."""
     import autocal
-    staged = settings.stage_replace(settings_plan["values"], keep=SECRET_SETTINGS)
+    staged = settings.stage_replace(settings_plan["values"], keep=SECRET_SETTINGS if exact else SECRET_SETTINGS | KEPT_SETTINGS)
     cal_tmp = _autocal_tmp()
     swap = _FileSwap(cal_tmp, staged)
     try:
@@ -2866,7 +2885,7 @@ def _rollback(before: str, channels: list[dict] | None) -> bool:
         hashes = unpack(path, workdir, own=True)
         info = check_manifest(_read_json(os.path.join(workdir, MANIFEST), "manifest.json"), hashes, workdir)
         check_dump(os.path.join(workdir, DB_PART), info["dump"])
-        plan = _settings_plan(_read_json(os.path.join(workdir, SETTINGS_PART), "einstellungen.json"))
+        plan = _settings_plan(_read_json(os.path.join(workdir, SETTINGS_PART), "einstellungen.json"), own=True)
         cal = _autocal_plan(_read_json(os.path.join(workdir, AUTOCAL_PART), "kalibrierung.json"))
         _install(workdir, info["created"], plan, cal["state"], channels=channels, exact=True)
     finally:

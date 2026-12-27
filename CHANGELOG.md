@@ -8,28 +8,29 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ### Hinzugefügt
 
-- **NTS-Zertifikat ohne Handarbeit:** ntp-gui stellt das Zertifikat für den NTS-Server auf Wunsch selbst aus und erneuert es
-  rechtzeitig (`NTS_OWN_CA`, Standard aus). Deine Geräte bekommen einmal eine Datei. Der Konfigurator liefert sie mit.
-- **API:** `/api/nts/…` zeigt das Zertifikat, sucht vorhandene und stellt neu aus ([API](docs/handbuch/api.md)).
-- **Meine Server:** Nutzt der andere Server ein selbst ausgestelltes Zertifikat, warnt die NTS-Prüfung nicht mehr davor.
-- **Zertifikat für NTS:** Unter **Einstellungen → Quellen → NTS** erzeugst du ein Zertifikat selbst oder nutzt ein vorhandenes, etwa
-  vom Reverse Proxy ([NTS](docs/handbuch/nts.md#zertifikat-selbst-erzeugen)).
-- **Gerät einrichten:** Mit eigener Zertifizierungsstelle erklärt der Konfigurator, welche Datei das Gerät braucht und wie du sie prüfst.
+- **Autopilot:** Eine neue Seite zeigt, was ntp-gui von selbst tut, und schlägt Verbesserungen vor, etwa nachts zu sichern
+  oder eine dauerhaft falsche Quelle nur noch zu beobachten. Auf Wunsch erledigt er das selbst: höchstens ein Schritt am Tag,
+  einen Tag vorher angekündigt. Jeder Schritt lässt sich zurücknehmen ([Betrieb](docs/handbuch/betrieb.md#autopilot)).
+- **Zertifikat für NTS:** Unter **Einstellungen → Quellen → NTS** erzeugst du es mit einem Knopf oder nimmst ein vorhandenes,
+  etwa vom Reverse Proxy. Ein selbst erzeugtes erneuert sich von allein (`NTS_OWN_CA`, Standard aus)
+  ([NTS](docs/handbuch/nts.md#zertifikat-selbst-erzeugen)).
+- **Gerät einrichten:** Der Konfigurator liefert die Datei mit, die deine Geräte für ein selbst erzeugtes Zertifikat brauchen.
+- **Meine Server:** Nutzt der andere Server ein selbst erzeugtes Zertifikat, warnt die NTS-Prüfung nicht mehr davor.
+- **API:** `/api/autopilot` und `/api/nts/…` ([API](docs/handbuch/api.md)).
 
 ### Behoben
 
+- **Neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse, melden
+  Quellen-Bewertung und Bericht nicht mehr „oft nicht erreichbar“. Echte Ausfälle fallen weiter auf.
 - **NTS:** Lässt sich ein erneuertes Zertifikat nicht laden, versucht ntp-gui es stündlich erneut und sagt es in der Übersicht.
 - **Stoppen:** Kam das Ende genau beim Neustart von chronyd, hing der Container, bis Docker ihn abbrach.
-- **Quellen-Bewertung – neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse,
-  heißt es nicht mehr „oft nicht erreichbar“. Echte Ausfälle fallen weiter auf.
-- **Quellen-Bewertung:** „1 Lücke“ statt „1 Lücken“.
 - **Protokoll:** „Container wird beendet“ steht jetzt auch nach dem Neuerstellen des Containers im Protokoll.
   Ein Kanal, der es melden soll, bekommt es nach dem Neustart.
+- **Datenschutzfilter:** Diagnosepaket, Meldungen und Bericht ersetzen jetzt auch Schlüssel und Zertifikate als Text sowie
+  deren Fingerabdrücke.
 - **Diagnosepaket:** Update-Ereignisse behalten ihre Kennung, und der Hinweis zu fehlenden NTS-Dateien nennt die Datei statt
   eines Platzhalters.
-- **Bericht – neue Adresse ist kein Ausfall:** Auch der Wochen- und Monatsbericht zählt je Server statt je IP-Adresse.
-- **Datenschutzfilter – Schlüssel und Zertifikate:** Diagnosepaket, Meldungen und Bericht ersetzen jetzt auch Schlüssel und
-  Zertifikate als Text sowie deren Fingerabdrücke.
+- **Quellen-Bewertung:** „1 Lücke“ statt „1 Lücken“.
 
 ## [1.20.0] – 2026-12-26
 

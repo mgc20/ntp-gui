@@ -369,6 +369,9 @@ function opsRows(status) {
   const relevant = (status.config || {}).gps_enable || r.auto_24h > 0 || (Array.isArray(r.pending) && r.pending.length);
   const restarts = relevant ? restartsValue(r, status.system || {}) : null;
   if (restarts) rows.push([tr("overview.auto_restarts.label"), restarts, "auto_restarts"]);
+  // 1.21: Autopilot – nur, wenn etwas auf dich wartet.
+  const proposals = Number(status.autopilot?.open) || 0;
+  if (proposals) rows.push([tr("nav.autopilot"), el("a", { href: "#/system/autopilot", text: tr("overview.autopilot", { count: proposals }) }), "autopilot"]);
   return kv(rows);
 }
 
@@ -388,7 +391,7 @@ export function restartsValue(r, system = {}) {
   // Feste Kennungen (pending_ids) übersetzen; ohne sie (älterer Server) die Namen aus dem Status.
   const ids = Array.isArray(r.pending_ids) && r.pending_ids.length === pending.length ? r.pending_ids : null;
   const names = pending.map((name, i) => {
-    const key = ids && ["autocal", "gps_bound"].includes(ids[i]) ? `overview.auto_restarts.who.${ids[i]}` : null;
+    const key = ids && ["autocal", "gps_bound", "autopilot"].includes(ids[i]) ? `overview.auto_restarts.who.${ids[i]}` : null;
     return key ? tr(key) : name;
   });
   return el("span", { title: tr("overview.auto_restarts.title", { names: names.join(", ") }) }, `${text} `, badge(label, tone));

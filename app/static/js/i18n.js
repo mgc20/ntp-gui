@@ -104,6 +104,7 @@ export const CORE_DE = {
     "notify": "Meldungen",
     "instances": "Meine Server",
     "report": "Bericht",
+    "autopilot": "Autopilot",
     "settings": "Einstellungen",
     "setup": "Einrichtung",
     "help": "Hilfe",
@@ -112,6 +113,8 @@ export const CORE_DE = {
     "manage": "Verwalten"
   },
   "overview": {
+    "autopilot_one": "{count} Vorschlag vom Autopiloten",
+    "autopilot_other": "{count} Vorschläge vom Autopiloten",
     "band_label": "Gesamtzustand",
     "verdict": {
       "check_count_one": "{count} Punkt prüfen",
@@ -196,7 +199,8 @@ export const CORE_DE = {
       "peers": "wartet auf anderen Server",
       "who": {
         "autocal": "GPS-Kalibrierung (Offset)",
-        "gps_bound": "GPS: max. Fehler"
+        "gps_bound": "GPS: max. Fehler",
+        "autopilot": "Autopilot"
       }
     }
   },

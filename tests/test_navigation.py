@@ -105,11 +105,11 @@ console.log(JSON.stringify(out));
     def resolved(self, hash_):
         return self.table["resolved"][hash_]
 
-    def test_zehn_eintraege(self):
+    def test_elf_eintraege(self):
         titles = [n["titleKey"] for n in self.table["nav"]]
         self.assertEqual(titles, ["nav.overview", "nav.sources", "nav.gps", "nav.clients", "nav.instances",
-                                  "nav.uhr", "nav.notify", "nav.settings", "nav.diagnose", "nav.help"])
-        self.assertEqual([n["id"] for n in self.table["nav"] if n.get("manage")], ["uhr", "notify", "settings", "diagnose", "help"])
+                                  "nav.uhr", "nav.autopilot", "nav.notify", "nav.settings", "nav.diagnose", "nav.help"])
+        self.assertEqual([n["id"] for n in self.table["nav"] if n.get("manage")], ["uhr", "autopilot", "notify", "settings", "diagnose", "help"])
         icons = (JS / "icons.js").read_text(encoding="utf-8")
         for entry in self.table["nav"]:
             self.assertRegex(icons, r"(?m)^  %s: \"" % entry["id"])
@@ -409,7 +409,7 @@ console.log(JSON.stringify(out));
 
     def test_g_folgen(self):
         self.assertEqual(self.out["goKeys"], {"o": "overview", "s": "sources", "g": "gps", "c": "clients", "m": "instances", "u": "uhr",
-                                              "n": "notify", "e": "settings", "y": "diagnose", "h": "help"})
+                                              "a": "autopilot", "n": "notify", "e": "settings", "y": "diagnose", "h": "help"})
         for key, (result, prevented) in self.out["go"].items():
             with self.subTest(key=key):
                 self.assertEqual(result, f"go:{self.out['goKeys'][key]}")
@@ -443,7 +443,7 @@ console.log(JSON.stringify(out));
     def test_aufrufe_und_liste(self):
         self.assertEqual(self.out["calls"].count("help"), 3)
         keys = [" ".join(k) for k, _label in self.out["list"]]
-        self.assertEqual(keys, ["g o", "g s", "g g", "g c", "g m", "g u", "g n", "g e", "g y", "g h", "/", "?"])
+        self.assertEqual(keys, ["g o", "g s", "g g", "g c", "g m", "g u", "g a", "g n", "g e", "g y", "g h", "/", "?"])
 
     def test_app_haengt_handler_an(self):
         app = (JS / "app.js").read_text(encoding="utf-8")

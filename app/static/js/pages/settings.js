@@ -49,7 +49,7 @@ export const FIELD_HELP = {
   clients_new_device_alarm: "clients_new_device", notify_lan_addresses: "notify_lan_addresses",
   web_title: "web_title", federation_title: "federation_summary", web_refresh_seconds: "web_refresh", history_interval: "history_interval",
   notify_dashboard_url: "notify_link",
-  temp_sensor: "temp_sensor", clock_public: "clock_public", update_check: "update_check", backup_nightly: "backup_nightly",
+  temp_sensor: "temp_sensor", clock_public: "clock_public", autopilot_mode: "autopilot", update_check: "update_check", backup_nightly: "backup_nightly",
   metrics_group_names: "metrics_privacy", ready_max_error_ms: "readyz",
   heartbeat_url: "heartbeat", heartbeat_interval: "heartbeat_mode", heartbeat_mode: "heartbeat_mode",
   mqtt_enable: "mqtt", mqtt_url: "mqtt_security", mqtt_user: "mqtt_security", mqtt_password: "mqtt_security",

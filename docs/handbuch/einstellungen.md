@@ -210,6 +210,7 @@ PTP-Variablen (`PTP_…`, `PHC…`) stehen unter [PTP](ptp.md#einstellungen).
 | `READY_MAX_ERROR_MS` | `100` | [`/readyz`](betrieb.md#readyz): größter erlaubter Fehler in ms |
 | `BACKUP_BEFORE_UPDATE` | `true` | [Sicherung vor einem Update](sichern.md#vor-einem-update) |
 | `UPDATE_CHECK` | `false` | [Update-Hinweis](../../README.md#update-hinweis-opt-in): einmal am Tag GitHub fragen |
+| `AUTOPILOT_MODE` | `suggest` | [Autopilot](betrieb.md#autopilot): `off`, `suggest` oder `auto` |
 | `NTPGUI_LOGTEE` | `1` | `0` schaltet die Log-Kopie für die Seite Diagnose ab |
 
 Lebenszeichen, MQTT, Benachrichtigungskanäle, Uhr-Profile und die nächtliche Sicherung gibt es nur im Dashboard. Nur per

@@ -85,9 +85,12 @@
     "manage": "Manage",
     "displays": "Displays",
     "instances": "My servers",
-    "report": "Report"
+    "report": "Report",
+    "autopilot": "Autopilot"
   },
   "overview": {
+    "autopilot_one": "{count} suggestion from the autopilot",
+    "autopilot_other": "{count} suggestions from the autopilot",
     "band_label": "Overall status",
     "verdict": {
       "check_count_one": "check {count} item",
@@ -171,7 +174,8 @@
       "holdover": "waits for holdover test",
       "who": {
         "autocal": "GPS calibration (offset)",
-        "gps_bound": "GPS: max. error"
+        "gps_bound": "GPS: max. error",
+        "autopilot": "Autopilot"
       },
       "peers": "waits for another server"
     }
@@ -2778,5 +2782,136 @@
   "restart": {
     "alone": "The restart briefly interrupts the time service, and no other server reports as ready.",
     "ask": "Restart anyway?"
+  },
+  "autopilot": {
+    "intro": "ntp-gui looks after itself. You decide how much it may do.",
+    "mode": {
+      "label": "What may the autopilot do?",
+      "off": "Off",
+      "off_hint": "No suggestions. The automatic features below keep running.",
+      "suggest": "Suggest",
+      "suggest_hint": "You decide with a click.",
+      "auto": "Do it itself",
+      "auto_hint": "Small steps, announced on this page a day ahead.",
+      "saved": "Saved",
+      "env": "Set in the Compose file (AUTOPILOT_MODE)."
+    },
+    "readonly": "View only: the autopilot changes nothing here.",
+    "limits": "The autopilot never touches passwords, access, network permissions, new outgoing connections or updates.",
+    "proposals": {
+      "title": "Suggestions",
+      "none": "Nothing to do right now.",
+      "off": "The autopilot is off."
+    },
+    "scheduled": "Happens by itself on {when}",
+    "btn": {
+      "apply": "Apply",
+      "now": "Do it now",
+      "dismiss": "No, thanks",
+      "undo": "Undo",
+      "cert": "Set up certificate"
+    },
+    "restart_note": "The time service restarts briefly.",
+    "env_source": "The source is set in the Compose file. Change it there.",
+    "guard": "Not possible right now. The suggestion stays.",
+    "applied": "Done",
+    "dismissed": "Comes back in 3 months at the earliest.",
+    "proposal": {
+      "r1": {
+        "title": "Back up every night?",
+        "why": "Around 3 am, the last 7 are kept. Everything stays on this device."
+      },
+      "r2": {
+        "title": "Only watch {name} from now on?",
+        "why": "Disagreed with the others {pct} of the time over 7 days. {count} others agree."
+      },
+      "r4": {
+        "title": "Secured time (NTS) is on, but has no certificate",
+        "why": "Your devices get no secured time this way."
+      }
+    },
+    "list": {
+      "title": "Running now",
+      "off": "Off ({count})"
+    },
+    "col": {
+      "last": "last",
+      "done": "done",
+      "next": "up next"
+    },
+    "state": {
+      "on": "running",
+      "off": "off",
+      "waiting": "waiting",
+      "problem": "problem",
+      "unknown": "unclear"
+    },
+    "a": {
+      "autocal": "GPS calibration",
+      "gps_bound": "GPS error limit",
+      "gnss_guard": "Protection against GPS interference",
+      "restarts": "Bundled restarts",
+      "restart_peers": "Restarts one after another",
+      "holdover": "Holdover test",
+      "source_report": "Source rating",
+      "client_devices": "Recognise devices",
+      "backup": "Nightly backup",
+      "backup_update": "Backup before updates",
+      "cert": "NTS certificate",
+      "update_check": "Update check",
+      "heartbeat": "Heartbeat",
+      "mqtt": "MQTT",
+      "notify": "Messages",
+      "disk": "Storage space"
+    },
+    "value": {
+      "offset": "Offset adjusted on {when}",
+      "bound": "Limit now ± {ms} ms",
+      "locked": "GPS does not count right now",
+      "release": "Released by itself",
+      "restarts": "{count} of {limit} restarts in 24 h",
+      "restart": "Restart of the time service",
+      "proposal": "A suggestion on the GPS page",
+      "peer": "waits for another server",
+      "tested": "Test finished",
+      "running": "Test running",
+      "by_hand": "You start it yourself",
+      "grade": "Worst grade: {grade}",
+      "devices_one": "{count} device recognised",
+      "devices_other": "{count} devices recognised",
+      "stored_one": "{count} backup available",
+      "stored_other": "{count} backups available",
+      "failed": "The last backup failed",
+      "update": "With the next update",
+      "renewed": "Certificate renewed",
+      "days_one": "valid for {count} more day",
+      "days_other": "valid for {count} more days",
+      "version": "Version {version} is available",
+      "failures_one": "{count} failed attempt",
+      "failures_other": "{count} failed attempts",
+      "channels_one": "{count} channel active",
+      "channels_other": "{count} channels active",
+      "failing_one": "{count} channel with an error",
+      "failing_other": "{count} channels with errors",
+      "free": "{gb} GB free"
+    },
+    "log": {
+      "title": "Log",
+      "none": "Nothing has happened yet.",
+      "more": "Show more",
+      "by_auto": "by itself",
+      "by_user": "by you",
+      "r1": "Nightly backup turned on",
+      "r2": "{name} is only watched now",
+      "undone": "Undone",
+      "dismissed": "Declined",
+      "superseded": "You have changed it yourself since",
+      "waiting": "Saved, waits for the restart",
+      "failed": "Did not work. Next attempt tomorrow at the earliest."
+    },
+    "undo": {
+      "done": "Undone",
+      "gone": "No longer possible: the value has changed since."
+    }
   }
 }
