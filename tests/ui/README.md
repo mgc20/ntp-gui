@@ -152,7 +152,8 @@ Prüfsummen festgelegt; beim Anheben beide Dateien mit `npm install --package-lo
 2. `tests/ui/ci.sh` mit den Varianten `routen` (`TOUR_ROUTES_ONLY=1`: Assistent, Navigation, Einstellungen,
    Clients und alle Routen in beiden Themen und Breiten), `seiten`, `zeitleiste`, `kontrast`, `statusband`, `hilfe`,
    `korrekturen` (`TOUR_FIXES_ONLY=1`), `uhr` (`TOUR_CLOCK_BASIC_ONLY=1`: jedes Design mit fester Serverzeit,
-   Rotlicht, Kiosk, E-Ink und unzulässige Parameter) und `geraete` (eigener Rundgang `geraete.sh`, gut 3 min). Jede Variante hat eine Höchstdauer (`TOUR_CI_LIMIT`,
+   Rotlicht, Kiosk, E-Ink und unzulässige Parameter), `geraete` (eigener Rundgang `geraete.sh`, gut 3 min), `autopilot` (`autopilot.sh`) und
+   `ntszertifikat` (`ntszertifikat.sh`). Jede Variante hat eine Höchstdauer (`TOUR_CI_LIMIT`,
    Standard 900 s): Danach endet sie mit Rückgabecode 124, ihr Testserver wird beendet und die nächste
    Variante startet. Die Schritte haben eigene Zeitgrenzen, der Job eine größere als ihre Summe. Der
    vollständige Rundgang dauert lokal etwa eine halbe Stunde.
@@ -164,7 +165,7 @@ lange und hängen von der Rechenleistung des Runners ab.
 
 Bei einem Fehlschlag oder Abbruch lädt der Job den Ausgabeordner als Artefakt `rundgang-befund` hoch (7 Tage): die
 JSON-Ausgabe je Variante, Fehlerausgabe und Serverprotokoll, dazu Bildschirmfotos der Varianten `routen`,
-`kontrast`, `statusband`, `hilfe` und `geraete` (die übrigen Varianten machen keine Fotos). Alles stammt aus dem Testaufbau mit erfundenen
+`kontrast`, `statusband`, `hilfe`, `geraete`, `autopilot` und `ntszertifikat` (die übrigen Varianten machen keine Fotos). Alles stammt aus dem Testaufbau mit erfundenen
 Werten und Beispieladressen.
 
 Lokal mit denselben Parametern:

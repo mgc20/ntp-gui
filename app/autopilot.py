@@ -449,6 +449,7 @@ class Autopilot:
             self._settle()
             if settings.load_error():
                 return                  # die Standardwerte sind dann keine Änderung
+            self._inventory = None      # Schalter der Automatiken können sich mit geändert haben
             cfg = settings.values()
             now, seen = self._situation(cfg), self._get("seen")
             if not isinstance(seen, dict):

@@ -1024,6 +1024,13 @@ class DisplayTest(Harness):
                 self.pilot.payload()
         self.assertEqual(read.call_count, 2)
 
+    def test_bestand_gilt_nach_dem_speichern_sofort(self):
+        settings.save({"nts_server_enable": True})
+        self.assertNotEqual({r["id"]: r["state"] for r in self.pilot.payload()["automations"]}["cert"], "off")
+        settings.save({"nts_server_enable": False})
+        self.pilot.note_manual()
+        self.assertEqual({r["id"]: r["state"] for r in self.pilot.payload()["automations"]}["cert"], "off")
+
     def test_doppelter_rat_entfaellt(self):
         self.check()
         cached = sourcereport.cached(7)

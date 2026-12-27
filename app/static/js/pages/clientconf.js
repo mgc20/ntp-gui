@@ -296,7 +296,10 @@ export function renderConfigurator(ctx, knownIp, opts = {}) {
     ? checkbox(Boolean(state.nts), t("pages.clientconf.nts_on"), (on) => {
       state.nts = on;
       // Mit NTS zählt der Name aus dem Zertifikat – IP-Adressen stehen dort meist nicht.
-      if (on && nts.name && state.ownAddr === (knownIp || "")) state.ownAddr = nts.name;
+      if (on && nts.name && state.ownAddr === (knownIp || "")) {
+        state.ownAddr = nts.name;
+        if (!state.ownTouched) state.own = true;   // Adresse war unbekannt, jetzt ist sie es nicht mehr
+      }
       if (!on && nts.name && state.ownAddr === nts.name && knownIp) state.ownAddr = knownIp;
       ctx.rerender();
     })

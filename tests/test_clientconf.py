@@ -705,6 +705,32 @@ console.log(JSON.stringify({{ a: a.clientconf, first: text(first), lateBefore, l
         self.assertIn("Adresse dieses Servers: 192.168.1.10", out["main"])
         self.assertIn("server 192.168.1.10 iburst", out["main"])
 
+    def test_nts_name_fills_unknown_address(self):
+        # Adresse unbekannt: „Mit NTS“ trägt den Namen aus dem Zertifikat ein und hakt „Dieser Server“ mit an. Ein von Hand
+        # gesetzter Haken bleibt, wie er ist.
+        payload = clientconf.api_payload({}, {"ntp_port": 123}, [])
+        payload["nts"] = {"available": True, "name": "zeit.example.com", "port": 4460, "own_ca": True}
+        out = self.run_js(f"""
+Element.prototype.addEventListener = function (type, fn) {{ if (type === "change") this.change = fn; }};
+const clients = await import({_mod("pages/clients.js")});
+const P = {json.dumps(payload)};
+const status = {{ system: {{ time: 1783000000, addresses: [] }}, serverstats: {{}}, clients: [] }};
+const data = (key) => (key.startsWith("owndevices") ? {{ server_ip: "", devices: [] }} : P);
+const run = (touched) => {{
+  const uiState = {{}};
+  const draw = () => clients.render(ctx({{ status, subpath: "einrichten/linux", uiState, data }}));
+  draw();
+  uiState.clientconf.ownTouched = touched;
+  const [, nts] = withAttr(draw(), "type", "checkbox");
+  nts.checked = true;
+  nts.change();
+  return uiState.clientconf;
+}};
+console.log(JSON.stringify([run(false), run(true)]));
+""")
+        self.assertEqual([(s["nts"], s["ownAddr"], s["own"]) for s in out],
+                         [(True, "zeit.example.com", True), (True, "zeit.example.com", False)])
+
     def test_own_row_has_the_same_max_width_as_the_fields(self):
         css = (JS.parent / "app.css").read_text(encoding="utf-8")
         rule = re.search(r"\.clientconf-own \{([^}]*)\}", css)

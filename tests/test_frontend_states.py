@@ -64,7 +64,7 @@ export function withAttr(nodes, name, prefix) {
 }
 export function ctx(extra = {}) {
   return { status: { system: { time: 1783000000 }, tracking: {}, clients: [], serverstats: {} }, history: [], range: 3600,
-    uiState: {}, subpath: "", readonly: false, data: () => undefined, dataError: () => null, invalidate() {},
+    uiState: {}, subpath: "", readonly: false, data: () => undefined, dataError: () => null, invalidate() {}, expire() {},
     afterRender() {}, rerender() {}, refresh() {}, setRange() {}, ...extra };
 }
 """
