@@ -391,6 +391,14 @@ class BackupRuleTest(Harness):
                 self.hours(3)
                 self.assertEqual(self.states("backup_nightly"), [])
 
+    def test_nein_im_letzten_moment(self):
+        """Ein ausdrücklich gespeichertes „aus“ gilt auch, wenn es erst nach der Prüfung kommt."""
+        self.check()
+        settings.save({"backup_nightly": True})
+        settings.save({"backup_nightly": False})
+        self.assertEqual(self.pilot._write(self.step("backup_nightly"), True), "gone")
+        self.assertFalse(settings.values()["backup_nightly"])
+
     def test_rueckgaengig_setzt_den_schluessel_zurueck(self):
         self.check()
         step = self.step("backup_nightly")
@@ -858,6 +866,26 @@ class ClockTest(Harness):
         self.hours(3)
         self.assertTrue(settings.values()["backup_nightly"])     # 24 h sind wirklich vergangen
 
+    def test_sprung_und_dann_neustart_verkuerzt_nichts(self):
+        for trust in (True, None):      # auch, wenn die Uhr beim Sprung gerade als ungestellt gilt
+            with self.subTest(trust=trust):
+                settings.reset(["backup_nightly"])
+                store.execute("DELETE FROM autopilot_steps")
+                store.execute("DELETE FROM autopilot_state")
+                self.pilot._mono_due.clear()
+                self.check()
+                self.assertEqual(self.states("backup_nightly"), ["scheduled"])
+                self.go(H)
+                self.now[0] += 20 * H
+                self.trust[0] = trust
+                self.check()
+                self.trust[0] = True
+                self.pilot = self.make()
+                self.hours(22)
+                self.assertFalse(settings.values()["backup_nightly"])
+                self.hours(3)
+                self.assertTrue(settings.values()["backup_nightly"])
+
     def test_uhr_1970(self):
         real = self.now[0]
         self.now[0], self.trust[0] = 5000.0, None
@@ -1128,6 +1156,49 @@ class HttpTest(Harness):
         self.assertEqual(self.states("source_observe"), ["superseded"])
         status, data = self.call("POST", "/api/autopilot", {"action": "undo", "id": ident})
         self.assertEqual((status, data["reason"]), (409, "changed"))
+
+    def test_unmoegliche_nummer(self):
+        for ident in (10 ** 30, 0, -1):
+            self.assertEqual(self.call("POST", "/api/autopilot", {"action": "apply", "id": ident})[0], 409)
+
+    def test_umschalten_waehrend_der_pruefung(self):
+        """Wer die Stufe ändert, während die Prüfung rechnet, bekommt danach keinen eigenen Schritt mehr."""
+        for rule in autopilot.SELF_RULES:
+            for mode in ("off", "suggest"):
+                with self.subTest(rule=rule, mode=mode):
+                    settings.save({"autopilot_mode": "auto", "backup_nightly": rule == "source_observe"})
+                    if rule == "backup_nightly":
+                        settings.reset(["backup_nightly"])
+                    store.execute("DELETE FROM autopilot_steps")
+                    store.execute("DELETE FROM autopilot_state")
+                    self.pilot._mono_due.clear()
+                    self.check()
+                    step = self.step(rule)
+                    self.assertEqual(step["state"], "scheduled")
+                    self.go(DAY + 60)
+                    valid, answers, threads = self.pilot._valid, [], []
+
+                    def slow(which):
+                        out = valid(which)
+                        threads.append(threading.Thread(target=lambda: answers.append(
+                            self.call("POST", "/api/settings", {"changes": {"autopilot_mode": mode}})[0])))
+                        threads[-1].start()
+                        limit = time.monotonic() + 15
+                        while settings.values()["autopilot_mode"] != mode and time.monotonic() < limit:
+                            time.sleep(0.01)
+                        return out
+                    before = settings.values()
+                    with mock.patch.object(self.pilot, "_valid", slow):
+                        self.check()
+                    for thread in threads:
+                        thread.join()
+                    self.assertEqual((answers, settings.values()), ([200], {**before, "autopilot_mode": mode}))
+                    self.assertEqual(self.steps(rule)[-1]["state"], "expired" if mode == "off" else "open")
+
+    def test_import_mit_leerzeichen_hebt_nicht_auf_auto(self):
+        for value in (" auto", "auto\n"):
+            status, data = self.call("POST", "/api/settings/import", {"schema": settings.SCHEMA_VERSION, "values": {"autopilot_mode": value}})
+            self.assertEqual((status, settings.values()["autopilot_mode"], data["notes"]), (200, "suggest", [backup.AUTOPILOT_NOTE]))
 
     def test_umgebung_409_und_import(self):
         ident = self.step("source_observe")["id"]

@@ -63,6 +63,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/temperature`, `/api/leap`, `/api/clockquality/allan` | Temperatur, Schaltsekunden, Allan-Abweichung |
 | `/api/holdover` | Freilauf-Test. `POST` startet oder bricht ab. |
 | `/api/loops` | erkannte Schleifen |
+| `/api/autopilot` | [Autopilot](betrieb.md#autopilot): Stufe, Bestand, Vorschläge, Protokoll. `POST {"action": "apply", "id": …}`, auch `"dismiss"` oder `"undo"`. |
 
 **GPS, Hardware und DNS**
 

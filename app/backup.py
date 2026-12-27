@@ -1865,7 +1865,7 @@ AUTOPILOT_NOTE = "Der Autopilot steht auf „Vorschlagen“. „Selbst erledigen
 def cap_autopilot(values: dict) -> list[str]:
     """Import und Wiederherstellung schalten nie „Selbst erledigen“ ein: aus „auto“ wird „suggest“, wenn nicht schon vorher
     „auto“ galt. Ändert values, gibt Hinweise zurück."""
-    if values.get("autopilot_mode") != "auto" or settings.values().get("autopilot_mode") == "auto":
+    if str(values.get("autopilot_mode")).strip() != "auto" or settings.values().get("autopilot_mode") == "auto":
         return []
     values["autopilot_mode"] = "suggest"
     return [AUTOPILOT_NOTE]

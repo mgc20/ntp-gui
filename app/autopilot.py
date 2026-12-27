@@ -494,11 +494,15 @@ class Autopilot:
         return mode
 
     # --- Schreiben: der einzige Weg --------------------------------------------------------------------
-    def _write(self, step: dict, value: bool) -> str:
-        """„ok“, „changed“ (jemand war schneller) oder „gone“. Ändert genau den Wert dieses Schritts."""
+    def _write(self, step: dict, value: bool, auto: bool = False) -> str:
+        """„ok“, „changed“ (jemand war schneller), „gone“ oder „mode“. Ändert genau den Wert dieses Schritts.
+        auto: ein eigener Schritt. Er gilt nur, wenn die Stufe im Moment des Schreibens noch „auto“ ist – die Prüfung davor
+        dauert, und wer so lange umschaltet, hat schon gespeichert."""
         if step["rule"] == "backup_nightly":
             with settings._LOCK:
-                if settings.values()["backup_nightly"] == value:
+                if auto and settings.values()["autopilot_mode"] != "auto":
+                    return "mode"
+                if settings.values()["backup_nightly"] == value or (value and settings.saved_values().get("backup_nightly") is False):
                     return "gone"
                 if value:
                     settings.save({"backup_nightly": True})
@@ -514,7 +518,10 @@ class Autopilot:
             return "gone"
         self.check_shared({"ntp_sources": changed})
         self.check_chrony({"ntp_sources": changed})
-        return settings.set_noselect(kind, host, value, expected)
+        with settings._LOCK:
+            if auto and settings.values()["autopilot_mode"] != "auto":
+                return "mode"
+            return settings.set_noselect(kind, host, value, expected)
 
     def _value(self, step: dict) -> bool | None:
         """Der jetzige Wert des Schritts; None, wenn es den Eintrag nicht mehr gibt."""
@@ -544,9 +551,9 @@ class Autopilot:
         """Den Schritt ausführen (alle Bedingungen sind eben geprüft). Rückgabe: der neue Zustand."""
         self._set(step, state="applying", actor=actor, before=False, after=True, due=None)
         try:
-            result = self._write(step, True)
+            result = self._write(step, True, actor == "auto")
             if result == "changed" and self._valid(step):
-                result = self._write(step, True)
+                result = self._write(step, True, actor == "auto")
         except Exception:
             self._set(step, state="failed", reason="rejected")
             self._lock_subject(step, FAILED_DAYS)
@@ -554,6 +561,9 @@ class Autopilot:
             if actor == "user":
                 raise
             return "failed"
+        if result == "mode":            # inzwischen umgeschaltet: nichts geschrieben, wieder nur ein Vorschlag
+            self._set(step, state="open", actor=None, before=None, after=None)
+            return "open"
         if result != "ok":
             self._set(step, state="expired" if result == "changed" else "superseded")
             return step["state"]
@@ -624,7 +634,11 @@ class Autopilot:
             self.note_manual()
             wall, mono = self.wall(), self.mono()
             drift, self._drift = self._drift, wall - mono
-            if self._blocked() or (drift is not None and abs(self._drift - drift) > JUMP):
+            jump = 0.0 if drift is None else self._drift - drift
+            if jump > JUMP:             # Uhr vorgestellt: die Ankündigung wandert mit, auch über einen Neustart
+                for step in self._active("scheduled"):
+                    self._set(step, due=(step["due"] or wall) + jump)
+            if self._blocked() or abs(jump) > JUMP:
                 return
             cfg = settings.values()
             mode = self._sync_mode(cfg)
@@ -716,6 +730,8 @@ class Autopilot:
             raise ValueError("action muss „apply“, „dismiss“ oder „undo“ sein, dazu id als Zahl")
         if self.readonly():
             raise Conflict("readonly")
+        if not 0 < ident < 1 << 63:     # mehr kennt SQLite nicht
+            raise Conflict("gone")
         with self.lock:
             self.note_manual()
             found = self._steps("id = ?", (ident,))
