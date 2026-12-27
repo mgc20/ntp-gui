@@ -37,7 +37,7 @@ export const FIELD_HELP = {
   shared_time_place: "shared_time", shared_time_servers: "shared_time", ntp_ratelimit: "ratelimit",
   ntp_hw_timestamp: "timestamping",
   nts_nocerttimecheck: "nocerttimecheck", nts_server_enable: "nts_server",
-  nts_server_cert: "nts_server_files", nts_server_key: "nts_server_files",
+  nts_own_ca: "nts_own_ca", nts_server_cert: "nts_server_files", nts_server_key: "nts_server_files",
   nts_server_name: "nts_server_name", nts_server_port: "nts_server_name",
   gps_enable: "gps", gps_offset: "gps_recalibrate", gps_delay: "gps_delay", gps_select: "gps_role",
   gps_pps_device: "pps",
@@ -736,8 +736,7 @@ export function normalize(text) {
 
 // nts_own_ca ist ein Feld des Schemas, hat aber statt eines Schalters den Block „Zertifikat für NTS“ (ntscert.js).
 const CERT_FIELD = "nts_own_ca";
-const CERT_ENTRY = { id: CERT_FIELD, tab: "quellen", target: "s-nts-zertifikat", labelKey: "nts_cert.title",
-  words: "Zertifizierungsstelle CA selbst erzeugen Reverse Proxy Let's Encrypt Certbot Fingerabdruck NTS_OWN_CA" };
+const CERT_WORDS = "Zertifizierungsstelle CA selbst erzeugen Reverse Proxy Let's Encrypt Certbot Fingerabdruck";
 const EXTRA_ENTRIES = [
   { id: "ui_language", tab: "zugang", target: "row-ui-language", labelKey: "settings.language.label",
     words: "Sprache Language Deutsch English Beta" },
@@ -755,20 +754,22 @@ const EXTRA_ENTRIES = [
 
 /** Suchindex über alle Felder (Schema vom Server) und die Karten außerhalb des Schemas. */
 export function searchIndex(fields, help = {}) {
-  const all = Array.isArray(fields) ? fields : [];
-  const extra = all.some((field) => field.key === CERT_FIELD) ? [...EXTRA_ENTRIES, CERT_ENTRY] : EXTRA_ENTRIES;
-  const out = all.filter((field) => field.key !== CERT_FIELD).map((field) => {
+  const out = (Array.isArray(fields) ? fields : []).map((field) => {
     const info = help[FIELD_HELP[field.key]];
     const options = (field.options || []).map((option) => `${option.label} ${option.value}`).join(" ");
-    return {
+    const entry = {
       id: field.key, tab: fieldTab(field), section: field.section, label: field.label,
       advanced: Boolean(field.advanced), target: `row-${field.key}`,
       name: normalize(field.label), key: normalize(field.key),
       text: normalize([field.label, field.key, field.env, field.hint, field.more, field.help, options,
         info?.title, info?.text].filter(Boolean).join(" ")),
     };
+    if (field.key !== CERT_FIELD) return entry;
+    const label = t("nts_cert.title");
+    return { ...entry, label, advanced: false, target: "s-nts-zertifikat", name: normalize(label), keys: normalize(CERT_WORDS),
+      text: `${entry.text} ${normalize(`${label} ${CERT_WORDS}`)}` };
   });
-  for (const entry of extra) {
+  for (const entry of EXTRA_ENTRIES) {
     const label = entry.labelKey ? t(entry.labelKey) : entry.label;
     out.push({ id: entry.id, tab: entry.tab, section: null, label, advanced: false, target: entry.target,
       name: normalize(label), keys: normalize(entry.words), key: normalize(entry.id), text: normalize(`${label} ${entry.id} ${entry.words}`) });
@@ -1328,7 +1329,8 @@ export function render(ctx) {
       sub: has(descKey) ? t(descKey) : section.description, actions: toggle },
     !st.onlyChanged && section.key === "dns" ? dnsStatus(ctx, dns) : null,
     !st.onlyChanged && section.key === "nts" && certField
-      ? certBlock(ctx, { readonly, name: st.known.nts_server_name, port: st.known.nts_server_port }) : null,
+      ? certBlock(ctx, { readonly, name: st.known.nts_server_name, port: st.known.nts_server_port,
+        saved: JSON.stringify(shownFields.filter((f) => f.section === "nts").map((f) => [f.key, f.value])) }) : null,
     !st.onlyChanged && section.key === "web" ? updateStatus(update) : null,
     !st.onlyChanged && section.key === "web" ? languageRow() : null,
     !st.onlyChanged && section.key === "web" ? tabStateRow() : null,

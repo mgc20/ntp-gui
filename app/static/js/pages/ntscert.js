@@ -17,11 +17,12 @@ export const CERT_URL = "/api/nts/certificate";
 export const FOUND_URL = "/api/nts/found";
 export const CA_URL = "/api/nts/ca.crt";
 export const CA_FILE = "ntp-gui-ca.crt";
+const BLOCK_ID = "s-nts-zertifikat";
 const POLL_MS = 2000;
 const POLL_LIMIT_MS = 60000;
 const SLOW_POLL_MS = 30000;
 const CA_SOON_DAYS = 365;
-const PENDING = ["waiting_clock", "creating"];
+const OPEN_STATES = ["waiting_clock", "creating", "error"];   // ändern sich ohne Zutun der Seite
 const CA_LOST = ["ca_untrusted", "ca_broken", "ca_missing"];
 
 let timer = null;
@@ -107,23 +108,36 @@ export function forget(ui) {
   if (ui?.ntscert) ui.ntscert = { name: ui.ntscert.name };
 }
 
-/** Der Block. opts: { readonly, name, port } aus den Einstellungen. */
+/** Der Block. opts: { readonly, name, port, saved } aus den Einstellungen; saved: gespeicherter Stand der NTS-Felder als Text. */
 export function certBlock(ctx, opts) {
   const ui = ctx.uiState;
   const st = ui.ntscert = ui.ntscert || {};
-  const box = el("div", { class: "ntscert", id: "s-nts-zertifikat" });
+  const box = el("div", { class: "ntscert", id: BLOCK_ID });
+  // Beim Betreten der Seite und nach einer Änderung der NTS-Felder neu fragen; bis zur Antwort bleibt das Bisherige stehen.
+  if (st.saved !== opts.saved) {
+    if (st.saved !== undefined) st.until = Date.now() + POLL_LIMIT_MS;
+    st.saved = opts.saved;
+    st.cert = null;
+    st.found = null;
+    ctx.expire("nts-cert");
+    ctx.expire("nts-found");
+  }
   const cachedCert = ctx.data("nts-cert", CERT_URL, 0);
   const locked = opts.readonly || (st.cert || cachedCert)?.readonly === true;
   // Ohne Recht „admin“ antwortet die Suche mit 403: Dann gibt es hier auch nichts zu ändern.
   const cachedFound = locked ? null : ctx.data("nts-found", FOUND_URL, 0);
-  const denied = locked ? null : ctx.dataError("nts-found", FOUND_URL)?.status;
-  const viewOnly = locked || denied === 401 || denied === 403;
+  const foundError = locked ? null : ctx.dataError("nts-found", FOUND_URL);
+  const viewOnly = locked || foundError?.status === 401 || foundError?.status === 403;
+  const canEdit = !viewOnly && Boolean(cachedFound || foundError);   // solange das Recht unbekannt ist, keine Knöpfe
 
   const cert = () => st.cert || cachedCert;
   const found = () => st.found || cachedFound || null;
   const busy = () => Boolean(st.busy || st.scan || st.replace);
 
+  const snapshot = () => JSON.stringify([st.cert, st.found, st.scan, st.replace, st.note, st.busy]);
+  let drawn = "";
   const draw = () => {
+    drawn = snapshot();
     const focus = captureFocus(box, document.activeElement);
     box.replaceChildren(...content().filter(Boolean));
     restoreFocus(box, focus, document.activeElement, document.body);
@@ -134,13 +148,12 @@ export function certBlock(ctx, opts) {
     clearTimeout(timer);
     timer = null;
     const fast = st.scan || st.replace || (st.until || 0) > Date.now();
-    if (!fast && !(cert()?.source === "own" && PENDING.includes(cert().state))) return;
+    if (!fast && !(cert()?.source === "own" && OPEN_STATES.includes(cert().state))) return;
     timer = setTimeout(tick, fast ? POLL_MS : SLOW_POLL_MS);
   }
   async function tick() {
     if (!box.isConnected || ui.ntscert !== st) return;   // neu gezeichnet oder Seite verlassen: der neue Block fragt selbst
     if (document.hidden) { schedule(); return; }
-    const before = JSON.stringify([st.cert, st.found, st.scan, st.replace, st.note]);
     try {
       if (st.scan) {
         const result = await apiGet(FOUND_URL);
@@ -149,13 +162,12 @@ export function certBlock(ctx, opts) {
         const result = await apiGet(CERT_URL);
         st.cert = result;
         if (st.replace) replaced(result);
-        else if (result.state === "ok" || result.source !== "own") st.until = 0;
       }
     } catch (error) { /* chronyd oder das Dashboard starten gerade neu: nächster Takt */ }
     if (st.scan && Date.now() > st.scan.until) { st.scan = null; st.note = { at: "found", tone: "warn", text: t("nts_cert.found.slow") }; }
     if (st.replace && Date.now() > st.replace.until) { st.replace = null; st.note = { at: "own", tone: "warn", text: t("nts_cert.replace.slow") }; }
     if (!box.isConnected || ui.ntscert !== st) return;
-    if (JSON.stringify([st.cert, st.found, st.scan, st.replace, st.note]) !== before) draw();
+    if (snapshot() !== drawn) draw();
     schedule();
   }
   function replaced(result) {
@@ -163,7 +175,6 @@ export function certBlock(ctx, opts) {
       st.replace = null;
       st.renewed = true;
       st.note = { at: "own", tone: "good", text: t("nts_cert.replace.done") };
-      st.until = 0;
     } else if (result.state === "error" && result.reason !== st.replace.reason) {
       st.replace = null;   // der Zustand nennt den Grund
     }
@@ -177,21 +188,23 @@ export function certBlock(ctx, opts) {
     draw();
     try { await run(); } catch (error) {
       st.note = { at, tone: "crit", text: failText(error) };
-      if (error?.reason === "stale_scan") { st.found = null; ctx.invalidate("nts-found"); }
+      if (error?.reason === "stale_scan") st.found = await apiGet(FOUND_URL).catch(() => st.found);
     }
     st.busy = null;
     if (box.isConnected) { draw(); schedule(); }
+    else if (document.getElementById(BLOCK_ID)) ctx.rerender();   // inzwischen neu gezeichnet: der neue Block kennt das Ende nicht
   }
   // Antwort wie beim Speichern der Einstellungen: Neustart verfolgen, Zustand und Felder darunter neu holen.
-  function saved(result, text) {
+  function saved(result, text, note = null) {
     st.cert = null;
+    st.note = note;
     st.renewed = false;
     st.busy = null;
     st.until = Date.now() + POLL_LIMIT_MS;
     toast(result.restart && !result.reload_triggered && result.reload_note ? result.reload_note : text);
     for (const note of result.warnings || []) toast(note, "warn");
     if (result.reload_triggered) ctx.watchReload();
-    ctx.invalidate("nts-cert");
+    ctx.expire("nts-cert");
     ctx.expire("settings");
     ctx.rerender();
   }
@@ -216,12 +229,8 @@ export function certBlock(ctx, opts) {
   });
   const off = async () => {
     if (!await ask(t("nts_cert.off.title"), t("nts_cert.off.confirm"), t("nts_cert.off.button")) || !confirmRestart(ctx)) return;
-    act("own", async () => {
-      const result = await apiPost(CERT_URL, { action: "off" });
-      saved(result, t("nts_cert.off.short"));
-      st.note = { at: "own", tone: "good", text: t("nts_cert.off.done") };
-      ctx.rerender();
-    });
+    act("own", async () => saved(await apiPost(CERT_URL, { action: "off" }), t("nts_cert.off.short"),
+      { at: "own", tone: "good", text: t("nts_cert.off.done") }));
   };
   const replace = async () => {
     if (!await ask(t("nts_cert.replace.title"), t("nts_cert.replace.text"), t("nts_cert.replace.confirm")) || !confirmRestart(ctx)) return;
@@ -296,8 +305,8 @@ export function certBlock(ctx, opts) {
       note("own"),
       c.source === "own" && (c.state === "name_changed" || st.renewed) ? line("warn", t("nts_cert.replace.after")) : null,
       c.source === "own" ? caPart(c) : null,
-      !viewOnly && idle ? createForm(c) : null,
-      !viewOnly && c.source === "own" ? ownActions(c) : null);
+      canEdit && idle ? createForm(c) : null,
+      canEdit && c.source === "own" ? ownActions(c) : null);
   }
 
   function foundItem(item, c) {
@@ -328,7 +337,7 @@ export function certBlock(ctx, opts) {
       el("h4", { id: "ntscert-found-title", text: t("nts_cert.found.title") }),
       el("p", { text: t("nts_cert.found.text") }),
       filesLine(c),
-      viewOnly ? null : [
+      !canEdit ? null : [
         el("button", { type: "button", class: "button", disabled: busy() ? true : null, dataset: { focusKey: "ntscert:scan" }, onclick: scan,
           text: st.scan ? t("nts_cert.found.running") : t("nts_cert.found.button") }),
         note("found"),
@@ -352,7 +361,8 @@ export function certBlock(ctx, opts) {
       el("div", { class: "ntscert-ways" }, ownWay(c), foundWay(c))];
   }
 
-  if (cert()?.source === "own" && PENDING.includes(cert().state) && st.until === undefined) st.until = Date.now() + POLL_LIMIT_MS;
+  if (cert()?.source === "own" && OPEN_STATES.includes(cert().state) && st.until === undefined) st.until = Date.now() + POLL_LIMIT_MS;
+  drawn = snapshot();
   box.replaceChildren(...content().filter(Boolean));
   schedule();
   return box;
