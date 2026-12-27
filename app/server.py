@@ -58,6 +58,7 @@ import apikeys
 import authguard
 import apiv1
 import autocal
+import autopilot
 import backup
 import certwatch
 import gnssguard
@@ -466,6 +467,15 @@ apiv1.endpoint("POST", "/gnss", "/api/gnss", "admin",
                "GPS-Sperre von Hand: {\"action\": \"lock\"} bzw. {\"action\": \"unlock\"} (chronyc selectopts), "
                "{\"action\": \"relearn\"} lernt Referenzposition und Zeitabstand neu. Jede Aktion steht im "
                "Ereignisprotokoll.", ["stage", "lock"])
+apiv1.endpoint("GET", "/autopilot", "/api/autopilot", "read",
+               "Autopilot: Stufe, was ntp-gui von selbst tut (automations), offene und geplante Vorschläge und Protokoll. "
+               "Texte stehen als Kennungen darin. Fragt weder chronyd noch das Netz.",
+               ["mode", "mode_source", "readonly", "automations", "proposals", "log"])
+apiv1.endpoint("POST", "/autopilot", "/api/autopilot", "admin",
+               "Vorschlag übernehmen, ablehnen oder einen Schritt zurücknehmen. Body: {\"action\": \"apply\"|\"dismiss\"|"
+               "\"undo\", \"id\": Nummer}. Geht es gerade nicht, kommt 409. Die Stufe änderst du über POST /settings "
+               "(autopilot_mode).", ["ok", "id", "state", "restart"])
+
 apiv1.endpoint("GET", "/holdover", "/api/holdover", "read",
                "Freilauf-Test: laufender Test (Fortschritt, Zeitfehler gegen die Messreferenzen), Vorprüfung "
                "und die letzten Ergebnisse („Die Uhr hält X ms in Y h“).",
@@ -1353,6 +1363,7 @@ def build_status() -> dict:
     status["restart_alone"] = peers.other_ready() is False
     status["heartbeat"] = _heartbeat_status()
     status["mqtt"] = _mqtt_status()
+    status["autopilot"] = autopilot.summary()
     status["insights"] = combine_insights(insights.build(status, cfg),
                                           insights.storage_insights(diskwatch.WATCH.snapshot()),
                                           insights.exposure_insights(cfg, clients, clientmon.default_gateway(),
@@ -1373,7 +1384,7 @@ def build_status() -> dict:
                                           holdover.insights(holdover.TEST.status()),
                                           webtransport.WATCH.insights(cfg.get("trusted_proxies")),
                                           _shared_time_insights(cfg),
-                                          _report_insights(status["sources"]))
+                                          _report_insights(status["sources"], cfg))
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
@@ -1389,13 +1400,16 @@ def _shared_time_insights(cfg: dict) -> list[dict]:
         return []
 
 
-def _report_insights(sources: list[dict] | None = None) -> list[dict]:
+def _report_insights(sources: list[dict] | None = None, cfg: dict | None = None) -> list[dict]:
     """1.14: Hinweise aus dem zwischengespeicherten Quellen-Zeugnis (7 Tage) – rechnet nie selbst; neu berechnet
     wird im Takt der Messung (sourcereport.warm). Nur für Quellen, die chrony gerade kennt: Eine entfernte Quelle
     bleibt sonst bis zu 7 Tage im Zeugnis. Meldet chrony gar keine Quelle (nicht erreichbar), wird nicht gefiltert."""
     try:
         current = {str(s.get("name")) for s in sources or [] if isinstance(s, dict) and s.get("name")} or None
-        return insights.source_report_insights(sourcereport.cached(), current)
+        report = sourcereport.cached()
+        # 1.21: Schon nur beobachtet, oder der Autopilot schlägt es gerade vor: kein zweiter Hinweis dazu.
+        observed = autopilot.quiet_sources(report, settings.values() if cfg is None else cfg)
+        return insights.source_report_insights(report, current, observed)
     except Exception:  # noqa: BLE001 – ein Fehler im Zeugnis darf den Status nicht kosten
         return []
 
@@ -3651,6 +3665,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(gpsquality.antenna_status(query.get("a"), query.get("b")))
         elif path == "/api/gnss":
             self._send_json(gnssguard.GUARD.status(settings.values()))
+        elif path == "/api/autopilot":
+            self._send_json(autopilot.PILOT.payload())
         elif path == "/api/holdover":
             self._send_json(holdover.api_status())
         elif path == "/api/sources/report":
@@ -4098,6 +4114,7 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _settings_event(title: str, result: dict, ident: dict) -> None:
         """Nur die Schlüssel ins Protokoll, nie die Werte (Hostnamen, Pfade …)."""
+        autopilot.note_manual()
         changed = result.get("changed")
         keys = sorted(changed) if isinstance(changed, (list, dict, set, tuple)) else []
         if not keys:
@@ -4230,6 +4247,7 @@ class Handler(BaseHTTPRequestHandler):
                       if not (isinstance(masked, list) and k in masked)}
             # Auch Sicherungen älterer Versionen: erst auf das aktuelle Schema bringen.
             values, notes = settings.migrate_import({"schema": data.get("schema", 1), "values": values})
+            notes = [*notes, *backup.cap_autopilot(values)]
             if values:
                 self._chrony_accepts(values)
             result = settings.save(values) if values else {"changed": [], "restart": False}
@@ -4276,6 +4294,15 @@ class Handler(BaseHTTPRequestHandler):
             except gnssguard.GuardError as exc:
                 self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc),
                             code=chrony.error_code(getattr(exc, "kind", None)))
+        elif path == "/api/autopilot":
+            try:
+                self._send_json(autopilot.PILOT.action(data.get("action"), data.get("id")))
+            except autopilot.Conflict as exc:
+                self._error(HTTPStatus.CONFLICT, str(exc), reason=exc.reason)
+            except settings.ValidationError:
+                raise
+            except ValueError as exc:
+                self._error(HTTPStatus.BAD_REQUEST, str(exc))
         elif path == "/api/holdover":
             try:
                 self._send_json(holdover.action(data))
@@ -4742,6 +4769,9 @@ def main() -> None:
                          auto_reload_grow=restartctl.trigger_for("gps_bound", grow=True),
                          restart_wait=restartctl.waiting,
                          net_distance=lambda: gpsquality.nts_distance(chrony.detailed_sources()))
+    # 1.21: Autopilot – prüft stündlich, schreibt nur zwei Werte (autopilot.py); ein Klick startet chronyd sofort neu.
+    autopilot.PILOT.configure(HISTORY, trigger_reload_chronyd, Handler._check_shared_time, Handler._chrony_accepts)
+    autopilot.start()
     threading.Thread(target=collector, daemon=True, name="collector").start()
     threading.Thread(target=loop_guard_runner, daemon=True, name="loopguard").start()
     threading.Thread(target=hardware_refresher, daemon=True, name="hardware").start()

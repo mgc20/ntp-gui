@@ -35,7 +35,8 @@ zählen weder als Messung noch als Lücke (_replaced). Fehlt sie ohne solchen Er
 
 Pool-Mitglieder werden, wo der Name bekannt ist (chrony sourcename, nur aus dem Zwischenspeicher), unter dem
 Namen des Pools gruppiert. Das Ergebnis wird je Zeitraum eine Stunde zwischengespeichert. Die Hinweise daraus
-(insights.source_report_insights) sind nur Hinweise – ntp-gui ändert an den Quellen nichts.
+(insights.source_report_insights) sind nur Hinweise. Ändern darf nur der Autopilot etwas, und nur mit deinem Klick oder in der
+Stufe „Selbst erledigen“ (autopilot.py): Er setzt dann „nur beobachten“ bei einer dauerhaft falschen Quelle.
 """
 
 from __future__ import annotations
@@ -549,11 +550,7 @@ def build(history, days: int = DEFAULT_DAYS, now: float | None = None,
         cached = _fresh(entry, time.monotonic())
         if not cached:
             wall = time.time() if now is None else now
-            literal = _literal_hosts()
-            lookup = names or _cached_name
-            result = compute(history.source_buckets(wall - days * 86400, wall), days, wall,
-                             lambda address: address if address in literal else lookup(address),
-                             _pool_hosts() if pools is None else pools)
+            result = _evaluate(history, days, wall, names, pools)
             entry = (time.monotonic(), result)
             with _CACHE_LOCK:
                 # Nach reset() (eingespielte Sicherung) nicht das Ergebnis aus dem alten Verlauf ablegen.
@@ -562,6 +559,20 @@ def build(history, days: int = DEFAULT_DAYS, now: float | None = None,
     out = copy.deepcopy(entry[1])
     out["cached"] = cached
     return decorate(out, names, pools)
+
+
+def _evaluate(history, days: int, wall: float, names: Callable[[str], str | None] | None, pools: set[str] | None) -> dict:
+    literal = _literal_hosts()
+    lookup = names or _cached_name
+    return compute(history.source_buckets(wall - days * 86400, wall), days, wall,
+                   lambda address: address if address in literal else lookup(address),
+                   _pool_hosts() if pools is None else pools)
+
+
+def last_day(history, now: float | None = None, names: Callable[[str], str | None] | None = None,
+             pools: set[str] | None = None) -> dict:
+    """Dieselbe Bewertung über die letzten 24 h, mit derselben Zuordnung Name → Adresse, frisch gerechnet (Autopilot)."""
+    return decorate(_evaluate(history, 1, time.time() if now is None else now, names, pools), names, pools)
 
 
 def cached(days: int = DEFAULT_DAYS) -> dict | None:

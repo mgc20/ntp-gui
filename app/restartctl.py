@@ -45,6 +45,8 @@ Automatiken jetzt hier durch:
   * Meine Server: Meldet sich gerade kein anderer eigener Server als bereit, wartet der Neustart höchstens
     PEER_WAIT_SECONDS (monotone Uhr, ein Ereignis) und läuft dann trotzdem. Ohne Eintrag oder ohne Auskunft
     wartet nichts. Die Wartezeit steht nur im Arbeitsspeicher und beginnt nach einem Neustart von ntp-gui neu.
+  * Autopilot (1.21): Setzt er „nur beobachten“ bei einer Quelle, geht der Neustart denselben Weg. Nimmst du den Schritt
+    zurück oder änderst die Quelle selbst, streicht cancel() die wartende Anforderung; dein Speichern startet chronyd neu.
 Jede Entscheidung (angewandt, Tagesgrenze, mitgenommen, zurückgestellt, nicht anforderbar) ist ein
 Ereignis der Art „reload“. Der Zustand steht in DATA_DIR/neustarts.json (überlebt einen Neustart von ntp-gui), in
 /api/status („restarts“), auf der Übersicht (Kachel Dienste) und in /metrics.
@@ -78,6 +80,7 @@ MAX_LOG = 20                # gemerkte Neustarts (für die Anzeige „zuletzt“
 LABELS = {
     "autocal": "GPS-Kalibrierung (Offset)",
     "gps_bound": "GPS: max. Fehler",
+    "autopilot": "Autopilot",
 }
 SCOPES = ("chronyd", "all")   # nur chronyd neu laden bzw. alle Zeitdienste
 HELD = ("limit", "retry", "holdover", "peers")
@@ -120,6 +123,9 @@ def _default_verify(who: str) -> bool | None:
     import gpsquality
     import settings
     cfg = settings.values()
+    if who == "autopilot":
+        import autopilot
+        return autopilot.noselect_running(cfg)
     if not cfg.get("gps_enable"):
         return None
     if who == "autocal":
@@ -268,9 +274,11 @@ class Coordinator:
     def _drop_superseded(self, state: dict, pending: dict, names: list[str]) -> list[str]:
         """Zurückgenommene bzw. überschriebene Anforderungen verwerfen. Rückgabe: was noch wartet."""
         gone = [n for n in names if self._superseded(pending, n)]
-        if not gone:
-            return names
-        rest = [n for n in names if n not in gone]
+        return self._discard(state, pending, gone) if gone else names
+
+    def _discard(self, state: dict, pending: dict, gone: list[str]) -> list[str]:
+        """Die Anforderungen in gone aus der wartenden nehmen, ein Ereignis schreiben. Rückgabe: was noch wartet."""
+        rest = [n for n in sorted(pending["who"]) if n not in gone]
         self._emit("info", f"Wartende automatische Änderung verworfen: {', '.join(LABELS[n] for n in gone)}. "
                            "Du hast sie inzwischen selbst geändert oder zurückgenommen",
                    {"who": gone, "decision": "superseded"})
@@ -325,6 +333,17 @@ class Coordinator:
                     pending["next_try"] = None
             state["pending"] = pending
             self._save(state)
+            return True
+
+    def cancel(self, who: str) -> bool:
+        """Die wartende Anforderung einer Automatik streichen: Die Änderung ist zurückgenommen, und wer sie zurückgenommen hat,
+        startet chronyd ohnehin selbst neu. Andere Anforderungen bleiben. True, wenn etwas gestrichen wurde."""
+        with self.lock:
+            state = self._load()
+            pending = state.get("pending")
+            if not pending or who not in pending["who"]:
+                return False
+            self._discard(state, pending, [who])
             return True
 
     def trigger_for(self, who: str, scope: str = "chronyd", grow: bool = False) -> Callable[[], bool]:
@@ -523,6 +542,14 @@ COORD = Coordinator()
 
 def trigger_for(who: str, scope: str = "chronyd", grow: bool = False) -> Callable[[], bool]:
     return COORD.trigger_for(who, scope, grow)
+
+
+def cancel(who: str) -> bool:
+    """Wirft nie."""
+    try:
+        return COORD.cancel(who)
+    except Exception:
+        return False
 
 
 def waiting(who: str) -> dict[str, Any] | None:

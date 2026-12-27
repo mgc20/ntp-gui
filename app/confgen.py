@@ -339,6 +339,19 @@ def _guard_lines(lines: list[str], what: str) -> None:
             raise UnsafeConfig(f"{what}: Steuerzeichen in einer erzeugten Zeile – Konfiguration abgelehnt")
 
 
+def source_options(entry: dict, cfg: dict) -> list[str]:
+    """Die wirksamen chrony-Optionen eines Eintrags aus ntp_sources, wie sie in der chrony.conf stehen: gemeinsame Optionen,
+    eigene Optionen und Schalter, ohne Doppelte."""
+    parts = [cfg.get("ntp_source_options") or "", entry.get("options") or ""]
+    if entry["type"] == "pool":
+        parts.append(f"maxsources {cfg['ntp_pool_maxsources']}")
+    parts += [name for name in ("nts", "prefer", "noselect") if entry.get(name)]
+    options = _dedupe(" ".join(parts).split())
+    if entry["type"] == "peer" and "nts" in options:   # NTS gibt es nur für server und pool
+        options.remove("nts")
+    return options
+
+
 def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
                   nts_files: tuple[str, str] | None = None) -> str:
     """chrony.conf als Text. nts_files: (Zertifikat, Schlüssel), die chronyd lesen
@@ -352,29 +365,14 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
         "",
     ]
 
-    common = cfg["ntp_source_options"]
     uses_nts = False
     for source in cfg["ntp_sources"]:
-        parts = [source["type"], source["host"]]
-        if common:
-            parts.append(common)
-        if source["options"]:
-            parts.append(source["options"])
-        if source["type"] == "pool":
-            parts.append(f"maxsources {cfg['ntp_pool_maxsources']}")
-        if source["nts"]:
-            parts.append("nts")
-        if source["prefer"]:
-            parts.append("prefer")
-        if source["noselect"]:
-            parts.append("noselect")
-        # Nur die Optionen: Der Rechner selbst darf „nts“ oder „prefer“ heißen.
-        options = _dedupe(" ".join(parts[2:]).split())
-        if "nts" in options and source["type"] == "peer":
+        options = source_options(source, cfg)
+        if source["type"] == "peer" and (
+                source["nts"] or "nts" in f"{cfg['ntp_source_options']} {source['options']}".split()):
             warn("ntp", f"WARNUNG: NTS gibt es nur für server und pool. peer {source['host']} läuft ohne NTS.")
-            options.remove("nts")
         uses_nts = uses_nts or "nts" in options
-        lines.append(" ".join([*parts[:2], *options]))
+        lines.append(" ".join([source["type"], source["host"], *options]))
 
     # Eigene Server mit kleinerem Platz – ohne prefer, trust und require: Eigene Quellen können sie überstimmen.
     partners = [a for a in sharedtime.servers(cfg) if a not in {sharedtime.address(s["host"]) for s in cfg["ntp_sources"]}]

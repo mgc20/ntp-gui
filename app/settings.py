@@ -1465,6 +1465,11 @@ SCHEMA: list[dict] = [
            help="Sichert jede Nacht gegen 3 Uhr in den Ordner „sicherungen“, die letzten 7 bleiben. "
                 "Position, Passwörter und Schlüssel fehlen darin. Nichts wird hochgeladen. Bei einem "
                 "Kartendefekt sind auch diese Sicherungen weg, lade deshalb regelmäßig eine herunter."),
+    _field("autopilot_mode", "web", "Autopilot", "select", "suggest", _as_choice("off", "suggest", "auto"),
+           env="AUTOPILOT_MODE", restart=RESTART_NONE,
+           options=[("off", "Aus"), ("suggest", "Vorschlagen"), ("auto", "Selbst erledigen")],
+           help="„Vorschlagen“ zeigt dir, was sich bessern lässt. „Selbst erledigen“ macht kleine Schritte allein und "
+                "kündigt sie einen Tag vorher auf der Seite Autopilot an. Jeder lässt sich zurücknehmen."),
 ]
 
 
@@ -2099,6 +2104,22 @@ def save(changes: dict[str, Any], defaults: Any = None) -> dict[str, Any]:
     if warnings:
         result["warnings"] = warnings
     return result
+
+
+def set_noselect(kind: str, host: str, value: bool, expected: list[dict]) -> str:
+    """Autopilot: nur das Feld „noselect“ eines vorhandenen Eintrags setzen, ohne eine inzwischen gespeicherte Änderung zu
+    überschreiben. expected: die Quellenliste, die der Aufrufer geprüft hat.
+    „ok“, „changed“ (die Liste ist eine andere) oder „gone“ (Eintrag weg, Feld steht schon so oder Liste aus der Umgebung)."""
+    with _LOCK:
+        entry = effective()["ntp_sources"]
+        current = entry["value"]
+        found = [s for s in current if s["type"] == kind and s["host"].lower() == str(host).lower()]
+        if entry["source"] == "env" or len(found) != 1 or found[0]["noselect"] == bool(value):
+            return "gone"
+        if current != expected:
+            return "changed"
+        save({"ntp_sources": [{**s, "noselect": bool(value)} if s is found[0] else s for s in current]})
+        return "ok"
 
 
 _DROPPED_WARNING = ("MQTT: Der Broker hat sich geändert. Das gespeicherte Passwort wurde deshalb entfernt. "

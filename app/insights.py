@@ -153,11 +153,13 @@ def _pct_text(value: Any) -> str:
 
 
 def source_report_insights(report: dict[str, Any] | None,
-                           current: set[str] | None = None) -> list[dict[str, Any]]:
+                           current: set[str] | None = None, observed: Any = ()) -> list[dict[str, Any]]:
     """Regelbasierte Hinweise aus dem Quellen-Zeugnis: hoher Falseticker-Anteil, systematischer Versatz, geringe
     Erreichbarkeit und „nur eine Netzquelle“. Ohne Zeugnis (noch nicht berechnet, zu wenig Verlauf): keine.
     current: die Quellen, die chrony gerade kennt – eine schon entfernte Quelle bekommt keinen Hinweis mehr, auch
-    wenn sie noch im Zeitraum des Zeugnisses liegt (None: nicht filtern)."""
+    wenn sie noch im Zeitraum des Zeugnisses liegt (None: nicht filtern).
+    observed: Namen der Quellen, die schon „nur beobachten“ sind oder für die der Autopilot das gerade vorschlägt – für sie
+    entfällt der Rat, genau das zu tun."""
     if not isinstance(report, dict) or report.get("status") != "ok":
         return []
     out: list[dict[str, Any]] = []
@@ -177,7 +179,7 @@ def source_report_insights(report: dict[str, Any] | None,
         pool = " Bei einem Pool hilft oft ein anderer, z. B. ein Länder-Pool, oder mehr Server je Pool." \
             if src.get("group") else ""
         falseticker = src.get("falseticker_pct") or 0
-        if falseticker >= REPORT_FALSETICKER_PCT:
+        if falseticker >= REPORT_FALSETICKER_PCT and name not in observed:
             add(REPORT_LEVEL, f"{label} widerspricht oft den anderen Quellen",
                 f"In den letzten {days} Tagen ging {label} {_pct_text(falseticker)} der Zeit falsch (x): Die Quelle "
                 "widersprach der Mehrheit, chrony hat sie verworfen. Sieh in die Quellen-Bewertung. Bleibt es so, "
