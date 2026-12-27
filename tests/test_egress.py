@@ -132,6 +132,32 @@ class PositionTest(unittest.TestCase):
         self.assertEqual(clean["subject"], "heartbeat")
         self.assertNotIn("zertifikat", report["removed"])
 
+    def test_event_subject_is_no_certificate(self):
+        """Kennung eines Update-Ereignisses bleibt lesbar – nur am Ereignis selbst, sonst gilt der Filter unverändert."""
+        for subject in ("version_change", "update:1.21.0"):
+            event = {"t": 1, "kind": "update", "level": "info", "title": "Neue Version",
+                     "data": {"subject": subject, "notify": False}}
+            clean, report = egress.sanitize([event], "diagnostics")
+            self.assertEqual(clean[0]["data"], {"subject": subject, "notify": False})
+            self.assertNotIn("zertifikat", report["removed"])
+            self.assertEqual(egress.check_no_leaks(clean), [])
+            # Ohne Ereignis drumherum oder an einem anderen Ereignis: weiter ersetzt.
+            for other in (event["data"], {"kind": "cert", "data": event["data"]}, {"kind": "update", "cert": event["data"]},
+                          {"kind": "update", "data": {"cert": event["data"]}}, {"kind": "update", "data": [event["data"]]}):
+                self.assertNotIn(subject, json.dumps(egress.sanitize(other, "diagnostics")[0]), other)
+        for subject in ("zeit.mueller-family.de", "update:zeit.mueller-family.de", "update", "mueller", "update:1.21.0 mueller",
+                        "update:1.21.0\n", "update:48.13715.11", "update:192.0.2.1", ["version_change"], {"CN": "version_change"}):
+            clean, _ = egress.sanitize({"kind": "update", "data": {"subject": subject}}, "diagnostics")
+            self.assertIn("<zertifikatsname>", json.dumps(clean), subject)
+        clean, _ = egress.sanitize({"kind": "update", "data": {"subject": "version_change", "subject_cn": "zeit.mueller.de",
+                                                               "lat": 48.137154}}, "diagnostics")
+        self.assertEqual(clean["data"], {"subject": "version_change", "subject_cn": "<zertifikatsname>"})
+
+    def test_key_file_names_stay_hosts(self):
+        """„nts.key“ für sich bleibt ein möglicher Hostname, mit Pfad davor ist es eine Datei."""
+        self.assertNotIn("nts.key", egress.sanitize({"text": "Antwort von nts.key"}, "diagnostics")[0]["text"])
+        self.assertIn("./config/nts.key", egress.sanitize({"text": "Lege ./config/nts.key an"}, "diagnostics")[0]["text"])
+
     def test_gpsd_tpv_allowlist(self):
         clean, _ = egress.sanitize(TPV, "recording")
         self.assertEqual(set(clean), {"class", "device", "status", "mode", "time", "leapseconds", "ept"})

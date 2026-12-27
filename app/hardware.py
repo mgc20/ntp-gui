@@ -1080,7 +1080,8 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
         cert, key = cfg.get("nts_server_cert") or "", cfg.get("nts_server_key") or ""
         cert_dir = os.path.dirname(cert) or "/config"
         if cert_dir == "/config":
-            where = "Lege nts.crt und nts.key in ./config und binde den Ordner ein."
+            # Mit Pfad: So liest der Datenschutzfilter im Diagnosepaket Dateien statt eines möglichen Hostnamens „nts.key“.
+            where = "Lege ./config/nts.crt und ./config/nts.key an und binde den Ordner ein."
             mount = "volumes:\n  - ./config:/config:ro"
         else:
             where = (f"Binde den Ordner mit Zertifikat und Schlüssel lesbar als {cert_dir} in den "

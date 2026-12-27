@@ -231,7 +231,7 @@ export function flagText(src) {
 }
 
 function reportRow(src, statusSources) {
-  const live = statusSources.find((s) => s.name === src.name);
+  const live = statusSources.find((s) => (src.addresses || [src.name]).includes(s.name));
   const label = src.hostname && !src.group ? src.hostname : src.name;
   const why = flagText(src);
   const thin = !src.enough_data;

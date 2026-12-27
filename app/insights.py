@@ -170,7 +170,7 @@ def source_report_insights(report: dict[str, Any] | None,
     for src in report.get("sources") or []:
         if not isinstance(src, dict) or src.get("kind") != "net" or not src.get("enough_data"):
             continue
-        if current is not None and src.get("name") not in current:
+        if current is not None and not current.intersection(src.get("addresses") or [src.get("name")]):
             continue
         label = _report_label(src)
         name = src.get("name")
@@ -192,9 +192,10 @@ def source_report_insights(report: dict[str, Any] | None,
                 f"report_offset:{name}")
         reach = src.get("reach_pct")
         if isinstance(reach, (int, float)) and reach < REPORT_REACH_INFO_PCT:
+            gaps = src.get("gaps") or 0
             add(REPORT_LEVEL, f"{label} ist oft nicht erreichbar",
                 f"In den letzten {days} Tagen lieferte {label} nur {_pct_text(reach)} der Zeit Messwerte "
-                f"({src.get('gaps') or 0} Lücken). Häufige Ursachen: Server überlastet oder abgeschaltet, Port "
+                f"({gaps} {'Lücke' if gaps == 1 else 'Lücken'}). Häufige Ursachen: Server überlastet oder abgeschaltet, Port "
                 "123/udp gesperrt oder zu viele Anfragen an den Anbieter." + pool,
                 f"report_reach:{name}")
     nets = [s for s in report.get("sources") or [] if isinstance(s, dict) and s.get("kind") == "net"

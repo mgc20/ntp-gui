@@ -6,6 +6,15 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- **Quellen-Bewertung – neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse,
+  heißt es nicht mehr „oft nicht erreichbar“. Echte Ausfälle fallen weiter auf.
+- **Quellen-Bewertung:** „1 Lücke“ statt „1 Lücken“.
+- **Protokoll:** „Container wird beendet“ steht jetzt auch nach dem Neuerstellen des Containers im Protokoll.
+- **Diagnosepaket:** Update-Ereignisse behalten ihre Kennung, und der Hinweis zu fehlenden NTS-Dateien nennt die Datei statt
+  eines Platzhalters.
+
 ## [1.20.0] – 2026-12-26
 
 ### Hinzugefügt

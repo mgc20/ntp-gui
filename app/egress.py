@@ -1527,6 +1527,11 @@ class Sanitizer:
             if gps_like and raw_key == "systems" and isinstance(value, dict):
                 out[raw_key] = self._systems_without_seen(value)
                 continue
+            if raw_key == "data" and _update_event_subject(d.get("kind"), value):
+                # Nur die feste Kennung bleibt stehen, der Rest von data läuft durch den Filter wie sonst.
+                rest = self.obj({k: v for k, v in value.items() if k != "subject"})
+                out[raw_key] = {"subject": value["subject"], **rest}
+                continue
             result = self._value(raw_key, nk, value, gps_like, has_host, refclock)
             if result is _DROP:
                 continue
@@ -1843,6 +1848,14 @@ def internal_subject(value: str) -> bool:
     return bool(value == "heartbeat" or re.fullmatch(r"h(?:[1-9]|1[0-6])", value)
                 or re.fullmatch(r"(?:gnss|gps|holdover)[a-z0-9-]{0,40}", value)
                 or re.fullmatch(r"[^\s#]{1,64}#[a-z]{2,12}", value))
+
+
+def _update_event_subject(kind: Any, data: Any) -> bool:
+    """Trägt data die feste Kennung eines Update-Ereignisses (versionwatch.SUBJECT, updatecheck)? Bewusst nur am Ereignis
+    selbst (kind „update“) und nur für diese beiden Formen: Überall sonst gilt subject als Zertifikatsname."""
+    subject = data.get("subject") if isinstance(data, dict) else None
+    return (kind == "update" and isinstance(subject, str)
+            and re.fullmatch(r"version_change|update:[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}", subject) is not None)
 
 
 def _delay_factor(raw_key: Any, nk: str, tokens: set, has_host: bool) -> float | None:

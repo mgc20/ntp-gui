@@ -707,6 +707,7 @@ def collector() -> None:
             tracking, sources = chrony.tracking(), chrony.detailed_sources()
         except Exception as exc:
             print(f"[web] Quellen nicht gelesen: {exc}", flush=True)
+        sourcereport.note_names(sources)      # Name je Adresse für die Quellen-Bewertung; wirft nie
         note_clock_extra(tracking, sources)   # Herkunft der Zeit, PTP-Zustand und Holdover merken; wirft nie
         try:
             # Als PTP-Grandmaster die angekündigte Uhrqualität an den Zustand von chrony anpassen.
@@ -844,20 +845,25 @@ def hardware_refresher(stop: threading.Event | None = None) -> None:
             return
 
 
-def events_ingester(stop: threading.Event | None = None, interval: float = EVENTS_INTERVAL) -> None:
+def ingest_events() -> None:
     """Übernimmt die Ereignisse des Supervisors (RUN_DIR/events.jsonl) und des DNS-Weiterleiters
-    (events.jsonl in NTPGUI_REQUEST_DIR, wenn der ohne root läuft) ins Protokoll."""
-    stop = stop or threading.Event()
+    (events.jsonl in NTPGUI_REQUEST_DIR, wenn der ohne root läuft) ins Protokoll. Wirft nie."""
     paths = [os.path.join(RUN_DIR, "events.jsonl")]
     request_dir = os.environ.get("NTPGUI_REQUEST_DIR")
     if request_dir and os.path.abspath(request_dir) != os.path.abspath(RUN_DIR):
         paths.append(os.path.join(request_dir, "events.jsonl"))
+    for path in paths:
+        try:
+            events.ingest_supervisor(path)
+        except Exception as exc:  # nie den Thread verlieren
+            print(f"[web] Ereignisse des Supervisors nicht gelesen: {exc}", flush=True)
+
+
+def events_ingester(stop: threading.Event | None = None, interval: float = EVENTS_INTERVAL) -> None:
+    """Liest die Ereignisse im festen Takt ein, zuletzt noch einmal beim Beenden (save_and_exit)."""
+    stop = stop or threading.Event()
     while True:
-        for path in paths:
-            try:
-                events.ingest_supervisor(path)
-            except Exception as exc:  # nie den Thread verlieren
-                print(f"[web] Ereignisse des Supervisors nicht gelesen: {exc}", flush=True)
+        ingest_events()
         if stop.wait(interval):
             return
 
@@ -4769,6 +4775,9 @@ def main() -> None:
         stopping.set()
         clientmon.stop()
         HISTORY.save(force=True)
+        # „Container wird beendet“ steht erst seit eben in RUN_DIR. Beim Neuerstellen des Containers ist die Datei weg,
+        # der nächste Durchgang des Einlesens (alle EVENTS_INTERVAL s) käme zu spät.
+        ingest_events()
         notify.flush()  # Position der verteilten Ereignisse – sonst kommt Zugestelltes nach dem Neustart doppelt
         if _CLIENT_ALARMS["loaded"]:
             _client_alarms_persist(restamp=True)
