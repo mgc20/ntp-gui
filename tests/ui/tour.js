@@ -255,7 +255,7 @@ async function navChecks(browser) {
         expanded: document.querySelector(".bottom-more").getAttribute("aria-expanded"),
         focus: Boolean(document.activeElement?.closest("#more-menu")),
         items: [...document.querySelectorAll("#more-menu a")].map((a) => a.getAttribute("href")) }));
-      if (!opened.visible || opened.expanded !== "true" || !opened.focus || opened.items.length !== 7) {
+      if (!opened.visible || opened.expanded !== "true" || !opened.focus || opened.items.length !== 8) {
         found.push(`${width} Mehr öffnen per Tastatur: ${JSON.stringify(opened)}`);
       }
       await page.keyboard.press("Escape");

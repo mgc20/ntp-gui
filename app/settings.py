@@ -1523,7 +1523,7 @@ SCHEMA: list[dict] = [
                 "Position, Passwörter und Schlüssel fehlen darin. Nichts wird hochgeladen. Bei einem "
                 "Kartendefekt sind auch diese Sicherungen weg, lade deshalb regelmäßig eine herunter."),
     _field("autopilot_mode", "web", "Autopilot", "select", "suggest", _as_choice("off", "suggest", "auto"),
-           env="AUTOPILOT_MODE", restart=RESTART_NONE,
+           env="AUTOPILOT_MODE", advanced=True, restart=RESTART_NONE,   # die Stufe wählst du auf der Seite Autopilot
            options=[("off", "Aus"), ("suggest", "Vorschlagen"), ("auto", "Selbst erledigen")],
            help="„Vorschlagen“ zeigt dir, was sich bessern lässt. „Selbst erledigen“ macht kleine Schritte allein und "
                 "kündigt sie einen Tag vorher auf der Seite Autopilot an. Jeder lässt sich zurücknehmen."),

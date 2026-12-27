@@ -61,7 +61,13 @@ async function look(browser, mode, found) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (over > 1) found.push(`${tag}: waagerechte Überbreite ${over} px`);
   await darkFindings(page, mode, tag, found);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/autopilot_${STATE}_${mode.width}${mode.theme === "dark" ? "_dunkel" : ""}.png`, fullPage: true });
+  if (SHOTS) {
+    // Ganze Seite im Fenster statt fullPage: Sonst stehen Kopf- und Fußleiste mitten im Bild.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.setViewportSize({ width: mode.width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/autopilot_${STATE}_${mode.width}${mode.theme === "dark" ? "_dunkel" : ""}.png` });
+  }
   if (errors.length) found.push(`${tag}: Konsole: ${errors.join(" | ")}`);
   await ctx.close();
 }

@@ -57,6 +57,15 @@ const CASES = [
   ["failed", own("error", "failed"), GONE, "crit"],
 ];
 
+// Bild eines Elements. Das Fenster ist dabei so hoch wie die Seite, sonst liegt die Fußleiste des Handys darüber.
+async function photo(page, mode, target, name) {
+  if (!SHOTS) return;
+  await page.setViewportSize({ width: mode.width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+  await page.waitForTimeout(200);
+  await target.screenshot({ path: `${SHOTS}/${name}_${mode.width}_${mode.theme}.png` });
+  await page.setViewportSize({ width: mode.width, height: mode.height });
+}
+
 async function open(browser, mode, opts = {}) {
   const errors = [];
   const posts = [];
@@ -139,7 +148,7 @@ async function main() {
       const { page, api, posts } = s;
       const text = () => page.textContent(".ntscert");
       const button = (name) => page.locator(".ntscert button", { hasText: name });
-      const shot = async (name) => { if (SHOTS) await page.locator(".ntscert").screenshot({ path: `${SHOTS}/${name}_${mode.width}_${mode.theme}.png` }); };
+      const shot = (name) => photo(page, mode, page.locator(".ntscert"), name);
       const show = async (cert, list = EMPTY) => {
         api.cert = cert; api.found = list;
         await s.go();
@@ -333,7 +342,7 @@ async function main() {
       need(secureText.includes(CA.fingerprint) && !secureText.includes("unverschlüsselt"), `${tag} https: Fingerabdruck fehlt oder http-Hinweis steht da`);
       const secureState = await LABEL(safe.page);
       need(secureState.over <= 1 && !secureState.clipped.length, `${tag} https: Überbreite`);
-      if (SHOTS) await safe.page.locator(".ntscert").screenshot({ path: `${SHOTS}/https_${mode.width}_${mode.theme}.png` });
+      await photo(safe.page, mode, safe.page.locator(".ntscert"), "https");
       if (safe.errors.length) found.push(`${tag} https: Konsole: ${safe.errors.join(" | ")}`);
       await safe.ctx.close();
 
@@ -362,7 +371,7 @@ async function main() {
         if (!want) need(/kann kein NTS|kein NTS/.test(out), `${tag} Konfigurator ${place}: „kein NTS“ fehlt`);
         const over = await conf.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         need(over <= 1, `${tag} Konfigurator ${place}: Überbreite ${over}`);
-        if (SHOTS) await conf.page.locator(".clientconf-result").screenshot({ path: `${SHOTS}/konfigurator-${place}_${mode.width}_${mode.theme}.png` });
+        await photo(conf.page, mode, conf.page.locator(".clientconf-result"), `konfigurator-${place}`);
       }
       if (conf.errors.length) found.push(`${tag} Konfigurator: Konsole: ${conf.errors.join(" | ")}`);
       await conf.ctx.close();
