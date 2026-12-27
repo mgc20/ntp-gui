@@ -9,6 +9,7 @@ import { el, fmtDuration, isNum } from "../util.js";
 import { card, infoButton, badge, toast, copyButton, emptyState } from "../ui.js";
 import { t } from "../i18n.js";
 import { clientHref } from "./clientdetail.js";
+import { CA_FILE, fingerprintCheck } from "./ntscert.js";
 
 export const FORMAT_IDS = ["chrony", "timesyncd", "windows", "cloudinit", "ansible", "dhcp"];
 // Unterseite je Format (#/clients/einrichten/<id>, siehe SETUP_PLACES in clients.js).
@@ -132,13 +133,27 @@ function lineBlock(title, code) {
     copyButton(code, pre)), pre);
 }
 
-function formatView(entry) {
+const NTS_FORMATS = ["chrony", "cloudinit", "ansible"];
+const CA_ON_DEVICE = `/etc/chrony/${CA_FILE}`;
+
+/** Hinweise über den Blöcken, wenn dieser Server NTS mit einer eigenen Zertifizierungsstelle anbietet. */
+export function ownCaNotes(entry, http) {
+  const said = (word) => (entry.notes || []).some((note) => note.includes(word));
+  if (!NTS_FORMATS.includes(entry.id)) return { above: said("NTS") ? [] : ["nts_plain"], check: false, below: [] };
+  return { above: ["nts_ca"], check: Boolean(http), below: said("nocerttimecheck") ? ["nts_multi"] : ["nts_multi", "nts_no_rtc"] };
+}
+
+function formatView(entry, ownCa) {
+  const extra = ownCa ? ownCaNotes(entry, window.location.protocol === "http:") : { above: [], check: false, below: [] };
+  const notes = [...(entry.notes || []), ...extra.below.map((key) => t(`pages.clientconf.${key}`))];
   return el("div", { class: "clientconf-output", "data-format": entry.id },
+    extra.above.map((key) => el("p", { class: "clientconf-own-ca", text: t(`pages.clientconf.${key}`) })),
+    extra.check ? fingerprintCheck(CA_ON_DEVICE) : null,
     entry.blocks.length ? el("div", { class: "snippets" }, entry.blocks.map(codeBlock)) : null,
     entry.apply ? lineBlock(t("pages.clientconf.apply"), entry.apply) : null,
     entry.check ? lineBlock(t("pages.clientconf.check"), entry.check) : null,
-    entry.notes && entry.notes.length
-      ? el("ul", { class: "clientconf-notes" }, entry.notes.map((note) => el("li", { text: note }))) : null);
+    notes.length
+      ? el("ul", { class: "clientconf-notes" }, notes.map((note) => el("li", { text: note }))) : null);
 }
 
 function formatPicker(state, formats, rerender) {
@@ -312,7 +327,7 @@ export function renderConfigurator(ctx, knownIp, opts = {}) {
     output = emptyState(t("pages.clientconf.need_server"));
   } else {
     const entry = (shown.formats || []).find((f) => f.id === state.format);
-    output = entry ? formatView(entry) : emptyState(t("pages.clientconf.loading"));
+    output = entry ? formatView(entry, Boolean(state.nts && nts.available && nts.own_ca)) : emptyState(t("pages.clientconf.loading"));
   }
 
   return [

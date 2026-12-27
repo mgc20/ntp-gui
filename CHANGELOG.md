@@ -6,6 +6,12 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Zertifikat für NTS:** Unter **Einstellungen → Quellen → NTS** erzeugst du ein Zertifikat selbst oder nutzt ein vorhandenes, etwa
+  vom Reverse Proxy ([NTS](docs/handbuch/nts.md#zertifikat-selbst-erzeugen)).
+- **Gerät einrichten:** Mit eigener Zertifizierungsstelle erklärt der Konfigurator, welche Datei das Gerät braucht und wie du sie prüfst.
+
 ### Behoben
 
 - **Quellen-Bewertung – neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse,

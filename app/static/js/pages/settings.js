@@ -6,6 +6,7 @@ import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
 import { route } from "../routes.js";
 import { heartbeatRows, heartbeatError, mqttRows, mqttError } from "./notify.js";
+import { certBlock, forget as forgetCert } from "./ntscert.js";
 import { enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "../tabstate.js";
 
 export const live = false; // nicht bei jedem Refresh neu aufbauen – Eingaben bleiben stehen
@@ -191,6 +192,7 @@ function accessForm(ui) {
 
 export function left(uiState) {
   if (uiState) uiState.access = null;
+  forgetCert(uiState);
 }
 
 // API-Schlüssel anlegen, auflisten, widerrufen + Instanz-Kennung.
@@ -732,6 +734,10 @@ export function normalize(text) {
     .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 }
 
+// nts_own_ca ist ein Feld des Schemas, hat aber statt eines Schalters den Block „Zertifikat für NTS“ (ntscert.js).
+const CERT_FIELD = "nts_own_ca";
+const CERT_ENTRY = { id: CERT_FIELD, tab: "quellen", target: "s-nts-zertifikat", labelKey: "nts_cert.title",
+  words: "Zertifizierungsstelle CA selbst erzeugen Reverse Proxy Let's Encrypt Certbot Fingerabdruck NTS_OWN_CA" };
 const EXTRA_ENTRIES = [
   { id: "ui_language", tab: "zugang", target: "row-ui-language", labelKey: "settings.language.label",
     words: "Sprache Language Deutsch English Beta" },
@@ -749,7 +755,9 @@ const EXTRA_ENTRIES = [
 
 /** Suchindex über alle Felder (Schema vom Server) und die Karten außerhalb des Schemas. */
 export function searchIndex(fields, help = {}) {
-  const out = (Array.isArray(fields) ? fields : []).map((field) => {
+  const all = Array.isArray(fields) ? fields : [];
+  const extra = all.some((field) => field.key === CERT_FIELD) ? [...EXTRA_ENTRIES, CERT_ENTRY] : EXTRA_ENTRIES;
+  const out = all.filter((field) => field.key !== CERT_FIELD).map((field) => {
     const info = help[FIELD_HELP[field.key]];
     const options = (field.options || []).map((option) => `${option.label} ${option.value}`).join(" ");
     return {
@@ -760,7 +768,7 @@ export function searchIndex(fields, help = {}) {
         info?.title, info?.text].filter(Boolean).join(" ")),
     };
   });
-  for (const entry of EXTRA_ENTRIES) {
+  for (const entry of extra) {
     const label = entry.labelKey ? t(entry.labelKey) : entry.label;
     out.push({ id: entry.id, tab: entry.tab, section: null, label, advanced: false, target: entry.target,
       name: normalize(label), keys: normalize(entry.words), key: normalize(entry.id), text: normalize(`${label} ${entry.id} ${entry.words}`) });
@@ -863,10 +871,12 @@ export function render(ctx) {
   st.fieldErrors = st.fieldErrors || {};
   const readonly = schema.readonly;
   // Uhr-Profile (Typ clockprofiles) haben ihre eigene Seite: Uhr & Hardware → Anzeigen.
-  const fields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles");
+  const shownFields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles");
+  const fields = shownFields.filter((f) => f.key !== CERT_FIELD);
+  const certField = fields.length !== shownFields.length;   // fehlt auf einem älteren Server: dann auch kein Block
   const byKey = Object.fromEntries(fields.map((f) => [f.key, f]));
   const query = hashQuery();
-  const index = searchIndex(fields, HELP);
+  const index = searchIndex(shownFields, HELP);
   const wanted = fieldFromQuery(query, index);
   const tab = wanted ? wanted.tab : tabFromQuery(query);
   // Serverwert, auf dem das gezeichnete Feld beruht. save() trägt hier das Gespeicherte ein: Bis neu gezeichnet wird,
@@ -1317,6 +1327,8 @@ export function render(ctx) {
     return card(has(titleKey) ? t(titleKey) : section.label, { id: `s-${section.key}`, help: helpKey,
       sub: has(descKey) ? t(descKey) : section.description, actions: toggle },
     !st.onlyChanged && section.key === "dns" ? dnsStatus(ctx, dns) : null,
+    !st.onlyChanged && section.key === "nts" && certField
+      ? certBlock(ctx, { readonly, name: st.known.nts_server_name, port: st.known.nts_server_port }) : null,
     !st.onlyChanged && section.key === "web" ? updateStatus(update) : null,
     !st.onlyChanged && section.key === "web" ? languageRow() : null,
     !st.onlyChanged && section.key === "web" ? tabStateRow() : null,

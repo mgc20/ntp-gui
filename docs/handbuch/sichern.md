@@ -39,6 +39,27 @@ Sicherung aus 1.17 lässt sich in 1.16 nicht einspielen.
 Der [Jahreskalender](uhrqualitaet.md#jahreskalender) ist enthalten. Beim Einspielen ersetzt ntp-gui die Tage vor der Sicherung.
 Hat eine ältere Sicherung keine Tageswerte, bleibt der vorhandene Kalender stehen.
 
+## Eigene NTS-Zertifizierungsstelle
+
+Hast du das [Zertifikat für NTS selbst erzeugt](nts.md#zertifikat-selbst-erzeugen), steht die Zertifizierungsstelle **nicht** in der
+Sicherung, sonst könnte jeder mit der Datei gefälschte Zertifikate ausstellen.
+
+**Nach dem Wiederherstellen** auf einem neuen Gerät erzeugt ntp-gui von selbst eine neue Stelle. Deine Geräte brauchen dann die
+neue Datei, und die alte gehört dort gelöscht.
+
+**Umzug mit derselben Stelle:** Nimm das ganze Volume `chrony-data` mit. Oder kopiere bei gestopptem Container als root nur den
+Ordner `nts-ca` aus dem Volume. Er muss auf dem neuen Gerät root gehören, der Ordner mit Rechten `0700`, die Dateien mit `0600`:
+
+```sh
+# auf dem neuen Gerät als root, im Ordner des Volumes
+chown -R root:root nts-ca && chmod 700 nts-ca && chmod 600 nts-ca/*
+```
+
+Behandle den Ordner wie ein Passwort und lösch ihn danach auf dem alten Gerät.
+
+**Zurück auf 1.20:** Diese Version kennt die eigene Stelle nicht. NTS geht aus, normales NTP läuft weiter. Kommst du später auf eine
+neuere Version zurück, stell das Zertifikat neu aus: Alle Geräte brauchen dann die neue Datei.
+
 ## Vor einem Update
 
 Startet ntp-gui mit einer anderen Version als zuletzt, kopiert es vorher `settings.json` und `ntp-gui.db` nach

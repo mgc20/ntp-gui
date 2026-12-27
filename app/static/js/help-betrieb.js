@@ -84,7 +84,7 @@ export const HELP_BETRIEB = {
     title: "NTS prüfen",
     text: "Prüft NTS und Zertifikat des anderen Servers höchstens stündlich: Ablauf, Name und Kette. Schalte es "
       + "ein, wenn deine Geräte dort NTS nutzen. Probleme kommen als Ereignis. Geprüft wird nur Port 4460 im eigenen "
-      + "Netz oder VPN. Selbst ausgestellte Zertifikate gelten als Problem, ntp-gui kennt sie nicht.",
+      + "Netz oder VPN. Selbst ausgestellte Zertifikate gelten als Problem, nur die eigene Stelle eines ntp-gui nicht.",
   },
   instances_net: {
     title: "Adresse und Netz",

@@ -22,6 +22,7 @@ services:
     ports:
       - "123:123/udp"   # NTP für das LAN
       - "8080:8080/tcp" # Web-Dashboard
+      # - "4460:4460/tcp"  # nur mit NTS-Server
 
     # SYS_TIME erlaubt chronyd, die Uhr tatsächlich zu stellen. Achtung: der
     # Container teilt sich die Uhr mit dem Host – deshalb gehört dieser Dienst
