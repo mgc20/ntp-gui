@@ -1002,8 +1002,9 @@ OWN_AUTH=(-u admin:geheim123 -H "X-NTP-GUI: 1")
 docker network create --subnet 172.31.78.0/24 "$OWNNET" >/dev/null
 # Zeitquelle: ntp-gui im Inselbetrieb. Ohne Quelle bliebe die eigene Stelle bei „waiting_clock“.
 docker run -d --name "$OWNTIME" --network "$OWNNET" --ip 172.31.78.10 -e NTP_POOLS="" -e NTP_SERVERS="" "$IMAGE" >/dev/null
+# Der Name kommt aus Dockers DNS: chronyd fragt ihn nach dem Schlüsselaustausch mit Schlusspunkt ab, /etc/hosts passt dann nicht.
 start_own() {
-  docker run -d --name "$OWN" --network "$OWNNET" --ip "$OWN_IP" -p 18199:8080 -v "${PREFIX}-ownvol:/var/lib/chrony" \
+  docker run -d --name "$OWN" --network "$OWNNET" --ip "$OWN_IP" --network-alias zeit.example.test -p 18199:8080 -v "${PREFIX}-ownvol:/var/lib/chrony" \
     -e WEB_USER=admin -e WEB_PASSWORD=geheim123 -e NTP_POOLS="" -e NTP_SERVERS=172.31.78.10 -e NTP_MINSOURCES=1 \
     -e NTP_SERVER_OPTIONS="iburst minpoll 4 maxpoll 4" "$IMAGE" >/dev/null
   wait_for_health "$OWN_URL/healthz" 90 || true
@@ -1024,7 +1025,7 @@ own_starts() { docker logs "$OWN" 2>&1 | grep -c "chronyd neu gestartet"; }
 # own_client <Datei der Stelle> -> echter chronyd fragt mit NTS; gibt NTS aus, wenn Schlüssel und Cookies da sind
 own_client() {
   docker rm -f "$OWNCLIENT" >/dev/null 2>&1
-  docker create --name "$OWNCLIENT" --network "$OWNNET" --add-host "zeit.example.test:${OWN_IP}" --entrypoint sh "$IMAGE" -c \
+  docker create --name "$OWNCLIENT" --network "$OWNNET" --entrypoint sh "$IMAGE" -c \
     'chmod 644 /tmp/ca.crt; mkdir -p /run/chrony; printf "server zeit.example.test nts iburst minpoll 4 maxpoll 4\nntstrustedcerts /tmp/ca.crt\nbindcmdaddress /\nbindcmdaddress 127.0.0.1\n" > /tmp/c.conf; exec chronyd -x -d -f /tmp/c.conf' >/dev/null
   docker cp "$1" "$OWNCLIENT:/tmp/ca.crt" >/dev/null 2>&1
   docker start "$OWNCLIENT" >/dev/null
