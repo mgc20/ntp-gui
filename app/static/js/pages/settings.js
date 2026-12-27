@@ -6,6 +6,7 @@ import { t, has, language, setLanguage, LANGUAGES } from "../i18n.js";
 import { HELP } from "../help.js";
 import { route } from "../routes.js";
 import { heartbeatRows, heartbeatError, mqttRows, mqttError } from "./notify.js";
+import { certBlock, forget as forgetCert } from "./ntscert.js";
 import { enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "../tabstate.js";
 
 export const live = false; // nicht bei jedem Refresh neu aufbauen – Eingaben bleiben stehen
@@ -36,7 +37,7 @@ export const FIELD_HELP = {
   shared_time_place: "shared_time", shared_time_servers: "shared_time", ntp_ratelimit: "ratelimit",
   ntp_hw_timestamp: "timestamping",
   nts_nocerttimecheck: "nocerttimecheck", nts_server_enable: "nts_server",
-  nts_server_cert: "nts_server_files", nts_server_key: "nts_server_files",
+  nts_own_ca: "nts_own_ca", nts_server_cert: "nts_server_files", nts_server_key: "nts_server_files",
   nts_server_name: "nts_server_name", nts_server_port: "nts_server_name",
   gps_enable: "gps", gps_offset: "gps_recalibrate", gps_delay: "gps_delay", gps_select: "gps_role",
   gps_pps_device: "pps",
@@ -191,6 +192,7 @@ function accessForm(ui) {
 
 export function left(uiState) {
   if (uiState) uiState.access = null;
+  forgetCert(uiState);
 }
 
 // API-Schlüssel anlegen, auflisten, widerrufen + Instanz-Kennung.
@@ -732,6 +734,9 @@ export function normalize(text) {
     .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 }
 
+// nts_own_ca ist ein Feld des Schemas, hat aber statt eines Schalters den Block „Zertifikat für NTS“ (ntscert.js).
+const CERT_FIELD = "nts_own_ca";
+const CERT_WORDS = "Zertifizierungsstelle CA selbst erzeugen Reverse Proxy Let's Encrypt Certbot Fingerabdruck";
 const EXTRA_ENTRIES = [
   { id: "ui_language", tab: "zugang", target: "row-ui-language", labelKey: "settings.language.label",
     words: "Sprache Language Deutsch English Beta" },
@@ -752,13 +757,17 @@ export function searchIndex(fields, help = {}) {
   const out = (Array.isArray(fields) ? fields : []).map((field) => {
     const info = help[FIELD_HELP[field.key]];
     const options = (field.options || []).map((option) => `${option.label} ${option.value}`).join(" ");
-    return {
+    const entry = {
       id: field.key, tab: fieldTab(field), section: field.section, label: field.label,
       advanced: Boolean(field.advanced), target: `row-${field.key}`,
       name: normalize(field.label), key: normalize(field.key),
       text: normalize([field.label, field.key, field.env, field.hint, field.more, field.help, options,
         info?.title, info?.text].filter(Boolean).join(" ")),
     };
+    if (field.key !== CERT_FIELD) return entry;
+    const label = t("nts_cert.title");
+    return { ...entry, label, advanced: false, target: "s-nts-zertifikat", name: normalize(label), keys: normalize(CERT_WORDS),
+      text: `${entry.text} ${normalize(`${label} ${CERT_WORDS}`)}` };
   });
   for (const entry of EXTRA_ENTRIES) {
     const label = entry.labelKey ? t(entry.labelKey) : entry.label;
@@ -863,10 +872,12 @@ export function render(ctx) {
   st.fieldErrors = st.fieldErrors || {};
   const readonly = schema.readonly;
   // Uhr-Profile (Typ clockprofiles) haben ihre eigene Seite: Uhr & Hardware → Anzeigen.
-  const fields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles");
+  const shownFields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles");
+  const fields = shownFields.filter((f) => f.key !== CERT_FIELD);
+  const certField = fields.length !== shownFields.length;   // fehlt auf einem älteren Server: dann auch kein Block
   const byKey = Object.fromEntries(fields.map((f) => [f.key, f]));
   const query = hashQuery();
-  const index = searchIndex(fields, HELP);
+  const index = searchIndex(shownFields, HELP);
   const wanted = fieldFromQuery(query, index);
   const tab = wanted ? wanted.tab : tabFromQuery(query);
   // Serverwert, auf dem das gezeichnete Feld beruht. save() trägt hier das Gespeicherte ein: Bis neu gezeichnet wird,
@@ -1317,6 +1328,9 @@ export function render(ctx) {
     return card(has(titleKey) ? t(titleKey) : section.label, { id: `s-${section.key}`, help: helpKey,
       sub: has(descKey) ? t(descKey) : section.description, actions: toggle },
     !st.onlyChanged && section.key === "dns" ? dnsStatus(ctx, dns) : null,
+    !st.onlyChanged && section.key === "nts" && certField
+      ? certBlock(ctx, { readonly, name: st.known.nts_server_name, port: st.known.nts_server_port,
+        saved: JSON.stringify(shownFields.filter((f) => f.section === "nts").map((f) => [f.key, f.value])) }) : null,
     !st.onlyChanged && section.key === "web" ? updateStatus(update) : null,
     !st.onlyChanged && section.key === "web" ? languageRow() : null,
     !st.onlyChanged && section.key === "web" ? tabStateRow() : null,

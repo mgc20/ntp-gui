@@ -409,8 +409,8 @@ export const HELP_CLIENTS = {
   client_config_nts: {
     title: "NTS im Konfigurator",
     text: "Schaltet geschützte Zeit ein, nur für chrony. Dafür muss dieser Server NTS anbieten. Trag den Namen "
-      + "aus dem Zertifikat ein, nicht die IP. Ein selbst signiertes Zertifikat muss das Gerät kennen "
-      + "(`ntstrustedcerts`). Windows und systemd-timesyncd können kein NTS.",
+      + "aus dem Zertifikat ein, nicht die IP. Nutzt der Server eine eigene Zertifizierungsstelle, "
+      + "braucht das Gerät deren Datei (`ntstrustedcerts`). Windows und systemd-timesyncd können kein NTS.",
   },
   client_config_poll: {
     title: "Abfrageintervall",

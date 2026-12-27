@@ -251,6 +251,13 @@ der dunklen Durchläufe tragen die Endung `_dunkel`. Der vollständige Rundgang 
 
 `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
 
+## Zertifikat für NTS (ntszertifikat.sh)
+
+`tests/ui/ntszertifikat.sh [Port]` (Standard 20410) öffnet **Einstellungen → Quellen → NTS** bei 390 und 1280 px, hell und dunkel.
+`/api/nts/*` beantwortet `ntszertifikat.js` mit festen Antworten: jede Quelle, jeder Zustand, jeder Grund, http und https, Suche leer,
+voll und gekürzt, schreibgeschützt und ohne Verwaltungsrecht. Dazu Anfragen und Rückfragen aller Knöpfe, Tastatur, Namen der Knöpfe
+und die Hinweise im Konfigurator. `TOUR_SHOTS=<Ordner>` legt die Bildschirmfotos ab.
+
 ## Client-Konfigurator (konfigurator.sh)
 
 `tests/ui/konfigurator.sh [Port]` (Standard 20310) startet einen Testserver mit erfundenem chronyc (Clients

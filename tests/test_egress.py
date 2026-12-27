@@ -6,8 +6,10 @@ Sensible verschwindet – und das Nützliche (Fix-Modus, DOP, SNR, PRN, Offsets,
 Dateinamen, bekannte Zeitserver) bleibt.
 """
 
+import base64
 import json
 import os
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -571,6 +573,117 @@ class ContractTest(unittest.TestCase):
         self.assertLess(large, 5.0)
         # Linear statt quadratisch: zehnfache Eingabe, höchstens ~30-fache Zeit (quadratisch: 100-fach).
         self.assertLess(large, 30 * max(small, 0.01), (small, large))
+
+
+def fake_pem(label: str, lines: int = 6, seed: int = 1, header: str = "") -> str:
+    """PEM-Block aus Zufallszeichen: sieht aus wie ein Schlüssel, ist keiner."""
+    rnd = random.Random(seed)
+    body = base64.b64encode(rnd.randbytes(48 * (lines - 1) + 26)).decode()
+    rows = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return "\n".join([f"-----BEGIN {label}-----", *([header, ""] if header else []), *rows, f"-----END {label}-----", ""])
+
+
+class CertificateTextTest(unittest.TestCase):
+    """PEM-Blöcke, Fingerabdrücke und der Name der eigenen Stelle: im Text, in Daten und in der Schlussprüfung."""
+    LABELS = ("PRIVATE KEY", "EC PRIVATE KEY", "RSA PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "OPENSSH PRIVATE KEY",
+              "CERTIFICATE", "CERTIFICATE REQUEST", "PUBLIC KEY")
+    FINGERPRINT = ":".join(f"{(i * 37 + 11) % 256:02X}" for i in range(32))
+    CA_NAME = "ntp-gui Zertifikatsstelle 1a2b3c4d"
+
+    def assert_gone(self, raw, body: str):
+        """Kein Stück aus 12 Zeichen des Blocks bleibt stehen, die rohe Fassung ist ein Fund, die gefilterte nicht."""
+        if isinstance(raw, str):
+            clean, report = egress.sanitize_text(raw, "diagnostics")
+        else:
+            clean, report = egress.sanitize(raw, "diagnostics")
+        text = clean if isinstance(clean, str) else dump(clean)
+        flat = body.replace("\n", "")
+        left = [flat[i:i + 12] for i in range(len(flat) - 11) if flat[i:i + 12] in text]
+        self.assertEqual(left, [], text)
+        self.assertTrue(report["removed"])
+        self.assertTrue(egress.check_no_leaks(raw))
+        self.assertEqual(egress.check_no_leaks(clean), [])
+        self.assertEqual(egress.backstop({"f": text.encode()}), [])
+        return clean
+
+    def test_every_kind_of_pem(self):
+        for label in self.LABELS:
+            pem = fake_pem(label)
+            body = "\n".join(pem.split("\n")[1:-2])
+            for name, raw in {"text": f"davor\n{pem}danach", "eine Zeile": " ".join(pem.split()),
+                              "als \\n": repr(pem), "JSON-Zeile": json.dumps({"note": pem}),
+                              "Feld": {"note": pem}, "Zeilen als Liste": {"zeilen": pem.split("\n")},
+                              "mit Zeitstempel": "\n".join(f"[web] 2026-11-01T10:00:05Z {x}" for x in pem.split("\n")),
+                              "Kopfzeile": fake_pem(label, header="DEK-Info: AES-128-CBC,00")}.items():
+                with self.subTest(label=label, form=name):
+                    clean = self.assert_gone(raw, body)
+                    if name == "text":
+                        self.assertEqual((clean.split("\n")[0], clean.split("\n")[-1]), ("davor", "danach"))
+                    self.assertTrue(egress.backstop({"f": dump(raw).encode()}))
+
+    def test_cut_off_pem(self):
+        pem = fake_pem("PRIVATE KEY")
+        rows = pem.split("\n")
+        body = "\n".join(rows[1:-2])
+        for name, raw in {"ohne Ende": "\n".join(rows[:-2]), "ohne Anfang": "\n".join(rows[1:]),
+                          "mitten in der Zeile": pem[:200], "Ende angeschnitten": pem[:-12],
+                          "nur die Mitte": "\n".join(rows[2:5]), "Rahmen angeschnitten": "-----BEGIN\n" + body}.items():
+            with self.subTest(form=name):
+                self.assert_gone(raw + "\nLeap status : Normal", body)
+                self.assertIn("Leap status : Normal", egress.sanitize_text(raw + "\nLeap status : Normal", "diagnostics")[0])
+
+    def test_cut_off_pem_in_a_log(self):
+        """Mit Vorsatz je Zeile: Auch die kurze letzte Zeile des Schlüssels fällt weg, die Zeile danach bleibt."""
+        rows = fake_pem("PRIVATE KEY").split("\n")[:-1]
+        body = "\n".join(rows[1:-1])
+        self.assertLess(len(rows[-2]), 40)
+        for prefix in ("ntp-gui  | ", "Nov 01 10:00:05 box ntp-gui[12]: "):
+            for name, part in {"ohne Ende": rows[:-1], "ohne Anfang": rows[1:]}.items():
+                with self.subTest(prefix=prefix, form=name):
+                    raw = "\n".join([prefix + "Leap status : Normal", *(prefix + r for r in part), prefix + "Leap status : Normal"])
+                    self.assertEqual(self.assert_gone(raw, body).count("Leap status : Normal"), 2)
+
+    def test_text_around_a_block_is_still_filtered(self):
+        pem = fake_pem("CERTIFICATE")
+        clean, _ = egress.sanitize_text(f"zeit.haus-am-see.club{pem}8.8.8.8\n" + json.dumps({"lat": LAT}), "diagnostics")
+        self.assertNotIn("haus-am-see", clean)
+        self.assertNotIn("8.8.8.8", clean)
+        self.assertNotIn(str(LAT), clean)
+
+    def test_fingerprint_and_name_of_the_authority(self):
+        fp = self.FINGERPRINT
+        for raw in (f"sha256 Fingerprint={fp}", f"Fingerabdruck: {fp}", fp.lower(), fp.replace(":", "-"), f"<{fp}>",
+                    fp[:59], f"Fingerprint={fp[:17]}"):
+            for value in (raw, {"note": raw}, {"ca": {"fingerprint": raw}}):
+                with self.subTest(value=value):
+                    clean = dump(egress.sanitize(value, "diagnostics")[0])
+                    self.assertNotIn(raw[-8:], clean)
+                    self.assertNotIn(fp[:8], clean)
+                    self.assertTrue(egress.check_no_leaks(value))
+                    self.assertEqual(egress.check_no_leaks(json.loads(clean)), [])
+        self.assertTrue(egress.backstop({"f": fp.encode()}))
+        for raw in (self.CA_NAME, f"CN={self.CA_NAME}", f"issuer=CN={self.CA_NAME}", self.CA_NAME.replace(" ", "%20")):
+            with self.subTest(raw=raw):
+                clean = egress.sanitize_text(raw, "diagnostics")[0]
+                self.assertNotIn("1a2b3c4d", clean)
+                self.assertTrue(egress.check_no_leaks(raw))
+                self.assertEqual(egress.check_no_leaks(clean), [])
+        self.assertTrue(egress.backstop({"f": self.CA_NAME.encode()}))
+
+    def test_harmless_text_stays(self):
+        for text in ("-----", "---- Ende ----", "Neue Zertifizierungsstelle – Geräte brauchen die neue Datei",
+                     "Zertifikatsstelle fehlt", "/sys/devices/platform/soc/fe201000/serial/tty/ttyAMA0/uevent/Power/Control1",
+                     "0123456789abcdef", "10:00:05", "NTS-Zertifikat erzeugt"):
+            with self.subTest(text=text):
+                clean = egress.sanitize_text(text, "diagnostics")[0]
+                if text != "0123456789abcdef":   # lange Kennungen ersetzt schon die alte Regel
+                    self.assertEqual(clean, text)
+
+    def test_long_dashes_are_fast(self):
+        import time
+        start = time.thread_time()
+        egress.sanitize_text("-" * 20000 + "\n" + "-----BEGIN X\n" * 3000 + "A" * 20000, "diagnostics")
+        self.assertLess(time.thread_time() - start, 5.0)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,51 @@ ntp-gui die Gültigkeitszeit des Zertifikats beim allerersten Abgleich nicht (`N
 ntp-gui kann NTS auch anbieten. Das nützt Clients mit chrony ab 4.0 oder NTPsec, die dem Zertifikat vertrauen. Windows,
 macOS und die meisten Geräte bleiben bei normalem NTP.
 
+Unter **Einstellungen → Quellen → NTS** gibt es dafür zwei Wege. Ohne Host-Netzwerk gib in der Compose-Datei zuerst Port
+`4460:4460/tcp` frei.
+
+### Zertifikat selbst erzeugen
+
+Für dein eigenes Netz: Trag den Namen ein, unter dem die Geräte diesen Server erreichen, und wähl **Zertifikat erzeugen**.
+ntp-gui legt eine eigene kleine Zertifizierungsstelle an, stellt das Zertifikat aus und erneuert es von selbst.
+
+- **Volume nötig:** `/var/lib/chrony` muss ein Volume sein. Sonst wäre die Stelle beim nächsten Update weg, und ntp-gui erzeugt
+  nichts.
+- **Uhr:** Ausgestellt wird erst, wenn die Uhr gestellt ist.
+- **Geräte:** Jedes Gerät braucht einmal die Datei `ntp-gui-ca.crt`. **Geräte → Gerät einrichten** baut die passenden Zeilen für
+  chrony, cloud-init und Ansible. Spiel die Datei nur in chrony ein, nicht ins System oder in den Browser.
+- **Vorrang:** Ein Zertifikat aus `NTS_SERVER_CERT` oder `/config/nts.crt` geht vor. Nimm es heraus, um eines zu erzeugen.
+
+**Fingerabdruck prüfen:** Öffnest du das Dashboard über `http://`, kann jemand im Netz die Datei unterwegs austauschen. Hol den
+Fingerabdruck auf dem Server selbst und vergleich ihn mit der Datei auf dem Gerät:
+
+```bash
+# auf dem Server; heißt dein Container anders, etwa ntp-gui-gps, nimm dessen Namen
+docker exec ntp-gui openssl x509 -noout -fingerprint -sha256 -in /run/ntp-gui/ntp-gui-ca.crt
+# auf dem Gerät
+openssl x509 -noout -fingerprint -sha256 -in /etc/chrony/ntp-gui-ca.crt
+```
+
+**Neu ausstellen** ersetzt die Zertifizierungsstelle, etwa nach einem Diebstahl oder bei neuem Namen. Es geht nur, wenn das
+Dashboard mit Benutzer und Passwort geschützt ist. Alle Geräte brauchen danach die neue Datei. **Lösch dort die alte Datei:** Solange
+sie da ist, vertraut das Gerät auch der alten Stelle. Eine Sperrliste gibt es bei NTS nicht.
+
+**Mehrere eigene Server:** Jeder Server hat seine eigene Stelle, jedes Gerät braucht also die Datei von jedem. ntp-gui selbst kann
+einen anderen Server mit eigener Stelle nicht als NTS-Quelle nutzen, und **Meine Server** zeigt dort „eigene Stelle, von hier
+nicht prüfbar“.
+
+**Umzug, Sicherung und ältere Version:** siehe [Sichern](sichern.md#eigene-nts-zertifizierungsstelle).
+
+### Vorhandenes Zertifikat nutzen
+
+**Zertifikate suchen** sieht in `/config`, `/certs` und `/etc/letsencrypt` nach und zeigt, welches passt. Häng den **ganzen** Ordner
+schreibgeschützt ein, denn oft sind die Dateien nur Verweise. ntp-gui ändert daran nichts. Der Proxy wird nur gebraucht, wenn die
+Geräte NTS über ihn erreichen, siehe [NTS hinter einem Reverse Proxy](#nts-hinter-einem-reverse-proxy).
+
+> **Ohne Passwort** sieht jeder in deinem Netz, der das Dashboard öffnet, die gefundenen Zertifikatsnamen und Pfade.
+
+Von Hand geht es so:
+
 1. Häng Zertifikat (mit ganzer Kette, `fullchain`) und Schlüssel ein: nach `/config/nts.crt` und `/config/nts.key`, unter
    `/certs` oder `/etc/letsencrypt`. **Andere Pfade lehnt ntp-gui aus Sicherheitsgründen ab.**
 2. Setz `NTS_SERVER=true` und öffne Port `4460/tcp`.

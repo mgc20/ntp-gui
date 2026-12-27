@@ -28,6 +28,9 @@ und Dateinamen (chrony.conf, server.py …). Was die Konfiguration kennt
 (eigene Namen, Titel, Seriennummern, Interface-Namen), wird zusätzlich exakt
 gesucht und ersetzt.
 
+PEM-Blöcke jeder Art (auch abgeschnittene), lange Base64-Folgen, Fingerabdrücke von
+Zertifikaten und der Name der eigenen Zertifizierungsstelle werden immer ersetzt.
+
 Laufzeiten (Delay, Fehlerschranken von chrony) werden für **jeden** Zweck auf
 10 ms gerundet – auch in chronyc-Ausgaben und Aufzeichnungen: ein Satz genauer
 Laufzeiten zu bekannten Servern erlaubt sonst eine grobe Ortung.
@@ -454,6 +457,24 @@ CHANNEL_ID_RE = re.compile(r"[0-9a-f]{10}")
 HEX12_HARMLESS = {"000000000000", "ffffffffffff"}
 # chrony-Laufzeiten im Klartext: "Root delay      : 0.012345678 seconds", "Peer delay : …"
 # Laufzeiten mit Bezeichnung: "Root delay : 0.012345678 seconds", "delay=0.023", "RTT: 23.4 ms" (auch 1.2e-02)
+# PEM-Blöcke (Schlüssel, Zertifikate, Anfragen …), auch abgeschnitten: Was hinter BEGIN oder vor END steht, geht nie hinaus.
+_PEM_MARK_RE = re.compile(r"(?i)----[ ]?(BEGIN|END)\b([A-Z0-9 ]*)-*")
+_PEM_BODY_RE = re.compile(r"[\s\"'>|,]*(?:[A-Za-z0-9+/=]+(?:\\[nr])*)[\s\"',]*")
+_PEM_HEADER_RE = re.compile(r"(?i)[\s\"'>|]*(?:proc-type|dek-info|version|comment|hash|subject|bag attributes)\s*:")
+_PEM_LEFT_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\\ \t")
+PEM_MAX_LINES = 400
+PEM_PLACEHOLDER = "<pem-block>"
+# Eine lange Base64-Folge ohne Rahmen: die mittlere Zeile eines Schlüssels (siehe _base64_secret).
+_BASE64_RUN_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}={0,2}")
+# Fingerabdruck mit Trennern ab 9 Paaren (kürzer sind MAC und Uhr-Kennung), hinter der Beschriftung auch ein Rest davon.
+_FINGERPRINT_RE = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){7,}[0-9A-Fa-f][0-9A-Za-z]*"
+                             # Rest, dessen Ende eine andere Regel schon für eine IPv6-Adresse oder MAC gehalten hat
+                             r"|(?<![0-9A-Za-z])(?:<[^<>\s]+>[:-])?(?:[0-9A-Fa-f]{2}[:-]){3,}(?:<[^<>\s]+>|client-\d+)"
+                             r"|(?i:(?<=fingerprint=)|(?<=fingerprint: )|(?<=fingerabdruck: )|(?<=fingerabdruck ))"
+                             r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2})+(?![0-9A-Za-z])")
+# Name der eigenen Zertifizierungsstelle (app/ntsca.py): Die Zufallszahl darin ist eine dauerhafte Kennung.
+_OWN_CA_RE = re.compile(r"(?i)(?:ntp-gui(?:[\s_+-]|%20)+)?Zertifikatsstelle(?:[\s_+-]|%20)+[0-9a-f]{4,}(?![0-9A-Za-z])"
+                        r"|ntp-gui(?:[\s_+-]|%20)+Zertifikatsstelle(?:[\s_+-]|%20)+[0-9a-f]+(?![0-9A-Za-z])")
 _DELAY_KV_RE = re.compile(r"(?i)\b((?:root\s+|peer\s+|mean\s+)?(?:delay|rtt|latency|laufzeit|latenz|antwortzeit"
                           r"|round[ -]?trip(?:[ -]?time)?|root\s+distance))(\s*[:=]\s*)"
                           r"([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)(\s*(?:ns|us|µs|ms|seconds?|sec|s)\b)?")
@@ -482,6 +503,65 @@ _REFID_CTX_RE = re.compile(r"((?i:Reference ID|ref[ _-]?id)\s*[:=]?\s*|\()([0-9A
 
 
 _ADDRESS_LINE_RE = re.compile(r"(?i)\s*(?:remote|local) address\s*:")
+
+
+def _base64_secret(run: str) -> bool:
+    """Lange Folge aus Groß-, Kleinbuchstaben und Ziffern – kein Pfad (der hat viele Schrägstriche)."""
+    return (len(run) >= 40 and run.count("/") * 8 <= len(run) and any(c.isupper() for c in run)
+            and any(c.islower() for c in run) and any(c.isdigit() for c in run))
+
+
+def _pem_kind(label: str) -> str:
+    return "zertifikat" if "CERTIFICATE" in label.upper() else "zugangsdaten"
+
+
+def _pem_body(line: str) -> bool:
+    return bool(_PEM_BODY_RE.fullmatch(line) or _BASE64_RUN_RE.search(line))
+
+
+def _pem_rest(lines: list[str]) -> set[int]:
+    """Zeilen, die ganz zu einem PEM-Block gehören. Die Zeilen mit BEGIN und END selbst leert _plain.
+
+    Mit BEGIN und END fällt alles dazwischen weg, auch mit Zeitstempel davor. Fehlt eines, fallen die Zeilen weg, die nach
+    Base64 aussehen, auch hinter einem gleich langen Vorsatz wie bei der Marke (Protokollzeilen). JSON-Zeilen bleiben stehen: Sie werden als Daten gefiltert, das ist strenger."""
+    def is_json(i: int) -> bool:
+        text = lines[i].strip()
+        return text.startswith("{") and text.endswith("}")
+
+    marks = []
+    for i, line in enumerate(lines):
+        if "----" in line and not is_json(i):
+            marks += [(i, m.group(1).upper(), m.start()) for m in _PEM_MARK_RE.finditer(line)]
+    drop: set[int] = set()
+    for n, (i, kind, column) in enumerate(marks):
+        while column and lines[i][column - 1] == "-":
+            column -= 1
+
+        def body(j: int, column: int = column) -> bool:
+            return _pem_body(lines[j]) or bool(lines[j][column:].strip()) and _pem_body(lines[j][column:])
+        if kind == "BEGIN":
+            following = marks[n + 1] if n + 1 < len(marks) else None
+            if following and following[1] == "END" and following[0] - i <= PEM_MAX_LINES:
+                if following[0] > i:
+                    drop.update(j for j in range(i + 1, following[0]) if not is_json(j))
+                continue
+            header = True
+            for j in range(i + 1, min(len(lines), i + 1 + PEM_MAX_LINES)):
+                if _PEM_HEADER_RE.match(lines[j]):
+                    header = True
+                elif not lines[j].strip() and header:
+                    pass
+                elif body(j):
+                    header = False
+                else:
+                    break
+                drop.add(j)
+        elif not (n and marks[n - 1][1] == "BEGIN" and i - marks[n - 1][0] <= PEM_MAX_LINES):
+            for j in range(i - 1, max(-1, i - 1 - PEM_MAX_LINES), -1):
+                if not body(j):
+                    break
+                drop.add(j)
+    return drop - {i for i, _kind, _column in marks}
 
 
 def _refid_match_harmless(m: re.Match) -> bool:
@@ -1011,8 +1091,35 @@ class Sanitizer:
         if not isinstance(text, str) or not text:
             return text
         if "\n" in text:
-            return "\n".join(self._line(line) for line in text.split("\n"))
+            return "\n".join(self._line(line) for line in self._without_pem_rest(text.split("\n")))
         return self._line(text)
+
+    def _without_pem_rest(self, lines: list[str]) -> list[str]:
+        if not any("----" in line for line in lines):
+            return lines
+        drop = _pem_rest(lines)
+        return [line for i, line in enumerate(lines) if i not in drop] if drop else lines
+
+    def _pem_inline(self, s: str) -> str:
+        """BEGIN … END auf einer Zeile (auch mit \\n als Text): ein Platzhalter. Ohne END bis zum Zeilenende, ohne BEGIN alles
+        davor, was zum Block gehören kann."""
+        out, last = "", 0
+        while True:
+            m = _PEM_MARK_RE.search(s, last)
+            if m is None:
+                return out + s[last:]
+            start, end = m.start(), m.end()
+            self.count(_pem_kind(m.group(2)))
+            if m.group(1).upper() == "BEGIN":
+                close = next((e for e in _PEM_MARK_RE.finditer(s, end) if e.group(1).upper() == "END"), None)
+                end = close.end() if close else len(s)
+            else:
+                while start > last and s[start - 1] in _PEM_LEFT_CHARS | {"-"}:
+                    start -= 1
+            while start > last and s[start - 1] == "-":
+                start -= 1
+            out += s[last:start] + PEM_PLACEHOLDER
+            last = end
 
     def _line(self, line: str) -> str:
         stripped = line.strip()
@@ -1115,7 +1222,14 @@ class Sanitizer:
         s = self._sub(_DOMAIN_RE, "hostname", self._domain, s)
         if self._names_re is not None:
             s = self._sub(self._names_re, "hostname", lambda m: self.host_pseudonym(m.group(1)), s)
-        return s
+        # Zuletzt: So sehen alle anderen Regeln noch die ganze Zeile, und hier kann nur noch etwas wegfallen.
+        out = self._sub(_OWN_CA_RE, "zertifikat", "<zertifikatsstelle>", s)
+        out = self._sub(_FINGERPRINT_RE, "zertifikat", "<fingerabdruck>", out)
+        out = self._pem_inline(out) if "----" in out else out
+        out = self._sub(_BASE64_RUN_RE, "zugangsdaten",
+                        lambda m: "<schluessel>" if _base64_secret(m.group(0)) else m.group(0), out)
+        # Was am Ersetzten klebte (name.example.org-----BEGIN), steht jetzt frei: noch einmal durch alle Regeln.
+        return self._plain_uncached(out) if out != s else s
 
     def _dn(self, s: str) -> str:
         """Teile eines Zertifikats-DN (Land, Ort, Organisation …) – nur in DN-Zeilen, bekannte CAs bleiben."""
@@ -1388,6 +1502,8 @@ class Sanitizer:
                 return [[row[0], REMOVED, REMOVED, *[self.obj(v) for v in row[3:]]] for row in value]
             if _is_satellite_list(value):
                 return self._satellite_summary(value)
+            if len(value) > 1 and all(isinstance(v, str) for v in value):
+                value = self._without_pem_rest(list(value))   # Textdatei als Liste von Zeilen
             out = [self.obj(v, key, parent) for v in value]
             return self._scrub_pairs(out)
         if isinstance(value, str):
@@ -2024,6 +2140,14 @@ def _text_findings_uncached(text: str, path: str) -> list[dict]:
             if pattern is _NMEA_RE and m.group(0).endswith(REMOVED):
                 continue
             found.append(_finding(kind, path, m.group(0)))
+    for m in _PEM_MARK_RE.finditer(text):
+        found.append(_finding(_pem_kind(m.group(2)), path, m.group(0)))
+    for m in _BASE64_RUN_RE.finditer(text):
+        if _base64_secret(m.group(0)):   # den Fund selbst nicht wiederholen
+            found.append(_finding("zugangsdaten", path, m.group(0)[:6] + "…"))
+    for pattern in (_FINGERPRINT_RE, _OWN_CA_RE):
+        for m in pattern.finditer(text):
+            found.append(_finding("zertifikat", path, m.group(0)[:12] + "…"))
     for m in _CLOCK_ID_RE.finditer(text):
         if re.search(r"[1-9A-Fa-f]", _split_clock_port(m.group(0))[0]):
             found.append(_finding("uhr_id", path, m.group(0)))
@@ -2298,6 +2422,9 @@ _BS_ADDRESS_HEX = re.compile(r"(?i)(?:remote|local) address\s*:\s*[^\s()]+\s*\((
 _BS_XY = re.compile(r"(?i)(?<![^\W_])x\s*[:=]\s*([-+]?\d{1,3}[.,]\d{3,})\s*[,;]?\s*y\s*[:=]\s*([-+]?\d{1,3}[.,]\d{3,})(?![\d])")
 _BS_CSV_REFID = re.compile(r"^([0-9A-Fa-f]{8}),[^,\n]*,\d{1,2},\d{9,}\.\d+,")
 _BS_IP_DASHED = re.compile(r"(?<![\w.-])(?:[A-Za-z]{1,12}-)?(\d{1,3}(?:-\d{1,3}){3})(?![\w-])")
+_BS_PEM = re.compile(r"(?i)---- ?(?:begin|end)\b")
+_BS_FINGERPRINT = re.compile(r"(?<![0-9A-Za-z])(?:(?:[0-9a-fA-F]{2}:){9}|(?:[0-9a-fA-F]{2}-){9})")
+_BS_OWN_CA = re.compile(r"(?i)zertifikatsstelle[^\w<>]{1,3}[0-9a-f]{8}\b")
 _BS_TOKEN = re.compile(r"(?<![\w])ntpg_[A-Za-z0-9_-]{8,}|(?i:\bbearer\s+(?!<)[A-Za-z0-9._~+/=-]{8,})")
 # Geheime Adresse eines Lebenszeichens: nach /ping/ darf nur „…“ stehen.
 _BS_PING = re.compile(r"(?i)(?:/|%(?:25)*2f)(?:p|%(?:25)*[57]0)(?:i|%(?:25)*[46]9)(?:n|%(?:25)*[46]e)"
@@ -2611,7 +2738,8 @@ def _bs_line(line: str, patterns: list[tuple[re.Pattern, str]]) -> list[tuple[st
     for pattern, kind in ((_BS_DMS, "koordinaten"), (_BS_NMEA_SENTENCE, "koordinaten"),
                           (_BS_SAT_ROW, "satellitenwinkel"), (_BS_SAT_LIST, "satellitenliste"),
                           (_BS_SERIAL, "seriennummer"), (_BS_TOKEN, "zugangsdaten"),
-                          (_BS_PING, "zugangsdaten")):
+                          (_BS_PING, "zugangsdaten"), (_BS_PEM, "zugangsdaten"),
+                          (_BS_FINGERPRINT, "zertifikat"), (_BS_OWN_CA, "zertifikat")):
         for m in pattern.finditer(line):
             hits.append((kind, m.group(0)))
     for hit in _bs_delay(line):

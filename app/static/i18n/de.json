@@ -303,6 +303,123 @@
       "removing": "wird beim Speichern entfernt"
     }
   },
+  "nts_cert": {
+    "title": "Zertifikat für NTS",
+    "intro": "Damit deine Geräte die Zeit gesichert holen, braucht dieser Server ein Zertifikat. Such dir einen Weg aus.",
+    "cancel": "Abbrechen",
+    "view_only": "Nur Ansicht. Hier kannst du nichts ändern.",
+    "own": {
+      "title": "Selbst erzeugen",
+      "text": "Für dein eigenes Netz. ntp-gui stellt das Zertifikat aus und erneuert es von selbst. Jedes Gerät braucht einmal eine kleine Datei.",
+      "name": "Name dieses Servers",
+      "name_help": "Diesen Namen tragen deine Geräte ein. Er muss in deinem Netz auf diesen Server zeigen.",
+      "button": "Zertifikat erzeugen",
+      "note": "Schaltet den NTS-Server ein und startet den Zeitdienst kurz neu.",
+      "port": "Ohne Host-Netzwerk muss in der Compose-Datei `{port}:{port}/tcp` stehen.",
+      "started": "Zertifikat wird erzeugt"
+    },
+    "found": {
+      "title": "Vorhandenes nutzen",
+      "text": "Du hast schon ein Zertifikat, etwa von deinem Reverse Proxy? Häng seinen Ordner ein, ntp-gui findet es.",
+      "button": "Zertifikate suchen",
+      "running": "Suche läuft …",
+      "slow": "Die Suche dauert zu lange. Versuch es gleich noch einmal.",
+      "count_one": "{count} Zertifikat gefunden, gesucht am {time}",
+      "count_other": "{count} Zertifikate gefunden, gesucht am {time}",
+      "empty": "Nichts gefunden. Häng den Ordner schreibgeschützt nach /certs ein und such noch einmal.",
+      "truncated": "Sehr viele Dateien. Die Liste ist nicht vollständig.",
+      "use": "Dieses nutzen",
+      "use_label": "Zertifikat für {name} nutzen",
+      "used": "Zertifikat ausgewählt",
+      "until": "gültig bis {date}",
+      "no_name": "Ohne Namen",
+      "traefik": "Traefik speichert Zertifikate in acme.json. ntp-gui braucht einzelne Dateien, die etwa traefik-certs-dumper anlegt.",
+      "proxy": "Läuft NTS über den Proxy, muss er Port 4460 unverändert durchreichen (TCP). Entschlüsselt er die Verbindung, klappt NTS nicht."
+    },
+    "files": {
+      "active": "In Benutzung für {names}, gültig bis {date}.",
+      "off": "Eingetragen für {names}, gültig bis {date}. Der NTS-Server ist aus.",
+      "expired": "Das Zertifikat für {names} ist am {date} abgelaufen.",
+      "unreadable": "Das eingetragene Zertifikat fehlt oder ist nicht lesbar."
+    },
+    "reason": {
+      "ok": "Passt",
+      "no_key": "Kein Schlüssel dabei",
+      "key_mismatch": "Schlüssel passt nicht dazu",
+      "key_encrypted": "Schlüssel hat ein Passwort",
+      "unreadable": "Nicht lesbar",
+      "expired": "Abgelaufen",
+      "chain_missing": "Zwischenzertifikat fehlt",
+      "name_mismatch": "Gilt nicht für den Namen {name}",
+      "name_unknown": "Gilt nicht für den Namen dieses Servers",
+      "outside": "Verweist auf einen Ordner, der nicht erlaubt ist",
+      "dangling": "Verweis ins Leere. Häng den ganzen Ordner ein."
+    },
+    "state": {
+      "off": "Der NTS-Server ist aus.",
+      "name_missing": "Es fehlt noch der Name dieses Servers.",
+      "waiting_clock": "Wartet, bis die Uhr gestellt ist. Danach geht es von selbst weiter.",
+      "waiting_no_source": "chrony hat keine Zeitquelle. Ohne sie gibt es kein Zertifikat.",
+      "creating": "Zertifikat wird erzeugt …",
+      "ok": "Aktiv. Gültig bis {date}, wird ab {renew} von selbst erneuert.",
+      "ok_plain": "Aktiv.",
+      "name_changed": "Der Name hat sich geändert. Das Zertifikat gilt noch für {old}. Stell es neu aus und verteil die neue Datei.",
+      "fixed_env": "Zertifikat kommt aus NTS_SERVER_CERT. Nimm die Variable heraus, um eines zu erzeugen.",
+      "fixed_config": "Zertifikat kommt aus /config/nts.crt und geht vor.",
+      "custom": "Du nutzt eine eigene chrony.conf. Trag das Zertifikat dort ein."
+    },
+    "error": {
+      "no_volume": "Ohne Volume ginge das Zertifikat beim nächsten Update verloren. Häng /var/lib/chrony als Volume ein.",
+      "ca_untrusted": "Der gespeicherte Schlüssel war nicht mehr geschützt. Stell das Zertifikat neu aus.",
+      "ca_broken": "Die gespeicherte Stelle ist beschädigt. Stell das Zertifikat neu aus.",
+      "ca_missing": "Die gespeicherte Stelle fehlt. Stell das Zertifikat neu aus.",
+      "too_often": "Heute schon zweimal ausgestellt. Prüf die Uhr des Servers. Morgen geht es weiter.",
+      "stale": "Die Erneuerung läuft nicht. Starte den Container neu und sieh ins Protokoll.",
+      "renew_overdue": "Die Erneuerung läuft nicht. Starte den Container neu und sieh ins Protokoll.",
+      "failed": "Die Erneuerung läuft nicht. Starte den Container neu und sieh ins Protokoll.",
+      "clock_unsynced": "Die Uhr ist noch nicht gestellt. Versuch es später noch einmal."
+    },
+    "fail": {
+      "name_missing": "Trag zuerst einen Namen ein.",
+      "source_fixed": "Ein Zertifikat aus Dateien geht vor. Nimm es zuerst heraus.",
+      "stale_scan": "Die Liste ist veraltet. Such noch einmal.",
+      "password_required": "Setz zuerst ein Passwort.",
+      "clock_unsynced": "Die Uhr ist noch nicht gestellt. Versuch es später noch einmal.",
+      "rate_limited": "Zu viele Versuche. Warte kurz.",
+      "other": "Das hat nicht geklappt."
+    },
+    "ca": {
+      "download": "Datei für deine Geräte laden",
+      "fingerprint": "Fingerabdruck",
+      "fingerprint_help": "Vergleich ihn auf dem Gerät, bevor du der Datei vertraust.",
+      "next": "Geräte einrichten",
+      "expiring": "Die Zertifizierungsstelle läuft am {date} ab. Plane den Tausch der Datei auf deinen Geräten."
+    },
+    "http": {
+      "text": "Diese Seite ist unverschlüsselt. Hol den Fingerabdruck auf dem Server selbst und vergleich ihn mit der Datei.",
+      "server": "Auf dem Server (heißt dein Container anders, ersetz „ntp-gui“ nach „exec“):",
+      "device": "Auf dem Gerät, sobald die Datei dort liegt:"
+    },
+    "replace": {
+      "button": "Neu ausstellen",
+      "title": "Zertifikat neu ausstellen?",
+      "text": "Alle Geräte brauchen danach die neue Datei und bekommen bis dahin keine gesicherte Zeit. Lösch dort die alte Datei, sonst vertrauen sie ihr weiter. Nötig nach Diebstahl oder bei neuem Namen.",
+      "confirm": "Neu ausstellen",
+      "need_password": "Setz zuerst ein Passwort.",
+      "set_password": "Zum Passwort",
+      "running": "Zertifikat wird neu ausgestellt …",
+      "done": "Neu ausgestellt. Lade die neue Datei und verteil sie an deine Geräte.",
+      "after": "Ein Gerät ist erst geschützt, wenn die alte Datei dort weg ist.",
+      "slow": "Das dauert länger als erwartet. Sieh gleich noch einmal nach."
+    },
+    "off": {
+      "button": "Nicht mehr selbst erzeugen",
+      "title": "Nicht mehr selbst erzeugen?",
+      "confirm": "Deine Geräte bekommen dann über NTS keine Zeit mehr von hier.",
+      "short": "Ausgeschaltet",
+      "done": "Ausgeschaltet. Die Stelle bleibt gespeichert. Schaltest du wieder ein, brauchen deine Geräte keine neue Datei."
+    }
+  },
   "help": {
     "german_only": "Diese Erklärungen gibt es bisher nur auf Deutsch.",
     "api": {
@@ -1241,6 +1358,7 @@
         "nts": "antwortet nicht wie erwartet",
         "selfsigned": "Zertifikat ist selbst ausgestellt",
         "chain": "Kette des Zertifikats ist nicht prüfbar",
+        "own_ca": "eigene Stelle, von hier nicht prüfbar",
         "expired": "Zertifikat ist abgelaufen",
         "early": "Zertifikat gilt noch nicht",
         "name": "Zertifikat gilt nicht für den erwarteten Namen",
@@ -1633,6 +1751,10 @@
       "nts": "NTS",
       "nts_on": "Mit NTS (nur chrony)",
       "nts_off": "NTS ist auf diesem Server aus. Schalte es zuerst unter Einstellungen → Quellen im Abschnitt NTS ein.",
+      "nts_ca": "Dieser Server nutzt eine eigene Zertifizierungsstelle. Leg zuerst die Datei ab, dann starte chrony neu.",
+      "nts_plain": "Dieses Gerät kann kein NTS. Es bekommt weiter normale Zeit von diesem Server, nur ohne Schutz vor Fälschung.",
+      "nts_multi": "Die Datei gilt nur für diesen Server. Hol sie auf deinen anderen Servern ebenfalls.",
+      "nts_no_rtc": "Hat das Gerät keine Echtzeituhr, ergänze „nocerttimecheck 1“ in chrony.conf.",
       "poll": "Abfrageintervall",
       "poll_default": "Standard des Geräts",
       "poll_option": "alle {seconds} s (2^{exp})",

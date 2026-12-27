@@ -2467,3 +2467,36 @@ details.notify-more > summary { flex-wrap: wrap; }
   .device-dialog :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; }   /* kleiner zoomt iOS beim Antippen hinein */
   .client-head .client-pass-link { margin-left: 0; }
 }
+
+/* ---------- Zertifikat für NTS (1.21) ---------- */
+.ntscert { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--border-soft); scroll-margin-top: 80px; }
+.ntscert-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ntscert-head h3 { margin: 0; font-size: 15px; }
+.ntscert-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.ntscert-way { min-width: 0; padding: 14px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface-2); }
+.ntscert-way > *, .ntscert-way > .ntscert-note { margin: 0 0 10px; }
+.ntscert-way > :last-child, .ntscert-way > .ntscert-note:last-child { margin-bottom: 0; }
+.ntscert-way h4 { font-size: 14.5px; }
+.ntscert-way p { font-size: 13.5px; overflow-wrap: anywhere; }
+.ntscert-note { margin: 0; padding-left: 10px; border-left: 3px solid var(--border); font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.ntscert-note[data-tone="good"] { border-left-color: var(--good); color: var(--good-ink); }
+.ntscert-note[data-tone="warn"] { border-left-color: var(--warn); color: var(--warn-ink); }
+.ntscert-note[data-tone="crit"] { border-left-color: var(--crit); color: var(--crit-ink); }
+.ntscert-name { display: grid; gap: 4px; }
+.ntscert-name label, .ntscert-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.ntscert-name input { width: 100%; min-width: 0; }
+.ntscert-ca { display: grid; gap: 8px; }
+.ntscert-ca > *, .ntscert-compare > * { min-width: 0; margin: 0; }
+.ntscert a { display: inline-block; min-height: 24px; }
+.ntscert-fingerprint, .ntscert-path { display: block; font-size: 12.5px; overflow-wrap: anywhere; }
+.ntscert-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ntscert-items { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ntscert-item { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; padding: 10px;
+  border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); }
+.ntscert-item strong { overflow-wrap: anywhere; }
+.ntscert-dialog { width: min(480px, calc(100vw - 32px)); }
+.clientconf-own-ca { margin: 0; font-size: 13.5px; }
+@media (max-width: 760px) {
+  .ntscert-ways { grid-template-columns: minmax(0, 1fr); }
+  .ntscert-name input { font-size: 16px; }   /* kleiner zoomt iOS beim Antippen hinein */
+}
