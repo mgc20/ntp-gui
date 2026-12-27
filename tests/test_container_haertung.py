@@ -163,12 +163,23 @@ timeout() { shift 3; "$@"; }
 ask() { printf '%s' "$1" > "$REQUEST_DIR/nts-ca.request"; RC="$2"; process_nts_request; wait; [[ -e "$REQUEST_DIR/nts-ca.request" ]] && echo FALSCH_liegt; echo --; }
 OK=1
 process_nts_request; echo leer
+mkdir "$REQUEST_DIR/nts-ca.request"; process_nts_request; echo ordner; rmdir "$REQUEST_DIR/nts-ca.request"
 ask replace 0; ask replace 4; ask scan 0; ask 'replace; reboot' 0; ask '' 0; ask 'replace
 x' 0
 """
         out = self.bash(body, "process_nts_request", "reload_chronyd_cert")
-        self.assertEqual(out, ["leer", "py:ntsca.py:replace", "[nts] Eigene Zertifizierungsstelle ersetzt – chronyd lädt neu",
+        self.assertEqual(out, ["leer", "ordner", "py:ntsca.py:replace", "[nts] Eigene Zertifizierungsstelle ersetzt – chronyd lädt neu",
                                "reload:cert", "--", "py:ntsca.py:replace", "--", "py:ntsca.py:scan", "--", "--", "--", "--"])
+
+    def test_stop_right_after_a_start_does_not_hang(self):
+        """SIGTERM zwischen Start und Eintrag des Dienstes: Er wird trotzdem beendet, statt ewig zu warten."""
+        body = """
+stop_services() { return 0; }; write_services() { :; }; stop_pid() { :; }; WEB_PID=""; declare -A SVC_STATE
+sleep 60 & SECONDS=0
+trap '(( SECONDS < 20 )) && echo schnell; rm -rf "${RUN_DIR:?}"' EXIT
+shutdown 0
+"""
+        self.assertEqual(self.bash(body, "shutdown"), ["[main] beende Dienste …", "schnell"])
 
     def test_check_interval(self):
         body = """

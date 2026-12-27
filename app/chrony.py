@@ -805,9 +805,10 @@ def nts_own_status(cfg: dict, now: float | None = None) -> dict[str, Any]:
         state, reason = "name_missing", None
     elif state in (None, "off", "name_missing"):   # gerade erst eingeschaltet
         state, reason = "creating", None
-    if data:
+    fresh = state == "creating" and data.get("state") != "creating"   # die alte Prüfzeit sagt hier nichts
+    if not fresh:
         _OWN_MISSING["since"] = None
-    elif state == "creating" and _OWN_MISSING["since"] is None:
+    elif _OWN_MISSING["since"] is None:
         _OWN_MISSING["since"] = time.monotonic()
     if state in ("ok", "creating"):
         import events
@@ -815,7 +816,7 @@ def nts_own_status(cfg: dict, now: float | None = None) -> dict[str, Any]:
             checked, renew_at, since = out["checked"], out["renew_at"], _OWN_MISSING["since"]
             if state == "creating":
                 stale = (since is not None and time.monotonic() - since > OWN_STALE_SECONDS) \
-                    or (checked is not None and now - checked > OWN_STALE_SECONDS)
+                    or (not fresh and (checked is None or now - checked > OWN_STALE_SECONDS))
             else:
                 stale = checked is None or now - checked > OWN_STALE_SECONDS or checked - now > OWN_FUTURE_SECONDS
             if stale:

@@ -19,7 +19,7 @@ Objekt prüfen und handeln.
   own <verzeichnis> <benutzer> <rechte>
                             übergibt nur das Verzeichnis selbst und setzt seine Rechte (oktal).
 
-Ein Verzeichnis, das direkt eine Datei ca.pem von root enthält, ist die eigene Zertifizierungsstelle
+Ein Verzeichnis, das direkt eine Datei ca.pem von root mit privatem Schlüssel enthält, ist die eigene Zertifizierungsstelle
 (ntsca.py). Sie bleibt bei chown und own samt Inhalt unverändert, egal wie das Verzeichnis gerade heißt:
 Der Benutzer _chrony darf es umbenennen, aber nie an den Schlüssel kommen. own meldet das mit Exit-Code 3.
 
@@ -34,6 +34,7 @@ import sys
 
 HOLD_MAX = 16
 CA_FILE = "ca.pem"
+CA_MAX = 64 * 1024   # wie ntsca.FILE_MAX
 ROOT_UID = 0
 LIST_MAX = 4096
 
@@ -55,9 +56,17 @@ def read_hold(path: str, limit: int = HOLD_MAX) -> str:
 
 
 def protected(dir_fd: int) -> bool:
-    """Enthält das geöffnete Verzeichnis die Zertifizierungsstelle (ca.pem von root)?"""
+    """Enthält das geöffnete Verzeichnis die Zertifizierungsstelle (ca.pem von root mit privatem Schlüssel)?
+    Ein bloßes Zertifikat gleichen Namens zählt nicht: So darf die CA-Datei für MQTT oder E-Mail heißen."""
     try:
-        return os.stat(CA_FILE, dir_fd=dir_fd, follow_symlinks=False).st_uid == ROOT_UID
+        st = os.stat(CA_FILE, dir_fd=dir_fd, follow_symlinks=False)
+        if st.st_uid != ROOT_UID or not stat.S_ISREG(st.st_mode):
+            return False
+        fd = os.open(CA_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC, dir_fd=dir_fd)
+        try:
+            return b"PRIVATE KEY" in os.read(fd, CA_MAX)
+        finally:
+            os.close(fd)
     except FileNotFoundError:
         return False
     except OSError:

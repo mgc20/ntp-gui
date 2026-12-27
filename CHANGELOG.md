@@ -16,6 +16,7 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 ### Behoben
 
 - **NTS:** Lässt sich ein erneuertes Zertifikat nicht laden, versucht ntp-gui es stündlich erneut und sagt es in der Übersicht.
+- **Stoppen:** Kam das Ende genau beim Neustart von chronyd, hing der Container, bis Docker ihn abbrach.
 - **Quellen-Bewertung – neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse,
   heißt es nicht mehr „oft nicht erreichbar“. Echte Ausfälle fallen weiter auf.
 - **Quellen-Bewertung:** „1 Lücke“ statt „1 Lücken“.

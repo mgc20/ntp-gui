@@ -1026,7 +1026,7 @@ own_starts() { docker logs "$OWN" 2>&1 | grep -c "chronyd neu gestartet"; }
 own_client() {
   docker rm -f "$OWNCLIENT" >/dev/null 2>&1
   docker create --name "$OWNCLIENT" --network "$OWNNET" --entrypoint sh "$IMAGE" -c \
-    'chmod 644 /tmp/ca.crt; mkdir -p /run/chrony; printf "server zeit.example.test nts iburst minpoll 4 maxpoll 4\nntstrustedcerts /tmp/ca.crt\nbindcmdaddress /\nbindcmdaddress 127.0.0.1\n" > /tmp/c.conf; exec chronyd -x -d -f /tmp/c.conf' >/dev/null
+    'chmod 644 /tmp/ca.crt; mkdir -p /run/chrony; chown _chrony:_chrony /run/chrony; chmod 750 /run/chrony; printf "server zeit.example.test nts iburst minpoll 4 maxpoll 4\nntstrustedcerts /tmp/ca.crt\nport 0\n" > /tmp/c.conf; exec chronyd -x -d -f /tmp/c.conf' >/dev/null
   docker cp "$1" "$OWNCLIENT:/tmp/ca.crt" >/dev/null 2>&1
   docker start "$OWNCLIENT" >/dev/null
   own_client_state 20
@@ -1034,7 +1034,8 @@ own_client() {
 own_client_state() {
   local i row=""
   for ((i = 0; i < $1; i++)); do
-    row=$(docker exec "$OWNCLIENT" chronyc -h 127.0.0.1 -c -N authdata 2>/dev/null)
+    # Über den Unix-Socket: authdata beantwortet chronyd über 127.0.0.1 nicht („501 Not authorised“).
+    row=$(docker exec "$OWNCLIENT" chronyc -h /run/chrony/chronyd.sock -c -N authdata 2>/dev/null)
     if awk -F, '$2 == "NTS" && $5 > 0 && $9 > 0 {f=1} END {exit !f}' <<<"$row"; then echo NTS; return 0; fi
     sleep 1
   done

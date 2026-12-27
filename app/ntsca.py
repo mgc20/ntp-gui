@@ -135,7 +135,7 @@ subjectAltName={san}
 
 def _ip(name: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     try:
-        return ipaddress.ip_address(name)
+        return settings._ip(name)   # ohne Scope-ID: hinter „%“ nähme Python auch Zeilenumbrüche an
     except ValueError:
         return None
 
@@ -171,7 +171,7 @@ def _workdir() -> tempfile.TemporaryDirectory:
 def _issue(cn: str, key: bytes, name: str, start: float, end: float, ca: tuple[bytes, bytes] | None = None) -> bytes:
     """Zertifikat für key. ca = (Zertifikat, Schlüssel) der Stelle; None = die Stelle selbst.
     „openssl ca“ statt „x509 -req“: Nur so ist der Beginn auch mit OpenSSL 3.0 frei wählbar."""
-    if _ip(name) is None and not _NAME_RE.match(name):
+    if _ip(name) is None and not _NAME_RE.fullmatch(name):
         raise Failed("Name nicht zulässig")
     with _workdir() as work:
         config, csr = os.path.join(work, "openssl.cnf"), os.path.join(work, "request.pem")
@@ -377,6 +377,8 @@ def _install(name: str, now: float, drop_keys: bool) -> None:
         fd = os.open(fresh, _OPEN_DIR, dir_fd=parent_fd)
         moved = False
         try:
+            if os.fstat(fd).st_uid == OWNER and not os.listdir(fd):
+                os.fchmod(fd, 0o700)   # setgid am übergeordneten Ordner vererbt sich beim Anlegen
             st = os.fstat(fd)
             if st.st_uid != OWNER or stat.S_IMODE(st.st_mode) != 0o700 or os.listdir(fd):
                 raise Untrusted("neuer Ordner wurde ausgetauscht")
@@ -699,6 +701,11 @@ def _own_config() -> dict[str, Any] | None:
 def ensure(**clock: Any) -> str | None:
     cfg = _own_config()
     if cfg is None:
+        # Ausgeschaltet: Bliebe „ok“ stehen, hieße es beim Wiedereinschalten kurz „läuft nicht mehr“ (stale).
+        old = load_state()
+        if old.get("state") not in (None, "off"):
+            with contextlib.suppress(OSError):
+                _publish("nts-own.json", json.dumps({**old, "state": "off", "reason": None}).encode(), 0o644)
         return None
     run = Run(**clock)
     return _guarded(run, lambda: run.ensure(cfg)) or "error"

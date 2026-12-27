@@ -807,11 +807,15 @@ def _install_private(path: str, data: bytes, ids: tuple[int, int] | None, secret
     mode = 0o400 if secret else 0o640
     owner = (ids[0] if secret else 0, ids[1]) if ids else None
     try:
-        with open(path, "rb") as handle:
-            if handle.read(NTS_MAX_FILE + 1) == data:
+        # Unverändert: nur Besitzer und Rechte richten, und zwar am geöffneten Objekt. Über den Namen träfe es
+        # bei einem Link dessen Ziel – etwa den Schlüssel der Zertifizierungsstelle.
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC),
+                       "rb") as handle:
+            st = os.fstat(handle.fileno())
+            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and handle.read(NTS_MAX_FILE + 1) == data:
                 if owner and os.geteuid() == 0:
-                    os.chown(path, *owner)
-                os.chmod(path, mode)
+                    os.fchown(handle.fileno(), *owner)
+                os.fchmod(handle.fileno(), mode)
                 return
     except OSError:
         pass

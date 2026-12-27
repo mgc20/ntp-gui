@@ -153,7 +153,7 @@ class CertificateTest(Base):
                 self.assertTrue(60 * DAY <= leaf["not_after"] - self.state()["renew_at"] <= 65 * DAY + 1)
 
     def test_names_that_could_break_the_config_are_refused(self):
-        for name in ("a,DNS:b", "a\nCA:TRUE", "$x", "*.example.com", "a b", ""):
+        for name in ("a,DNS:b", "a\nCA:TRUE", "a\n", "fe80::1%x,DNS:b", "fe80::1%a\nb", "$x", "*.example.com", "a b", ""):
             with self.subTest(name=name), self.assertRaises(ntsca.Failed):
                 ntsca._issue("x", b"", name, self.now, self.now + DAY)
 
@@ -394,6 +394,13 @@ class LifecycleTest(Base):
         self.assertIsNone(self.ensure())
         self.assertEqual(os.listdir(self.run_dir), [])
 
+    def test_setgid_on_the_parent_folder(self):
+        """setgid vererbt sich auf neue Ordner: trotzdem genau 0700, nicht „ca_untrusted“."""
+        os.chmod(self.lib, 0o2755)
+        self.assertEqual(self.ensure(), "ok")
+        self.assertEqual(stat.S_IMODE(os.stat(self.ca).st_mode), 0o700)
+        self.assertTrue(self.replace())
+
     def test_leftovers_are_removed(self):
         self.ensure()
         for name in ("nts-ca.neu-0123abcd", "nts-ca.alt-0123abcd"):
@@ -590,6 +597,28 @@ class CopiesTest(Base):
         self.assertEqual(stat.S_IMODE(os.stat(self.certs).st_mode), 0o700)
 
 
+    def test_unchanged_copy_never_touches_a_link_target(self):
+        """Gleicher Inhalt hinter einem Link: Besitzer und Rechte des Ziels bleiben, sonst ließe sich über einen
+        schnell getauschten Link der Schlüssel der Stelle übergeben."""
+        self.ensure()
+        cert, key = ntsca.split_pem(self.file("server.pem"))
+        os.mkdir(self.certs)
+        victim = os.path.join(self.tmp, "fremd")
+        for how in (os.symlink, os.link):
+            with self.subTest(how=how.__name__):
+                Path(victim).write_bytes(key)
+                os.chmod(victim, 0o600)
+                before = os.stat(victim)
+                how(victim, self.certs + "/server.key")
+                ids = (65534, 65534) if os.getuid() == 0 else None
+                self.assertTrue(confgen._install_copies(self.certs, cert, key, ids))
+                after = os.stat(victim)
+                self.assertEqual((after.st_uid, after.st_mode), (before.st_uid, before.st_mode))
+                self.assertNotEqual(os.lstat(self.certs + "/server.key").st_ino, before.st_ino)
+                self.assertEqual(Path(self.certs, "server.key").read_bytes(), key)
+                os.unlink(self.certs + "/server.key")
+
+
 class StatusTest(Base):
     def own(self, clock=True):
         with mock.patch.object(events, "clock_state", return_value=clock):
@@ -614,6 +643,20 @@ class StatusTest(Base):
         self.assertEqual(self.own(), ("name_missing", None))
         self.cfg["nts_server_enable"] = False
         self.assertEqual(self.own(), ("off", None))
+
+    def test_switching_on_again_is_not_stale(self):
+        """Lange aus und wieder an: Die alte Prüfzeit darf nicht als „Erneuerung läuft nicht“ erscheinen."""
+        self.ensure()
+        self.cfg["nts_own_ca"] = False
+        self.assertIsNone(self.ensure())
+        self.assertEqual(self.outcome(), ("off", None))
+        self.now += 5 * 3600
+        self.cfg["nts_own_ca"] = True
+        self.assertEqual(self.own(), ("creating", None))
+        chrony._OWN_MISSING["since"] -= 3 * 3600 + 1
+        self.assertEqual(self.own(), ("error", "stale"))
+        self.assertEqual(self.ensure(), "ok")
+        self.assertEqual(self.own(), ("ok", None))
 
     def test_never_checked_becomes_stale(self):
         self.assertEqual(self.own(), ("creating", None))
@@ -853,6 +896,15 @@ class OtherUsersTest(Base):
         os.symlink(self.ca, self.lib + "/link")
         self.assertEqual(rootsafe.own_dir(self.lib + "/link", 990, 990, 0o755), 1)
         self.closed("nts-ca")
+
+    def test_plain_ca_file_of_that_name_does_not_lock_the_data_dir(self):
+        """Die CA-Datei für MQTT oder E-Mail liegt im Datenordner und darf ca.pem heißen."""
+        data = self.lib + "/ntp-gui"
+        shutil.copy(os.path.join(self.run_dir, "ntp-gui-ca.crt"), data + "/ca.pem")
+        Path(data, "settings.json").write_text("{}")
+        self.assertEqual(rootsafe.own_dir(data, 990, 990, 0o700), 0)
+        rootsafe.chown_tree(data, 990, 990)
+        self.assertEqual({os.stat(os.path.join(data, n)).st_uid for n in ("ca.pem", "settings.json")}, {990})
 
     def test_swap_race(self):
         """Der Ordner wird während der Übergabe ständig hin und her benannt: Die Stelle bleibt bei root."""

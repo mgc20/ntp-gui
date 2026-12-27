@@ -887,8 +887,9 @@ check_cert_retry() {  # check_cert_retry <jetzt, monoton> -> 0 = jetzt erneut ve
 process_nts_request() {
   local file="${REQUEST_DIR:-$RUN_DIR}/nts-ca.request" action=""
   [[ -e "$file" || -L "$file" ]] || return 0
+  [[ -L "$file" || ! -d "$file" ]] || return 0   # ein Ordner ist keine Anforderung, rm scheiterte daran (set -e)
   action="$(python3 "${APP_DIR}/rootsafe.py" hold "$file" 2>/dev/null)" || action=""
-  rm -f "$file"
+  rm -f "$file" || return 0
   case "$action" in
     replace)
       if timeout -k 5 60 python3 "${APP_DIR}/ntsca.py" replace; then
@@ -949,6 +950,10 @@ shutdown() {
   # nach uns (Container hinge dann bis zum SIGKILL). Ließ sich ein Dienst nicht beenden, gar nicht warten.
   jobs_left=$(jobs -p)
   if [[ -n "$jobs_left" ]] && (( ! stopped )); then
+    # Kam das Signal genau zwischen dem Start eines Dienstes und seinem Eintrag in SVC_ENTRY, kennt stop_services
+    # ihn nicht: Ohne eigenes Signal wartete „wait“ ewig auf ihn (ebenso auf eine laufende Zertifikatssuche).
+    # shellcheck disable=SC2086
+    kill $jobs_left 2>/dev/null || true
     # shellcheck disable=SC2086
     wait $jobs_left 2>/dev/null || true
   fi
