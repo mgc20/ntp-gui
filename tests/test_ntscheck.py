@@ -408,6 +408,35 @@ class PollerTest(unittest.TestCase):
             texts = json.loads((catalog / f"{lang}.json").read_text(encoding="utf-8"))["pages"]["instances"]["nts"]
             self.assertLessEqual({*ntscheck.PROBLEMS, "target"}, set(texts))
 
+    def test_own_authority_is_no_problem(self):
+        """Meldet der andere Server seine eigene Stelle, ist „selbst signiert“ erwartet: kein Ereignis."""
+        answer = dict(GOOD, nts_own_ca=True)
+        self.poller.fetcher = lambda url, key, peer=None: dict(answer)
+        for problem in ("selfsigned", "chain"):
+            self.problem = problem
+            self.run_for(7300)
+            self.assertEqual(self.poller.nts_of("a" * 10)["problem"], "own_ca")
+        self.assertEqual(self.events, [])
+        self.problem = "expired"            # alles andere bleibt ein Problem
+        self.run_for(3700)
+        self.assertEqual(self.titles(), ["Mein Server p1: NTS-Zertifikat ist abgelaufen"])
+        self.problem = "chain"              # offenes Ereignis wird geschlossen
+        self.run_for(3700)
+        self.assertIs(self.events[-1][3]["resolves"], True)
+        self.assertEqual(len(self.events), 2)
+
+    def test_without_the_field_the_warning_stays(self):
+        for value in (None, False, "fehlt"):
+            for problem in ("selfsigned", "chain"):
+                with self.subTest(value=value, problem=problem):
+                    self.setUp()
+                    answer = dict(GOOD) if value == "fehlt" else dict(GOOD, nts_own_ca=value)
+                    self.poller.fetcher = lambda url, key, peer=None, a=answer: dict(a)
+                    self.problem = problem
+                    self.run_for(120)
+                    self.assertEqual(self.poller.nts_of("a" * 10)["problem"], problem)
+                    self.assertEqual(len(self.events), 1)
+
     def test_clock_state(self):
         for state, ok in ((True, True), (False, False), (None, False)):
             with mock.patch.object(events, "clock_state", return_value=state):

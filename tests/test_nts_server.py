@@ -193,6 +193,30 @@ class NtsServerInsightTest(unittest.TestCase):
         self.assertEqual(self.levels(self.ok(days_left=21.0)), {})
         self.assertEqual(self.levels(self.ok(days_left=-2.0)), {"nts_cert_expired": "crit"})
 
+    def test_own_states(self):
+        """Eigene Stelle: der Zustand statt „leg Dateien ab“, nie certbot, kurze Texte."""
+        def items(state, reason=None, **extra):
+            has = extra.pop("has", False)
+            return insights.nts_server_insights(self.ok(source="own", own_state=state, own_reason=reason, cert_exists=has,
+                                                        key_exists=has, cert_readable=has, key_readable=has, **extra))
+        cases = [("creating", None, "info"), ("waiting_clock", None, "info"), ("waiting_clock", "no_source", "warn"),
+                 ("name_missing", None, "warn"), ("name_changed", None, "warn"),
+                 *(("error", r, "warn") for r in ("no_volume", "ca_untrusted", "ca_missing", "ca_broken", "too_often",
+                                                  "clock_unsynced", "stale", "renew_overdue", "failed"))]
+        for state, reason, level in cases:
+            with self.subTest(state=state, reason=reason):
+                found = items(state, reason, days_left=None)
+                self.assertEqual([i["level"] for i in found], [level])
+                text = found[0]["text"]
+                self.assertLessEqual(len(text.split()), 40)
+                for word in ("/config", "certbot", "Certbot", "fullchain"):
+                    self.assertNotIn(word, text)
+        self.assertEqual(items("ok", has=True), [])
+        for days in (20.0, -2.0):
+            self.assertNotIn("ertbot", " ".join(i["text"] for i in items("error", "stale", has=True, days_left=days)))
+        pending = insights.nts_server_insights(self.ok(cert_pending=True))
+        self.assertEqual([i["text"] for i in pending], ["Neues Zertifikat noch nicht aktiv. Starte den Container neu."])
+
     def test_part_of_build(self):
         status = {"chrony_running": True, "tracking": {}, "sources": [], "system": {},
                   "nts_server": self.ok(days_left=-1.0), "ui": {"auth": {"enabled": True}}}

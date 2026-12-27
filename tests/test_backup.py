@@ -1310,6 +1310,32 @@ class RestoreSafetyTest(BackupTestBase):
         clients3.save_group({"name": "Neu", "network": "10.9.9.0/24"})
         return self.staged(data)
 
+    # --- Eigene Zertifizierungsstelle für NTS ----------------------------------------------------------
+    def test_nts_authority_never_in_the_backup_and_its_absence_is_told(self):
+        run, marker = os.path.join(self.tmp, "run"), "GEHEIMER-STELLENSCHLUESSEL"
+        os.makedirs(run)
+        # Zur Sicherheit auch dort, wo sie nie hingehört: im Datenverzeichnis selbst.
+        for folder in (os.path.join(self.tmp, "nts-ca"), os.path.join(self.data_dir, "nts-ca")):
+            os.makedirs(folder)
+            for name in ("ca.pem", "server.pem", "drop-ntskeys"):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                    handle.write(marker)
+        with mock.patch.dict(os.environ, {"NTPGUI_RUN_DIR": run, "NTPGUI_NTS_CA_DIR": os.path.join(self.tmp, "nts-ca")}):
+            settings.save({"nts_own_ca": True, "nts_server_enable": True, "nts_server_name": "zeit.example.com"})
+            data = self.make_backup()
+            parts = self.unpacked(data)
+            self.assertFalse([name for name in parts if "nts-ca" in name or name.endswith(".pem")])
+            for name, part in parts.items():
+                self.assertNotIn(marker.encode(), part, name)
+            staged = self.fresh(data)
+            told = [n for n in staged["preview"]["settings"]["notes"] if "Zertifizierungsstelle" in n]
+            self.assertEqual(len(told), 1)
+            self.assertIn("nts_own_ca", {c["key"] for c in staged["preview"]["settings"]["security"]})
+            self.assertEqual([n for n in backup.apply(staged["token"])["notes"] if "Zertifizierungsstelle" in n], told)
+            self.assertIs(settings.values()["nts_own_ca"], True)
+            open(os.path.join(run, "ntp-gui-ca.crt"), "w").close()      # die Stelle ist da: nichts zu sagen
+            self.assertFalse([n for n in self.staged(data)["preview"]["settings"]["notes"] if "Zertifizierungsstelle" in n])
+
     # --- Kanäle --------------------------------------------------------------------------------------
     def test_restore_into_same_instance_keeps_channel_secrets(self):
         before = {c["name"]: c for c in notify._load_all()}

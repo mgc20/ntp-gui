@@ -392,6 +392,67 @@ class ApiPayloadTest(unittest.TestCase):
             self.assertIn(" nts", fmt(data["formats"], "chrony")["blocks"][0]["code"])
 
 
+class OwnCaTest(unittest.TestCase):
+    """Eigene Zertifizierungsstelle: CA-Datei und Vertrauenszeile dazu, Quellen-Datei unverändert an erster Stelle."""
+    PEM = "-----BEGIN CERTIFICATE-----\nTUlJQg==\n-----END CERTIFICATE-----\n"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.cfg = {"nts_server_enable": True, "nts_server_cert": settings.FIELDS["nts_server_cert"]["default"],
+                    "nts_server_key": settings.FIELDS["nts_server_key"]["default"], "nts_server_name": "zeit.heim.lan",
+                    "nts_own_ca": True}
+        patch = mock.patch.dict(os.environ, {"NTPGUI_RUN_DIR": self.tmp, "NTPGUI_NTS_CERT_DIR": self.tmp + "/nts-certs"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ready(self):
+        Path(self.tmp, "ntp-gui-ca.crt").write_text(self.PEM)
+        os.mkdir(self.tmp + "/nts-certs")
+        for name in ("server.crt", "server.key"):
+            Path(self.tmp, "nts-certs", name).write_text("x")
+
+    def payload(self, **over):
+        return clientconf.api_payload({"servers": "zeit.heim.lan", "nts": "1", **over}, {**self.cfg}, [])
+
+    def test_blocks(self):
+        self.assertFalse(clientconf.nts_available(self.cfg))
+        self.ready()
+        self.assertTrue(clientconf.nts_available(self.cfg))
+        data = self.payload()
+        self.assertIs(data["nts"]["own_ca"], True)
+        blocks = fmt(data["formats"], "chrony")["blocks"]
+        self.assertIn("server zeit.heim.lan", blocks[0]["code"])
+        self.assertNotIn("ntstrustedcerts", blocks[0]["code"], "in sources.d wirkungslos")
+        text = "\n".join(b["code"] for b in blocks)
+        self.assertIn(self.PEM.strip(), text)
+        self.assertIn("ntstrustedcerts /etc/chrony/ntp-gui-ca.crt", text)
+        self.assertIn("/etc/chrony/conf.d/ntp-gui-nts.conf", json.dumps(blocks))
+        self.assertIn("systemctl restart chrony", json.dumps(fmt(data["formats"], "chrony")))
+        for name in ("cloudinit", "ansible"):
+            text = json.dumps(fmt(data["formats"], name))
+            for part in ("/etc/chrony/ntp-gui-ca.crt", "ntstrustedcerts", "0644", "TUlJQg=="):
+                self.assertIn(part, text, name)
+
+    def test_nothing_extra_without_nts_or_with_files(self):
+        self.ready()
+        self.assertNotIn("BEGIN CERTIFICATE", json.dumps(self.payload(nts="")["formats"]))
+        self.cfg["nts_own_ca"] = False
+        cert, key = (os.path.join(self.tmp, "nts-certs", n) for n in ("server.crt", "server.key"))
+        self.cfg.update(nts_server_cert=cert, nts_server_key=key)
+        data = self.payload()
+        self.assertIs(data["nts"]["own_ca"], False)
+        text = json.dumps(data["formats"], ensure_ascii=False)
+        self.assertNotIn("ntp-gui-nts.conf", text)
+        self.assertNotIn("BEGIN CERTIFICATE", text)
+        self.assertIn("Bei einem selbst signierten Zertifikat", text, "der bisherige Hinweis bleibt")
+
+    def test_only_a_certificate_is_ever_handed_out(self):
+        self.ready()
+        Path(self.tmp, "ntp-gui-ca.crt").write_text("-----BEGIN PRIVATE KEY-----\nR0VIRUlN\n-----END PRIVATE KEY-----\n" + self.PEM)
+        self.assertNotIn("PRIVATE", json.dumps(self.payload()))
+
+
 class RouteTest(unittest.TestCase):
     """GET mit Leserecht; ohne Anmeldung 401; ungültige Eingaben 400; keine Schreibroute."""
 

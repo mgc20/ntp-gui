@@ -87,6 +87,34 @@ class CertWatchTest(unittest.TestCase):
         self.assertEqual(self.log.rows[3]["title"], "NTS-Zertifikat läuft in weniger als einem Tag ab")
         self.assertEqual(self.log.rows[4]["title"], "NTS-Zertifikat abgelaufen")
 
+    def test_own_certificate_error_once_then_weekly(self):
+        """Eigene Stelle: ein Dauerfehler meldet sich einmal, wöchentlich wieder und einmal beim Ende."""
+        def own(state, reason=None, hours=1.0):
+            self.now += hours * 3600
+            self.watch.check({"enabled": True, "not_after": None, "source": "own", "own_state": state, "own_reason": reason},
+                             now=self.now)
+        own("ok")
+        own("waiting_clock", "no_source")
+        self.assertEqual(self.log.rows, [])
+        for _ in range(100):
+            own("error", "stale")
+        self.assertEqual([(r["kind"], r["level"], r["data"]["reason"]) for r in self.log.rows], [("cert", "warn", "stale")])
+        self.watch = self.new_watch()          # Neustart des Dashboards wiederholt nichts
+        own("error", "stale")
+        self.assertEqual(len(self.log.rows), 1)
+        own("error", "stale", hours=7 * 24)
+        self.assertEqual(len(self.log.rows), 2)
+        own("ok")
+        own("ok")
+        self.assertEqual(len(self.log.rows), 3)
+        self.assertEqual((self.log.rows[2]["level"], self.log.rows[2]["data"]["resolves"]), ("info", True))
+
+    def test_own_error_without_plausible_clock_waits(self):
+        self.plausible = False
+        self.watch.check({"enabled": True, "not_after": None, "source": "own", "own_state": "error", "own_reason": "stale"},
+                         now=self.now)
+        self.assertEqual(self.log.rows, [])
+
     def test_stage_boundaries(self):
         self.assertEqual(certwatch.stage(30.0), "30")
         self.assertIsNone(certwatch.stage(30.01))
