@@ -4412,10 +4412,11 @@ class Handler(BaseHTTPRequestHandler):
                       if not (isinstance(masked, list) and k in masked)}
             # Auch Sicherungen älterer Versionen: erst auf das aktuelle Schema bringen.
             values, notes = settings.migrate_import({"schema": data.get("schema", 1), "values": values})
-            notes = [*notes, *backup.cap_autopilot(values)]
             if values:
                 self._chrony_accepts(values)
-            result = settings.save(values) if values else {"changed": [], "restart": False}
+            with settings._LOCK:    # die Prüfung dauert: Es zählt die Stufe des Autopiloten im Moment des Speicherns
+                notes = [*notes, *backup.cap_autopilot(values)]
+                result = settings.save(values) if values else {"changed": [], "restart": False}
             self._settings_event("Einstellungen importiert", result, ident)
             result = self._after_change(result)
             result["notes"] = notes

@@ -1344,9 +1344,11 @@ class RestoreSafetyTest(BackupTestBase):
         with mock.patch.dict(os.environ, env), mock.patch.object(confgen, "CUSTOM_CHRONY", chrony_conf), \
                 mock.patch.object(settings, "NTS_CONFIG_FILES", (self.tmp + "/nts.crt", self.tmp + "/nts.key")):
             os.environ.pop("NTS_SERVER", None)
+            os.environ.pop("NTS_SERVER_NAME", None)
             self.assertEqual(len(backup._nts_ca_note(own)), 1)
             self.assertEqual(backup._nts_ca_note({**own, "nts_server_cert": "/certs/a.pem", "nts_server_key": "/certs/a.key"}), [])
             self.assertEqual(backup._nts_ca_note({**own, "nts_server_enable": False}), [])
+            self.assertEqual(backup._nts_ca_note({**own, "nts_server_name": ""}), [])
             only_env = {k: v for k, v in own.items() if k != "nts_server_enable"}
             self.assertEqual(backup._nts_ca_note(only_env), [])
             with mock.patch.dict(os.environ, {"NTS_SERVER": "true"}):       # eingeschaltet über die Umgebung

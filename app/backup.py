@@ -1864,8 +1864,8 @@ def _nts_ca_note(clean: dict) -> list[str]:
     if not clean.get("nts_own_ca") or os.path.exists(ca) or os.path.isfile(confgen.CUSTOM_CHRONY):
         return []
     after = {key: entry["value"] for key, entry in settings.effective(saved=clean).items()}
-    if not after["nts_server_enable"] or settings.nts_cert_source(after)["source"] != "own":
-        return []                    # es entsteht keine: NTS-Server aus oder andere Dateien gehen vor
+    if not after["nts_server_enable"] or not after["nts_server_name"] or settings.nts_cert_source(after)["source"] != "own":
+        return []                    # es entsteht keine: NTS-Server aus, Name fehlt oder andere Dateien gehen vor
     return ["Die Zertifizierungsstelle für NTS steckt nie in der Sicherung und fehlt hier. ntp-gui erzeugt eine neue. "
             "Deine Geräte brauchen dann die neue Datei."]
 

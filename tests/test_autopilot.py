@@ -1232,6 +1232,13 @@ class HttpTest(Harness):
                          [("backup_nightly", True, None), ("source_observe", True, None)])
         self.assertEqual(self.pilot.summary(), {"mode": "suggest", "open": 2, "scheduled": 0})
 
+    def test_import_waehrend_jemand_die_stufe_aendert(self):
+        settings.save({"autopilot_mode": "auto"})
+        with mock.patch.object(server.Handler, "_chrony_accepts", staticmethod(lambda values: settings.save({"autopilot_mode": "off"}))):
+            status, data = self.call("POST", "/api/settings/import",
+                                     {"schema": settings.SCHEMA_VERSION, "values": {"autopilot_mode": "auto"}})
+        self.assertEqual((status, settings.values()["autopilot_mode"], data["notes"]), (200, "suggest", [backup.AUTOPILOT_NOTE]))
+
     def test_schreiben(self):
         ident = self.step("source_observe")["id"]
         for body in ({}, {"action": "auto", "id": ident}, {"action": "apply", "id": "1"}, {"action": "apply", "id": True}):
