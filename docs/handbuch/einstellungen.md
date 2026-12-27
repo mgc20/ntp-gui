@@ -77,6 +77,7 @@ Das Dashboard entsperrt sich sofort, der Zeitserver nach dem Neustart. Die besch
 | `CHRONY_LOG` | – | chrony-Protokolle unter `/var/log/chrony`, etwa `measurements statistics tracking` |
 | `EXTRA_CHRONY_CONF` | – | Weitere Zeilen für `chrony.conf`, mit `\n` getrennt. Wird nicht geprüft. |
 | `CUSTOM_CHRONY_CONF` | `/config/chrony.conf` | Pfad einer eigenen `chrony.conf` |
+| `NTS_OWN_CA` | `false` | [NTS](nts.md)-Zertifikat selbst ausstellen und erneuern. Eigene Dateien gehen vor. Braucht `/var/lib/chrony` als Volume. |
 
 NTS-Variablen (`NTS_…`) stehen unter [NTS](nts.md#einstellungen), DNS-Variablen (`DNS_…`) unter
 [Zeitserver erzwingen](erzwingen.md#dns-für-ntp-gui).

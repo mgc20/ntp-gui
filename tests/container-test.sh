@@ -36,8 +36,9 @@ cleanup() {
   docker rm -f "${PREFIX}-p" "${PREFIX}-q" "${PREFIX}-r" "${PREFIX}-s" "${PREFIX}-t" >/dev/null 2>&1
   docker rm -f "${PREFIX}-u" "${PREFIX}-w" "${PREFIX}-x" "${PREFIX}-pw" "${PREFIX}-cm" "${PREFIX}-ntp" >/dev/null 2>&1
   docker rm -f "${PREFIX}-st" "${PREFIX}-v" >/dev/null 2>&1
-  docker network rm "${PREFIX}-net" "${PREFIX}-net2" >/dev/null 2>&1
-  docker volume rm "${PREFIX}-data" "${PREFIX}-hist" "${PREFIX}-upd" >/dev/null 2>&1
+  docker rm -f "${PREFIX}-ownca" "${PREFIX}-owntime" "${PREFIX}-ownclient" >/dev/null 2>&1
+  docker network rm "${PREFIX}-net" "${PREFIX}-net2" "${PREFIX}-ownnet" >/dev/null 2>&1
+  docker volume rm "${PREFIX}-data" "${PREFIX}-hist" "${PREFIX}-upd" "${PREFIX}-ownvol" >/dev/null 2>&1
   if [[ -n "${VPS_DIR:-}" ]]; then
     docker compose -p "${PREFIX}-vps" -f "${VPS_DIR}/vps.yml" -f "${VPS_DIR}/override.yml" down -v >/dev/null 2>&1
     rm -rf "$VPS_DIR"
@@ -992,6 +993,117 @@ else
   echo "  – openssl fehlt auf dem Host, Prüfung übersprungen"
 fi
 docker rm -f "${PREFIX}-j" >/dev/null 2>&1
+
+echo
+echo "12a) NTS-Zertifikat selbst ausstellen"
+OWN="${PREFIX}-ownca" OWNTIME="${PREFIX}-owntime" OWNCLIENT="${PREFIX}-ownclient" OWNNET="${PREFIX}-ownnet"
+OWN_URL=http://127.0.0.1:18199 OWN_IP=172.31.78.20
+OWN_AUTH=(-u admin:geheim123 -H "X-NTP-GUI: 1")
+docker network create --subnet 172.31.78.0/24 "$OWNNET" >/dev/null
+# Zeitquelle: ntp-gui im Inselbetrieb. Ohne Quelle bliebe die eigene Stelle bei „waiting_clock“.
+docker run -d --name "$OWNTIME" --network "$OWNNET" --ip 172.31.78.10 -e NTP_POOLS="" -e NTP_SERVERS="" "$IMAGE" >/dev/null
+start_own() {
+  docker run -d --name "$OWN" --network "$OWNNET" --ip "$OWN_IP" -p 18199:8080 -v "${PREFIX}-ownvol:/var/lib/chrony" \
+    -e WEB_USER=admin -e WEB_PASSWORD=geheim123 -e NTP_POOLS="" -e NTP_SERVERS=172.31.78.10 -e NTP_MINSOURCES=1 \
+    -e NTP_SERVER_OPTIONS="iburst minpoll 4 maxpoll 4" "$IMAGE" >/dev/null
+  wait_for_health "$OWN_URL/healthz" 90 || true
+}
+# own_wait <python-Ausdruck über d> <sekunden> -> 0, sobald GET /api/nts/certificate ihn erfüllt
+own_wait() {
+  local i
+  for ((i = 0; i < $2; i++)); do
+    curl -s --max-time 10 "${OWN_AUTH[@]}" "$OWN_URL/api/nts/certificate" 2>/dev/null \
+      | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($1) else 1)" 2>/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+own_post() { curl -s --max-time 30 "${OWN_AUTH[@]}" -H 'Content-Type: application/json' -d "$2" -o /dev/null -w '%{http_code}' "$OWN_URL$1"; }
+own_sum() { docker exec "$OWN" sha256sum "/var/lib/chrony/$1" 2>/dev/null | cut -d' ' -f1; }
+own_starts() { docker logs "$OWN" 2>&1 | grep -c "chronyd neu gestartet"; }
+# own_client <Datei der Stelle> -> echter chronyd fragt mit NTS; gibt NTS aus, wenn Schlüssel und Cookies da sind
+own_client() {
+  docker rm -f "$OWNCLIENT" >/dev/null 2>&1
+  docker create --name "$OWNCLIENT" --network "$OWNNET" --add-host "zeit.example.test:${OWN_IP}" --entrypoint sh "$IMAGE" -c \
+    'chmod 644 /tmp/ca.crt; mkdir -p /run/chrony; printf "server zeit.example.test nts iburst minpoll 4 maxpoll 4\nntstrustedcerts /tmp/ca.crt\nbindcmdaddress /\nbindcmdaddress 127.0.0.1\n" > /tmp/c.conf; exec chronyd -x -d -f /tmp/c.conf' >/dev/null
+  docker cp "$1" "$OWNCLIENT:/tmp/ca.crt" >/dev/null 2>&1
+  docker start "$OWNCLIENT" >/dev/null
+  own_client_state 20
+}
+own_client_state() {
+  local i row=""
+  for ((i = 0; i < $1; i++)); do
+    row=$(docker exec "$OWNCLIENT" chronyc -h 127.0.0.1 -c -N authdata 2>/dev/null)
+    if awk -F, '$2 == "NTS" && $5 > 0 && $9 > 0 {f=1} END {exit !f}' <<<"$row"; then echo NTS; return 0; fi
+    sleep 1
+  done
+  echo "kein NTS"
+}
+start_own
+check "Selbst ausstellen: einschalten" 200 "$(own_post /api/nts/certificate '{"action":"create","name":"zeit.example.test"}')"
+if own_wait 'd["source"] == "own" and d["state"] == "ok"' 180; then ok "Zertifikat ist da"; else bad "Zertifikat entsteht nicht"; docker logs "$OWN" 2>&1 | tail -20; fi
+check "Stelle nur für root (Ordner)" "root:root 700" "$(docker exec "$OWN" stat -c '%U:%G %a' /var/lib/chrony/nts-ca)"
+check "Stelle nur für root (Schlüssel)" "root:root 600" "$(docker exec "$OWN" stat -c '%U:%G %a' /var/lib/chrony/nts-ca/ca.pem)"
+for user in ntpgui _chrony; do
+  check "$user kann den Schlüssel der Stelle nicht lesen" 1 "$(docker exec -u "$user" "$OWN" sh -c 'cat /var/lib/chrony/nts-ca/ca.pem >/dev/null 2>&1; echo $?')"
+done
+curl -s --max-time 10 "${OWN_AUTH[@]}" "$OWN_URL/api/nts/ca.crt" > "$NTS_DIR/own-ca.crt"
+contains "Datei der Stelle ist abrufbar" "$(cat "$NTS_DIR/own-ca.crt")" "BEGIN CERTIFICATE"
+for ((i = 0; i < 90; i++)); do   # bis chronyd das neue Zertifikat geladen hat
+  docker exec "$OWN" grep -q "^ntsservercert" /etc/chrony/chrony.conf 2>/dev/null && [[ "$(svc "$OWN" chronyd state)" == running ]] && break
+  sleep 1
+done
+check "Zweiter chronyd bekommt Zeit mit NTS" NTS "$(own_client "$NTS_DIR/own-ca.crt")"
+
+# Gealtertes Zertifikat: genau ein Neustart von chronyd, das Dashboard läuft weiter, die Stelle bleibt.
+CA_SUM=$(own_sum nts-ca/ca.pem) WEB_PID=$(svc "$OWN" web pid) STARTS=$(own_starts)
+docker exec -i "$OWN" python3 - <<'PY'
+import os, sys, time
+sys.path.insert(0, "/app")
+import ntsca
+path = "/var/lib/chrony/nts-ca/"
+now, ca = time.time(), ntsca.split_pem(open(path + "ca.pem", "rb").read())
+key = ntsca.new_key()
+old = ntsca._issue("ntp-gui NTS", key, "zeit.example.test", now - 2 * 86400, now + 10 * 86400, ca)
+fd = os.open(path + "alt.tmp", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+os.write(fd, key + old)
+os.close(fd)
+os.replace(path + "alt.tmp", path + "server.pem")
+PY
+OLD_SUM=$(own_sum nts-ca/server.pem)
+docker exec "$OWN" python3 /app/ntsca.py ensure
+if [[ -n "$OLD_SUM" && "$(own_sum nts-ca/server.pem)" != "$OLD_SUM" ]]; then ok "Gealtertes Zertifikat wird erneuert"
+else bad "Gealtertes Zertifikat wird nicht erneuert"; fi
+check "Die Stelle bleibt dabei gleich" "$CA_SUM" "$(own_sum nts-ca/ca.pem)"
+for ((i = 0; i < 150; i++)); do (( $(own_starts) > STARTS )) && break; sleep 1; done
+sleep 75   # eine weitere Prüfung des Watchdogs abwarten: kein zweiter Neustart
+check "Erneuerung startet chronyd genau einmal neu" $((STARTS + 1)) "$(own_starts)"
+check "Dashboard behält seine PID" "$WEB_PID" "$(svc "$OWN" web pid)"
+check "Client braucht nach der Erneuerung keine neue Datei" NTS "$(own_client "$NTS_DIR/own-ca.crt")"
+
+# Neuer Container, gleiches Volume.
+docker rm -f "$OWN" >/dev/null 2>&1
+start_own
+own_wait 'd["state"] == "ok"' 120 || true
+check "Stelle übersteht das Neuerstellen" "$CA_SUM" "$(own_sum nts-ca/ca.pem)"
+
+# Neu ausstellen: neue Stelle, neue Cookie-Schlüssel, alte Datei gilt nicht mehr.
+KEYS_SUM=$(own_sum ntskeys)
+check "Neu ausstellen ohne Anmeldung" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-NTP-GUI: 1' -H 'Content-Type: application/json' -d '{"confirm":true}' "$OWN_URL/api/nts/replace")"
+check "Neu ausstellen mit Anmeldung" 202 "$(own_post /api/nts/replace '{"confirm":true}')"
+for ((i = 0; i < 60; i++)); do
+  [[ "$(own_sum nts-ca/ca.pem)" != "$CA_SUM" ]] && ! docker exec "$OWN" test -e /var/lib/chrony/nts-ca/drop-ntskeys && break
+  sleep 1
+done
+if [[ -n "$(own_sum nts-ca/ca.pem)" && "$(own_sum nts-ca/ca.pem)" != "$CA_SUM" ]]; then ok "Neue Stelle ist da"; else bad "Stelle wurde nicht ersetzt"; fi
+if [[ -n "$KEYS_SUM" && "$(own_sum ntskeys)" != "$KEYS_SUM" ]]; then ok "Cookie-Schlüssel sind erneuert"
+else bad "Cookie-Schlüssel sind nicht erneuert (vorher: ${KEYS_SUM:-keine})"; fi
+check "Client mit der alten Datei bekommt keine Zeit mehr" "kein NTS" "$(own_client "$NTS_DIR/own-ca.crt")"
+curl -s --max-time 10 "${OWN_AUTH[@]}" "$OWN_URL/api/nts/ca.crt" > "$NTS_DIR/own-ca.crt"
+check "Client mit der neuen Datei bekommt Zeit" NTS "$(own_client "$NTS_DIR/own-ca.crt")"
+if grep -q "PRIVATE KEY" <<<"$(docker logs "$OWN" 2>&1)"; then bad "Schlüssel im Container-Log"; else ok "Kein Schlüssel im Container-Log"; fi
+docker rm -f "$OWN" "$OWNTIME" "$OWNCLIENT" >/dev/null 2>&1
+docker network rm "$OWNNET" >/dev/null 2>&1
 
 echo
 echo "12b) Verlauf aus 1.2 (history.json.gz) wird übernommen"

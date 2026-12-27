@@ -6,8 +6,16 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **NTS-Zertifikat ohne Handarbeit:** ntp-gui stellt das Zertifikat für den NTS-Server auf Wunsch selbst aus und erneuert es
+  rechtzeitig (`NTS_OWN_CA`, Standard aus). Deine Geräte bekommen einmal eine Datei. Der Konfigurator liefert sie mit.
+- **API:** `/api/nts/…` zeigt das Zertifikat, sucht vorhandene und stellt neu aus ([API](docs/handbuch/api.md)).
+- **Meine Server:** Nutzt der andere Server ein selbst ausgestelltes Zertifikat, warnt die NTS-Prüfung nicht mehr davor.
+
 ### Behoben
 
+- **NTS:** Lässt sich ein erneuertes Zertifikat nicht laden, versucht ntp-gui es stündlich erneut und sagt es in der Übersicht.
 - **Quellen-Bewertung – neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse,
   heißt es nicht mehr „oft nicht erreichbar“. Echte Ausfälle fallen weiter auf.
 - **Quellen-Bewertung:** „1 Lücke“ statt „1 Lücken“.
