@@ -691,7 +691,11 @@ def _interface_names(cfg: dict) -> list[str]:
 
 
 def _cert_names(cfg: dict) -> list[str]:
-    path = cfg.get("nts_server_cert")
+    import settings
+    source = settings.nts_cert_source(cfg)
+    path = source["cert"]
+    if source["source"] == "own":   # der Ordner der Stelle ist nur für root: Kopie für chronyd
+        path = os.path.join(os.environ.get("NTPGUI_NTS_CERT_DIR", "/var/lib/chrony/nts-certs"), "server.crt")
     if not path or not os.path.isfile(str(path)):
         return []
     try:

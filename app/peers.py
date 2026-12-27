@@ -544,10 +544,11 @@ def parse_summary(raw: bytes) -> dict:
             "gps_fix": _bool_or_none(data.get("gps_fix")),
             "holdover": _bool_or_none(data.get("holdover")),
             "generated": _int_or_none(data.get("generated"), 0, 2 ** 40),
-            # Ältere Versionen nennen diese drei nicht: None = unbekannt.
+            # Ältere Versionen nennen diese vier nicht: None = unbekannt.
             "ready": _bool_or_none(data.get("ready")),
             "own_source": _bool_or_none(data.get("own_source")),
             "place": _int_or_none(data.get("place"), 1, sharedtime.MAX_PLACE),
+            "nts_own_ca": _bool_or_none(data.get("nts_own_ca")),
         }
         version_text = data.get("version")
         if version_text is not None and not isinstance(version_text, str):
@@ -1097,6 +1098,7 @@ class Poller:
             if error is None:
                 self.replies[peer["id"]] = {"mono": self.clock(), "address": target, "ready": result.get("ready"),
                                             "own_source": result.get("own_source"), "place": result.get("place"),
+                                            "nts_own_ca": result.get("nts_own_ca"),
                                             "offset_s": (ntp or {}).get("offset_s")}
                 res.update(state="ok", last_ok=now, error=None, error_kind=None, failures=0, summary=result, ntp=ntp)
             else:
@@ -1142,6 +1144,10 @@ class Poller:
             if peer["id"] not in self.due or self.generation.get(peer["id"], 0) != generation \
                     or self.nts_changes.get(peer["id"], 0) != changes:
                 return
+            # Der andere Server sagt selbst, dass er eine eigene Stelle nutzt: von hier nicht prüfbar, kein Fehler.
+            if result["problem"] in ("selfsigned", "chain") \
+                    and (self.replies.get(peer["id"]) or {}).get("nts_own_ca") is True:
+                result = {**result, "problem": "own_ca"}
             self.nts[peer["id"]] = {"t": now, **result}
             events = self._judge_nts(peer, result["problem"]) if result["problem"] != "target" else []
         for event in events:
@@ -1152,10 +1158,11 @@ class Poller:
         damit es trotz offener Meldung ankommt. Keine Verbindung zählt erst nach CONFIRM Prüfungen."""
         alarm = self.alarms.setdefault(peer["id"], self._blank_alarm())
         name = alarm["alias"] = alias(peer)
-        if problem is None:
+        if problem in (None, "own_ca"):
             was_open = alarm["nts"]
             alarm.update(nts=None, nts_streak=0)
-            return [self._event(peer, "nts", "info", f"Mein Server {name}: NTS wieder in Ordnung", True)] if was_open else []
+            text = "NTS wieder in Ordnung" if problem is None else "NTS nutzt eine eigene Zertifizierungsstelle – Meldung beendet"
+            return [self._event(peer, "nts", "info", f"Mein Server {name}: {text}", True)] if was_open else []
         alarm["nts_streak"] = alarm["nts_streak"] + 1 if problem == "net" else 0
         if problem == alarm["nts"] or (problem == "net" and alarm["nts_streak"] < CONFIRM):
             return []

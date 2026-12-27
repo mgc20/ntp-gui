@@ -23,7 +23,7 @@ gnss_state, gps_bound, antenna_tests, holdover_*), API-Schlüssel (api_keys), Pa
 Kanal-Tokens und das Passwort eines E-Mail-Kanals (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern das einzige
 Zugangsmerkmal), Adressen mit Pfad (dort stecken oft Webhook-IDs – gespeichert wird dann nur
 Schema://Host:Port), DNS-over-HTTPS-Adressen (Konto-Kennung im Pfad), NTS-Schlüssel und
--Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
+-Zertifikate samt eigener Zertifizierungsstelle (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
 Schlüsseln (Tabelle federation_peers, 1.14 – nach dem Einspielen neu eintragen; Einträge auf dem Gerät
 bleiben beim Wiederherstellen stehen), empfangene Lebenszeichen (Tabelle ping_checks, für sie gilt dasselbe: Ihre
 Adressen sind geheim). Die Vorschau beim Wiederherstellen nennt, was neu einzugeben ist –
@@ -186,7 +186,7 @@ SECRET_SETTINGS = ((frozenset(settings.MASKED_FOR_READ) - frozenset(settings.MAS
 SECURITY_SETTINGS = ("bind_address", "allow_networks", "deny_networks", "trusted_proxies", "web_allowed_hosts",
                      "clock_public", "federation_title", "notify_lan_addresses", "notify_dashboard_url", "update_check",
                      "mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file", "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
-                     "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "serve_unsynced",
+                     "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "nts_own_ca", "serve_unsynced",
                      "local_stratum", "local_orphan", "shared_time_place", "shared_time_servers", "ntp_ratelimit", "makestep", "ntp_minsources",
                      "ntp_source_options", "gps_refclock_options", "gps_pps_options")
 # Versionsangabe im Manifest (nicht signiert): nur in dieser Form anzeigen, sonst „unbekannt“.
@@ -833,7 +833,7 @@ def create(dest: str, version: str = "") -> dict:
                               for name, path in files.items()],
                     "rows": counts,
                     "excluded": ["GPS-Position", "Satellitenwinkel", "API-Schlüssel", "Passwort",
-                                 "Kanal-Tokens", "NTS-Schlüssel und -Zertifikate"],
+                                 "Kanal-Tokens", "NTS-Schlüssel, -Zertifikate und eigene Zertifizierungsstelle"],
                 }
                 if thinned:
                     manifest["history_thinned_s"] = thinned
@@ -1857,6 +1857,15 @@ def _label(key: str) -> str:
     return str(settings.FIELDS.get(key, {}).get("label") or key)
 
 
+def _nts_ca_note(clean: dict) -> list[str]:
+    """Die eigene Zertifizierungsstelle steckt nie in der Sicherung – vorher und nachher sagen, was das heißt."""
+    ca = os.path.join(os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui"), "ntp-gui-ca.crt")
+    if not clean.get("nts_own_ca") or os.path.exists(ca):
+        return []
+    return ["Die Zertifizierungsstelle für NTS steckt nie in der Sicherung und fehlt hier. ntp-gui erzeugt eine neue. "
+            "Deine Geräte brauchen dann die neue Datei."]
+
+
 def _settings_plan(data: Any) -> dict:
     """Welche Einstellungen übernommen würden, welche übersprungen werden – und ob danach Neustart."""
     if not isinstance(data, dict) or not isinstance(data.get("values"), dict):
@@ -1882,7 +1891,7 @@ def _settings_plan(data: Any) -> dict:
     restart = any(settings.FIELDS[k]["restart"] == settings.RESTART_SERVICES and clean.get(k) != current.get(k)
                   for k in set(clean) | {k for k in current if k not in SECRET_SETTINGS})
     return {"values": clean, "skipped": skipped, "reenter": reenter, "kept": kept, "restart": restart,
-            "notes": [str(n)[:500] for n in notes], "security": _security_changes(clean, current),
+            "notes": [str(n)[:500] for n in [*notes, *_nts_ca_note(clean)]], "security": _security_changes(clean, current),
             "changes": _setting_changes(clean, current)}
 
 

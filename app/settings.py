@@ -314,6 +314,59 @@ def _as_cert_path(value: Any) -> str:
     return text
 
 
+# Liegt eine der beiden Dateien im Konfigurations-Volume, gilt sie ohne weitere Angabe (Standardpfade).
+NTS_CONFIG_FILES = ("/config/nts.crt", "/config/nts.key")
+
+
+def nts_ca_dir() -> str:
+    """Ordner der eigenen Zertifizierungsstelle (app/ntsca.py) – nur root liest darin."""
+    return os.environ.get("NTPGUI_NTS_CA_DIR") or "/var/lib/chrony/nts-ca"
+
+
+def _present(path: str) -> bool:
+    """Gibt es den Namen, auch als toter Link oder unlesbar? Im Zweifel (Ordner gesperrt) ja: Wer Dateien
+    hinlegt, meint sie – ein stiller Wechsel zur eigenen Stelle wäre falsch."""
+    try:
+        os.lstat(path)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def nts_cert_source(cfg: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any]:
+    """Woher kommt das Zertifikat des NTS-Servers? {"source", "cert", "key", "fixed"}
+
+    Reihenfolge: Pfad aus der Umgebung oder im Dashboard gewählt → files; /config/nts.crt oder .key da
+    (auch nur eine, auch unlesbar) → files; nts_own_ca → own; sonst none. Kaputte Dateien führen nie zur
+    eigenen Stelle. fixed: „env“, wenn die Umgebung gilt, „config“ bei Dateien in /config."""
+    env = os.environ if env is None else env
+    paths, chosen, from_env = [], False, False
+    for key in ("nts_server_cert", "nts_server_key"):
+        default = FIELDS[key]["default"]
+        value = str(cfg.get(key) or default)
+        given = None
+        try:
+            given = _env_value(FIELDS[key], env)
+        except ValidationError:
+            pass   # leer oder unzulässig: gilt nicht
+        if given is not None and value == given:
+            from_env = True
+        elif given is not None or value != default:
+            chosen = True
+        paths.append(value)
+    result = {"source": "none", "cert": paths[0], "key": paths[1], "fixed": None}
+    if chosen or from_env:
+        return {**result, "source": "files", "fixed": None if chosen else "env"}
+    if any(_present(path) for path in NTS_CONFIG_FILES):
+        return {**result, "source": "files", "fixed": "config"}
+    if cfg.get("nts_own_ca"):
+        bundle = os.path.join(nts_ca_dir(), "server.pem")
+        return {**result, "source": "own", "cert": bundle, "key": bundle}
+    return result
+
+
 def _as_public_name(value: Any) -> str:
     """Öffentlicher Name des NTP-Servers für ntsntpserver; leer = keiner."""
     text = str(value if value is not None else "").strip().rstrip(".").lower()
@@ -1080,6 +1133,10 @@ SCHEMA: list[dict] = [
            help="Pfad zum privaten Schlüssel, der zum Zertifikat gehört, z. B. "
                 "/certs/live/npm-1/privkey.pem. ntp-gui kopiert ihn so, dass nur chronyd ihn lesen kann. "
                 "Das Original darf root gehören."),
+    _field("nts_own_ca", "nts", "Zertifikat selbst erzeugen", "bool", False, _as_bool,
+           env="NTS_OWN_CA", advanced=True,
+           help="ntp-gui stellt das Zertifikat für den Servernamen selbst aus und erneuert es. Jedes Gerät "
+                "braucht dafür einmal eine kleine Datei. Eigene Zertifikatsdateien gehen vor."),
     _field("nts_server_name", "nts", "Öffentlicher Name des Servers", "text", "", _as_public_name,
            env="NTS_SERVER_NAME", advanced=True, placeholder="kein eigener Name",
            help="Unter diesem Namen erreichen deine Geräte den Server, z. B. time.example.com. Er muss "
@@ -2323,6 +2380,25 @@ def _is_mounted(path: str) -> bool:
     while path not in ("", "/"):
         if path in mounts:
             return True
+        path = os.path.dirname(path)
+    return False
+
+
+def volume_mounted(path: str) -> bool:
+    """Wie _is_mounted, aber ein Dateisystem im Arbeitsspeicher zählt nicht: Es ist nach dem Neuerstellen leer."""
+    path = os.path.realpath(path)
+    kinds: dict[str, str] = {}
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8") as handle:
+            for line in handle:
+                left, _, right = line.partition(" - ")
+                if len(left.split()) > 4 and right.split():
+                    kinds[left.split()[4]] = right.split()[0]
+    except OSError:
+        return True  # unbekannt – nicht fälschlich warnen
+    while path not in ("", "/"):
+        if path in kinds:
+            return kinds[path] not in ("tmpfs", "ramfs")
         path = os.path.dirname(path)
     return False
 

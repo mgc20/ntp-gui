@@ -22,6 +22,9 @@ wurde – ein Neustart erzeugt so keine zweite Meldung. Gilt die Uhr nicht ausdr
 Datum (Pi ohne RTC kurz nach dem Start) ergäbe sonst „abgelaufen“. Geht die Stufe ohne neues
 Zertifikat zurück (die Uhr war doch falsch), wird die offene Meldung als „behoben“ geschlossen.
 
+Stellt ntp-gui das Zertifikat selbst aus (Quelle „own“), meldet das Modul zusätzlich einen Fehler dabei:
+einmal cert/warn je Grund, wöchentliche Erinnerung und cert/info „behoben“ – mit eigenem Betreff.
+
 Nur Standardbibliothek, keine Netzverbindung; das Modul liest keine Dateien.
 """
 
@@ -41,6 +44,10 @@ STAGE_TOLERANCE_DAYS = 0.5         # siehe stage()
 FUTURE_SLACK_SECONDS = 3600        # gemerkte Meldezeiten weiter in der Zukunft stammen von einer falschen Uhr
 WATCH_ID = "nts_cert"
 SUBJECT = "nts"
+OWN_WATCH_ID = "nts_own"           # Fehler der eigenen Zertifizierungsstelle (chrony.nts_own_status)
+OWN_SUBJECT = "nts-own"
+OWN_SETTLED = frozenset({"ok", "off", "name_missing", "name_changed"})   # hier ist ein offener Fehler vorbei
+OWN_IGNORED = frozenset({"clock_unsynced"})   # nur die Antwort auf einen Knopfdruck
 
 
 def _num(value: Any) -> float | None:
@@ -118,6 +125,8 @@ class NtsCertWatch:
         self._open = False
         self._stage: str | None = None     # zuletzt gemeldete Stufe (solange offen)
         self._loaded = False
+        self._own_open: str | None = None  # Grund der offenen Meldung zur eigenen Stelle
+        self._own_sent: dict[str, float] = {}
 
     def _load(self, now: float) -> None:
         self._loaded = True
@@ -126,8 +135,15 @@ class NtsCertWatch:
         except Exception:
             return
         newest = None
+        own_t = 0.0
         for event in rows or []:
             data = event.get("data") if isinstance(event.get("data"), dict) else {}
+            if data.get("watch") == OWN_WATCH_ID:
+                t, reason = _num(event.get("t")) or 0.0, str(data.get("reason") or "")
+                if event.get("level") == "warn":
+                    self._own_sent[reason] = max(self._own_sent.get(reason, 0.0), t)
+                if t >= own_t:
+                    own_t, self._own_open = t, reason if event.get("level") == "warn" else None
             if data.get("watch") != WATCH_ID:
                 continue
             t = _num(event.get("t")) or 0.0
@@ -153,10 +169,39 @@ class NtsCertWatch:
     def check(self, nts: dict[str, Any] | None, now: float | None = None) -> str | None:
         """Prüft den Zustand aus chrony.nts_server_status. Liefert die geschriebene Stufe ("resolved" für
         „behoben“) oder None, wenn nichts geschrieben wurde. Wirft nie."""
+        now = time.time() if now is None else now
         try:
-            return self._check(nts or {}, time.time() if now is None else now)
+            self._check_own(nts or {}, now)
+        except Exception:
+            pass
+        try:
+            return self._check(nts or {}, now)
         except Exception:
             return None
+
+    def _check_own(self, nts: dict[str, Any], now: float) -> None:
+        """Eigene Stelle: unabhängig vom Ablaufdatum, denn ohne Stelle gibt es noch gar kein Zertifikat."""
+        own = nts.get("source") == "own"
+        failed = own and nts.get("own_state") == "error" and nts.get("own_reason") not in OWN_IGNORED
+        settled = not own or nts.get("own_state") in OWN_SETTLED
+        if not (failed or (settled and (self._own_open is not None or not self._loaded))) or not self._clock_ok():
+            return
+        if not self._loaded:
+            self._load(now)
+        data = {"subject": OWN_SUBJECT, "watch": OWN_WATCH_ID}
+        if failed:
+            reason = str(nts.get("own_reason") or "failed")
+            for key in [k for k, t in self._own_sent.items() if t > now + FUTURE_SLACK_SECONDS]:
+                del self._own_sent[key]
+            if self._own_open == reason and now - self._own_sent.get(reason, 0.0) < REMIND_SECONDS:
+                return
+            again = self._own_open is not None
+            self._own_open, self._own_sent[reason] = reason, now
+            self._emit("cert", "warn", "Eigenes NTS-Zertifikat: Ausstellen oder Erneuern klappt nicht",
+                       {**data, "reason": reason, **({"remind": True} if again else {})})
+        elif self._own_open is not None:
+            self._own_open = None
+            self._emit("cert", "info", "Eigenes NTS-Zertifikat wieder in Ordnung – behoben", {**data, "resolves": True})
 
     def _check(self, nts: dict[str, Any], now: float) -> str | None:
         not_after = _num(nts.get("not_after"))

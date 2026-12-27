@@ -312,6 +312,24 @@ apiv1.endpoint("GET", "/clients/config", "/api/clients/config", "read",
                 "fallback": "Notfall-Quelle (optional)", "nts": "1 = NTS (nur, wenn NTS hier aktiv ist)",
                 "poll": "Abfrageintervall als Zweierpotenz 4–10 (leer = Standard des Clients)",
                 "format": "chrony, timesyncd, windows, cloudinit, ansible, dhcp oder all"})
+apiv1.endpoint("GET", "/nts/certificate", "/api/nts/certificate", "read",
+               "Zertifikat des NTS-Servers: Herkunft (own = eigene Stelle, files, none, custom = eigene chrony.conf), "
+               "Zustand der eigenen Stelle, Namen, Ablauf und Fingerabdruck der Stelle. Nie ein Schlüssel.",
+               ["enabled", "source", "fixed", "name", "state", "reason", "names", "not_after", "renew_at", "ca",
+                "readonly", "can_replace"])
+apiv1.endpoint("GET", "/nts/ca.crt", "/api/nts/ca.crt", "read",
+               "Zertifikat der eigenen Stelle als Datei für deine Geräte (PEM). 404, solange es keine gibt.", [])
+apiv1.endpoint("GET", "/nts/found", "/api/nts/found", "admin",
+               "Letztes Ergebnis der Suche nach vorhandenen Zertifikaten (Pfade, Namen, Ablauf, brauchbar oder "
+               "warum nicht). scanned: null = noch nie gesucht.", ["scanned", "truncated", "traefik", "items"])
+apiv1.endpoint("POST", "/nts/certificate", "/api/nts/certificate", "admin",
+               "Zertifikat einrichten. Body: {\"action\": \"create\", \"name\": …} stellt selbst aus, {\"action\": "
+               "\"select\", \"id\": …, \"scanned\": …} nimmt einen Fund, {\"action\": \"off\"} schaltet das Selbst-"
+               "Ausstellen ab, {\"action\": \"scan\"} sucht (Antwort 202, höchstens alle 10 s).",
+               ["changed", "restart", "reload_triggered", "requested"])
+apiv1.endpoint("POST", "/nts/replace", "/api/nts/replace", "session",
+               "Eigene Stelle neu ausstellen. Body: {\"confirm\": true}. Alle Geräte brauchen danach die neue Datei. "
+               "Nur mit Benutzer und Passwort, höchstens einmal je Minute. Antwort 202.", ["requested"])
 apiv1.endpoint("GET", "/clients/groups", "/api/clients/groups", "read",
                "Geräte nach Gruppe (eigene Netze, das kleinste passende gilt), VLAN oder Software. Je "
                "Gruppe Anzahl, aktive, messbare, Median der Abweichung, Anteil „gut“ (< 10 ms), Hinweis bei leerer Gruppe. "
@@ -1173,6 +1191,65 @@ def trigger_reload_chronyd() -> bool:
 
 
 def _request_reload(name: str) -> bool:
+    return _write_request(name, f"{time.time():.3f}\n")
+
+
+NTS_CA_REQUEST = "nts-ca.request"
+NTS_SCAN_SECONDS, NTS_REPLACE_SECONDS = 10.0, 60.0
+_NTS_REQUESTED: dict[str, float] = {}
+_NTS_LOCK = threading.Lock()
+
+
+def request_nts(action: str, seconds: float) -> tuple[bool, int]:
+    """Anforderung an ntsca.py im Supervisor („scan“ oder „replace“): (angenommen, Wartezeit in s)."""
+    with _NTS_LOCK:
+        now = time.monotonic()
+        wait = _NTS_REQUESTED.get(action, float("-inf")) + seconds - now
+        if wait > 0:
+            return False, math.ceil(wait)
+        if not _write_request(NTS_CA_REQUEST, action):
+            return False, 0
+        _NTS_REQUESTED[action] = now
+        return True, 0
+
+
+def nts_found() -> dict:
+    """Suchergebnis von ntsca.py – nur die bekannten Felder."""
+    empty = {"scanned": None, "truncated": False, "traefik": False, "items": []}
+    try:
+        with open(os.path.join(RUN_DIR, "nts-found.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        if not isinstance(data.get("scanned"), int):
+            return empty
+        keys = ("id", "cert", "key", "names", "issuer", "not_after", "reason", "usable")
+        return {"scanned": data["scanned"], "truncated": bool(data.get("truncated")),
+                "traefik": bool(data.get("traefik")),
+                "items": [{key: item.get(key) for key in keys} for item in data["items"]]}
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+        return empty
+
+
+def nts_certificate(cfg: dict, can_replace: bool) -> dict:
+    """GET /api/nts/certificate."""
+    source = settings.nts_cert_source(cfg)
+    own = chrony.nts_own_status(cfg)
+    custom = os.path.isfile(confgen.CUSTOM_CHRONY)
+    out = {"enabled": bool(cfg.get("nts_server_enable")), "source": "custom" if custom else source["source"],
+           "fixed": None if custom else source["fixed"], "name": cfg.get("nts_server_name") or "",
+           "state": None, "reason": None, "names": [], "not_after": None, "renew_at": None,
+           "ca": {"not_after": own["ca_not_after"], "fingerprint": own["ca_fingerprint"]}
+           if own["ca_fingerprint"] else None,
+           "readonly": env_flag("WEB_READONLY"), "can_replace": can_replace}
+    if out["source"] == "own":
+        out.update(state=own["state"], reason=own["reason"], names=[own["name"]] if own["name"] else [],
+                   not_after=own["not_after"], renew_at=own["renew_at"])
+    elif out["source"] == "files":
+        status = chrony.nts_server_status(cfg, stats={})
+        out.update(names=status.get("names") or [], not_after=status.get("not_after"))
+    return out
+
+
+def _write_request(name: str, text: str) -> bool:
     supervisor = os.path.join(RUN_DIR, "supervisor.pid")
     if not os.path.exists(supervisor):
         return False  # kein Supervisor (Entwicklung, Tests) – niemand würde die Datei lesen
@@ -1180,7 +1257,7 @@ def _request_reload(name: str) -> bool:
     path = os.path.join(os.environ.get("NTPGUI_REQUEST_DIR") or RUN_DIR, name)
     try:
         with open(path + ".tmp", "w", encoding="utf-8") as handle:
-            handle.write(f"{time.time():.3f}\n")
+            handle.write(text)
         os.replace(path + ".tmp", path)
         return True
     except OSError:
@@ -2036,7 +2113,8 @@ def peer_summary_payload(now: float | None = None) -> dict:
 def _own_peer_fields(cfg: dict, tracking: dict) -> dict:
     ready = current_readiness(tracking)
     state = reference_state_now(tracking, interval=cfg.get("history_interval"))
-    return summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg))
+    own_ca = bool(cfg.get("nts_server_enable")) and settings.nts_cert_source(cfg)["source"] == "own"
+    return summary.peer_fields(ready["status"] == "ready", state, sharedtime.place(cfg), own_ca)
 
 
 def own_group_member() -> dict:
@@ -3779,6 +3857,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
                 return
             self._send_json(result)
+        elif path == "/api/nts/certificate":
+            basic = (getattr(self, "_ident", None) or {}).get("kind") == "basic"
+            self._send_json(nts_certificate(settings.values(), basic and not env_flag("WEB_READONLY")))
+        elif path == "/api/nts/ca.crt":
+            text = clientconf.ca_certificate()
+            if not text:
+                self._error(HTTPStatus.NOT_FOUND, "Es gibt noch keine eigene Zertifizierungsstelle.")
+                return
+            self._send(HTTPStatus.OK, text.encode("ascii"), "application/x-x509-ca-cert",
+                       {"Content-Disposition": 'attachment; filename="ntp-gui-ca.crt"', "Cache-Control": "no-store"})
+        elif path == "/api/nts/found":
+            self._send_json(nts_found())
         elif path == "/api/clients/groups":
             status = clientmon.status()
             # Wie Detailseite und Uhrgüte: private Einträge (MAC, Kopffelder) – sonst fiele die
@@ -4137,6 +4227,80 @@ class Handler(BaseHTTPRequestHandler):
                           "reason": None if changed else "ttl_changed"})
         self._send_json(result)
 
+    def _save_settings(self, changes: dict, defaults, ident: dict) -> None:
+        """Der Weg von POST /api/settings: prüfen, speichern, protokollieren, Dienste neu laden."""
+        warnings = self._check_shared_time(changes, defaults)
+        self._chrony_accepts(changes, defaults)
+        result = settings.save(changes, defaults)
+        if warnings:
+            result["warnings"] = [*result.get("warnings", []), *warnings]
+        self._settings_event("Einstellungen geändert", result, ident)
+        self._send_json(self._after_change(result))
+
+    def _nts_request(self, action: str, seconds: float) -> None:
+        done, wait = request_nts(action, seconds)
+        if done:
+            self._send_json({"requested": True}, HTTPStatus.ACCEPTED)
+        elif wait:
+            self._send_json({"error": f"Zu viele Anfragen. Versuch es in {wait} s noch einmal.", "code": "RATE_LIMITED",
+                             "retry_after": wait}, HTTPStatus.TOO_MANY_REQUESTS, {"Retry-After": str(wait)})
+        else:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, "Der Container nimmt gerade keine Anforderung an. "
+                        "Starte ihn neu.")
+
+    def _nts_certificate(self, data: dict, ident: dict) -> None:
+        """POST /api/nts/certificate."""
+        action, cfg = data.get("action"), settings.values()
+        if action == "scan":
+            self._nts_request("scan", NTS_SCAN_SECONDS)
+        elif action == "create":
+            name = data.get("name", cfg.get("nts_server_name"))
+            if not isinstance(name, str) or not name.strip():
+                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, "Trag einen Namen für diesen Server ein.",
+                            reason="name_missing")
+                return
+            changes = {"nts_own_ca": True, "nts_server_enable": True, "nts_server_name": name}
+            defaults = ["nts_server_cert", "nts_server_key"]
+            after = settings.nts_cert_source(settings.preview_values(changes, defaults))
+            if after["source"] != "own" or os.path.isfile(confgen.CUSTOM_CHRONY):
+                self._error(HTTPStatus.CONFLICT, "Eigene Zertifikatsdateien oder eine eigene chrony.conf gehen vor. "
+                            "Nimm sie zuerst heraus.", reason="source_fixed")
+                return
+            self._save_settings(changes, defaults, ident)
+        elif action == "select":
+            found, number = nts_found(), data.get("id")
+            if found["scanned"] is None or data.get("scanned") != found["scanned"]:
+                self._error(HTTPStatus.CONFLICT, "Die Liste ist veraltet. Such noch einmal.", reason="stale_scan")
+                return
+            item = next((i for i in found["items"] if i["id"] == number and not isinstance(number, bool)), None)
+            if item is None or not item["usable"] or not item["key"]:
+                self._error(HTTPStatus.UNPROCESSABLE_ENTITY, "Dieses Zertifikat ist nicht nutzbar.")
+                return
+            # Die Pfade kommen aus dem Suchergebnis, nie aus der Anfrage, und gehen durch die übliche Prüfung.
+            self._save_settings({"nts_server_cert": item["cert"], "nts_server_key": item["key"],
+                                 "nts_server_enable": True}, None, ident)
+        elif action == "off":
+            changes = {"nts_own_ca": False}
+            if settings.nts_cert_source(settings.preview_values(changes))["source"] == "none":
+                changes["nts_server_enable"] = False   # sonst bliebe der NTS-Server an, aber ohne Zertifikat
+            self._save_settings(changes, None, ident)
+        else:
+            raise settings.ValidationError("„action“ muss create, select, off oder scan sein")
+
+    def _nts_replace(self, data: dict, ident: dict) -> None:
+        """POST /api/nts/replace: nur mit Benutzer und Passwort – ohne Zugang dürfte es sonst jeder im Netz."""
+        cfg = settings.values()
+        if ident.get("kind") != "basic":
+            self._error(HTTPStatus.FORBIDDEN, "Setz zuerst ein Passwort.", reason="password_required")
+        elif data.get("confirm") is not True:
+            raise settings.ValidationError("„confirm“ muss true sein")
+        elif os.path.isfile(confgen.CUSTOM_CHRONY) or settings.nts_cert_source(cfg)["source"] != "own":
+            self._error(HTTPStatus.CONFLICT, "ntp-gui stellt das Zertifikat hier nicht selbst aus.", reason="source_fixed")
+        elif not cfg.get("nts_server_name"):
+            self._error(HTTPStatus.UNPROCESSABLE_ENTITY, "Trag einen Namen für diesen Server ein.", reason="name_missing")
+        else:
+            self._nts_request("replace", NTS_REPLACE_SECONDS)
+
     def _trust_proxy(self, data: dict, ident: dict) -> None:
         """1.5.4: „Als vertrauenswürdigen Proxy eintragen“ aus dem HTTPS-Hinweis.
 
@@ -4206,13 +4370,11 @@ class Handler(BaseHTTPRequestHandler):
                 preview["notes"] = [*warnings, *preview["notes"]]
                 self._send_json(preview)
                 return
-            warnings = self._check_shared_time(changes, defaults)
-            self._chrony_accepts(changes, defaults)
-            result = settings.save(changes, defaults)
-            if warnings:
-                result["warnings"] = [*result.get("warnings", []), *warnings]
-            self._settings_event("Einstellungen geändert", result, ident)
-            self._send_json(self._after_change(result))
+            self._save_settings(changes, defaults, ident)
+        elif path == "/api/nts/certificate":
+            self._nts_certificate(data, ident)
+        elif path == "/api/nts/replace":
+            self._nts_replace(data, ident)
         elif path == "/api/settings/reset":
             keys = data.get("keys")
             if not isinstance(keys, list) or not keys:

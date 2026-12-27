@@ -29,6 +29,7 @@ Nur GET /api/v1/summary nennt zusätzlich (PEER_FIELDS, nicht MQTT und nicht /ap
   ready           bereit wie /readyz (true/false)
   own_source      die Zeit stammt aus einer eigenen Quelle, nicht von einem anderen eigenen Server; null = unbekannt
   place           Platz bei gemeinsamer Zeit (1–5) oder null
+  nts_own_ca      der NTS-Server läuft mit einem Zertifikat der eigenen Stelle; mehr dazu steht nirgends
 
 Nie enthalten: Client-Adressen, Position, Satellitenwerte, Einstellungen, Namen von Quellen.
 """
@@ -44,7 +45,7 @@ import egress
 SCHEMA_VERSION = 1
 FIELDS = ("schema_version", "verdict", "state", "hints", "stratum", "offset_s", "error_bound_s", "reference",
           "gps_fix", "holdover", "version", "generated", "title")
-PEER_FIELDS = ("ready", "own_source", "place")   # nur für andere eigene Server (peer_fields)
+PEER_FIELDS = ("ready", "own_source", "place", "nts_own_ca")   # nur für andere eigene Server (peer_fields)
 VERDICTS = ("good", "warn", "crit")
 STATES = ("good", "warn", "crit", "syncing", "island", "down", "unknown")
 REFERENCES = ("GPS", "PPS", "PTP", "NTP", "DCF77", "REFCLOCK", "LOCAL")
@@ -194,7 +195,8 @@ def build(tracking: dict | None, insights: list | None, cfg: dict | None, gps_st
     return {key: out[key] for key in FIELDS if key in out}
 
 
-def peer_fields(ready: bool, reference_state: str | None, place: int | None) -> dict:
+def peer_fields(ready: bool, reference_state: str | None, place: int | None,
+                nts_own_ca: bool = False) -> dict:
     """Zusatzfelder nur für GET /api/v1/summary (PEER_FIELDS)."""
     own = None if reference_state is None else reference_state == "own"
-    return {"ready": bool(ready), "own_source": own, "place": place}
+    return {"ready": bool(ready), "own_source": own, "place": place, "nts_own_ca": bool(nts_own_ca)}

@@ -33,7 +33,7 @@ import summary  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = set(summary.FIELDS)
-PEER_FIELDS = FIELDS | {"ready", "own_source", "place"}   # nur GET /api/v1/summary
+PEER_FIELDS = FIELDS | {"ready", "own_source", "place", "nts_own_ca"}   # nur GET /api/v1/summary
 
 TRACKING = {"synchronised": True, "stratum": 1, "ref_name": "PPS", "system_time_offset": -2.345678e-07,
             "root_delay": 1e-06, "root_dispersion": 3.2e-06, "leap_status": "Normal", "local_reference": False,

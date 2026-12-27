@@ -26,6 +26,37 @@ def _ms(seconds: float | None) -> str:
 NTS_CERT_WARN_DAYS = certwatch.WARN_DAYS
 
 
+# Eigene Stelle (ntsca.py): Zustand statt „lege Dateien ab“.
+_OWN_NTS_TEXT = {
+    "no_volume": "Ohne Volume ginge das Zertifikat beim nächsten Update verloren. Häng /var/lib/chrony als Volume ein.",
+    "ca_untrusted": "Der gespeicherte Schlüssel war nicht mehr geschützt. Stell das Zertifikat neu aus.",
+    "ca_broken": "Die gespeicherte Stelle ist beschädigt. Stell das Zertifikat neu aus.",
+    "ca_missing": "Die gespeicherte Stelle fehlt. Stell das Zertifikat neu aus.",
+    "too_often": "Heute schon zweimal ausgestellt. Prüf die Uhr des Servers. Morgen geht es weiter.",
+    "clock_unsynced": "Die Uhr ist noch nicht gestellt. Versuch es später noch einmal."}
+_OWN_NTS_FAILED = "Die Erneuerung läuft nicht. Starte den Container neu und sieh ins Protokoll."
+
+
+def _own_nts(nts: dict[str, Any], add) -> None:
+    state, reason, has_cert = nts.get("own_state"), nts.get("own_reason"), nts.get("cert_exists")
+    if state == "error":
+        add("warn", "Eigenes NTS-Zertifikat: Fehler", _OWN_NTS_TEXT.get(reason, _OWN_NTS_FAILED), "nts_server_files")
+    elif state == "name_changed":
+        add("warn", "NTS-Zertifikat passt nicht zum Namen",
+            "Der Name des Servers hat sich geändert, das Zertifikat gilt noch für den alten. Stell es neu aus und "
+            "verteil die neue Datei an deine Geräte.", "nts_name_mismatch")
+    elif state == "name_missing":
+        add("warn", "NTS-Server ohne Namen",
+            "Für ein eigenes Zertifikat braucht der Server einen Namen. Trag ihn in den Einstellungen ein.",
+            "nts_no_name")
+    elif state == "waiting_clock" and reason == "no_source" and not has_cert:
+        add("warn", "NTS wartet auf die Uhrzeit",
+            "chrony hat keine Zeitquelle. Ohne sie gibt es kein Zertifikat.", "nts_server_files")
+    elif not has_cert:
+        add("info", "NTS-Zertifikat noch nicht da",
+            "ntp-gui stellt es aus, sobald die Uhr gestellt ist. Du musst nichts tun.", "nts_server_files")
+
+
 def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
     """Eigener NTS-Server: fehlende/unlesbare Dateien und ablaufendes Zertifikat."""
     if not nts.get("enabled"):
@@ -40,7 +71,13 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
     unreadable = [path for path, exists, ok in (
         (nts.get("cert"), nts.get("cert_exists"), nts.get("cert_readable")),
         (nts.get("key"), nts.get("key_exists"), nts.get("key_readable", True))) if exists and not ok]
-    if missing:
+    own = nts.get("source") == "own"
+    if nts.get("cert_pending"):
+        add("warn", "Neues NTS-Zertifikat wartet",
+            "Neues Zertifikat noch nicht aktiv. Starte den Container neu.", "nts_cert_pending")
+    if own:
+        _own_nts(nts, add)
+    elif missing:
         add("warn", "NTS-Server ohne Zertifikat",
             f"Der NTS-Server ist eingeschaltet, aber {' und '.join(p or '(kein Pfad)' for p in missing)} "
             f"{'fehlen' if len(missing) > 1 else 'fehlt'}. Deshalb gibt es kein NTS, normales NTP läuft weiter. "
@@ -53,7 +90,9 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
             "aber nicht lesen. Meist stimmen die Dateirechte nicht. Gib dem Container Leserechte, "
             "z. B. mit chmod 640 und passender Gruppe.", "nts_server_files")
     name = nts.get("name") or ""
-    if name and nts.get("name_matches_cert") is False:
+    if own:
+        pass   # der Name steht schon im Zustand
+    elif name and nts.get("name_matches_cert") is False:
         cert_names = ", ".join(nts.get("names") or []) or "keine"
         add("warn", "Zertifikat passt nicht zum Namen",
             f"Zertifikat passt nicht zum Namen {name}: Es gilt nur für {cert_names}. Clients, die "
@@ -73,15 +112,18 @@ def nts_server_insights(nts: dict[str, Any]) -> list[dict[str, Any]]:
         if days < 0:
             add("crit", "NTS-Zertifikat abgelaufen",
                 f"Das Zertifikat des NTS-Servers ist seit {numfmt.number(abs(days))} Tagen abgelaufen. Clients "
-                "bekommen darüber keine Zeit mehr. Leg ein neues ab. ntp-gui bemerkt es nach etwa einer "
-                "Minute und startet chronyd neu.",
+                "bekommen darüber keine Zeit mehr. "
+                + ("ntp-gui erneuert es sonst selbst. Prüf die Uhr des Servers und sieh ins Protokoll." if own else
+                   "Leg ein neues ab. ntp-gui bemerkt es nach etwa einer Minute und startet chronyd neu."),
                 "nts_cert_expired")
         elif days < (nts.get("warn_days") if isinstance(nts.get("warn_days"), (int, float))
                      else NTS_CERT_WARN_DAYS):
             add("warn", "NTS-Zertifikat läuft bald ab",
                 f"Das Zertifikat des NTS-Servers ist nur noch {numfmt.number(days)} Tage gültig. Danach lehnen "
-                "die Clients NTS ab. Erneuere es rechtzeitig, ntp-gui startet chronyd dann selbst neu. "
-                "Erneuert es sonst ein Programm wie certbot, sieh in dessen Protokoll.", "nts_cert_expiring")
+                "die Clients NTS ab. "
+                + ("ntp-gui erneuert es sonst selbst. Starte den Container neu und sieh ins Protokoll." if own else
+                   "Erneuere es rechtzeitig, ntp-gui startet chronyd dann selbst neu. "
+                   "Erneuert es sonst ein Programm wie certbot, sieh in dessen Protokoll."), "nts_cert_expiring")
     if nts.get("cert_chain_missing") and not missing and not unreadable:
         add("warn", "Zwischenzertifikat fehlt",
             "In der Zertifikatsdatei fehlt das Zwischenzertifikat der Zertifizierungsstelle. Die meisten "

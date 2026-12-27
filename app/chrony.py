@@ -767,23 +767,91 @@ def cert_covers_name(name: str, cert_names: list[str]) -> bool:
     return False
 
 
+OWN_STATES = frozenset({"off", "name_missing", "waiting_clock", "creating", "ok", "error", "name_changed"})
+OWN_REASONS = frozenset({"no_source", "no_volume", "ca_untrusted", "ca_broken", "ca_missing", "too_often", "stale",
+                         "renew_overdue", "clock_unsynced", "failed"})
+OWN_STALE_SECONDS = 3 * 3600        # so lange ohne Prüfung: ntsca.py läuft nicht mehr (planmäßig stündlich)
+OWN_FUTURE_SECONDS = 3600
+OWN_OVERDUE_SECONDS = 2 * 86400
+_OWN_MISSING: dict[str, float | None] = {"since": None}
+
+
+def _int(value: Any) -> int | None:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def nts_own_status(cfg: dict, now: float | None = None) -> dict[str, Any]:
+    """Zustand der eigenen Zertifizierungsstelle aus RUN_DIR/nts-own.json (ntsca.py). Einzige Stelle, die ihn
+    liest. Enthält den Fingerabdruck – nur für GET /api/nts/certificate, nie für Status oder Diagnose.
+
+    Mit gestellter Uhr zählt „ok“ nur, wenn die Prüfung wirklich noch läuft (stale, renew_overdue)."""
+    import json
+    now = time.time() if now is None else now
+    try:
+        with open(os.path.join(os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui"), "nts-own.json"),
+                  encoding="utf-8") as handle:
+            data = json.loads(handle.read(65536))
+    except (OSError, ValueError):
+        data = None
+    data = data if isinstance(data, dict) else {}
+    out = {key: _int(data.get(key)) for key in ("checked", "renewed", "not_after", "renew_at", "ca_not_after")}
+    for key in ("name", "ca_fingerprint"):
+        out[key] = data[key] if isinstance(data.get(key), str) else None
+    state = data.get("state") if data.get("state") in OWN_STATES else None
+    reason = data.get("reason") if data.get("reason") in OWN_REASONS else None
+    if not cfg.get("nts_server_enable"):
+        state, reason = "off", None
+    elif not cfg.get("nts_server_name"):
+        state, reason = "name_missing", None
+    elif state in (None, "off", "name_missing"):   # gerade erst eingeschaltet
+        state, reason = "creating", None
+    if data:
+        _OWN_MISSING["since"] = None
+    elif state == "creating" and _OWN_MISSING["since"] is None:
+        _OWN_MISSING["since"] = time.monotonic()
+    if state in ("ok", "creating"):
+        import events
+        if events.clock_state() is True:
+            checked, renew_at, since = out["checked"], out["renew_at"], _OWN_MISSING["since"]
+            if state == "creating":
+                stale = (since is not None and time.monotonic() - since > OWN_STALE_SECONDS) \
+                    or (checked is not None and now - checked > OWN_STALE_SECONDS)
+            else:
+                stale = checked is None or now - checked > OWN_STALE_SECONDS or checked - now > OWN_FUTURE_SECONDS
+            if stale:
+                state, reason = "error", "stale"
+            elif state == "ok" and renew_at is not None and now - renew_at > OWN_OVERDUE_SECONDS:
+                state, reason = "error", "renew_overdue"
+    return {"state": state, "reason": reason, **out}
+
+
 def nts_server_status(cfg: dict, stats: dict | None = None) -> dict:
     """Zustand des eigenen NTS-Servers: Dateien, Ablaufdatum, Zähler aus serverstats."""
     enabled = bool(cfg.get("nts_server_enable"))
-    cert = cfg.get("nts_server_cert") or ""
-    key = cfg.get("nts_server_key") or ""
+    origin = settings.nts_cert_source(cfg)
+    own = origin["source"] == "own"
+    cert, key = origin["cert"], origin["key"]
     name = cfg.get("nts_server_name") or ""
     try:
         port = int(cfg.get("nts_server_port") or 4460)
     except (TypeError, ValueError):
         port = 4460
     result: dict[str, Any] = {"enabled": enabled, "cert": cert, "key": key,
-                              "name": name, "port": port}
+                              "name": name, "port": port, "source": origin["source"],
+                              "own_state": None, "own_reason": None, "cert_pending": False}
+    if own:
+        state = nts_own_status(cfg)
+        result.update(own_state=state["state"], own_reason=state["reason"])
     if not enabled:
         return result
     # Die Kopien des Supervisors für chronyd (siehe unten).
     copy_dir = os.environ.get("NTPGUI_NTS_CERT_DIR", "/var/lib/chrony/nts-certs")
     copy_cert, copy_key = os.path.join(copy_dir, "server.crt"), os.path.join(copy_dir, "server.key")
+    result["cert_pending"] = os.path.exists(os.path.join(os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui"),
+                                                         "nts-cert-pending"))
+    if own:
+        # Der Ordner der Stelle ist nur für root: Es zählen die Kopien, die chronyd nutzt.
+        cert, key = copy_cert, copy_key
     result.update({
         "cert_exists": _file_state(cert, copy_cert),
         "key_exists": _file_state(key, copy_key),
@@ -817,6 +885,10 @@ def nts_server_status(cfg: dict, stats: dict | None = None) -> dict:
         "cert_chain_missing": chain_missing(info),
         "cert_pem_blocks": info.get("pem_blocks"),
     })
+    if own:
+        # Der Name der Stelle ist eine dauerhafte Kennung und gehört nicht in Status und Diagnose.
+        result.update(cert_issuer="eigene Stelle" if info.get("issuer") else None, cert_chain_missing=False,
+                      names=[n for n in info.get("alt_names") or [] if n != "ntp-gui.invalid"])
     result["warn_days"] = certwatch.warn_days(result.get("not_before"), not_after)
     # Clients prüfen den Namen gegen die SAN-Einträge; nur ohne SAN zählt der CN.
     match_names = info.get("alt_names") or ([info["common_name"]] if info.get("common_name") else [])
