@@ -1090,6 +1090,14 @@ own_wait 'd["state"] == "ok"' 120 || true
 check "Stelle übersteht das Neuerstellen" "$CA_SUM" "$(own_sum nts-ca/ca.pem)"
 
 # Neu ausstellen: neue Stelle, neue Cookie-Schlüssel, alte Datei gilt nicht mehr.
+# Ausgestellt wird nur mit gestellter Uhr, der Container ist gerade erst gestartet.
+CLOCK=nein
+for ((i = 0; i < 90; i++)); do
+  docker exec "$OWN" python3 -c 'import sys, time; sys.path.insert(0, "/app"); import ntsca; sys.exit(not ntsca.clock_ok(time.time()))' 2>/dev/null \
+    && CLOCK=ja && break
+  sleep 1
+done
+check "Uhr ist nach dem Neuerstellen gestellt" ja "$CLOCK"
 KEYS_SUM=$(own_sum ntskeys)
 check "Neu ausstellen ohne Anmeldung" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-NTP-GUI: 1' -H 'Content-Type: application/json' -d '{"confirm":true}' "$OWN_URL/api/nts/replace")"
 check "Neu ausstellen mit Anmeldung" 202 "$(own_post /api/nts/replace '{"confirm":true}')"
@@ -1097,7 +1105,10 @@ for ((i = 0; i < 60; i++)); do
   [[ "$(own_sum nts-ca/ca.pem)" != "$CA_SUM" ]] && ! docker exec "$OWN" test -e /var/lib/chrony/nts-ca/drop-ntskeys && break
   sleep 1
 done
-if [[ -n "$(own_sum nts-ca/ca.pem)" && "$(own_sum nts-ca/ca.pem)" != "$CA_SUM" ]]; then ok "Neue Stelle ist da"; else bad "Stelle wurde nicht ersetzt"; fi
+if [[ -n "$(own_sum nts-ca/ca.pem)" && "$(own_sum nts-ca/ca.pem)" != "$CA_SUM" ]]; then ok "Neue Stelle ist da"; else
+  bad "Stelle wurde nicht ersetzt"
+  docker exec "$OWN" cat /run/ntp-gui/nts-own.json 2>/dev/null; docker logs "$OWN" 2>&1 | grep -F "[nts]" | tail -5
+fi
 if [[ -n "$KEYS_SUM" && "$(own_sum ntskeys)" != "$KEYS_SUM" ]]; then ok "Cookie-Schlüssel sind erneuert"
 else bad "Cookie-Schlüssel sind nicht erneuert (vorher: ${KEYS_SUM:-keine})"; fi
 check "Client mit der alten Datei bekommt keine Zeit mehr" "kein NTS" "$(own_client "$NTS_DIR/own-ca.crt")"
