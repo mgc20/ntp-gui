@@ -34,6 +34,7 @@ ntp-gui legt eine eigene kleine Zertifizierungsstelle an, stellt das Zertifikat 
 - **Volume nötig:** `/var/lib/chrony` muss ein Volume sein. Sonst wäre die Stelle beim nächsten Update weg, und ntp-gui erzeugt
   nichts.
 - **Uhr:** Ausgestellt wird erst, wenn die Uhr gestellt ist.
+- **Name im DNS:** Dein DNS, etwa der Router, muss den Namen kennen. Ein Eintrag nur in `/etc/hosts` des Geräts reicht nicht.
 - **Geräte:** Jedes Gerät braucht einmal die Datei `ntp-gui-ca.crt`. **Geräte → Gerät einrichten** baut die passenden Zeilen für
   chrony, cloud-init und Ansible. Spiel die Datei nur in chrony ein, nicht ins System oder in den Browser.
 - **Vorrang:** Ein Zertifikat aus `NTS_SERVER_CERT` oder `/config/nts.crt` geht vor. Nimm es heraus, um eines zu erzeugen.
