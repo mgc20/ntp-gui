@@ -62,7 +62,11 @@ async function photo(page, mode, target, name) {
   if (!SHOTS) return;
   await page.setViewportSize({ width: mode.width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
   await page.waitForTimeout(200);
-  await target.screenshot({ path: `${SHOTS}/${name}_${mode.width}_${mode.theme}.png` });
+  // Ausschnitt der Seite statt Bild des Elements: Die regelmäßige Aktualisierung tauscht das Element aus, während es wartet.
+  let clip = null;
+  for (let i = 0; i < 20 && !clip; i++) clip = await target.boundingBox({ timeout: 5000 }) || await page.waitForTimeout(100) || null;
+  if (!clip) throw new Error(`${name}: nichts zu fotografieren`);
+  await page.screenshot({ clip, path: `${SHOTS}/${name}_${mode.width}_${mode.theme}.png` });
   await page.setViewportSize({ width: mode.width, height: mode.height });
 }
 

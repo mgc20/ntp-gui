@@ -113,7 +113,7 @@ class OwnNtsCertificateTest(unittest.TestCase):
     SETUP = """
 RUN_DIR=$(mktemp -d); REQUEST_DIR="$RUN_DIR/req"; APP_DIR="$RUN_DIR/app"; mkdir -p "$REQUEST_DIR" "$APP_DIR"
 NTS_RETRY_AT=0; NTS_RETRY_COUNT=0; NTS_RETRY_SINCE=0; CHRONYD_RELOADED=0
-NEXT_NTS_OWN=0; NTS_OWN_FAST_UNTIL=0; NTS_OWN_SKEW=0; T=1000; OK=0
+NEXT_NTS_OWN=0; NTS_OWN_FAILED=0; NTS_OWN_FAST_UNTIL=0; NTS_OWN_SKEW=0; T=1000; OK=0
 mono() { echo "$T"; }
 reload_chronyd() { echo "reload:$1"; CHRONYD_RELOADED=$OK; }
 """
@@ -181,6 +181,16 @@ for RC in 0 4; do
 done
 """
         self.assertEqual(self.bash(body, "process_nts_request", "reload_chronyd_cert"), ["0:4600", "4:1060"])
+
+    def test_short_failure_is_checked_again_once_after_a_minute(self):
+        """Eine kurze Störung steht nicht eine Stunde lang als Fehler da; hält sie an, bleibt es bei stündlich."""
+        body = """
+timeout() { printf '{"state": "%s", "reason": %s}\n' "$STATE" "$REASON" > "$RUN_DIR/nts-own.json"; }
+for pair in 'error "failed"' 'error "failed"' 'ok null' 'error "failed"' 'error "no_volume"'; do
+  STATE="${pair%% *}" REASON="${pair#* }"; nts_own_ensure; echo $(( NEXT_NTS_OWN - T ))
+done
+"""
+        self.assertEqual(self.bash(body, "nts_own_ensure"), ["60", "3600", "3600", "60", "3600"])
 
     def test_stop_right_after_a_start_does_not_hang(self):
         """SIGTERM zwischen Start und Eintrag des Dienstes: Er wird trotzdem beendet, statt ewig zu warten."""

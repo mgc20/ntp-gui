@@ -72,6 +72,7 @@ NEXT_NTS_CERT=0
 # Eigene Zertifizierungsstelle (ntsca.py ensure): stündlich, ohne gültiges Zertifikat jede Minute – das aber nur
 # in der ersten Stunde nach dem Start oder nach neuen Einstellungen.
 NEXT_NTS_OWN=0
+NTS_OWN_FAILED=0
 NTS_OWN_FAST_UNTIL=0
 NTS_OWN_SKEW=0          # Wanduhr minus monotone Uhr bei der letzten Prüfung (Sprung der Systemzeit)
 # Neues Zertifikat ließ sich nicht laden (RUN_DIR/nts-cert-pending): stündlich erneut, höchstens 4-mal in 24 h.
@@ -478,6 +479,13 @@ nts_own_ensure() {
   printf -v wall '%(%s)T' -1
   NTS_OWN_SKEW=$(( wall - t ))
   { IFS= read -r line < "${RUN_DIR}/nts-own.json"; } 2>/dev/null || true
+  if [[ "$line" == *'"reason": "failed"'* ]] && (( ! NTS_OWN_FAILED )); then
+    # Vielleicht nur eine kurze Störung (Zeitüberschreitung, Speicher): einmal nach einer Minute nachsehen.
+    NTS_OWN_FAILED=1
+    NEXT_NTS_OWN=$(( t + 60 ))
+    return 0
+  fi
+  [[ "$line" == *'"reason": "failed"'* ]] || NTS_OWN_FAILED=0
   if [[ "$line" == *'"state": "ok"'* ]] || (( t >= NTS_OWN_FAST_UNTIL )); then
     NEXT_NTS_OWN=$(( t + 3600 ))
   else
