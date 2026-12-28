@@ -9,8 +9,8 @@
 services:
   ntp-gui:
     build: .
-    # Version festhalten statt „:latest“: „:1.20“ bleibt auf 1.20.x (nur
-    # Fehlerbehebungen), „:1.20.0“ bleibt fest auf genau dieser Version.
+    # Version festhalten statt „:latest“: „:1.21“ bleibt auf 1.21.x (nur
+    # Fehlerbehebungen), „:1.21.0“ bleibt fest auf genau dieser Version.
     # Gilt für das geladene Image – mit „build: .“ (docker compose build bzw.
     # up --build) baust du stattdessen den lokalen Stand unter diesem Namen.
     # Umgezogen: Die frühere Registry-Adresse ist veraltet – dort kommen
@@ -22,6 +22,7 @@ services:
     ports:
       - "123:123/udp"   # NTP für das LAN
       - "8080:8080/tcp" # Web-Dashboard
+      # - "4460:4460/tcp"  # nur mit NTS-Server
 
     # SYS_TIME erlaubt chronyd, die Uhr tatsächlich zu stellen. Achtung: der
     # Container teilt sich die Uhr mit dem Host – deshalb gehört dieser Dienst

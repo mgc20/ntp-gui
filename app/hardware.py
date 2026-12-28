@@ -1076,11 +1076,19 @@ def build_matrix(cfg: dict, rep: dict, ctx: dict) -> tuple[list[dict], list[str]
     # --- NTS -----------------------------------------------------------------
     nts_active = any(s.get("nts") for s in cfg.get("ntp_sources") or []) or bool(cfg.get("nts_server_enable"))
     synced = bool(tracking.get("synchronised"))
-    if cfg.get("nts_server_enable") and not _nts_files_readable(cfg):
+    import settings   # spät wie chrony: der Bericht bleibt ohne die App testbar
+    own_cert = settings.nts_cert_source(cfg)["source"] == "own"
+    if cfg.get("nts_server_enable") and own_cert and not _nts_files_readable(cfg):
+        rows.append(_row("nts", "NTS", "change",
+                         "NTS-Server ist an, hat aber noch kein eigenes Zertifikat. Den Grund nennt die Karte "
+                         "„Zertifikat für NTS“ in den Einstellungen.", active=nts_active))
+        rows[-1]["cause"] = "nts_server_files"
+    elif cfg.get("nts_server_enable") and not _nts_files_readable(cfg):
         cert, key = cfg.get("nts_server_cert") or "", cfg.get("nts_server_key") or ""
         cert_dir = os.path.dirname(cert) or "/config"
         if cert_dir == "/config":
-            where = "Lege nts.crt und nts.key in ./config und binde den Ordner ein."
+            # Mit Pfad: So liest der Datenschutzfilter im Diagnosepaket Dateien statt eines möglichen Hostnamens „nts.key“.
+            where = "Lege ./config/nts.crt und ./config/nts.key an und binde den Ordner ein."
             mount = "volumes:\n  - ./config:/config:ro"
         else:
             where = (f"Binde den Ordner mit Zertifikat und Schlüssel lesbar als {cert_dir} in den "
@@ -1568,6 +1576,8 @@ def _nts_files_readable(cfg: dict) -> bool:
     """Zertifikat und Schlüssel des NTS-Servers lesbar – im Original oder als Kopie für chronyd."""
     import chrony
     state = chrony.nts_server_status(cfg, {})
+    if state.get("source") == "custom":
+        return True   # eigene chrony.conf: Die Dateien stehen dort
     return bool(state.get("cert_readable") and state.get("key_readable"))
 
 

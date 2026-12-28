@@ -10,6 +10,7 @@ const PATHS = {
   clients: "M3 5h18v11H3zM8 20h8M12 16v4",
   instances: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
   uhr: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
+  autopilot: "M20 12a8 8 0 1 1-2.6-5.9M20 3v4h-4M8.5 12.2l2.5 2.5 4.5-5",
   notify: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   settings: "M4 7h10m4 0h2M4 17h4m4 0h8M16 5v4M10 15v4",
   diagnose: "M3 12h4l3-7 4 14 3-7h4",

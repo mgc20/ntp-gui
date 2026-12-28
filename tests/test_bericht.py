@@ -315,6 +315,62 @@ class SourceTableTest(unittest.TestCase):
         rows = self.table({a: self.UP, b: self.UP}, {b: self.UP}, {}, {})
         self.assertEqual(rows, {"NTP 1": (100.0, 0, 0), "NTP 2": (50.0, 1, 2 * report.BUCKET)})
 
+    # --- Ein Server bekommt nach einem Neustart eine andere Adresse und später wieder die alte -------------------
+    A, B, C = "192.0.2.1", "192.0.2.2", "198.51.100.3"
+    NAMES = {A: "zeit.example.net", B: "zeit.example.net"}
+
+    def named(self, *lists, names=None, pools=()):
+        rows = report.source_table([(i, {"sources": s}) for i, s in enumerate(lists)], kind_of,
+                                   names=(self.NAMES if names is None else names).get, pools=set(pools))
+        return sorted((r["available_pct"], r["outages"], r["down_s"], r["longest_s"]) for r in rows)
+
+    def test_address_change_is_no_outage(self):
+        a, b, c = {self.A: self.UP}, {self.B: self.UP}, {self.C: self.UP}
+        lists = [{**a, **c}] * 5 + [{**a, **b, **c}] + [{**b, **c}] * 20 + [{**a, **c}] * 5
+        self.assertEqual(self.named(*lists), [(100.0, 0, 0, 0)] * 2)            # ein Server, eine Zeile
+        # Alter Verlauf ohne Namen: zwei Zeilen, aber kein Ausfall.
+        self.assertEqual(self.named(*lists, names={}), [(100.0, 0, 0, 0)] * 3)
+
+    def test_real_outage_still_counts(self):
+        a, b, c = {self.A: self.UP}, {self.B: self.UP}, {self.C: self.UP}
+        down = {self.B: self.DOWN}
+        # Unter der neuen Adresse keine Antwort.
+        rows = self.named(*[{**a, **c}] * 5, *[{**b, **c}] * 5, *[{**down, **c}] * 5, *[{**a, **c}] * 5)
+        self.assertEqual(rows, [(75.0, 1, 5 * report.BUCKET, 5 * report.BUCKET), (100.0, 0, 0, 0)])
+        # Fehlt ohne Ersatz.
+        for names in (self.NAMES, {}):
+            rows = self.named(*[{**a, **c}] * 5, *[c] * 5, *[{**a, **c}] * 10, names=names)
+            self.assertEqual(rows, [(75.0, 1, 5 * report.BUCKET, 5 * report.BUCKET), (100.0, 0, 0, 0)])
+        # Der andere heißt nachweislich anders: kein Ersatz.
+        rows = self.named(*[{**a, **c}] * 5, *[{**b, **c}] * 5, *[{**a, **c}] * 10,
+                          names={self.A: "eins.example.net", self.B: "zwei.example.net"})
+        self.assertEqual(rows[0], (75.0, 1, 5 * report.BUCKET, 5 * report.BUCKET))
+        # chronyd aus: alle Quellen fehlen, das zählt für jede.
+        rows = self.named(*[{**a, **c}] * 5, *[{}] * 5, *[{**b, **c}] * 10)
+        self.assertEqual(rows, [(75.0, 1, 5 * report.BUCKET, 5 * report.BUCKET)] * 2)
+
+    def test_pool_members_stay_separate(self):
+        a, b = {self.A: self.UP}, {self.B: self.DOWN}
+        rows = self.named(*[{**a, **b}] * 4, pools=["zeit.example.net"])
+        self.assertEqual([r[0] for r in rows], [0.0, 100.0])
+
+
+class SourceTableInReportTest(TempData):
+    """Der fertige Bericht nimmt die gemerkten Namen je Adresse (sourcereport)."""
+
+    def test_report_uses_remembered_names(self):
+        now = int(time.time())
+        hist = self.make()
+        for t in range(now - 6 * 3600, now, 60):
+            name = "192.0.2.2" if now - 4 * 3600 <= t < now - 2 * 3600 else "192.0.2.1"
+            hist.add({"t": t, "offset": 1e-6, "sources": {name: {"o": 0.0, "s": "*", "k": "^", "j": 1e-5}}})
+        with mock.patch("sourcereport._cached_name", {"192.0.2.1": "zeit.example.net",
+                                                      "192.0.2.2": "zeit.example.net"}.get):
+            day = datetime.date.fromtimestamp
+            rows = report.build(hist, str(day(now - 6 * 3600)), str(day(now)), now)["sources"]
+        self.assertEqual([(r["available_pct"], r["outages"]) for r in rows], [(100.0, 0)])
+        self.assertNotIn("example.net", json.dumps(rows))
+
 
 class CsvTest(TempData):
     def setUp(self):

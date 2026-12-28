@@ -27,6 +27,8 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
+import settings
+
 MAX_SERVERS = 8
 MAX_QUERY = 2048
 POLL_MIN, POLL_MAX = 4, 10       # 2^4 = 16 s (Untergrenze von timesyncd) … 2^10 = 17 min
@@ -35,6 +37,11 @@ NTP_DEFAULT_PORT = 123
 FORMATS = ("chrony", "timesyncd", "windows", "cloudinit", "ansible", "dhcp")
 
 CHRONY_PATH = "/etc/chrony/sources.d/ntp-gui.sources"
+# Eigene Zertifizierungsstelle: chronyd liest die Datei erst nach dem Abgeben der Root-Rechte, darum 0644.
+# ntstrustedcerts gehört nach conf.d, in sources.d sind nur Quellen erlaubt.
+CA_PATH = "/etc/chrony/ntp-gui-ca.crt"
+CA_CONF_PATH = "/etc/chrony/conf.d/ntp-gui-nts.conf"
+CA_CONF = f"# Zertifizierungsstelle von ntp-gui für NTS\nntstrustedcerts {CA_PATH}\n"
 TIMESYNCD_PATH = "/etc/systemd/timesyncd.conf.d/ntp-gui.conf"
 REG_KEY_PARAMS = r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\W32Time\Parameters"
 REG_KEY_CLIENT = r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpClient"
@@ -45,6 +52,9 @@ GPO_PATH = ("Computerkonfiguration\\Administrative Vorlagen\\System\\Windows-Zei
 # Ein Label nach RFC 1123: 1–63 Zeichen, Buchstabe/Ziffer am Anfang und Ende. Feste Obergrenzen, keine
 # verschachtelten Wiederholungen – kein Rückverfolgungs-Risiko (ReDoS).
 _LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+
+_PEM_CERT = re.compile(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]*?-----END CERTIFICATE-----")
 
 
 class ConfigError(ValueError):
@@ -222,7 +232,11 @@ def _entry(fid: str, title: str, blocks: list[dict], apply: str | None, check: s
     return {"id": fid, "title": title, "blocks": blocks, "apply": apply, "check": check, "notes": notes}
 
 
-def _nts_ip_note(params: dict) -> list[str]:
+def _nts_ip_note(params: dict, ca: str = "", name: str = "") -> list[str]:
+    if ca and params.get("nts") and name:
+        if any(h != name for h in _ours(params)):
+            return [f"Das Zertifikat gilt nur für {name}. Trag genau diesen Namen als Server ein."]
+        return []
     if params.get("nts") and any(is_ip(h) for h in _ours(params)):
         return ["NTS prüft das Zertifikat gegen den Servernamen. Mit einer IP-Adresse klappt das nur, wenn sie im "
                 "Zertifikat steht. Trag besser den Namen aus dem Zertifikat ein."]
@@ -233,7 +247,21 @@ def _nts_ip_note(params: dict) -> list[str]:
 # Formate
 # ---------------------------------------------------------------------------
 
-def chrony_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT) -> dict:
+def ca_certificate() -> str:
+    """Zertifikat der eigenen Stelle für die Geräte (nur Zertifikatsblöcke); "" ohne Datei."""
+    path = os.path.join(os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui"), "ntp-gui-ca.crt")
+    try:
+        with open(path, encoding="ascii") as handle:
+            text = handle.read(65536)
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return "".join(f"{block}\n" for block in _PEM_CERT.findall(text))
+
+
+def chrony_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT,
+                ca: str = "", name: str = "") -> dict:
+    """ca: Zertifikat der eigenen Stelle, name: der Name, für den sie gilt – nur bei NTS von Belang."""
+    ca = ca if params.get("nts") else ""
     lines = ["# ntp-gui als Zeitquelle (Client-Konfigurator)", *_chrony_lines(params, ntp_port, nts_port)]
     code = "\n".join(lines) + "\n"
     notes = ["In chrony.conf muss die Zeile „sourcedir /etc/chrony/sources.d“ stehen. Bei Debian und "
@@ -242,13 +270,20 @@ def chrony_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = 
     if params.get("fallback"):
         notes.append("Deine Server haben Vorrang („prefer“). Die Ersatzquelle zählt nur, wenn keiner von ihnen "
                      "brauchbar ist.")
-    if params.get("nts"):
+    if ca:
+        notes.append("In chrony.conf muss auch „confdir /etc/chrony/conf.d“ stehen. Fehlt sie, trag die Zeile "
+                     "„ntstrustedcerts“ dort direkt ein. Bei Fedora und RHEL heißt der Dienst chronyd.")
+        notes.append("Leg die Datei der Zertifizierungsstelle nur hier ab, nicht im System oder im Browser.")
+    elif params.get("nts"):
         notes.append("Bei einem selbst signierten Zertifikat trag beim Client in chrony.conf ein: "
                      "„ntstrustedcerts /etc/chrony/ntp-gui-ca.crt“.")
-    notes += _nts_ip_note(params)
-    return _entry("chrony", "Linux mit chrony",
-                  [_block("Drop-in für chrony", code, CHRONY_PATH, "ntp-gui.sources")],
-                  "sudo chronyc reload sources", "chronyc sources" + (" && chronyc -N authdata" if params.get("nts")
+    notes += _nts_ip_note(params, ca, name)
+    blocks = [_block("Drop-in für chrony", code, CHRONY_PATH, "ntp-gui.sources")]
+    if ca:
+        blocks += [_block("Zertifizierungsstelle (Rechte 0644)", ca, CA_PATH, "ntp-gui-ca.crt"),
+                   _block("Vertrauen für NTS", CA_CONF, CA_CONF_PATH, "ntp-gui-nts.conf")]
+    return _entry("chrony", "Linux mit chrony", blocks,
+                  "sudo systemctl restart chrony" if ca else "sudo chronyc reload sources", "chronyc sources" + (" && chronyc -N authdata" if params.get("nts")
                                                                       else ""), notes)
 
 
@@ -318,7 +353,12 @@ def windows_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
                   None, "w32tm /query /status && w32tm /query /peers", notes)
 
 
-def cloudinit_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT) -> dict:
+def _indent(text: str, width: int) -> list[str]:
+    return [" " * width + line for line in text.rstrip("\n").split("\n")]
+
+
+def cloudinit_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT,
+                   ca: str = "", name: str = "") -> dict:
     servers = [h for h in _ours(params) if not (params.get("shared") == h and not is_ip(h))]
     pools = [params["shared"]] if params.get("shared") and not is_ip(params["shared"]) else []
     lines = ["#cloud-config", "ntp:", "  enabled: true", "  ntp_client: chrony"]
@@ -334,10 +374,13 @@ def cloudinit_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int
         lines = [line for line in lines if line != "ntp:" and not line.startswith("  ")]
         lines += ["ntp:", "  enabled: false", "write_files:", f"  - path: {CHRONY_PATH}",
                   "    permissions: \"0644\"", "    content: |"]
-        lines += [f"      {line}" for line in drop.rstrip("\n").split("\n")]
-        lines += ["runcmd:", "  - [chronyc, reload, sources]"]
-        notes = ["Der ntp:-Block von cloud-init kann kein NTS. Deshalb legt write_files eine Datei für chrony an. "
-                 "chrony muss im Image sein."]
+        lines += _indent(drop, 6)
+        for path, text in ((CA_PATH, ca), (CA_CONF_PATH, CA_CONF)) if ca else ():
+            lines += [f"  - path: {path}", "    permissions: \"0644\"", "    content: |", *_indent(text, 6)]
+        lines += ["runcmd:", "  - [systemctl, restart, chrony]" if ca else "  - [chronyc, reload, sources]"]
+        notes = ["Der ntp:-Block von cloud-init kann kein NTS. Deshalb legt write_files "
+                 f"{'Dateien' if ca else 'eine Datei'} für chrony an. chrony muss im Image sein."]
+        notes += _nts_ip_note(params, ca, name) if ca else []
     if params.get("fallback") and not params.get("nts"):
         notes.append("Ohne Ersatzquelle: Der ntp:-Block kennt keinen Vorrang. Brauchst du eine, "
                      "nimm nach dem Start das Format für chrony.")
@@ -351,7 +394,10 @@ def cloudinit_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int
                   None, "cloud-init status --long && chronyc sources", notes)
 
 
-def ansible_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT) -> dict:
+def ansible_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT,
+                 ca: str = "", name: str = "") -> dict:
+    ca = ca if params.get("nts") else ""
+    handler = "chrony neu starten" if ca else "chrony Quellen neu laden"
     drop = chrony_conf(params, ntp_port, nts_port)["blocks"][0]["code"]
     lines = ["- name: ntp-gui als Zeitquelle", "  hosts: all", "  become: true", "  tasks:",
              "    - name: chrony-Drop-in für ntp-gui",
@@ -359,12 +405,20 @@ def ansible_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int =
              f"        dest: {CHRONY_PATH}",
              "        owner: root", "        group: root", "        mode: \"0644\"",
              "        content: |"]
-    lines += [f"          {line}" for line in drop.rstrip("\n").split("\n")]
-    lines += ["      notify: chrony Quellen neu laden", "  handlers:", "    - name: chrony Quellen neu laden",
-              "      ansible.builtin.command: chronyc reload sources",
-              "      changed_when: true"]
+    lines += [*_indent(drop, 10), f"      notify: {handler}"]
+    for title, path, text in (("Zertifizierungsstelle von ntp-gui", CA_PATH, ca),
+                              ("Vertrauen für NTS", CA_CONF_PATH, CA_CONF)) if ca else ():
+        lines += [f"    - name: {title}", "      ansible.builtin.copy:", f"        dest: {path}",
+                  "        owner: root", "        group: root", "        mode: \"0644\"", "        content: |",
+                  *_indent(text, 10), f"      notify: {handler}"]
+    lines += ["  handlers:", f"    - name: {handler}"]
+    lines += (["      ansible.builtin.service:", "        name: chrony", "        state: restarted"] if ca else
+              ["      ansible.builtin.command: chronyc reload sources", "      changed_when: true"])
     notes = ["Auf den Geräten muss chrony installiert sein und in chrony.conf die Zeile "
              "„sourcedir /etc/chrony/sources.d“ stehen (Standard bei Debian und Ubuntu)."]
+    if ca:
+        notes.append("Ebenso „confdir /etc/chrony/conf.d“. Bei Fedora und RHEL heißt der Dienst chronyd.")
+        notes += _nts_ip_note(params, ca, name)
     return _entry("ansible", "Ansible",
                   [_block("Playbook", "\n".join(lines) + "\n", None, "ntp-gui.yml", "yaml")],
                   "ansible-playbook ntp-gui.yml", "ansible all -b -m ansible.builtin.command -a \"chronyc sources\"",
@@ -429,16 +483,16 @@ def dhcp_conf(params: dict, ntp_port: int = NTP_DEFAULT_PORT) -> dict:
 
 
 def generate(params: dict, ntp_port: int = NTP_DEFAULT_PORT, nts_port: int = NTS_DEFAULT_PORT,
-             only: str | None = None) -> list[dict]:
+             only: str | None = None, ca: str = "", name: str = "") -> list[dict]:
     """Alle Formate (oder nur eines) zu geprüften Parametern."""
     if not _ours(params):
         return []
     makers = {
-        "chrony": lambda: chrony_conf(params, ntp_port, nts_port),
+        "chrony": lambda: chrony_conf(params, ntp_port, nts_port, ca, name),
         "timesyncd": lambda: timesyncd_conf(params, ntp_port),
         "windows": lambda: windows_conf(params, ntp_port),
-        "cloudinit": lambda: cloudinit_conf(params, ntp_port, nts_port),
-        "ansible": lambda: ansible_conf(params, ntp_port, nts_port),
+        "cloudinit": lambda: cloudinit_conf(params, ntp_port, nts_port, ca, name),
+        "ansible": lambda: ansible_conf(params, ntp_port, nts_port, ca, name),
         "dhcp": lambda: dhcp_conf(params, ntp_port),
     }
     return [makers[fid]() for fid in FORMATS if only in (None, "", "all", fid)]
@@ -464,7 +518,10 @@ def nts_available(cfg: dict) -> bool:
         except OSError:
             return False
         return os.path.isfile(path)
-    return present(cfg.get("nts_server_cert"), "server.crt") and present(cfg.get("nts_server_key"), "server.key")
+    source = settings.nts_cert_source(cfg)
+    if source["source"] == "own":   # der Ordner der Stelle ist nur für root: Es zählen die Kopien für chronyd
+        return all(os.path.isfile(os.path.join(copy_dir, copy)) for copy in ("server.crt", "server.key"))
+    return present(source["cert"], "server.crt") and present(source["key"], "server.key")
 
 
 def peer_hosts(peer_list: list[dict]) -> list[dict]:
@@ -501,17 +558,28 @@ def api_payload(query: dict, cfg: dict, peer_list: list[dict] | None = None) -> 
     params = parse_params(query, available)
     ntp_port = _int(cfg.get("ntp_port"), NTP_DEFAULT_PORT)
     nts_port = _int(cfg.get("nts_server_port"), NTS_DEFAULT_PORT)
-    name = cfg.get("nts_server_name") or ""
+    name, changed = cfg.get("nts_server_name") or "", False
+    own_ca = settings.nts_cert_source(cfg)["source"] == "own"
+    if own_ca:   # gültig ist der Name im Zertifikat, auch wenn die Einstellung schon anders lautet
+        import chrony
+        own = chrony.nts_own_status(cfg)
+        name, changed = own["name"] or name, own["state"] == "name_changed"
     try:
         name = clean_host(name) if name else ""
     except ConfigError:
         name = ""
+    formats = generate(params, ntp_port, nts_port, only, ca_certificate() if own_ca else "", name)
+    if changed and params.get("nts"):
+        for entry in formats:
+            if entry["id"] in ("chrony", "cloudinit", "ansible"):
+                entry["notes"].insert(0, f"Der Name hat sich geändert, das Zertifikat gilt noch für {name}. Stell es "
+                                         "zuerst neu aus. Danach brauchen die Geräte die neue Datei.")
     return {
         "params": params,
-        "formats": generate(params, ntp_port, nts_port, only),
+        "formats": formats,
         "format_ids": list(FORMATS),
         "peers": peer_hosts(peer_list or []),
-        "nts": {"available": available, "name": name, "port": nts_port},
+        "nts": {"available": available, "name": name, "port": nts_port, "own_ca": own_ca},
         "ntp_port": ntp_port,
         "limits": {"servers": MAX_SERVERS, "poll_min": POLL_MIN, "poll_max": POLL_MAX},
     }

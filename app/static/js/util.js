@@ -432,6 +432,7 @@ export function apiFailure(message, { status = 0, data = null, method = "GET", p
   const failure = new Error(message);
   failure.status = status;
   if (data && typeof data.code === "string") failure.code = data.code;
+  if (data && typeof data.reason === "string") failure.reason = data.reason;   // fester Grund, z. B. stale_scan (NTS-Zertifikat)
   failure.code = errorCode(failure);
   failure.method = method;
   failure.endpoint = String(path || "").split("?")[0];

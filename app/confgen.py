@@ -339,6 +339,19 @@ def _guard_lines(lines: list[str], what: str) -> None:
             raise UnsafeConfig(f"{what}: Steuerzeichen in einer erzeugten Zeile – Konfiguration abgelehnt")
 
 
+def source_options(entry: dict, cfg: dict) -> list[str]:
+    """Die wirksamen chrony-Optionen eines Eintrags aus ntp_sources, wie sie in der chrony.conf stehen: gemeinsame Optionen,
+    eigene Optionen und Schalter, ohne Doppelte."""
+    parts = [cfg.get("ntp_source_options") or "", entry.get("options") or ""]
+    if entry["type"] == "pool":
+        parts.append(f"maxsources {cfg['ntp_pool_maxsources']}")
+    parts += [name for name in ("nts", "prefer", "noselect") if entry.get(name)]
+    options = _dedupe(" ".join(parts).split())
+    if entry["type"] == "peer" and "nts" in options:   # NTS gibt es nur für server und pool
+        options.remove("nts")
+    return options
+
+
 def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
                   nts_files: tuple[str, str] | None = None) -> str:
     """chrony.conf als Text. nts_files: (Zertifikat, Schlüssel), die chronyd lesen
@@ -352,29 +365,14 @@ def render_chrony(cfg: dict, env: dict | None = None, warn=_log,
         "",
     ]
 
-    common = cfg["ntp_source_options"]
     uses_nts = False
     for source in cfg["ntp_sources"]:
-        parts = [source["type"], source["host"]]
-        if common:
-            parts.append(common)
-        if source["options"]:
-            parts.append(source["options"])
-        if source["type"] == "pool":
-            parts.append(f"maxsources {cfg['ntp_pool_maxsources']}")
-        if source["nts"]:
-            parts.append("nts")
-        if source["prefer"]:
-            parts.append("prefer")
-        if source["noselect"]:
-            parts.append("noselect")
-        # Nur die Optionen: Der Rechner selbst darf „nts“ oder „prefer“ heißen.
-        options = _dedupe(" ".join(parts[2:]).split())
-        if "nts" in options and source["type"] == "peer":
+        options = source_options(source, cfg)
+        if source["type"] == "peer" and (
+                source["nts"] or "nts" in f"{cfg['ntp_source_options']} {source['options']}".split()):
             warn("ntp", f"WARNUNG: NTS gibt es nur für server und pool. peer {source['host']} läuft ohne NTS.")
-            options.remove("nts")
         uses_nts = uses_nts or "nts" in options
-        lines.append(" ".join([*parts[:2], *options]))
+        lines.append(" ".join([source["type"], source["host"], *options]))
 
     # Eigene Server mit kleinerem Platz – ohne prefer, trust und require: Eigene Quellen können sie überstimmen.
     partners = [a for a in sharedtime.servers(cfg) if a not in {sharedtime.address(s["host"]) for s in cfg["ntp_sources"]}]
@@ -775,14 +773,20 @@ def _read_limited(path: str) -> bytes:
 
 
 def _public_key(args: list[str], data: bytes) -> bytes | None:
-    """Öffentlicher Schlüssel per openssl (Eingabe über stdin); None = nicht prüfbar."""
+    """Öffentlicher Schlüssel per openssl (Eingabe über stdin); None = nicht prüfbar.
+    Feste Umgebung wie in ntsca.py; „-passin pass:“ verhindert die Frage nach einem Passwort am Terminal."""
+    if args[0] == "pkey":
+        args = [*args, "-passin", "pass:"]
     openssl = shutil.which("openssl")
     if not openssl:
         return None
     try:
-        proc = subprocess.run([openssl, *args], input=data, capture_output=True,
-                              timeout=10, check=False)
+        proc = subprocess.run([openssl, *args], input=data, capture_output=True, timeout=10, check=False,
+                              env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "HOME": "/nonexistent",
+                                   "OPENSSL_CONF": "/dev/null"})
     except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode < 0:   # durch ein Signal beendet (etwa Speichermangel): sagt nichts über die Datei
         return None
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else b""
 
@@ -803,11 +807,15 @@ def _install_private(path: str, data: bytes, ids: tuple[int, int] | None, secret
     mode = 0o400 if secret else 0o640
     owner = (ids[0] if secret else 0, ids[1]) if ids else None
     try:
-        with open(path, "rb") as handle:
-            if handle.read(NTS_MAX_FILE + 1) == data:
+        # Unverändert: nur Besitzer und Rechte richten, und zwar am geöffneten Objekt. Über den Namen träfe es
+        # bei einem Link dessen Ziel – etwa den Schlüssel der Zertifizierungsstelle.
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC),
+                       "rb") as handle:
+            st = os.fstat(handle.fileno())
+            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and handle.read(NTS_MAX_FILE + 1) == data:
                 if owner and os.geteuid() == 0:
-                    os.chown(path, *owner)
-                os.chmod(path, mode)
+                    os.fchown(handle.fileno(), *owner)
+                os.fchmod(handle.fileno(), mode)
                 return
     except OSError:
         pass
@@ -842,6 +850,58 @@ def _hidden_from_us(path: str) -> bool:
     return not os.access(path, os.R_OK)
 
 
+def _install_copies(target_dir: str, cert_data: bytes, key_data: bytes, ids: tuple[int, int] | None) -> bool:
+    """Beide Kopien ablegen. Der übergeordnete Ordner gehört _chrony, der Name könnte also auf etwas anderes
+    zeigen: öffnen ohne Links zu folgen, prüfen und danach nur noch über den Deskriptor arbeiten.
+    False = Link, kein Ordner oder die Zertifizierungsstelle (dann nichts angefasst)."""
+    import rootsafe
+    os.makedirs(os.path.dirname(target_dir) or ".", exist_ok=True)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(target_dir, 0o750)
+    try:
+        fd = os.open(target_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            return False
+        raise
+    try:
+        if rootsafe.protected(fd):
+            return False
+        os.fchmod(fd, 0o750)
+        if ids and os.geteuid() == 0:
+            os.fchown(fd, 0, ids[1])
+        _install_private(f"/proc/self/fd/{fd}/server.crt", cert_data, ids)
+        _install_private(f"/proc/self/fd/{fd}/server.key", key_data, ids, secret=True)
+    finally:
+        os.close(fd)
+    return True
+
+
+def _prepare_own(target_dir: str, copy_cert: str, copy_key: str, warn, ids: tuple[int, int] | None,
+                 dry_run: bool) -> tuple[str, str] | None:
+    """Eigene Stelle: server.pem liest nur ntsca (geprüft, nur root). Geht das nicht, bleiben passende Kopien in
+    Gebrauch – nie der Originalpfad. Ohne Kopien bleibt NTS aus."""
+    import ntsca
+    if dry_run and os.geteuid() != 0:
+        return copy_cert, copy_key   # Vorschau im Dashboard: Der Supervisor stellt aus und kopiert
+    parts = ntsca.split_pem(ntsca.server_pem() or b"")
+    if parts and nts_pair_matches(*parts) is not False:
+        if dry_run:
+            return copy_cert, copy_key
+        try:
+            if _install_copies(target_dir, *parts, ids):
+                return copy_cert, copy_key
+            warn("nts", f"WARNUNG: {target_dir} ist kein eigener Ordner – NTS-Server bleibt aus.")
+            return None
+        except OSError as exc:
+            warn("nts", f"WARNUNG: Kopie nach {target_dir} fehlgeschlagen ({exc}).")
+    with contextlib.suppress(OSError, ValueError):
+        if not os.path.islink(target_dir) and nts_pair_matches(_read_limited(copy_cert), _read_limited(copy_key)):
+            return copy_cert, copy_key
+    warn("nts", "Noch kein eigenes NTS-Zertifikat – NTS-Server bleibt bis dahin aus.")
+    return None
+
+
 def prepare_nts_files(cfg: dict, target_dir: str | None = None, warn=_log,
                       ids: tuple[int, int] | None | bool = True, dry_run: bool = False) -> tuple[str, str] | None:
     """Kopiert Zertifikat + Schlüssel für chronyd; liefert die Pfade für chrony.conf.
@@ -855,10 +915,15 @@ def prepare_nts_files(cfg: dict, target_dir: str | None = None, warn=_log,
     target_dir = target_dir or NTS_CERT_DIR
     if ids is True:
         ids = _chrony_ids()
-    cert, key = cfg["nts_server_cert"], cfg["nts_server_key"]
+    source = settings.nts_cert_source(cfg)
+    own = source["source"] == "own"
+    cert, key = source["cert"], source["key"]
     copy_cert = os.path.join(target_dir, "server.crt")
     copy_key = os.path.join(target_dir, "server.key")
     have_copies = os.path.isfile(copy_cert) and os.path.isfile(copy_key)
+
+    if own:
+        return _prepare_own(target_dir, copy_cert, copy_key, warn, ids or None, dry_run)
 
     if dry_run and os.geteuid() != 0 and (_hidden_from_us(cert) or _hidden_from_us(key)):
         # Vorschau im Dashboard (ohne root): Zertifikate eines Reverse Proxys sind oft nur für root lesbar.
@@ -905,12 +970,9 @@ def prepare_nts_files(cfg: dict, target_dir: str | None = None, warn=_log,
     if dry_run:
         return copy_cert, copy_key
     try:
-        os.makedirs(target_dir, mode=0o750, exist_ok=True)
-        os.chmod(target_dir, 0o750)
-        if ids and os.geteuid() == 0:
-            os.chown(target_dir, 0, ids[1])
-        _install_private(copy_cert, cert_data, ids or None)
-        _install_private(copy_key, key_data, ids or None, secret=True)
+        if not _install_copies(target_dir, cert_data, key_data, ids or None):
+            warn("nts", f"WARNUNG: {target_dir} ist kein eigener Ordner – NTS-Server bleibt aus.")
+            return None
     except OSError as exc:
         warn("nts", f"WARNUNG: Kopie nach {target_dir} fehlgeschlagen ({exc}). chronyd liest "
                     "die Originale und braucht dafür selbst Leserechte.")
@@ -919,10 +981,14 @@ def prepare_nts_files(cfg: dict, target_dir: str | None = None, warn=_log,
 
 
 def nts_watch_paths(cfg: dict) -> list[str]:
-    """Dateien, deren Änderung (Zertifikatserneuerung) chronyd neu laden muss."""
+    """Dateien, deren Änderung (Zertifikatserneuerung) chronyd neu laden muss. Die eigene Datei steht auch
+    dabei, solange sie fehlt: So startet chronyd neu, sobald es sie gibt."""
     if not cfg.get("nts_server_enable") or os.path.isfile(CUSTOM_CHRONY):
         return []
-    return [p for p in (cfg.get("nts_server_cert"), cfg.get("nts_server_key")) if p]
+    source = settings.nts_cert_source(cfg)
+    # Später abgelegte Dateien in /config gehen der eigenen Stelle vor: Auch auf sie achten.
+    extra = settings.NTS_CONFIG_FILES if source["source"] == "own" else ()
+    return list(dict.fromkeys(p for p in (source["cert"], source["key"], *extra) if p))
 
 
 # Experten-Variablen ohne Dashboard-Feld: (Name, Standard, Minimum, Maximum, ganzzahlig)
@@ -1181,6 +1247,22 @@ def _note_config_error(env: dict, reason: str | None) -> None:
             os.unlink(path)
 
 
+def _note_nts_config(env: dict) -> None:
+    """Für das Dashboard, falls /config für es gesperrt ist: Liegt dort ein NTS-Zertifikat oder -Schlüssel?
+    Mit eigener chrony.conf keine Angabe – auch die sähe das Dashboard dort nicht."""
+    run_dir = env.get("NTPGUI_RUN_DIR")
+    if not run_dir or os.geteuid() != 0:
+        return
+    path = os.path.join(run_dir, settings.NTS_CONFIG_MARK)
+    with contextlib.suppress(OSError):
+        if os.path.isfile(CUSTOM_CHRONY):
+            os.unlink(path)
+            return
+        with open(path + ".tmp", "w", encoding="ascii") as handle:
+            handle.write("1" if any(os.path.lexists(p) for p in settings.NTS_CONFIG_FILES) else "0")
+        os.replace(path + ".tmp", path)
+
+
 def _rejected(files: list[tuple[str, str]]) -> str | None:
     content = dict(files).get(CHRONY_CONF)
     return check_chrony(content) if content is not None else None
@@ -1274,6 +1356,7 @@ def apply(env: dict | None = None, fallback: bool = False) -> dict:
     gespeicherter Fehler soll nicht jeden weiteren Start verhindern; schützende Einstellungen fallen dabei
     nie weg (_start_fallback)."""
     env = dict(os.environ if env is None else env)
+    _note_nts_config(env)
     unreadable = settings.load_error()
     cfg = settings.values(env)
     if unreadable:
@@ -1354,6 +1437,9 @@ def apply(env: dict | None = None, fallback: bool = False) -> dict:
         # sofort für gestellt, die Freilaufzeit wäre freigeschaltet („activate“) – dort also ohne sie starten.
         "NTPGUI_CHRONY_HISTORY": "0" if sharedtime.place(cfg) else "1",
         "NTPGUI_NTS_WATCH": " ".join(nts_watch_paths(cfg)),
+        # Eigene Zertifizierungsstelle: Der Watchdog ruft dann ntsca.py stündlich auf.
+        "NTPGUI_NTS_OWN": "1" if cfg.get("nts_server_enable") and not os.path.isfile(CUSTOM_CHRONY)
+                          and settings.nts_cert_source(cfg)["source"] == "own" else "0",
         # Client-Messung beim Start an? Nur dann bekommt das Dashboard CAP_NET_RAW (Mitlesen).
         "NTPGUI_CLIENTMON": "1" if cfg.get("clientmon_enable") else "0",
     }

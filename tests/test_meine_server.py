@@ -257,7 +257,7 @@ class OwnStateTest(unittest.TestCase):
                 mock.patch.object(server, "current_insights", return_value=[]), \
                 mock.patch.object(settings, "values", return_value=cfg):
             own, told = server.own_group_member(), server.peer_summary_payload(1.0)
-        self.assertEqual(own, {"ready": True, "own_source": True, "place": 3, "reference": "NTP"})
+        self.assertEqual(own, {"ready": True, "own_source": True, "place": 3, "nts_own_ca": False, "reference": "NTP"})
         self.assertEqual({k: told[k] for k in own}, own)
 
 

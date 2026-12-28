@@ -65,7 +65,11 @@ Daemon.
 
 **Geräte → Gerät einrichten** baut fertige Einstellungen zum Kopieren für chrony, systemd-timesyncd, Windows,
 cloud-init, Ansible und DHCP, jeweils mit einem Befehl zum Prüfen. ntp-gui erzeugt nur Text und verbindet sich mit keinem
-Gerät. „Hat es geklappt?“ zeigt danach, ob das Gerät schon fragt. Details:
+Gerät. „Hat es geklappt?“ zeigt danach, ob das Gerät schon fragt.
+
+Hat dieser Server sein [NTS-Zertifikat selbst erzeugt](nts.md#zertifikat-selbst-erzeugen), braucht das Gerät dafür zusätzlich
+dessen Datei. Der Konfigurator schreibt sie mit in die Zeilen für chrony, cloud-init und Ansible. Hast du das Dashboard über
+`http://` geöffnet, vergleich vorher den Fingerabdruck; die Befehle stehen über den Zeilen. Details:
 [Clients einrichten](../integrationen/clients-einrichten.md).
 
 ## Wie genau gehen die Uhren?

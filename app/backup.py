@@ -23,7 +23,7 @@ gnss_state, gps_bound, antenna_tests, holdover_*), API-Schlüssel (api_keys), Pa
 Kanal-Tokens und das Passwort eines E-Mail-Kanals (notify_channels.secret), ntfy-Themen (auf öffentlichen Servern das einzige
 Zugangsmerkmal), Adressen mit Pfad (dort stecken oft Webhook-IDs – gespeichert wird dann nur
 Schema://Host:Port), DNS-over-HTTPS-Adressen (Konto-Kennung im Pfad), NTS-Schlüssel und
--Zertifikate (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
+-Zertifikate samt eigener Zertifizierungsstelle (liegen nicht in DATA_DIR und werden nie gelesen), eigene Instanzen im Verbund mit ihren
 Schlüsseln (Tabelle federation_peers, 1.14 – nach dem Einspielen neu eintragen; Einträge auf dem Gerät
 bleiben beim Wiederherstellen stehen), empfangene Lebenszeichen (Tabelle ping_checks, für sie gilt dasselbe: Ihre
 Adressen sind geheim). Die Vorschau beim Wiederherstellen nennt, was neu einzugeben ist –
@@ -186,7 +186,7 @@ SECRET_SETTINGS = ((frozenset(settings.MASKED_FOR_READ) - frozenset(settings.MAS
 SECURITY_SETTINGS = ("bind_address", "allow_networks", "deny_networks", "trusted_proxies", "web_allowed_hosts",
                      "clock_public", "federation_title", "notify_lan_addresses", "notify_dashboard_url", "update_check",
                      "mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file", "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
-                     "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "serve_unsynced",
+                     "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "nts_own_ca", "serve_unsynced",
                      "local_stratum", "local_orphan", "shared_time_place", "shared_time_servers", "ntp_ratelimit", "makestep", "ntp_minsources",
                      "ntp_source_options", "gps_refclock_options", "gps_pps_options")
 # Versionsangabe im Manifest (nicht signiert): nur in dieser Form anzeigen, sonst „unbekannt“.
@@ -833,7 +833,7 @@ def create(dest: str, version: str = "") -> dict:
                               for name, path in files.items()],
                     "rows": counts,
                     "excluded": ["GPS-Position", "Satellitenwinkel", "API-Schlüssel", "Passwort",
-                                 "Kanal-Tokens", "NTS-Schlüssel und -Zertifikate"],
+                                 "Kanal-Tokens", "NTS-Schlüssel, -Zertifikate und eigene Zertifizierungsstelle"],
                 }
                 if thinned:
                     manifest["history_thinned_s"] = thinned
@@ -1857,8 +1857,36 @@ def _label(key: str) -> str:
     return str(settings.FIELDS.get(key, {}).get("label") or key)
 
 
-def _settings_plan(data: Any) -> dict:
-    """Welche Einstellungen übernommen würden, welche übersprungen werden – und ob danach Neustart."""
+def _nts_ca_note(clean: dict) -> list[str]:
+    """Die eigene Zertifizierungsstelle steckt nie in der Sicherung – vorher und nachher sagen, was das heißt."""
+    import confgen
+    ca = os.path.join(os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui"), "ntp-gui-ca.crt")
+    if not clean.get("nts_own_ca") or os.path.exists(ca) or os.path.isfile(confgen.CUSTOM_CHRONY):
+        return []
+    after = {key: entry["value"] for key, entry in settings.effective(saved=clean).items()}
+    if not after["nts_server_enable"] or not after["nts_server_name"] or settings.nts_cert_source(after)["source"] != "own":
+        return []                    # es entsteht keine: NTS-Server aus, Name fehlt oder andere Dateien gehen vor
+    return ["Die Zertifizierungsstelle für NTS steckt nie in der Sicherung und fehlt hier. ntp-gui erzeugt eine neue. "
+            "Deine Geräte brauchen dann die neue Datei."]
+
+
+# Die Stufe des Autopiloten gehört zu diesem Gerät: Eine Sicherung ohne sie (vor 1.21) lässt sie, wie sie ist.
+KEPT_SETTINGS = frozenset({"autopilot_mode"})
+AUTOPILOT_NOTE = "Der Autopilot steht auf „Vorschlagen“. „Selbst erledigen“ schaltest du bei Bedarf selbst wieder ein."
+
+
+def cap_autopilot(values: dict) -> list[str]:
+    """Import und Wiederherstellung schalten nie „Selbst erledigen“ ein: aus „auto“ wird „suggest“, wenn nicht schon vorher
+    „auto“ galt. Ändert values, gibt Hinweise zurück."""
+    if str(values.get("autopilot_mode")).strip() != "auto" or settings.values().get("autopilot_mode") == "auto":
+        return []
+    values["autopilot_mode"] = "suggest"
+    return [AUTOPILOT_NOTE]
+
+
+def _settings_plan(data: Any, own: bool = False) -> dict:
+    """Welche Einstellungen übernommen würden, welche übersprungen werden – und ob danach Neustart.
+    own: der eigene, eben gesicherte Stand (Rücknahme), dann gilt er unverändert."""
     if not isinstance(data, dict) or not isinstance(data.get("values"), dict):
         raise RestoreError("einstellungen.json enthält keine Einstellungen – abgelehnt.")
     try:
@@ -1874,15 +1902,19 @@ def _settings_plan(data: Any) -> dict:
             clean[key] = settings.validate({key: raw})[key]
         except settings.ValidationError as exc:
             skipped.append({"key": key, "label": _label(key), "why": str(exc)[:200]})
+    if not own:
+        notes = [*notes, *cap_autopilot(clean)]
     omitted = [k for k in (data.get("omitted") or []) if isinstance(k, str) and k in settings.FIELDS]
     current = settings.export_values(secrets=True).get("values") or {}
+    for key in KEPT_SETTINGS - set(clean):
+        current.pop(key, None)       # bleibt, wie es ist – keine Änderung
     reenter = [{"key": k, "label": _label(k)} for k in sorted(set(omitted) | (SECRET_SETTINGS & set(values)))
                if k not in current]
     kept = [{"key": k, "label": _label(k)} for k in sorted(set(omitted)) if k in current]
     restart = any(settings.FIELDS[k]["restart"] == settings.RESTART_SERVICES and clean.get(k) != current.get(k)
                   for k in set(clean) | {k for k in current if k not in SECRET_SETTINGS})
     return {"values": clean, "skipped": skipped, "reenter": reenter, "kept": kept, "restart": restart,
-            "notes": [str(n)[:500] for n in notes], "security": _security_changes(clean, current),
+            "notes": [str(n)[:500] for n in [*notes, *_nts_ca_note(clean)]], "security": _security_changes(clean, current),
             "changes": _setting_changes(clean, current)}
 
 
@@ -2755,8 +2787,8 @@ class _FileSwap:
     das (oder danach das COMMIT), setzt undo() die alten Dateien zurück: Kein Fehler beim Einsetzen der
     Dateien führt so mehr zu einem Stand nach dem COMMIT, der zurückgespielt werden müsste."""
 
-    def __init__(self, cal_tmp: str, staged: dict) -> None:
-        self.cal_tmp, self.staged = cal_tmp, staged
+    def __init__(self, cal_tmp: str, staged: dict, exact: bool = False) -> None:
+        self.cal_tmp, self.staged, self.exact = cal_tmp, staged, exact
         self.done: list[tuple[str, str | None]] = []   # (Ziel, Kopie des alten Stands)
         self.copies: list[str] = []
         self.result: dict = {}
@@ -2787,7 +2819,9 @@ class _FileSwap:
             os.replace(self.cal_tmp, autocal.path())
 
     def _settings(self) -> None:
-        self.result = settings.commit_replace(self.staged)
+        # Seit der Vorschau kann jemand die Stufe des Autopiloten geändert haben (hier unter settings._LOCK).
+        notes = [] if self.exact else cap_autopilot(self.staged["values"])
+        self.result = {**settings.commit_replace(self.staged), "notes": notes}
 
     def undo(self) -> None:
         import autocal
@@ -2816,9 +2850,9 @@ def _install(parts: str, created: float, settings_plan: dict, autocal_state: dic
     os.replace einsetzen (bei einem Fehler davor oder beim COMMIT kommen die alten Dateien zurück).
     Jeder Fehler vor dem COMMIT lässt alles, wie es war; ein Fehler danach wirft _AfterCommit."""
     import autocal
-    staged = settings.stage_replace(settings_plan["values"], keep=SECRET_SETTINGS)
+    staged = settings.stage_replace(settings_plan["values"], keep=SECRET_SETTINGS if exact else SECRET_SETTINGS | KEPT_SETTINGS)
     cal_tmp = _autocal_tmp()
-    swap = _FileSwap(cal_tmp, staged)
+    swap = _FileSwap(cal_tmp, staged, exact)
     try:
         autocal.save(autocal_state, cal_tmp)
         # Sperren in derselben Reihenfolge wie autocal.tick (autocal._LOCK, darin store.lock über events.emit):
@@ -2857,7 +2891,7 @@ def _rollback(before: str, channels: list[dict] | None) -> bool:
         hashes = unpack(path, workdir, own=True)
         info = check_manifest(_read_json(os.path.join(workdir, MANIFEST), "manifest.json"), hashes, workdir)
         check_dump(os.path.join(workdir, DB_PART), info["dump"])
-        plan = _settings_plan(_read_json(os.path.join(workdir, SETTINGS_PART), "einstellungen.json"))
+        plan = _settings_plan(_read_json(os.path.join(workdir, SETTINGS_PART), "einstellungen.json"), own=True)
         cal = _autocal_plan(_read_json(os.path.join(workdir, AUTOCAL_PART), "kalibrierung.json"))
         _install(workdir, info["created"], plan, cal["state"], channels=channels, exact=True)
     finally:
@@ -2940,4 +2974,4 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
             reenter.append(OWN_DEVICES_REENTER)
         return {"ok": True, "created": created, "rows": counts, "before": before,
                 "changed": result.get("changed") or [], "restart": bool(result.get("restart")),
-                "reenter": reenter, "notes": plan["notes"]}
+                "reenter": reenter, "notes": [*plan["notes"], *result.get("notes", [])]}

@@ -85,9 +85,12 @@
     "manage": "Manage",
     "displays": "Displays",
     "instances": "My servers",
-    "report": "Report"
+    "report": "Report",
+    "autopilot": "Autopilot"
   },
   "overview": {
+    "autopilot_one": "{count} suggestion from the autopilot",
+    "autopilot_other": "{count} suggestions from the autopilot",
     "band_label": "Overall status",
     "verdict": {
       "check_count_one": "check {count} item",
@@ -171,7 +174,8 @@
       "holdover": "waits for holdover test",
       "who": {
         "autocal": "GPS calibration (offset)",
-        "gps_bound": "GPS: max. error"
+        "gps_bound": "GPS: max. error",
+        "autopilot": "Autopilot"
       },
       "peers": "waits for another server"
     }
@@ -301,6 +305,125 @@
       "keep": "set, leave empty to keep it",
       "empty": "not set",
       "removing": "will be removed on save"
+    }
+  },
+  "nts_cert": {
+    "title": "Certificate for NTS",
+    "intro": "To give your devices secured time, this server needs a certificate. Pick one of the two ways.",
+    "cancel": "Cancel",
+    "view_only": "View only. You cannot change anything here.",
+    "own": {
+      "title": "Create one here",
+      "text": "For your own network. ntp-gui issues the certificate and renews it by itself. Each device needs a small file once.",
+      "name": "Name of this server",
+      "name_help": "Your devices use this name. In your network it must point to this server.",
+      "button": "Create certificate",
+      "note": "Turns on the NTS server and briefly restarts the time service.",
+      "port": "Without host networking, the Compose file needs `{port}:{port}/tcp`.",
+      "started": "Creating the certificate"
+    },
+    "found": {
+      "title": "Use an existing one",
+      "text": "You already have a certificate, for example from your reverse proxy? Mount its folder and ntp-gui will find it.",
+      "button": "Search for certificates",
+      "running": "Searching …",
+      "slow": "The search is taking too long. Try again in a moment.",
+      "count_one": "{count} certificate found, searched on {time}",
+      "count_other": "{count} certificates found, searched on {time}",
+      "empty": "Nothing found. Mount the folder read-only at /certs and search again.",
+      "truncated": "Too many files. The list is not complete.",
+      "use": "Use this one",
+      "use_label": "Use the certificate for {name}",
+      "used": "Certificate selected",
+      "until": "valid until {date}",
+      "no_name": "No name",
+      "traefik": "Traefik keeps certificates in acme.json. ntp-gui needs separate files, which traefik-certs-dumper can create.",
+      "proxy": "If NTS runs through the proxy, it must pass port 4460 through unchanged (TCP). If it decrypts the connection, NTS will not work."
+    },
+    "files": {
+      "active": "In use for {names}, valid until {date}.",
+      "off": "Set for {names}, valid until {date}. The NTS server is off.",
+      "expired": "The certificate for {names} expired on {date}.",
+      "unreadable": "The configured certificate is missing or cannot be read."
+    },
+    "reason": {
+      "ok": "Fits",
+      "no_key": "No key found",
+      "key_mismatch": "The key does not match",
+      "key_encrypted": "The key has a password",
+      "unreadable": "Cannot be read",
+      "expired": "Expired",
+      "chain_missing": "Intermediate certificate missing",
+      "name_mismatch": "Not valid for the name {name}",
+      "name_unknown": "Not valid for the name of this server",
+      "outside": "Points to a folder that is not allowed",
+      "dangling": "Points to nothing. Mount the whole folder."
+    },
+    "state": {
+      "off": "The NTS server is off.",
+      "name_missing": "The name of this server is still missing.",
+      "waiting_clock": "Waiting until the clock is set. Then it continues by itself.",
+      "waiting_no_source": "chrony has no time source. Without one there is no certificate.",
+      "creating": "Creating the certificate …",
+      "ok": "Active. Valid until {date}, renews itself from {renew}.",
+      "ok_plain": "Active.",
+      "name_changed": "The name has changed. The certificate is still for {old}. Reissue it and distribute the new file.",
+      "fixed_env": "The certificate comes from NTS_SERVER_CERT. Remove the variable to create one here.",
+      "fixed_config": "The certificate comes from /config/nts.crt and takes precedence.",
+      "fixed_locked": "The dashboard cannot read the folder /config. Allow it on the host with chmod 755.",
+      "custom": "You use your own chrony.conf. Set the certificate there."
+    },
+    "error": {
+      "no_volume": "Without a volume, the certificate would be lost at the next update. Mount /var/lib/chrony as a volume.",
+      "ca_untrusted": "The stored key was no longer protected. Reissue the certificate.",
+      "ca_broken": "The stored authority is damaged. Reissue the certificate.",
+      "ca_missing": "The stored authority is missing. Reissue the certificate.",
+      "too_often": "Already issued twice today. Check the clock of the server. It continues tomorrow.",
+      "stale": "Renewal is not running. Restart the container and check the log.",
+      "renew_overdue": "Renewal is not running. Restart the container and check the log.",
+      "failed": "Renewal is not running. Restart the container and check the log.",
+      "clock_unsynced": "The clock is not set yet. Try again later."
+    },
+    "fail": {
+      "name_missing": "Enter a name first.",
+      "source_fixed": "A certificate from files takes precedence. Remove it first.",
+      "config_locked": "The dashboard cannot read the folder /config. Allow it on the host with chmod 755.",
+      "stale_scan": "The list is outdated. Search again.",
+      "password_required": "Set a password first.",
+      "clock_unsynced": "The clock is not set yet. Try again later.",
+      "rate_limited": "Too many attempts. Wait a moment.",
+      "other": "That did not work."
+    },
+    "ca": {
+      "download": "Download the file for your devices",
+      "fingerprint": "Fingerprint",
+      "fingerprint_help": "Compare it on the device before you trust the file.",
+      "next": "Set up devices",
+      "expiring": "The certificate authority expires on {date}. Plan to replace the file on your devices."
+    },
+    "http": {
+      "text": "This page is not encrypted. Get the fingerprint on the server itself and compare it with the file.",
+      "server": "On the server (if your container has another name, replace “ntp-gui” after “exec”):",
+      "device": "On the device, once the file is there:"
+    },
+    "replace": {
+      "button": "Reissue",
+      "title": "Reissue the certificate?",
+      "text": "All devices then need the new file and get no secured time until they have it. Delete the old file there, otherwise they keep trusting it. Needed after a theft or with a new name.",
+      "confirm": "Reissue",
+      "need_password": "Set a password first.",
+      "set_password": "Go to password",
+      "running": "Reissuing the certificate …",
+      "done": "Reissued. Download the new file and distribute it to your devices.",
+      "after": "A device is only protected once the old file is gone from it.",
+      "slow": "This takes longer than expected. Check again in a moment."
+    },
+    "off": {
+      "button": "Stop creating it here",
+      "title": "Stop creating it here?",
+      "confirm": "Your devices then no longer get time over NTS from here.",
+      "short": "Turned off",
+      "done": "Turned off. The authority stays stored. If you turn it on again, your devices need no new file."
     }
   },
   "help": {
@@ -1241,6 +1364,7 @@
         "nts": "does not answer as expected",
         "selfsigned": "certificate is self-signed",
         "chain": "certificate chain cannot be verified",
+        "own_ca": "own authority, cannot be checked from here",
         "expired": "certificate has expired",
         "early": "certificate is not valid yet",
         "name": "certificate is not valid for the expected name",
@@ -1633,6 +1757,10 @@
       "nts": "NTS",
       "nts_on": "Use NTS (chrony only)",
       "nts_off": "NTS is off on this server. First turn it on under Settings → Sources in the NTS section.",
+      "nts_ca": "This server uses its own certificate authority. Put the file in place first, then restart chrony.",
+      "nts_plain": "This device cannot use NTS. It still gets normal time from this server, only without protection against forgery.",
+      "nts_multi": "The file is only valid for this server. Get it from your other servers as well.",
+      "nts_no_rtc": "If the device has no real-time clock, add “nocerttimecheck 1” to chrony.conf.",
       "poll": "Poll interval",
       "poll_default": "Device default",
       "poll_option": "every {seconds} s (2^{exp})",
@@ -2656,5 +2784,136 @@
   "restart": {
     "alone": "The restart briefly interrupts the time service, and no other server reports as ready.",
     "ask": "Restart anyway?"
+  },
+  "autopilot": {
+    "intro": "ntp-gui looks after itself. You decide how much it may do.",
+    "mode": {
+      "label": "What may the autopilot do?",
+      "off": "Off",
+      "off_hint": "No suggestions. The automatic features below keep running.",
+      "suggest": "Suggest",
+      "suggest_hint": "You decide with a click.",
+      "auto": "Do it itself",
+      "auto_hint": "Small steps, announced on this page a day ahead.",
+      "saved": "Saved",
+      "env": "Set in the Compose file (AUTOPILOT_MODE)."
+    },
+    "readonly": "View only: the autopilot changes nothing here.",
+    "limits": "The autopilot never touches passwords, access, network permissions, new outgoing connections or updates.",
+    "proposals": {
+      "title": "Suggestions",
+      "none": "Nothing to do right now.",
+      "off": "The autopilot is off."
+    },
+    "scheduled": "Happens by itself on {when}",
+    "btn": {
+      "apply": "Apply",
+      "now": "Do it now",
+      "dismiss": "No, thanks",
+      "undo": "Undo",
+      "cert": "Set up certificate"
+    },
+    "restart_note": "The time service restarts briefly.",
+    "env_source": "The source is set in the Compose file. Change it there.",
+    "guard": "Not possible right now. The suggestion stays.",
+    "applied": "Done",
+    "dismissed": "Comes back in 3 months at the earliest.",
+    "proposal": {
+      "r1": {
+        "title": "Back up every night?",
+        "why": "Around 3 am, the last 7 are kept. Everything stays on this device."
+      },
+      "r2": {
+        "title": "Only watch {name} from now on?",
+        "why": "Disagreed with the others {pct} of the time over 7 days. {count} others agree."
+      },
+      "r4": {
+        "title": "Secured time (NTS) is on, but has no certificate",
+        "why": "Your devices get no secured time this way."
+      }
+    },
+    "list": {
+      "title": "Running now",
+      "off": "Off ({count})"
+    },
+    "col": {
+      "last": "last",
+      "done": "done",
+      "next": "up next"
+    },
+    "state": {
+      "on": "running",
+      "off": "off",
+      "waiting": "waiting",
+      "problem": "problem",
+      "unknown": "unclear"
+    },
+    "a": {
+      "autocal": "GPS calibration",
+      "gps_bound": "GPS error limit",
+      "gnss_guard": "Protection against GPS interference",
+      "restarts": "Bundled restarts",
+      "restart_peers": "Restarts one after another",
+      "holdover": "Holdover test",
+      "source_report": "Source rating",
+      "client_devices": "Recognise devices",
+      "backup": "Nightly backup",
+      "backup_update": "Backup before updates",
+      "cert": "NTS certificate",
+      "update_check": "Update check",
+      "heartbeat": "Heartbeat",
+      "mqtt": "MQTT",
+      "notify": "Messages",
+      "disk": "Storage space"
+    },
+    "value": {
+      "offset": "Offset adjusted on {when}",
+      "bound": "Limit now ± {ms} ms",
+      "locked": "GPS does not count right now",
+      "release": "Released by itself",
+      "restarts": "{count} of {limit} restarts in 24 h",
+      "restart": "Restart of the time service",
+      "proposal": "A suggestion on the GPS page",
+      "peer": "waits for another server",
+      "tested": "Test finished",
+      "running": "Test running",
+      "by_hand": "You start it yourself",
+      "grade": "Worst grade: {grade}",
+      "devices_one": "{count} device recognised",
+      "devices_other": "{count} devices recognised",
+      "stored_one": "{count} backup available",
+      "stored_other": "{count} backups available",
+      "failed": "The last backup failed",
+      "update": "With the next update",
+      "renewed": "Certificate renewed",
+      "days_one": "valid for {count} more day",
+      "days_other": "valid for {count} more days",
+      "version": "Version {version} is available",
+      "failures_one": "{count} failed attempt",
+      "failures_other": "{count} failed attempts",
+      "channels_one": "{count} channel active",
+      "channels_other": "{count} channels active",
+      "failing_one": "{count} channel with an error",
+      "failing_other": "{count} channels with errors",
+      "free": "{gb} GB free"
+    },
+    "log": {
+      "title": "Log",
+      "none": "Nothing has happened yet.",
+      "more": "Show more",
+      "by_auto": "by itself",
+      "by_user": "by you",
+      "r1": "Nightly backup turned on",
+      "r2": "{name} is only watched now",
+      "undone": "Undone",
+      "dismissed": "Declined",
+      "superseded": "You have changed it yourself since",
+      "waiting": "Saved, waits for the restart",
+      "failed": "Did not work. Next attempt tomorrow at the earliest."
+    },
+    "undo": {
+      "done": "Undone",
+      "gone": "No longer possible: the value has changed since."
+    }
   }
 }

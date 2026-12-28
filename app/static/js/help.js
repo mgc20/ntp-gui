@@ -10,6 +10,7 @@ import { HELP_UPDATE, HELP_GROUP_UPDATE } from "./help-update.js";
 import { HELP_GNSS, HELP_GROUP_GNSS } from "./help-gnss.js";
 import { HELP_WEB, HELP_GROUP_WEB } from "./help-web.js";
 import { HELP_BACKUP, HELP_GROUP_BACKUP } from "./help-backup.js";
+import { HELP_AUTOPILOT, HELP_GROUP_AUTOPILOT } from "./help-autopilot.js";
 import { HELP_BETRIEB, HELP_GROUP_BETRIEB } from "./help-betrieb.js";
 import { HELP_FEHLER, HELP_GROUP_FEHLER } from "./help-fehler.js";
 
@@ -543,6 +544,13 @@ export const HELP = {
       + "startet chrony ohne NTS-Server; normales NTP läuft weiter. Die Clients müssen dem Zertifikat "
       + "vertrauen: Nimm ein öffentliches oder hinterlege deine eigene Zertifizierungsstelle auf den Geräten.",
   },
+  nts_own_ca: {
+    title: "Zertifikat für NTS",
+    text: "ntp-gui kann eine eigene kleine Zertifizierungsstelle anlegen und damit das Zertifikat ausstellen. "
+      + "Jedes Gerät braucht einmal deren Datei und vertraut dann diesem Server. Spiel sie nur in chrony ein, "
+      + "nicht ins System oder in den Browser. Hast du schon ein Zertifikat vom Reverse Proxy, nimm das: "
+      + "Dann brauchen die Geräte nichts.",
+  },
   nts_cert_expiry: {
     title: "Gültigkeit des Zertifikats",
     text: "Ist das Zertifikat abgelaufen, bekommen die Clients keine gesicherte Zeit mehr. Die Übersicht warnt "
@@ -939,7 +947,7 @@ export const HELP_GROUPS = [
   { id: "ntp-details", title: "NTP-Details je Server", keys: ["peer_delay", "peer_dispersion", "response_time", "precision",
     "jitter_asymmetry", "ntp_tests", "interleaved", "timestamping", "packets"] },
   { id: "nts", title: "NTS", keys: ["nts", "nts_authenticated", "nts_ke", "nts_cookies", "nocerttimecheck", "nts_server",
-    "nts_server_files", "nts_server_name", "nts_cert_expiry", "nts_cert_chain", "nts_cert_subject", "nts_cert_issuer",
+    "nts_own_ca", "nts_server_files", "nts_server_name", "nts_cert_expiry", "nts_cert_chain", "nts_cert_subject", "nts_cert_issuer",
     "nts_ke_server", "nts_auth_packets"] },
   { id: "gps", title: "GPS", keys: ["gps", "gps_value", "gps_offset", "gps_delay", "gps_role", "gps_recalibrate", "pps",
     "fix", "satellites", "dop", "snr", "skyplot", "gnss", "time_error", "cold_start"] },
@@ -955,6 +963,7 @@ export const HELP_GROUPS = [
   HELP_GROUP_BACKUP,
   HELP_GROUP_API,
   HELP_GROUP_NOTIFY,
+  HELP_GROUP_AUTOPILOT,
   HELP_GROUP_BETRIEB,
   HELP_GROUP_DNS,
   HELP_GROUP_UHR,
@@ -978,4 +987,5 @@ Object.assign(HELP, HELP_GNSS);
 Object.assign(HELP, HELP_WEB);
 Object.assign(HELP, HELP_BACKUP);
 Object.assign(HELP, HELP_BETRIEB);
+Object.assign(HELP, HELP_AUTOPILOT);
 Object.assign(HELP, HELP_FEHLER);

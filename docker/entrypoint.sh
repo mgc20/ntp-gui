@@ -69,6 +69,17 @@ NTS_WATCH=""            # Zertifikat + Schlüssel des NTS-Servers (von confgen)
 NTS_CERT_SIG=""         # Stand beim letzten (Neu-)Laden von chronyd
 NTS_CERT_PENDING=""     # erkannte Änderung, die noch auf Stabilität wartet
 NEXT_NTS_CERT=0
+# Eigene Zertifizierungsstelle (ntsca.py ensure): stündlich, ohne gültiges Zertifikat jede Minute – das aber nur
+# in der ersten Stunde nach dem Start oder nach neuen Einstellungen.
+NEXT_NTS_OWN=0
+NTS_OWN_FAILED=0
+NTS_OWN_FAST_UNTIL=0
+NTS_OWN_SKEW=0          # Wanduhr minus monotone Uhr bei der letzten Prüfung (Sprung der Systemzeit)
+# Neues Zertifikat ließ sich nicht laden (RUN_DIR/nts-cert-pending): stündlich erneut, höchstens 4-mal in 24 h.
+CHRONYD_RELOADED=0
+NTS_RETRY_AT=0
+NTS_RETRY_COUNT=0
+NTS_RETRY_SINCE=0
 NTS_CERT_DEFERRED=0     # erneuertes Zertifikat wartet auf das Ende eines Holdover-Tests
 # 1.5.3: Läuft ein Holdover-Test, nennt das Dashboard in RUN_DIR/reload.hold eine Unix-Zeit (alle
 # ~10 s verlängert). Bis dahin startet der Supervisor chronyd nicht von sich aus neu (Hotplug,
@@ -436,6 +447,10 @@ CONFGEN_TIMEOUT=120
 apply_config() {
   local out
   CONFIG_ERROR=""
+  # Vor confgen: Beim Speichern läuft der alte chronyd noch, die Uhr ist also gestellt – so gibt es das eigene
+  # Zertifikat schon jetzt, und es bleibt bei einem Neustart.
+  NTS_OWN_FAST_UNTIL=$(( $(mono) + 3600 ))
+  "${NTS_OWN_ENSURE:-:}"
   # Mit Frist: Hinge confgen (z. B. an einer Datei im Datenverzeichnis des Dashboards), stünden sonst
   # Watchdog, Neustarts und Hotplug still.
   if ! out=$(timeout -k 5 "$CONFGEN_TIMEOUT" python3 "${APP_DIR}/confgen.py" apply "$@"); then
@@ -452,6 +467,40 @@ apply_config() {
   NTS_CERT_SIG="$(file_signature $NTS_WATCH)"
   NTS_CERT_PENDING=""
   NTS_CERT_DEFERRED=0   # chronyd startet danach ohnehin neu und lädt das aktuelle Zertifikat
+}
+
+# Eigenes NTS-Zertifikat erzeugen oder erneuern. Ohne nts_own_ca endet ntsca.py sofort. Startet nichts neu:
+# Die geänderte Datei bemerkt check_nts_cert. Ein Fehler hält nichts auf.
+NTS_OWN_ENSURE=nts_own_ensure
+nts_own_ensure() {
+  local t wall line=""
+  timeout -k 5 30 python3 "${APP_DIR}/ntsca.py" ensure || true
+  t="$(mono)"
+  printf -v wall '%(%s)T' -1
+  NTS_OWN_SKEW=$(( wall - t ))
+  { IFS= read -r line < "${RUN_DIR}/nts-own.json"; } 2>/dev/null || true
+  if [[ "$line" == *'"reason": "failed"'* ]] && (( ! NTS_OWN_FAILED )); then
+    # Vielleicht nur eine kurze Störung (Zeitüberschreitung, Speicher): einmal nach einer Minute nachsehen.
+    NTS_OWN_FAILED=1
+    NEXT_NTS_OWN=$(( t + 60 ))
+    return 0
+  fi
+  [[ "$line" == *'"reason": "failed"'* ]] || NTS_OWN_FAILED=0
+  if [[ "$line" == *'"state": "ok"'* ]] || (( t >= NTS_OWN_FAST_UNTIL )); then
+    NEXT_NTS_OWN=$(( t + 3600 ))
+  else
+    NEXT_NTS_OWN=$(( t + 60 ))
+  fi
+}
+
+# Watchdog: fällig, oder die Systemzeit ist gesprungen (Gerät ohne Echtzeituhr nach dem ersten Abgleich) – dann
+# stimmen die Zeitangaben der letzten Prüfung nicht mehr. Kein neuer Prozess, solange nichts zu tun ist.
+check_nts_own() {  # check_nts_own <jetzt, monoton>
+  local wall drift
+  [[ "${NTPGUI_NTS_OWN:-0}" == 1 ]] || return 0
+  printf -v wall '%(%s)T' -1
+  drift=$(( wall - $1 - NTS_OWN_SKEW ))
+  if (( $1 >= NEXT_NTS_OWN || drift > 600 || drift < -600 )); then nts_own_ensure; fi
 }
 
 # mtime, Größe und Inode jeder Datei (stat -L folgt Symlinks wie live/ → archive/
@@ -495,7 +544,15 @@ check_nts_cert() {  # check_nts_cert <jetzt, monoton> -> 0 = neu laden
 
 # --- Einzelne Dienste starten ---------------------------------------------------
 start_chronyd() {
-  local chronyd_args=(-d -f "$CHRONY_CONF")
+  local chronyd_args=(-d -f "$CHRONY_CONF") ca="${NTPGUI_NTS_CA_DIR:-/var/lib/chrony/nts-ca}"
+  # Stelle ersetzt: Die alten Cookie-Schlüssel müssen weg, solange chronyd steht – beim Beenden schriebe er sie
+  # neu, und Geräte mit der alten Datei liefen damit wochenlang unbemerkt weiter.
+  if [[ -d "$ca" && ! -L "$ca" && -e "${ca}/drop-ntskeys" ]]; then
+    if rm -f "${ca%/*}/ntskeys"; then rm -f "${ca:?}/drop-ntskeys"; fi || true
+  fi
+  # chronyd lädt gleich das aktuelle Zertifikat.
+  if [[ -n "${RUN_DIR:-}" ]]; then rm -f "${RUN_DIR:?}/nts-cert-pending"; fi
+  NTS_RETRY_AT=0; NTS_RETRY_COUNT=0; NTS_RETRY_SINCE=0
   # -r lädt die Messwerte von vor dem Neustart – nicht bei „Gemeinsamer Zeit“ (confgen, NTPGUI_CHRONY_HISTORY).
   [[ "${NTPGUI_CHRONY_HISTORY:-1}" == 0 ]] || chronyd_args+=(-r)
   if is_true "${DISABLE_CLOCK_CONTROL:-auto}"; then
@@ -770,8 +827,10 @@ reload_services() {
 # laufen weiter, damit GPS/PPS nicht neu einrasten, PTP nicht ausfällt und der DNS-Weiterleiter nicht
 # neu beginnt. reload_chronyd [cert|settings] – „settings“: Anforderung reload-chronyd.request
 # (automatische GPS-Fehlerschranke und Kalibrierung, die nur chrony.conf ändern).
+# Gibt immer 0 zurück (set -e); CHRONYD_RELOADED=1 heißt: chronyd wurde wirklich neu gestartet.
 reload_chronyd() {
   local entry why="${1:-cert}"
+  CHRONYD_RELOADED=0
   write_status running "chronyd wird neu gestartet"
   if ! apply_config; then
     if [[ "$why" == settings ]]; then
@@ -797,6 +856,7 @@ reload_chronyd() {
   fi
   SVC_ENTRY[chronyd]=""
   start_chronyd
+  CHRONYD_RELOADED=1
   log main "chronyd neu gestartet."
   if [[ "$why" == settings ]]; then
     write_status done "Neue Einstellungen aktiv"
@@ -805,6 +865,53 @@ reload_chronyd() {
     write_status done "Zertifikat neu geladen"
     "${EMIT_EVENT:-:}" cert info "NTS-Zertifikat erneuert – chronyd hat es neu geladen" result=done
   fi
+}
+
+# Neues Zertifikat laden. Scheitert das, liegt RUN_DIR/nts-cert-pending (Hinweis im Dashboard), und der Watchdog
+# versucht es stündlich erneut, höchstens viermal in 24 h.
+reload_chronyd_cert() {
+  local t
+  reload_chronyd cert
+  (( ! CHRONYD_RELOADED )) || return 0
+  : > "${RUN_DIR}/nts-cert-pending" || true
+  t="$(mono)"
+  if (( NTS_RETRY_SINCE == 0 || t - NTS_RETRY_SINCE >= 86400 )); then NTS_RETRY_SINCE="$t"; NTS_RETRY_COUNT=0; fi
+  if (( NTS_RETRY_COUNT < 4 )); then
+    NTS_RETRY_AT=$(( t + 3600 ))
+  else
+    NTS_RETRY_AT=$(( NTS_RETRY_SINCE + 86400 ))
+  fi
+  log nts "WARNUNG: Neues Zertifikat noch nicht aktiv – neuer Versuch in $(( (NTS_RETRY_AT - t) / 60 )) min."
+}
+
+check_cert_retry() {  # check_cert_retry <jetzt, monoton> -> 0 = jetzt erneut versuchen
+  (( NTS_RETRY_AT > 0 && $1 >= NTS_RETRY_AT )) || return 1
+  NTS_RETRY_AT=0
+  NTS_RETRY_COUNT=$(( NTS_RETRY_COUNT + 1 ))
+}
+
+# „Neu ausstellen“ und „Zertifikate suchen“ aus dem Dashboard. Das Verzeichnis gehört dem Dashboard: Inhalt nur
+# über rootsafe.py lesen und nur die beiden festen Wörter annehmen.
+process_nts_request() {
+  local file="${REQUEST_DIR:-$RUN_DIR}/nts-ca.request" action=""
+  [[ -e "$file" || -L "$file" ]] || return 0
+  [[ -L "$file" || ! -d "$file" ]] || return 0   # ein Ordner ist keine Anforderung, rm scheiterte daran (set -e)
+  action="$(python3 "${APP_DIR}/rootsafe.py" hold "$file" 2>/dev/null)" || action=""
+  rm -f "$file" || return 0
+  case "$action" in
+    replace)
+      if timeout -k 5 60 python3 "${APP_DIR}/ntsca.py" replace; then
+        log nts "Eigene Zertifizierungsstelle ersetzt – chronyd lädt neu"
+        reload_chronyd_cert
+      else
+        # Der Grund der Ablehnung bleibt kurz sichtbar, dann stellt ensure den wahren Zustand her.
+        NEXT_NTS_OWN=$(( $(mono) + 60 ))
+      fi ;;
+    scan)
+      # Im Hintergrund: Die Suche darf den Watchdog nicht aufhalten.
+      timeout -k 5 30 python3 "${APP_DIR}/ntsca.py" scan & ;;
+  esac
+  return 0
 }
 
 # Anforderungen des Dashboards abarbeiten (Hauptschleife, alle 2 s): reload.request startet alle
@@ -854,6 +961,10 @@ shutdown() {
   # nach uns (Container hinge dann bis zum SIGKILL). Ließ sich ein Dienst nicht beenden, gar nicht warten.
   jobs_left=$(jobs -p)
   if [[ -n "$jobs_left" ]] && (( ! stopped )); then
+    # Kam das Signal genau zwischen dem Start eines Dienstes und seinem Eintrag in SVC_ENTRY, kennt stop_services
+    # ihn nicht: Ohne eigenes Signal wartete „wait“ ewig auf ihn (ebenso auf eine laufende Zertifikatssuche).
+    # shellcheck disable=SC2086
+    kill $jobs_left 2>/dev/null || true
     # shellcheck disable=SC2086
     wait $jobs_left 2>/dev/null || true
   fi
@@ -1000,7 +1111,8 @@ use_run_when_readonly() {
 # enthält nur Kurzlebiges (Kommando-Socket, PID-Datei) und wird beim Start geleert (ist es ein Link oder
 # kein Verzeichnis, wird es ersetzt); nur das Verzeichnis selbst wird übergeben (0770: das Dashboard, Gruppe _chrony, erreicht den Socket, sonst
 # niemand). Protokolle und Daten übernimmt rootsafe.py: ohne Links zu folgen, Dateien mit weiteren Namen
-# (Hardlinks) bleiben unverändert. Das Datenverzeichnis des Dashboards (ntp-gui) bleibt außen vor.
+# (Hardlinks) bleiben unverändert. Das Datenverzeichnis des Dashboards (ntp-gui) bleibt außen vor, ebenso die eigene
+# Zertifizierungsstelle (nts-ca): _chrony darf ihren Schlüssel nie lesen.
 prepare_chrony_dirs() {  # prepare_chrony_dirs <benutzer> [laufzeit] [protokolle] [daten]
   local user="$1" run="${2:-/var/run/chrony}" logs="${3:-/var/log/chrony}" lib="${4:-/var/lib/chrony}"
   local dir skipped
@@ -1014,7 +1126,7 @@ prepare_chrony_dirs() {  # prepare_chrony_dirs <benutzer> [laufzeit] [protokolle
   for dir in "$logs" "$lib"; do
     [[ -d "$dir" && ! -L "$dir" ]] || continue
     if [[ "$dir" == "$lib" ]]; then
-      skipped="$(python3 "${APP_DIR}/rootsafe.py" chown "$dir" "$user" ntp-gui 2>/dev/null)" || skipped=""
+      skipped="$(python3 "${APP_DIR}/rootsafe.py" chown "$dir" "$user" ntp-gui nts-ca 2>/dev/null)" || skipped=""
     else
       skipped="$(python3 "${APP_DIR}/rootsafe.py" chown "$dir" "$user" 2>/dev/null)" || skipped=""
     fi
@@ -1031,10 +1143,15 @@ prepare_chrony_dirs() {  # prepare_chrony_dirs <benutzer> [laufzeit] [protokolle
 # darum übernimmt rootsafe.py nur Verzeichnisse und Dateien mit genau einem Namen, über den geöffneten
 # Deskriptor und ohne Links zu folgen. Dateien mit weiteren Namen (Hardlinks) bleiben unverändert.
 data_dir_to_app() {  # data_dir_to_app [announce]
-  local skipped
+  local skipped rc=0
   [[ -d "$DATA_DIR" && ! -L "$DATA_DIR" ]] || return 0
-  chown -h "${APP_USER}:${APP_USER}" "$DATA_DIR" 2>/dev/null || true
-  chmod 0700 "$DATA_DIR" 2>/dev/null || true
+  # Der übergeordnete Ordner gehört _chrony: Unter diesem Namen könnte die Zertifizierungsstelle liegen.
+  python3 "${APP_DIR}/rootsafe.py" own "$DATA_DIR" "$APP_USER" 0700 2>/dev/null || rc=$?
+  if (( rc == 3 )); then
+    log main "WARNUNG: ${DATA_DIR} enthält die Zertifizierungsstelle für NTS statt der Daten des Dashboards." \
+             "Der Ordner bleibt unverändert, Speichern geht nicht."
+    return 0
+  fi
   [[ -n "$(find "$DATA_DIR" -mindepth 1 ! -user "$APP_USER" \( -type d -o -type f \) -print -quit 2>/dev/null)" ]] \
     || return 0
   [[ "${1:-}" == announce ]] && log main "Datenverzeichnis ${DATA_DIR} wird dem Benutzer ${APP_USER} übergeben …"
@@ -1058,7 +1175,7 @@ prepare_request_dir() {
   fi
   mkdir -p "$REQUEST_DIR"
   rm -f "${REQUEST_DIR}/reload.request" "${REQUEST_DIR}/reload-chronyd.request" "${REQUEST_DIR}/reload.hold" \
-        "${REQUEST_DIR}"/*.tmp "${REQUEST_DIR}"/pmc-* 2>/dev/null || true
+        "${REQUEST_DIR}/nts-ca.request" "${REQUEST_DIR}"/*.tmp "${REQUEST_DIR}"/pmc-* 2>/dev/null || true
   if [[ -n "$owner" ]]; then
     chown -h "${owner}:${owner}" "$REQUEST_DIR"
     # Reste eines Laufs als root: Das Dashboard könnte sie nicht ersetzen. Entfernen statt
@@ -1202,6 +1319,7 @@ open_pause
 # sind. Der Watchdog erkennt jeden toten Dienst, auch beim Start.
 while true; do
   process_reload_requests
+  process_nts_request
   for name in chronyd web; do
     entry="${SVC_ENTRY[$name]:-}"
     if ! service_alive "$entry"; then
@@ -1236,9 +1354,11 @@ while true; do
         && log ptp "Log auf die letzten 256 KB gekürzt" || true
     fi
   fi
+  check_nts_own "$MONO"
   if (( MONO >= NEXT_NTS_CERT )) && check_nts_cert "$MONO"; then
     NTS_CERT_DEFERRED=1
   fi
+  if check_cert_retry "$MONO"; then NTS_CERT_DEFERRED=1; fi
   if [[ -n "$RELOAD_HOLD_NOTED" ]] && ! hold_active; then RELOAD_HOLD_NOTED=""; fi
   # Zertifikat: als Warnung – bis zum Ende bietet chronyd das bisherige an (wurde der Schlüssel
   # kompromittiert oder ist das alte abgelaufen, den Test abbrechen).
@@ -1246,7 +1366,7 @@ while true; do
        "Bis dahin bietet chronyd das bisherige Zertifikat an – brich den Test ab, wenn das neue sofort gelten soll"; then
     NTS_CERT_DEFERRED=0
     log nts "Zertifikat erneuert – chronyd lädt neu"
-    reload_chronyd
+    reload_chronyd_cert
   fi
   # Ohne neuen Prozess warten; ein (manuelles) SIGHUP wirkt spätestens nach dieser Pause.
   pause 2

@@ -27,15 +27,23 @@ Je Quelle:
   gaps             Zahl der Lücken (mindestens ein 5-Minuten-Fenster ohne Messung), longest_gap_s die längste
   grade            Note 1 (sehr gut) bis 5 (mangelhaft), flags: was die Note drückt
 
+Bewertet wird je Name, nicht je Adresse: Bekommt ein eingetragener Server (kein Pool) eine andere Adresse, ist das
+dieselbe Quelle (_merge_addresses, Feld „addresses“). Die Namen dafür merkt sich ntp-gui je Adresse (note_names), denn
+chrony kennt nach einem Neustart nur noch die neue. Älterer Verlauf hat keine Namen: Fehlt dort eine Quelle, während eine
+andere, vorher oder nachher nicht gelistete Netzquelle da ist, kann es dieselbe unter anderer Adresse sein. Diese Fenster
+zählen weder als Messung noch als Lücke (_replaced). Fehlt sie ohne solchen Ersatz, ist es eine Lücke.
+
 Pool-Mitglieder werden, wo der Name bekannt ist (chrony sourcename, nur aus dem Zwischenspeicher), unter dem
 Namen des Pools gruppiert. Das Ergebnis wird je Zeitraum eine Stunde zwischengespeichert. Die Hinweise daraus
-(insights.source_report_insights) sind nur Hinweise – ntp-gui ändert an den Quellen nichts.
+(insights.source_report_insights) sind nur Hinweise. Ändern darf nur der Autopilot etwas, und nur mit deinem Klick oder in der
+Stufe „Selbst erledigen“ (autopilot.py): Er setzt dann „nur beobachten“ bei einer dauerhaft falschen Quelle.
 """
 
 from __future__ import annotations
 
 import bisect
 import copy
+import ipaddress
 import math
 import threading
 import time
@@ -53,11 +61,18 @@ EMPTY_MESSAGE = "noch keine Daten, erste Auswertung nach 1 h"
 NET_MODES = ("^", "=")
 GRADE_LABELS = {1: "sehr gut", 2: "gut", 3: "befriedigend", 4: "schwach", 5: "mangelhaft"}
 
+SIMULTANEOUS = 3             # so viele Fenster hintereinander gemeinsam gelistet: verschiedene Quellen, kein Wechsel
+NAME_DAYS = 31               # so lange bleibt der Name einer Adresse gemerkt (Verlauf: 30 Tage)
+NAME_REFRESH = 86400.0       # unveränderte Namen nur einmal am Tag neu schreiben
+_NAMES_SCHEMA = ["CREATE TABLE IF NOT EXISTS source_names (address TEXT PRIMARY KEY, name TEXT NOT NULL, t REAL NOT NULL)"]
+
 _CACHE: dict[int, tuple[float, dict]] = {}
 _CACHE_LOCK = threading.Lock()
 _COMPUTE_LOCK = threading.Lock()
 _WARMING = threading.Event()
 _STATE = {"generation": 0, "failed_until": 0.0}   # unter _CACHE_LOCK
+_NAMES: dict[str, dict[str, tuple[str, float]]] = {}   # Datenbank -> {Adresse: (Name, zuletzt gesehen)}
+_NAMES_LOCK = threading.Lock()
 
 
 def _num(value: Any) -> float | None:
@@ -167,8 +182,102 @@ class _Acc:
         self.mode: str | None = None
 
 
-def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
-    """Zeugnis aus History.source_buckets (ohne Zwischenspeicher)."""
+def _norm_name(name: Any) -> str | None:
+    text = str(name or "").strip().rstrip(".").lower()
+    return text or None
+
+
+def _net_names(entries: dict) -> set[str]:
+    return {name for name, v in entries.items() if type(v) is dict and v.get("k") in NET_MODES}
+
+
+def _merged_entry(a: dict, b: dict) -> dict:
+    """Zwei Adressen derselben Quelle in einem Fenster (der Wechsel lag darin): Zähler addieren, Offset nach Messungen
+    gewichten. Ohne Zähler (vor 1.14) zählt der Eintrag mit Messung."""
+    if not all(type(v.get("c")) is int and v["c"] > 0 for v in (a, b)):
+        return a if _finite(a.get("o")) or not _finite(b.get("o")) else b
+    out = {**b, **a}
+    for key in ("c", "m", "a", "p", "f", "u"):
+        out[key] = _count(a.get(key)) + _count(b.get(key))
+    parts = [(v["o"], _count(v.get("m"))) for v in (a, b) if _finite(v.get("o")) and _count(v.get("m"))]
+    weight = sum(m for _o, m in parts)
+    out["o"] = sum(o * m for o, m in parts) / weight if weight else None
+    return out
+
+
+def _merge_addresses(rows: list[tuple[int, dict]], known: dict[str, str], pools: set[str]) -> tuple[list, dict]:
+    """Adressen eines Servers unter seiner letzten Adresse zusammenfassen: (Fenster, {letzte Adresse: alle Adressen}).
+    known: Adresse → Name. Pools bleiben je Adresse, ebenso Adressen, die SIMULTANEOUS Fenster hintereinander gemeinsam
+    gelistet waren – sonst verschwände eine schlechte Quelle hinter einer guten."""
+    by_name: dict[str, set[str]] = {}
+    for address, name in known.items():
+        if name not in pools:
+            by_name.setdefault(name, set()).add(address)
+    target: dict[str, str] = {}
+    members: dict[str, list[str]] = {}
+    for addresses in by_name.values():
+        if len(addresses) < 2:
+            continue
+        run = 0
+        latest = None
+        previous: set[str] = set()
+        for _b, entries in rows:
+            here = {address for address in addresses if address in entries}
+            run = run + 1 if len(here) > 1 else 0
+            if run >= SIMULTANEOUS:
+                break
+            if here:
+                # Mitten im Fenster gewechselt: Die neue Adresse ist die, die im Fenster davor noch fehlte.
+                if len(here) == 1 or here - previous:
+                    latest = min(here - previous or here)
+                previous = here
+        if run >= SIMULTANEOUS or latest is None:
+            continue
+        members[latest] = [latest] + sorted(addresses - {latest})
+        for address in addresses:
+            target[address] = latest
+    if not target:
+        return rows, members
+    out = []
+    for b, entries in rows:
+        if any(address in target and target[address] != address for address in entries):
+            merged: dict = {}
+            for address, v in entries.items():
+                key = target.get(address, address)
+                if key in merged and type(v) is dict and type(merged[key]) is dict:
+                    v = _merged_entry(merged[key], v)
+                merged[key] = v
+            entries = merged
+        out.append((b, entries))
+    return out, members
+
+
+def _replaced(rows: list[tuple[int, dict]], name: str, before: int, after: int, known: dict[str, str]) -> set[int]:
+    """Fenster zwischen before und after (dort war die Quelle gelistet), in denen statt ihrer eine andere Netzquelle da
+    war, die es vorher oder nachher nicht gab – womöglich dieselbe Quelle unter anderer Adresse. Ist von beiden der Name
+    bekannt und verschieden, ist es kein Ersatz."""
+    own = known.get(name)
+    sides = []
+    for index, outer in ((before, before - 1), (after, after + 1)):
+        # Im Fenster des Wechsels stehen beide Adressen: eines weiter außen nachsehen.
+        if 0 <= outer < len(rows) and name in rows[outer][1]:
+            index = outer
+        sides.append(_net_names(rows[index][1]))
+    both = sides[0] & sides[1]
+    out = set()
+    for idx in range(before + 1, after):
+        for other in _net_names(rows[idx][1]) - both:
+            theirs = known.get(other)
+            if own is None or theirs is None or own == theirs:
+                out.add(idx)
+                break
+    return out
+
+
+def compute(buckets: list[tuple[int, dict]], days: int, now: float,
+            names: Callable[[str], str | None] | None = None, pools: set[str] | None = None) -> dict:
+    """Zeugnis aus History.source_buckets (ohne Zwischenspeicher). names: Adresse → Name (die Adresse selbst, wenn die
+    Quelle als Adresse eingetragen ist), pools: Namen der Pools."""
     rows = [(int(b), entries) for b, entries in buckets if isinstance(entries, dict) and entries]
     base = {"schema_version": 1, "days": days, "generated": int(now), "from": int(now - days * 86400),
             "to": int(now), "buckets": len(rows),
@@ -178,6 +287,12 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
         return {**base, "status": "empty", "message": EMPTY_MESSAGE,
                 "ready_in_s": (MIN_BUCKETS - len(rows)) * ROLLUP_SECONDS, "net_sources": 0,
                 "majority": False, "sources": []}
+    known = {}
+    for address in set().union(*(_net_names(entries) for _b, entries in rows)) if names else ():
+        name = _norm_name(names(address))
+        if name:
+            known[address] = name
+    rows, addresses = _merge_addresses(rows, known, {_norm_name(pool) for pool in pools or ()})
     acc: dict[str, _Acc] = {}
     net_modes = NET_MODES
     for idx, (_b, entries) in enumerate(rows):
@@ -251,8 +366,14 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
         gaps = longest = run = 0
         previous = first - 1
         measured = 0.0
+        refclock = a.mode == "#"
         for idx, frac in a.present:
-            run += idx - previous - 1          # aufgezeichnete Fenster ohne diese Quelle
+            missing = idx - previous - 1       # aufgezeichnete Fenster ohne diese Quelle
+            if missing and not refclock:
+                other = len(_replaced(rows, name, previous, idx, known))
+                missing -= other
+                span -= other                  # da lief sie womöglich unter anderer Adresse: weder Messung noch Lücke
+            run += missing
             if frac > 0:
                 if run:
                     gaps, longest = gaps + 1, max(longest, run)
@@ -264,11 +385,11 @@ def compute(buckets: list[tuple[int, dict]], days: int, now: float) -> dict:
         if run:
             gaps, longest = gaps + 1, max(longest, run)
         present = len(a.present)
-        refclock = a.mode == "#"
         ordered = sorted(a.devs)
         enough = len(ordered) >= MIN_BUCKETS
         src = {
             "name": name,
+            "addresses": addresses.get(name, [name]),   # die jetzige zuerst
             "kind": "refclock" if refclock else "net",
             "mode": a.mode,
             "hours": round(span * ROLLUP_SECONDS / 3600, 1),
@@ -309,10 +430,73 @@ def _pool_hosts() -> set[str]:
         return set()
 
 
+def _literal_hosts() -> set[str]:
+    """Quellen, die als IP-Adresse eingetragen sind: Sie haben keinen Namen und sind nie die neue Adresse eines anderen Servers."""
+    try:
+        import settings
+        hosts = [str(s.get("host") or "").strip() for s in settings.values().get("ntp_sources") or [] if isinstance(s, dict)]
+    except Exception:  # noqa: BLE001 – ohne Einstellungen gilt der Name als unbekannt
+        return set()
+    out = set()
+    for host in hosts:
+        try:
+            out.add(str(ipaddress.ip_address(host.strip("[]"))))
+        except ValueError:
+            pass
+    return out
+
+
+def _stored_names() -> dict[str, tuple[str, float]]:
+    """Gemerkte Namen je Adresse, einmal aus der Datenbank gelesen (unter _NAMES_LOCK aufrufen)."""
+    import store
+    path = store.path()
+    if path not in _NAMES:
+        store.migrate("source_names", _NAMES_SCHEMA)
+        _NAMES[path] = {str(address): (str(name), float(t))
+                        for address, name, t in store.query("SELECT address, name, t FROM source_names")}
+    return _NAMES[path]
+
+
+def note_names(sources: Any, now: float | None = None) -> None:
+    """Im Takt der Messung: den Namen je Adresse merken (chrony.detailed_sources). Nur lokal, nicht in der Sicherung: Die
+    Namen sind Beiwerk zum Verlauf und füllen sich von selbst. Geschrieben wird nur bei Änderungen. Wirft nie."""
+    try:
+        now = time.time() if now is None else now
+        with _NAMES_LOCK:
+            stored = _stored_names()
+            fresh = {}
+            for src in sources or []:
+                if not isinstance(src, dict) or src.get("mode") not in NET_MODES:
+                    continue
+                address, name = str(src.get("name") or ""), str(src.get("hostname") or "")
+                old = stored.get(address)
+                if address and name and name != address and (
+                        old is None or old[0] != name or abs(now - old[1]) >= NAME_REFRESH):
+                    fresh[address] = (name, now)
+            if not fresh:
+                return
+            import store
+            limit = now - NAME_DAYS * 86400
+            with store.transaction() as conn:
+                conn.executemany("INSERT INTO source_names(address, name, t) VALUES(?, ?, ?) ON CONFLICT(address) "
+                                 "DO UPDATE SET name=excluded.name, t=excluded.t",
+                                 [(address, name, t) for address, (name, t) in fresh.items()])
+                conn.execute("DELETE FROM source_names WHERE t < ?", (limit,))
+            stored.update(fresh)
+            for address in [a for a, (_name, t) in stored.items() if t < limit]:
+                del stored[address]
+    except Exception:  # noqa: BLE001 – ohne Namen bewertet das Zeugnis wie bei altem Verlauf
+        pass
+
+
 def _cached_name(address: str) -> str | None:
     try:
         import chrony
-        return chrony.cached_source_name(address)
+        name = chrony.cached_source_name(address)
+        if name:
+            return name
+        with _NAMES_LOCK:
+            return _stored_names().get(address, (None, 0.0))[0]
     except Exception:  # noqa: BLE001
         return None
 
@@ -366,7 +550,7 @@ def build(history, days: int = DEFAULT_DAYS, now: float | None = None,
         cached = _fresh(entry, time.monotonic())
         if not cached:
             wall = time.time() if now is None else now
-            result = compute(history.source_buckets(wall - days * 86400, wall), days, wall)
+            result = _evaluate(history, days, wall, names, pools)
             entry = (time.monotonic(), result)
             with _CACHE_LOCK:
                 # Nach reset() (eingespielte Sicherung) nicht das Ergebnis aus dem alten Verlauf ablegen.
@@ -375,6 +559,20 @@ def build(history, days: int = DEFAULT_DAYS, now: float | None = None,
     out = copy.deepcopy(entry[1])
     out["cached"] = cached
     return decorate(out, names, pools)
+
+
+def _evaluate(history, days: int, wall: float, names: Callable[[str], str | None] | None, pools: set[str] | None) -> dict:
+    literal = _literal_hosts()
+    lookup = names or _cached_name
+    return compute(history.source_buckets(wall - days * 86400, wall), days, wall,
+                   lambda address: address if address in literal else lookup(address),
+                   _pool_hosts() if pools is None else pools)
+
+
+def last_day(history, now: float | None = None, names: Callable[[str], str | None] | None = None,
+             pools: set[str] | None = None) -> dict:
+    """Dieselbe Bewertung über die letzten 24 h, mit derselben Zuordnung Name → Adresse, frisch gerechnet (Autopilot)."""
+    return decorate(_evaluate(history, 1, time.time() if now is None else now, names, pools), names, pools)
 
 
 def cached(days: int = DEFAULT_DAYS) -> dict | None:
@@ -421,3 +619,5 @@ def reset() -> None:
         _CACHE.clear()
         _STATE["generation"] += 1
         _STATE["failed_until"] = 0.0
+    with _NAMES_LOCK:
+        _NAMES.clear()

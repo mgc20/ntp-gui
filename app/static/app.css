@@ -2121,7 +2121,7 @@ details.explain-more > summary { gap: 6px; }
 /* Client-Konfigurator (1.16) */
 .clientconf-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 10px; }
 .clientconf-servers, .clientconf-options { display: grid; gap: 10px; align-content: start; min-width: 0; }
-.clientconf-field input, .clientconf-field select { min-width: 0; width: 100%; }
+.clientconf-field input:not([type="checkbox"]), .clientconf-field select { min-width: 0; width: 100%; }
 /* Haken und Feld zusammen so breit wie die übrigen Eingabefelder (globale Höchstbreite 460 px): gleiche rechte Kante. */
 .clientconf-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 460px; }
 .clientconf-own input[type="text"] { flex: 1 1 180px; min-width: 0; }
@@ -2467,3 +2467,84 @@ details.notify-more > summary { flex-wrap: wrap; }
   .device-dialog :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; }   /* kleiner zoomt iOS beim Antippen hinein */
   .client-head .client-pass-link { margin-left: 0; }
 }
+
+/* ---------- Zertifikat für NTS (1.21) ---------- */
+.ntscert { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--border-soft); scroll-margin-top: 80px; }
+.ntscert-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ntscert-head h3 { margin: 0; font-size: 15px; }
+.ntscert-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.ntscert-way { min-width: 0; padding: 14px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface-2); }
+.ntscert-way > *, .ntscert-way > .ntscert-note { margin: 0 0 10px; }
+.ntscert-way > :last-child, .ntscert-way > .ntscert-note:last-child { margin-bottom: 0; }
+.ntscert-way h4 { font-size: 14.5px; }
+.ntscert-way p { font-size: 13.5px; overflow-wrap: anywhere; }
+.ntscert-note { margin: 0; padding-left: 10px; border-left: 3px solid var(--border); font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.ntscert-note[data-tone="good"] { border-left-color: var(--good); color: var(--good-ink); }
+.ntscert-note[data-tone="warn"] { border-left-color: var(--warn); color: var(--warn-ink); }
+.ntscert-note[data-tone="crit"] { border-left-color: var(--crit); color: var(--crit-ink); }
+.ntscert-name { display: grid; gap: 4px; }
+.ntscert-name label, .ntscert-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.ntscert-name input { width: 100%; min-width: 0; }
+.ntscert-ca { display: grid; gap: 8px; }
+.ntscert-ca > *, .ntscert-compare > * { min-width: 0; margin: 0; }
+.ntscert a { display: inline-block; min-height: 24px; }
+.ntscert-fingerprint, .ntscert-path { display: block; font-size: 12.5px; overflow-wrap: anywhere; }
+.ntscert-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ntscert-items { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ntscert-item { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; padding: 10px;
+  border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); }
+.ntscert-item strong { overflow-wrap: anywhere; }
+.ntscert-dialog { width: min(480px, calc(100vw - 32px)); }
+.clientconf-own-ca { margin: 0; font-size: 13.5px; }
+@media (max-width: 760px) {
+  .ntscert-ways { grid-template-columns: minmax(0, 1fr); }
+  .ntscert-name input { font-size: 16px; }   /* kleiner zoomt iOS beim Antippen hinein */
+}
+
+/* Autopilot (1.21): eine Spalte, Farbe nur bei „Problem“ und am gewählten Eintrag. */
+.autopilot { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); max-width: 860px; }
+.autopilot .card { margin: 0; }
+.autopilot ul { list-style: none; margin: 0; padding: 0; }
+.autopilot-modes { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); margin-bottom: 10px; }
+.autopilot-mode { display: flex; align-items: flex-start; gap: 12px; min-height: 64px; padding: 14px; cursor: pointer; background: var(--surface-2);
+  border: 1px solid var(--border-soft); border-radius: 12px; }
+.autopilot-mode:hover { border-color: var(--accent); }
+.autopilot-mode[data-on="1"] { background: var(--accent-soft); border-color: var(--accent); }
+.autopilot-mode input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+.autopilot-mode:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.autopilot-mode-text { display: grid; gap: 3px; min-width: 0; }
+.autopilot-mode-text .muted { font-size: 13.5px; }
+.autopilot-proposals { display: grid; gap: 18px; }
+.autopilot .field-help + .autopilot-proposals { margin-top: 12px; }
+.autopilot-proposal { display: grid; gap: 6px; }
+.autopilot-proposal + .autopilot-proposal { padding-top: 18px; border-top: 1px solid var(--border-soft); }
+.autopilot-proposal h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.autopilot-proposal p { margin: 0; }
+.autopilot-due { font-weight: 600; }
+.autopilot-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.autopilot .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }
+.autopilot-list > li + li { border-top: 1px solid var(--border-soft); }
+.autopilot-row, .autopilot-list summary, .autopilot-off > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.autopilot-list summary, .autopilot-off > summary { cursor: pointer; }
+.autopilot-list summary .autopilot-name { flex: 1; min-width: 0; }
+.autopilot-list summary::after, .autopilot-off > summary::after { content: "›"; color: var(--ink-muted); transform: rotate(90deg); }
+.autopilot-list details[open] > summary::after, .autopilot-off[open] > summary::after { transform: rotate(-90deg); }
+.autopilot-list > .autopilot-row { padding-right: 18px; }
+.autopilot summary { list-style: none; }
+.autopilot summary::-webkit-details-marker { display: none; }
+.autopilot-list dl { display: grid; gap: 4px; margin: 0; padding: 0 0 12px; }
+.autopilot-list dl > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px; }
+.autopilot-list dt { color: var(--ink-muted); }
+.autopilot-list dd { margin: 0; overflow-wrap: anywhere; }
+.autopilot-off { margin: 0; border-top: 1px solid var(--border-soft); }
+.autopilot-log { margin-bottom: 10px; }
+.autopilot-log li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 8px 0; }
+.autopilot-log li + li { border-top: 1px solid var(--border-soft); }
+.autopilot-when { grid-column: 1; font-size: 13px; font-variant-numeric: tabular-nums; }
+.autopilot-what { grid-column: 1; overflow-wrap: anywhere; }
+.autopilot-what .muted { display: block; font-size: 13.5px; }
+.autopilot-undo { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; padding: 0 4px; font: inherit; color: var(--accent); text-decoration: underline;
+  background: none; border: 0; cursor: pointer; }
+.autopilot-undo:disabled { opacity: .5; cursor: default; }
+@media (min-width: 700px) { .autopilot-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .autopilot-buttons .button { flex: 1 1 100%; } }

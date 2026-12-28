@@ -340,6 +340,15 @@ class TestContract(HardwareTestCase):
 
 
 class TestPermissions(HardwareTestCase):
+    def test_nts_files_hint_survives_the_privacy_filter(self):
+        """Ein Dateiname im Hinweis darf im Diagnosepaket nicht wie ein Hostname ersetzt werden."""
+        import egress
+        row = self.row(self.run_report(base_cfg(nts_server_enable=True)), "nts")
+        self.assertEqual(row["status"], "change")
+        self.assertIn("nts.key", row["fix"] + row["text"])
+        clean, _ = egress.sanitize(row, "diagnostics")
+        self.assertEqual({k: clean[k] for k in ("text", "fix")}, {k: row[k] for k in ("text", "fix")})
+
     def test_docker_default_caps(self):
         self.host.caps(CAP_DEFAULT)
         rep = self.run_report(base_cfg())

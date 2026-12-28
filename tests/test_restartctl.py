@@ -687,6 +687,49 @@ class AutomaticsWiringTest(unittest.TestCase):
         autocal.configure(auto_reload=None)                          # bekannt: kein TypeError
 
 
+class CancelTest(Harness):
+    """1.21: Der Autopilot streicht seine Anforderung, wenn der Schritt zurückgenommen wird."""
+
+    def test_ruecknahme_vor_dem_neustart(self):
+        for wait in (20, 60):
+            with self.subTest(wait=wait):
+                self.setUp()
+                self.coord.request("autopilot")
+                self.advance(wait)
+                self.assertTrue(self.coord.cancel("autopilot"))
+                self.fire("chronyd")                       # das Speichern selbst startet chronyd neu
+                self.advance(900)
+                self.assertEqual(len(self.fired), 1)
+                self.assertEqual([e[3]["decision"] for e in self.events], ["superseded"])
+                self.assertIsNone(self.coord._load().get("pending"))
+
+    def test_andere_anforderung_bleibt(self):
+        self.coord.request("autocal")
+        self.coord.request("autopilot")
+        self.assertTrue(self.coord.cancel("autopilot"))
+        self.assertEqual(set(self.coord._load()["pending"]["who"]), {"autocal"})
+        self.advance(900)
+        self.assertEqual(len(self.fired), 1)
+
+    def test_nichts_zu_streichen(self):
+        self.assertFalse(self.coord.cancel("autopilot"))
+        self.coord.request("autocal")
+        self.assertFalse(self.coord.cancel("autopilot"))
+        self.assertEqual((self.events, self.fired), ([], []))
+
+    def test_pruefung_ohne_gps_vergleicht_die_abgewaehlten_quellen(self):
+        import confgen
+        sources = [{"type": "server", "host": "zeit.example.net", "nts": False, "prefer": False, "noselect": True, "options": ""}]
+        cfg = {**settings.values(), "gps_enable": False, "ntp_sources": sources}
+        conf = os.path.join(self.tmp, "chrony.conf")
+        with mock.patch.object(confgen, "CHRONY_CONF", conf), mock.patch.object(settings, "values", return_value=cfg):
+            self.assertIsNone(restartctl._default_verify("autopilot"))       # keine Datei: nicht prüfbar
+            for line, expected in (("server zeit.example.net iburst noselect", True), ("server zeit.example.net iburst", False)):
+                Path(conf).write_text(line + "\n", encoding="utf-8")
+                self.assertIs(restartctl._default_verify("autopilot"), expected)
+        self.assertIsNone(restartctl._default_wanted("autopilot"))
+
+
 class ServerTest(unittest.TestCase):
     def test_status_and_metrics(self):
         import server

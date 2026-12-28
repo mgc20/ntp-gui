@@ -392,6 +392,84 @@ class ApiPayloadTest(unittest.TestCase):
             self.assertIn(" nts", fmt(data["formats"], "chrony")["blocks"][0]["code"])
 
 
+class OwnCaTest(unittest.TestCase):
+    """Eigene Zertifizierungsstelle: CA-Datei und Vertrauenszeile dazu, Quellen-Datei unverändert an erster Stelle."""
+    PEM = "-----BEGIN CERTIFICATE-----\nTUlJQg==\n-----END CERTIFICATE-----\n"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.cfg = {"nts_server_enable": True, "nts_server_cert": settings.FIELDS["nts_server_cert"]["default"],
+                    "nts_server_key": settings.FIELDS["nts_server_key"]["default"], "nts_server_name": "zeit.heim.lan",
+                    "nts_own_ca": True}
+        patch = mock.patch.dict(os.environ, {"NTPGUI_RUN_DIR": self.tmp, "NTPGUI_NTS_CERT_DIR": self.tmp + "/nts-certs"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ready(self):
+        Path(self.tmp, "ntp-gui-ca.crt").write_text(self.PEM)
+        os.mkdir(self.tmp + "/nts-certs")
+        for name in ("server.crt", "server.key"):
+            Path(self.tmp, "nts-certs", name).write_text("x")
+
+    def payload(self, **over):
+        return clientconf.api_payload({"servers": "zeit.heim.lan", "nts": "1", **over}, {**self.cfg}, [])
+
+    def test_blocks(self):
+        self.assertFalse(clientconf.nts_available(self.cfg))
+        self.ready()
+        self.assertTrue(clientconf.nts_available(self.cfg))
+        data = self.payload()
+        self.assertIs(data["nts"]["own_ca"], True)
+        blocks = fmt(data["formats"], "chrony")["blocks"]
+        self.assertIn("server zeit.heim.lan", blocks[0]["code"])
+        self.assertNotIn("ntstrustedcerts", blocks[0]["code"], "in sources.d wirkungslos")
+        text = "\n".join(b["code"] for b in blocks)
+        self.assertIn(self.PEM.strip(), text)
+        self.assertIn("ntstrustedcerts /etc/chrony/ntp-gui-ca.crt", text)
+        self.assertIn("/etc/chrony/conf.d/ntp-gui-nts.conf", json.dumps(blocks))
+        self.assertIn("systemctl restart chrony", json.dumps(fmt(data["formats"], "chrony")))
+        for name in ("cloudinit", "ansible"):
+            text = json.dumps(fmt(data["formats"], name))
+            for part in ("/etc/chrony/ntp-gui-ca.crt", "ntstrustedcerts", "0644", "TUlJQg=="):
+                self.assertIn(part, text, name)
+
+    def test_changed_name_until_reissued(self):
+        """Neuer Name, altes Zertifikat: Gültig ist noch der alte, und der Konfigurator sagt es."""
+        self.ready()
+        self.cfg["nts_server_name"] = "neu.heim.lan"
+        self.assertEqual(self.payload()["nts"]["name"], "neu.heim.lan", "noch kein Zustand: die Einstellung")
+        Path(self.tmp, "nts-own.json").write_text(json.dumps({"state": "name_changed", "name": "zeit.heim.lan"}))
+        for server, wrong in (("zeit.heim.lan", False), ("neu.heim.lan", True)):
+            data = self.payload(servers=server)
+            self.assertEqual(data["nts"]["name"], "zeit.heim.lan")
+            for name in ("chrony", "cloudinit", "ansible"):
+                with self.subTest(server=server, name=name):
+                    notes = " ".join(fmt(data["formats"], name)["notes"])
+                    self.assertIn("gilt noch für zeit.heim.lan. Stell es zuerst neu aus.", notes)
+                    self.assertEqual("gilt nur für zeit.heim.lan" in notes, wrong)
+                    self.assertNotIn("gilt nur für neu", notes)
+        self.assertNotIn("neu aus", json.dumps(self.payload(nts="")["formats"]))
+
+    def test_nothing_extra_without_nts_or_with_files(self):
+        self.ready()
+        self.assertNotIn("BEGIN CERTIFICATE", json.dumps(self.payload(nts="")["formats"]))
+        self.cfg["nts_own_ca"] = False
+        cert, key = (os.path.join(self.tmp, "nts-certs", n) for n in ("server.crt", "server.key"))
+        self.cfg.update(nts_server_cert=cert, nts_server_key=key)
+        data = self.payload()
+        self.assertIs(data["nts"]["own_ca"], False)
+        text = json.dumps(data["formats"], ensure_ascii=False)
+        self.assertNotIn("ntp-gui-nts.conf", text)
+        self.assertNotIn("BEGIN CERTIFICATE", text)
+        self.assertIn("Bei einem selbst signierten Zertifikat", text, "der bisherige Hinweis bleibt")
+
+    def test_only_a_certificate_is_ever_handed_out(self):
+        self.ready()
+        Path(self.tmp, "ntp-gui-ca.crt").write_text("-----BEGIN PRIVATE KEY-----\nR0VIRUlN\n-----END PRIVATE KEY-----\n" + self.PEM)
+        self.assertNotIn("PRIVATE", json.dumps(self.payload()))
+
+
 class RouteTest(unittest.TestCase):
     """GET mit Leserecht; ohne Anmeldung 401; ungültige Eingaben 400; keine Schreibroute."""
 
@@ -643,6 +721,32 @@ console.log(JSON.stringify({{ a: a.clientconf, first: text(first), lateBefore, l
         # Die Schnipsel unter „Im Router, für alle“ nutzen dieselbe Adresse.
         self.assertIn("Adresse dieses Servers: 192.168.1.10", out["main"])
         self.assertIn("server 192.168.1.10 iburst", out["main"])
+
+    def test_nts_name_fills_unknown_address(self):
+        # Adresse unbekannt: „Mit NTS“ trägt den Namen aus dem Zertifikat ein und hakt „Dieser Server“ mit an. Ein von Hand
+        # gesetzter Haken bleibt, wie er ist.
+        payload = clientconf.api_payload({}, {"ntp_port": 123}, [])
+        payload["nts"] = {"available": True, "name": "zeit.example.com", "port": 4460, "own_ca": True}
+        out = self.run_js(f"""
+Element.prototype.addEventListener = function (type, fn) {{ if (type === "change") this.change = fn; }};
+const clients = await import({_mod("pages/clients.js")});
+const P = {json.dumps(payload)};
+const status = {{ system: {{ time: 1783000000, addresses: [] }}, serverstats: {{}}, clients: [] }};
+const data = (key) => (key.startsWith("owndevices") ? {{ server_ip: "", devices: [] }} : P);
+const run = (touched) => {{
+  const uiState = {{}};
+  const draw = () => clients.render(ctx({{ status, subpath: "einrichten/linux", uiState, data }}));
+  draw();
+  uiState.clientconf.ownTouched = touched;
+  const [, nts] = withAttr(draw(), "type", "checkbox");
+  nts.checked = true;
+  nts.change();
+  return uiState.clientconf;
+}};
+console.log(JSON.stringify([run(false), run(true)]));
+""")
+        self.assertEqual([(s["nts"], s["ownAddr"], s["own"]) for s in out],
+                         [(True, "zeit.example.com", True), (True, "zeit.example.com", False)])
 
     def test_own_row_has_the_same_max_width_as_the_fields(self):
         css = (JS.parent / "app.css").read_text(encoding="utf-8")

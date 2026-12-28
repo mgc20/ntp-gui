@@ -16,8 +16,14 @@ Objekt prüfen und handeln.
                             Inhalt unberührt. Dateien mit weiteren Namen (Hardlinks) bleiben unverändert,
                             sie könnten auf Dateien außerhalb des Verzeichnisses zeigen, und
                             werden ausgegeben. Links, Pipes und Sockets bleiben ebenfalls, wie sie sind.
+  own <verzeichnis> <benutzer> <rechte>
+                            übergibt nur das Verzeichnis selbst und setzt seine Rechte (oktal).
 
-Nur Standardbibliothek; Exit-Code 0, auch wenn einzelne Einträge übersprungen wurden.
+Ein Verzeichnis, das direkt eine Datei ca.pem von root mit privatem Schlüssel enthält, ist die eigene Zertifizierungsstelle
+(ntsca.py). Sie bleibt bei chown und own samt Inhalt unverändert, egal wie das Verzeichnis gerade heißt:
+Der Benutzer _chrony darf es umbenennen, aber nie an den Schlüssel kommen. own meldet das mit Exit-Code 3.
+
+Nur Standardbibliothek; sonst Exit-Code 0, auch wenn einzelne Einträge übersprungen wurden.
 """
 
 from __future__ import annotations
@@ -27,6 +33,9 @@ import stat
 import sys
 
 HOLD_MAX = 16
+CA_FILE = "ca.pem"
+CA_MAX = 64 * 1024   # wie ntsca.FILE_MAX
+ROOT_UID = 0
 LIST_MAX = 4096
 
 
@@ -46,14 +55,52 @@ def read_hold(path: str, limit: int = HOLD_MAX) -> str:
         os.close(fd)
 
 
+def protected(dir_fd: int) -> bool:
+    """Enthält das geöffnete Verzeichnis die Zertifizierungsstelle (ca.pem von root mit privatem Schlüssel)?
+    Ein bloßes Zertifikat gleichen Namens zählt nicht: So darf die CA-Datei für MQTT oder E-Mail heißen."""
+    try:
+        st = os.stat(CA_FILE, dir_fd=dir_fd, follow_symlinks=False)
+        if st.st_uid != ROOT_UID or not stat.S_ISREG(st.st_mode):
+            return False
+        fd = os.open(CA_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC, dir_fd=dir_fd)
+        try:
+            return b"PRIVATE KEY" in os.read(fd, CA_MAX)
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True   # nicht feststellbar: lieber nichts anfassen
+
+
+def own_dir(path: str, uid: int, gid: int, mode: int) -> int:
+    """Nur das Verzeichnis selbst übergeben. 0 = erledigt, 1 = nicht möglich, 3 = geschützt."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return 1
+    try:
+        if protected(fd):
+            return 3
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, mode)
+        return 0
+    except OSError:
+        return 1
+    finally:
+        os.close(fd)
+
+
 def _chown_entry(dir_fd: int, name: str, uid: int, gid: int, chown=os.chown) -> str:
-    """Einen Eintrag übergeben -> "ok", "skip-links", "skip-type" oder "gone"."""
+    """Einen Eintrag übergeben -> "ok", "skip-links", "skip-type", "protected" oder "gone"."""
     try:
         fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
     except OSError:
         return "gone"
     try:
         st = os.fstat(fd)
+        if stat.S_ISDIR(st.st_mode) and protected(fd):
+            return "protected"
         if st.st_uid == uid and st.st_gid == gid:
             return "ok"
         if stat.S_ISREG(st.st_mode):
@@ -84,18 +131,26 @@ def chown_tree(top: str, uid: int, gid: int, chown=os.chown, exclude=()) -> list
         parent, base = os.path.split(os.path.abspath(top))
         parent_fd = os.open(parent or "/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
-            if _chown_entry(parent_fd, base, uid, gid, chown) == "skip-links":
+            result = _chown_entry(parent_fd, base, uid, gid, chown)
+            if result == "protected":
+                return skipped
+            if result == "skip-links":
                 skipped.append(top)
         finally:
             os.close(parent_fd)
     finally:
         os.close(top_fd)
     for dirpath, dirnames, filenames, dir_fd in os.fwalk(top, follow_symlinks=False):
+        if protected(dir_fd):   # noch einmal: Der Name kann inzwischen auf ein anderes Verzeichnis zeigen
+            dirnames[:] = []
+            continue
         if exclude and dirpath == top:
             dirnames[:] = [name for name in dirnames if name not in exclude]
             filenames = [name for name in filenames if name not in exclude]
-        for name in dirnames + filenames:
+        for name in list(dirnames) + filenames:
             result = _chown_entry(dir_fd, name, uid, gid, chown)
+            if result == "protected":
+                dirnames.remove(name)
             if result == "skip-links":
                 skipped.append(os.path.join(dirpath, name))
     return skipped
@@ -114,7 +169,12 @@ def main(argv: list[str]) -> int:
         for path in chown_tree(argv[1], entry.pw_uid, entry.pw_gid, exclude=argv[3:]):
             print(path)
         return 0
-    print("Aufruf: rootsafe.py hold <datei> | list <datei> | chown <verzeichnis> <benutzer> [name …]", file=sys.stderr)
+    if len(argv) == 4 and argv[0] == "own":
+        import pwd
+        entry = pwd.getpwnam(argv[2])
+        return own_dir(argv[1], entry.pw_uid, entry.pw_gid, int(argv[3], 8))
+    print("Aufruf: rootsafe.py hold <datei> | list <datei> | chown <verzeichnis> <benutzer> [name …] | "
+          "own <verzeichnis> <benutzer> <rechte>", file=sys.stderr)
     return 2
 
 

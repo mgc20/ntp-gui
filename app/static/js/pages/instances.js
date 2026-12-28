@@ -102,6 +102,8 @@ export function ntsState(nts) {
   const date = nts.not_after ? fmtDate(nts.not_after, { time: false }) : null;
   if (!nts.problem) return { tone: "good", text: date ? t("pages.instances.nts.ok_until", { date }) : t("pages.instances.nts.ok") };
   if (nts.problem === "target") return { tone: "muted", text: t("pages.instances.nts.target") };
+  // Eigene Zertifizierungsstelle des anderen Servers: von hier nicht prüfbar, aber kein Fehler.
+  if (nts.problem === "own_ca") return { tone: "muted", text: t("pages.instances.nts.own_ca") };
   if (nts.problem === "expiring" && date) return { tone: "warn", text: t("pages.instances.nts.expiring", { date }) };
   return { tone: "warn", text: t(`pages.instances.nts.${nts.problem}`) };
 }

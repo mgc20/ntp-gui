@@ -17,7 +17,7 @@ const EVENT_LIMIT = 300;
 const EVENT_KINDS = {
   service: "Dienst", reload: "Neuladen", settings: "Einstellungen", source: "Quelle", gps: "GPS",
   pps: "PPS", calibration: "Kalibrierung", cert: "Zertifikat", leap: "Schaltsekunde", startup: "Start",
-  clients: "Geräte", api: "API", notify: "Benachrichtigung", dns: "DNS", update: "Update-Hinweis", pi: "Pi-Zustand", access: "Zugang", heartbeat: "Lebenszeichen", backup: "Sicherung", peer: "Meine Server", ptp: "PTP", device: "Eigene Geräte", other: "Sonstiges",
+  clients: "Geräte", api: "API", notify: "Benachrichtigung", dns: "DNS", update: "Update-Hinweis", pi: "Pi-Zustand", access: "Zugang", heartbeat: "Lebenszeichen", backup: "Sicherung", peer: "Meine Server", ptp: "PTP", device: "Eigene Geräte", autopilot: "Autopilot", other: "Sonstiges",
 };
 // Filter „Stufe“: die API liefert ab der gewählten Stufe aufwärts (warn → warn + crit).
 const LEVEL_FILTERS = [["", "alle Stufen"], ["warn", "ab Warnung"], ["crit", "nur Kritisch"]];

@@ -36,6 +36,7 @@ import clientdev  # noqa: E402
 import clientinfo  # noqa: E402
 import clientmon  # noqa: E402
 import clients3  # noqa: E402
+import confgen  # noqa: E402
 import daystats  # noqa: E402
 import events  # noqa: E402
 import gnssguard  # noqa: E402
@@ -1309,6 +1310,51 @@ class RestoreSafetyTest(BackupTestBase):
         settings.save({"web_title": "Neue Instanz"})
         clients3.save_group({"name": "Neu", "network": "10.9.9.0/24"})
         return self.staged(data)
+
+    # --- Eigene Zertifizierungsstelle für NTS ----------------------------------------------------------
+    def test_nts_authority_never_in_the_backup_and_its_absence_is_told(self):
+        run, marker = os.path.join(self.tmp, "run"), "GEHEIMER-STELLENSCHLUESSEL"
+        os.makedirs(run)
+        # Zur Sicherheit auch dort, wo sie nie hingehört: im Datenverzeichnis selbst.
+        for folder in (os.path.join(self.tmp, "nts-ca"), os.path.join(self.data_dir, "nts-ca")):
+            os.makedirs(folder)
+            for name in ("ca.pem", "server.pem", "drop-ntskeys"):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                    handle.write(marker)
+        with mock.patch.dict(os.environ, {"NTPGUI_RUN_DIR": run, "NTPGUI_NTS_CA_DIR": os.path.join(self.tmp, "nts-ca")}):
+            settings.save({"nts_own_ca": True, "nts_server_enable": True, "nts_server_name": "zeit.example.com"})
+            data = self.make_backup()
+            parts = self.unpacked(data)
+            self.assertFalse([name for name in parts if "nts-ca" in name or name.endswith(".pem")])
+            for name, part in parts.items():
+                self.assertNotIn(marker.encode(), part, name)
+            staged = self.fresh(data)
+            told = [n for n in staged["preview"]["settings"]["notes"] if "Zertifizierungsstelle" in n]
+            self.assertEqual(len(told), 1)
+            self.assertIn("nts_own_ca", {c["key"] for c in staged["preview"]["settings"]["security"]})
+            self.assertEqual([n for n in backup.apply(staged["token"])["notes"] if "Zertifizierungsstelle" in n], told)
+            self.assertIs(settings.values()["nts_own_ca"], True)
+            open(os.path.join(run, "ntp-gui-ca.crt"), "w").close()      # die Stelle ist da: nichts zu sagen
+            self.assertFalse([n for n in self.staged(data)["preview"]["settings"]["notes"] if "Zertifizierungsstelle" in n])
+
+    def test_new_nts_authority_is_only_announced_when_one_is_made(self):
+        own = {"nts_own_ca": True, "nts_server_enable": True, "nts_server_name": "zeit.example.com"}
+        chrony_conf = os.path.join(self.tmp, "eigene-chrony.conf")
+        env = {"NTPGUI_RUN_DIR": os.path.join(self.tmp, "run")}
+        with mock.patch.dict(os.environ, env), mock.patch.object(confgen, "CUSTOM_CHRONY", chrony_conf), \
+                mock.patch.object(settings, "NTS_CONFIG_FILES", (self.tmp + "/nts.crt", self.tmp + "/nts.key")):
+            os.environ.pop("NTS_SERVER", None)
+            os.environ.pop("NTS_SERVER_NAME", None)
+            self.assertEqual(len(backup._nts_ca_note(own)), 1)
+            self.assertEqual(backup._nts_ca_note({**own, "nts_server_cert": "/certs/a.pem", "nts_server_key": "/certs/a.key"}), [])
+            self.assertEqual(backup._nts_ca_note({**own, "nts_server_enable": False}), [])
+            self.assertEqual(backup._nts_ca_note({**own, "nts_server_name": ""}), [])
+            only_env = {k: v for k, v in own.items() if k != "nts_server_enable"}
+            self.assertEqual(backup._nts_ca_note(only_env), [])
+            with mock.patch.dict(os.environ, {"NTS_SERVER": "true"}):       # eingeschaltet über die Umgebung
+                self.assertEqual(len(backup._nts_ca_note(only_env)), 1)
+            open(chrony_conf, "w").close()
+            self.assertEqual(backup._nts_ca_note(own), [])
 
     # --- Kanäle --------------------------------------------------------------------------------------
     def test_restore_into_same_instance_keeps_channel_secrets(self):

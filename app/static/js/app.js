@@ -11,6 +11,7 @@ import * as hardware from "./pages/hardware.js";
 import * as displays from "./pages/displays.js";
 import * as clients from "./pages/clients.js";
 import * as diagnose from "./pages/diagnose.js";
+import * as autopilot from "./pages/autopilot.js";
 import * as notify from "./pages/notify.js";
 import * as instances from "./pages/instances.js";
 import * as report from "./pages/report.js";
@@ -29,7 +30,7 @@ import { captureFocus, restoreFocus, renderGate, afterQueue } from "./focus.js";
 import { createTabState, enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "./tabstate.js";
 
 // Routentabelle, alte Routen und Reiter stehen in routes.js (ohne DOM, in Node getestet).
-const MODULES = { overview, sources, gps, clients, clockquality, hardware, ptp, displays, diagnose, notify, instances, report, settings, setup, help, muster };
+const MODULES = { overview, sources, gps, clients, clockquality, hardware, ptp, displays, autopilot, diagnose, notify, instances, report, settings, setup, help, muster };
 
 // ?dev=1 in der Adresse (vor oder nach dem #) schaltet die Entwicklerseiten frei.
 function devMode() {

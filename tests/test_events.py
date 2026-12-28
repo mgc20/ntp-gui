@@ -1,8 +1,13 @@
 """Tests für das Ereignisprotokoll (events.py)."""
 
+import contextlib
 import json
 import os
 import shutil
+import signal
+import socket
+import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -343,6 +348,67 @@ class EventsTest(unittest.TestCase):
                          ("ingest:" + os.path.abspath(path),
                           json.dumps({"inode": os.stat(path).st_ino, "offset": os.stat(path).st_size})))
         self.assertEqual(events.ingest_supervisor(path), 0)   # schon gelesen – nicht doppelt
+
+
+class ShutdownTest(unittest.TestCase):
+    """server.py als Prozess: Der Supervisor schreibt „Container wird beendet“ und beendet gleich danach das Dashboard. RUN_DIR
+    ist nach dem Neuerstellen des Containers weg – was bis dahin nicht im Protokoll steht, fehlt für immer."""
+
+    def test_event_written_just_before_sigterm_is_kept(self):
+        tmp = tempfile.mkdtemp(prefix="ntpgui-ende-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        data, run, req = (os.path.join(tmp, name) for name in ("data", "run", "web"))
+        for folder in (data, run, req):
+            os.mkdir(folder)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = dict(os.environ, NTPGUI_DATA_DIR=data, NTPGUI_RUN_DIR=run, NTPGUI_REQUEST_DIR=req, WEB_PORT=str(port),
+                   WEB_BIND="127.0.0.1", PYTHONUNBUFFERED="1")
+        app = Path(__file__).resolve().parents[1] / "app"
+
+        def write(folder, title):
+            with open(os.path.join(folder, "events.jsonl"), "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"t": int(time.time()), "kind": "service", "level": "info", "title": title,
+                                         "data": {"exit": 0}}) + "\n")
+
+        def titles():
+            try:
+                with contextlib.closing(sqlite3.connect(os.path.join(data, store.DB_NAME), timeout=10)) as conn:
+                    return [row[0] for row in conn.execute("SELECT title FROM events WHERE source = 'supervisor' ORDER BY id")]
+            except sqlite3.Error:
+                return []
+
+        write(run, "ntp-gui gestartet")
+        with open(os.path.join(tmp, "server.log"), "w", encoding="utf-8") as log:
+            proc = subprocess.Popen([sys.executable, str(app / "server.py")], cwd=str(app), env=env, stdout=log, stderr=log)
+            try:
+                def ready():
+                    with contextlib.suppress(OSError):
+                        socket.create_connection(("127.0.0.1", port), 1).close()
+                        return bool(titles())
+                    return False
+                deadline = time.monotonic() + 60
+                while not ready():
+                    self.assertLess(time.monotonic(), deadline, "Server startet nicht")
+                    time.sleep(0.05)
+                # Gerade wurde eingelesen, der nächste Durchgang käme erst nach EVENTS_INTERVAL.
+                write(req, "DNS-Weiterleiter beendet")
+                write(run, "Container wird beendet")
+                proc.send_signal(signal.SIGTERM)
+                self.assertEqual(proc.wait(30), 0)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+        shutil.rmtree(run)
+        self.assertEqual(titles(), ["ntp-gui gestartet", "Container wird beendet", "DNS-Weiterleiter beendet"])
+        # Benachrichtigt wird erst nach dem Neustart: Die Position steht noch vor dem Ereignis.
+        with contextlib.closing(sqlite3.connect(os.path.join(data, store.DB_NAME), timeout=10)) as conn:
+            position = conn.execute("SELECT value FROM notify_meta WHERE key = 'last_id'").fetchone()
+            ident = conn.execute("SELECT id FROM events WHERE title = 'Container wird beendet'").fetchone()[0]
+        self.assertIsNotNone(position)
+        self.assertLess(int(position[0]), ident)
 
 
 if __name__ == "__main__":

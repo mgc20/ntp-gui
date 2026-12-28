@@ -16,6 +16,7 @@ RUN apt-get update \
         python3 \
         tzdata \
         ca-certificates \
+        openssl \
         iproute2 \
         procps \
         ethtool \

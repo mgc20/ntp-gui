@@ -6,6 +6,34 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.21.0] – 2026-12-28
+
+### Hinzugefügt
+
+- **Autopilot:** Eine neue Seite zeigt, was ntp-gui von selbst tut, und schlägt Verbesserungen vor, etwa nachts zu sichern
+  oder eine dauerhaft falsche Quelle nur noch zu beobachten. Auf Wunsch erledigt er das selbst: höchstens ein Schritt am Tag,
+  einen Tag vorher angekündigt. Jeder Schritt lässt sich zurücknehmen ([Betrieb](docs/handbuch/betrieb.md#autopilot)).
+- **Zertifikat für NTS:** Unter **Einstellungen → Quellen → NTS** erzeugst du es mit einem Knopf oder nimmst ein vorhandenes,
+  etwa vom Reverse Proxy. Ein selbst erzeugtes erneuert sich von allein (`NTS_OWN_CA`, Standard aus)
+  ([NTS](docs/handbuch/nts.md#zertifikat-selbst-erzeugen)).
+- **Gerät einrichten:** Der Konfigurator liefert die Datei mit, die deine Geräte für ein selbst erzeugtes Zertifikat brauchen.
+- **Meine Server:** Nutzt der andere Server ein selbst erzeugtes Zertifikat, warnt die NTS-Prüfung nicht mehr davor.
+- **API:** `/api/autopilot` und `/api/nts/…` ([API](docs/handbuch/api.md)).
+
+### Behoben
+
+- **Neue Adresse ist kein Ausfall:** Bekommt ein Zeitserver nach einem Neustart eine andere IP-Adresse, melden
+  Quellen-Bewertung und Bericht nicht mehr „oft nicht erreichbar“. Echte Ausfälle fallen weiter auf.
+- **NTS:** Lässt sich ein erneuertes Zertifikat nicht laden, versucht ntp-gui es stündlich erneut und sagt es in der Übersicht.
+- **Stoppen:** Kam das Ende genau beim Neustart von chronyd, hing der Container, bis Docker ihn abbrach.
+- **Protokoll:** „Container wird beendet“ steht jetzt auch nach dem Neuerstellen des Containers im Protokoll.
+  Ein Kanal, der es melden soll, bekommt es nach dem Neustart.
+- **Datenschutzfilter:** Diagnosepaket, Meldungen und Bericht ersetzen jetzt auch Schlüssel und Zertifikate als Text sowie
+  deren Fingerabdrücke.
+- **Diagnosepaket:** Update-Ereignisse behalten ihre Kennung, und der Hinweis zu fehlenden NTS-Dateien nennt die Datei statt
+  eines Platzhalters.
+- **Quellen-Bewertung:** „1 Lücke“ statt „1 Lücken“.
+
 ## [1.20.0] – 2026-12-26
 
 ### Hinzugefügt
@@ -3076,6 +3104,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.21.0]: https://github.com/mgc20/ntp-gui/compare/v1.20.0...v1.21.0
 [1.20.0]: https://github.com/mgc20/ntp-gui/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/mgc20/ntp-gui/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/mgc20/ntp-gui/compare/v1.17.0...v1.18.0

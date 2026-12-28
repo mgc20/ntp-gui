@@ -63,6 +63,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/temperature`, `/api/leap`, `/api/clockquality/allan` | Temperatur, Schaltsekunden, Allan-Abweichung |
 | `/api/holdover` | Freilauf-Test. `POST` startet oder bricht ab. |
 | `/api/loops` | erkannte Schleifen |
+| `/api/autopilot` | [Autopilot](betrieb.md#autopilot): Stufe, Bestand, Vorschläge, Protokoll. `POST {"action": "apply", "id": …}`, auch `"dismiss"` oder `"undo"`. |
 
 **GPS, Hardware und DNS**
 
@@ -89,6 +90,18 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `POST /api/clients/meta`, `/probe`, `/groups`, `/groups/delete`, `/rules` | Name und Notiz, aktiv nachmessen, Gruppen, Regeln |
 | `/api/v1/owndevices` | [Eigene Geräte](../integrationen/eigene-geraete.md#api) |
 | `/api/enforce/snippets`, `/api/enforce/check` | Zeitserver erzwingen: Anleitungen und Prüfung |
+
+**NTS-Zertifikat**
+
+| Pfad | Inhalt |
+|---|---|
+| `/api/nts/certificate` | Herkunft, Zustand, Namen und Ablauf, nie ein Schlüssel. `POST` nimmt `action`: `create` (mit `name`), `select` (mit `id` und `scanned` aus `found`), `off` oder `scan`. |
+| `/api/nts/ca.crt` | Zertifikat der eigenen Stelle für deine Geräte |
+| `/api/nts/found` | Ergebnis der Suche nach vorhandenen Zertifikaten, Recht `admin` |
+| `POST /api/nts/replace` | `{"confirm": true}` stellt alles neu aus. Nur mit Benutzer und Passwort, einmal je Minute. |
+
+Lehnt ntp-gui ab, steht der Grund in `reason`: `name_missing`, `source_fixed`, `config_locked`, `stale_scan` oder
+`password_required`.
 
 **Einstellungen und Betrieb**
 
@@ -218,8 +231,9 @@ Die Antwort selbst:
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.20.0", "generated": 1790000000,
-#  "ready": true, "own_source": true, "place": null}
+#  "holdover": false, "version": "1.21.0", "generated": 1790000000,
+#  "ready": true, "own_source": true, "place": null,
+#  "nts_own_ca": false}
 ```
 
 | Feld | Inhalt |
@@ -234,6 +248,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 | `ready` | bereit wie [`/readyz`](betrieb.md#readyz) |
 | `own_source` | Zeit aus einer eigenen Quelle, nicht von einem deiner anderen Server, `null` = unbekannt |
 | `place` | Platz bei gemeinsamer Zeit, `1` bis `5`, `null` = keiner |
+| `nts_own_ca` | NTS mit [selbst ausgestelltem Zertifikat](nts.md) |
 | `version`, `generated` | Version und Zeitpunkt (Unix-Zeit) |
 | `title` | Titel des Dashboards, nur mit **Titel im Status mitsenden** (`FEDERATION_TITLE`, Standard aus) und nur ohne Ortsangabe |
 

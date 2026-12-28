@@ -77,6 +77,7 @@ Das Dashboard entsperrt sich sofort, der Zeitserver nach dem Neustart. Die besch
 | `CHRONY_LOG` | – | chrony-Protokolle unter `/var/log/chrony`, etwa `measurements statistics tracking` |
 | `EXTRA_CHRONY_CONF` | – | Weitere Zeilen für `chrony.conf`, mit `\n` getrennt. Wird nicht geprüft. |
 | `CUSTOM_CHRONY_CONF` | `/config/chrony.conf` | Pfad einer eigenen `chrony.conf` |
+| `NTS_OWN_CA` | `false` | [NTS](nts.md)-Zertifikat selbst ausstellen und erneuern. Eigene Dateien gehen vor. Braucht `/var/lib/chrony` als Volume. |
 
 NTS-Variablen (`NTS_…`) stehen unter [NTS](nts.md#einstellungen), DNS-Variablen (`DNS_…`) unter
 [Zeitserver erzwingen](erzwingen.md#dns-für-ntp-gui).
@@ -209,6 +210,7 @@ PTP-Variablen (`PTP_…`, `PHC…`) stehen unter [PTP](ptp.md#einstellungen).
 | `READY_MAX_ERROR_MS` | `100` | [`/readyz`](betrieb.md#readyz): größter erlaubter Fehler in ms |
 | `BACKUP_BEFORE_UPDATE` | `true` | [Sicherung vor einem Update](sichern.md#vor-einem-update) |
 | `UPDATE_CHECK` | `false` | [Update-Hinweis](../../README.md#update-hinweis-opt-in): einmal am Tag GitHub fragen |
+| `AUTOPILOT_MODE` | `suggest` | [Autopilot](betrieb.md#autopilot): `off`, `suggest` oder `auto` |
 | `NTPGUI_LOGTEE` | `1` | `0` schaltet die Log-Kopie für die Seite Diagnose ab |
 
 Lebenszeichen, MQTT, Benachrichtigungskanäle, Uhr-Profile und die nächtliche Sicherung gibt es nur im Dashboard. Nur per

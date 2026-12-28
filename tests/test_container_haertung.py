@@ -108,6 +108,141 @@ reload_services
 
 
 @unittest.skipUnless(shutil.which("bash"), "bash fehlt")
+class OwnNtsCertificateTest(unittest.TestCase):
+    """Eigenes NTS-Zertifikat im Supervisor: Prüfen, Anforderungen, Nachholen eines gescheiterten Neuladens."""
+    SETUP = """
+RUN_DIR=$(mktemp -d); REQUEST_DIR="$RUN_DIR/req"; APP_DIR="$RUN_DIR/app"; mkdir -p "$REQUEST_DIR" "$APP_DIR"
+NTS_RETRY_AT=0; NTS_RETRY_COUNT=0; NTS_RETRY_SINCE=0; CHRONYD_RELOADED=0
+NEXT_NTS_OWN=0; NTS_OWN_FAILED=0; NTS_OWN_FAST_UNTIL=0; NTS_OWN_SKEW=0; T=1000; OK=0
+mono() { echo "$T"; }
+reload_chronyd() { echo "reload:$1"; CHRONYD_RELOADED=$OK; }
+"""
+
+    def bash(self, body, *funcs):
+        return run_bash(self.SETUP + body + '\nrm -rf "${RUN_DIR:?}"', *funcs)
+
+    def test_failed_reload_is_retried_hourly_at_most_four_times(self):
+        out = self.bash("""
+reload_chronyd_cert
+[[ -f "$RUN_DIR/nts-cert-pending" ]] && echo offen
+for ((T = 1060; T < 1000 + 86400; T += 60)); do
+  if check_cert_retry "$T"; then echo "versuch:$T"; reload_chronyd_cert; fi
+done
+echo Tag zwei
+for ((; T < 1000 + 86400 + 3700; T += 60)); do if check_cert_retry "$T"; then echo "versuch:$T"; OK=1; reload_chronyd_cert; fi; done
+""", "reload_chronyd_cert", "check_cert_retry")
+        self.assertEqual([line for line in out if line.startswith("versuch")],
+                         ["versuch:4600", "versuch:8200", "versuch:11800", "versuch:15400", "versuch:87400"])
+        self.assertIn("offen", out)
+        self.assertEqual(out.count("reload:cert"), 6)
+
+    def test_start_clears_the_note_and_the_old_cookie_keys(self):
+        body = """
+lib="$RUN_DIR/lib"; export NTPGUI_NTS_CA_DIR="$lib/nts-ca"; mkdir -p "$lib/nts-ca" "$RUN_DIR/ziel"
+CHRONY_CONF=/dev/null
+start_service() { :; }; wait_exec() { :; }; set_service() { :; }; svc_set() { :; }
+prepare_chrony_dirs() { :; }; chronyd() { :; }; setpriv() { :; }
+show() { for f in "$lib/ntskeys" "$NTPGUI_NTS_CA_DIR/drop-ntskeys" "$RUN_DIR/nts-cert-pending"; do
+  [[ -e "$f" ]] && echo -n "da " || echo -n "weg "; done; echo; }
+head() { local chronyd_args; eval "$(declare -f start_chronyd | sed '/NTS_RETRY_SINCE=0/q')
+}"; }
+head
+touch "$lib/ntskeys" "$RUN_DIR/nts-cert-pending"; NTS_RETRY_AT=5; NTS_RETRY_COUNT=3
+start_chronyd; show; echo "$NTS_RETRY_AT $NTS_RETRY_COUNT"
+touch "$NTPGUI_NTS_CA_DIR/drop-ntskeys"; start_chronyd; show
+rm -r "$NTPGUI_NTS_CA_DIR"; ln -s "$RUN_DIR/ziel" "$NTPGUI_NTS_CA_DIR"; touch "$RUN_DIR/ziel/drop-ntskeys" "$lib/ntskeys"
+start_chronyd; show
+"""
+        out = self.bash(body, "start_chronyd")
+        self.assertEqual(out, ["da weg weg ", "0 0", "weg weg weg ", "da da weg "])
+
+    def test_requests(self):
+        body = """
+python3() { case "$1" in *rootsafe.py) cat "$3" ;; *) echo "py:${1##*/}:$2"; return "$RC" ;; esac; }
+timeout() { shift 3; "$@"; }
+ask() { printf '%s' "$1" > "$REQUEST_DIR/nts-ca.request"; RC="$2"; process_nts_request; wait; [[ -e "$REQUEST_DIR/nts-ca.request" ]] && echo FALSCH_liegt; echo --; }
+OK=1
+process_nts_request; echo leer
+mkdir "$REQUEST_DIR/nts-ca.request"; process_nts_request; echo ordner; rmdir "$REQUEST_DIR/nts-ca.request"
+ask replace 0; ask replace 4; ask scan 0; ask 'replace; reboot' 0; ask '' 0; ask 'replace
+x' 0
+"""
+        out = self.bash(body, "process_nts_request", "reload_chronyd_cert")
+        self.assertEqual(out, ["leer", "ordner", "py:ntsca.py:replace", "[nts] Eigene Zertifizierungsstelle ersetzt – chronyd lädt neu",
+                               "reload:cert", "--", "py:ntsca.py:replace", "--", "py:ntsca.py:scan", "--", "--", "--", "--"])
+
+    def test_refused_replace_is_checked_again_after_a_minute(self):
+        """Die Ablehnung ändert nichts: Der Fehler steht nicht bis zur nächsten stündlichen Prüfung da."""
+        body = """
+python3() { case "$1" in *rootsafe.py) cat "$3" ;; *) return "$RC" ;; esac; }
+timeout() { shift 3; "$@"; }
+for RC in 0 4; do
+  NEXT_NTS_OWN=4600; printf replace > "$REQUEST_DIR/nts-ca.request"; process_nts_request >/dev/null 2>&1; echo "$RC:$NEXT_NTS_OWN"
+done
+"""
+        self.assertEqual(self.bash(body, "process_nts_request", "reload_chronyd_cert"), ["0:4600", "4:1060"])
+
+    def test_short_failure_is_checked_again_once_after_a_minute(self):
+        """Eine kurze Störung steht nicht eine Stunde lang als Fehler da; hält sie an, bleibt es bei stündlich."""
+        body = """
+timeout() { printf '{"state": "%s", "reason": %s}\n' "$STATE" "$REASON" > "$RUN_DIR/nts-own.json"; }
+for pair in 'error "failed"' 'error "failed"' 'ok null' 'error "failed"' 'error "no_volume"'; do
+  STATE="${pair%% *}" REASON="${pair#* }"; nts_own_ensure; echo $(( NEXT_NTS_OWN - T ))
+done
+"""
+        self.assertEqual(self.bash(body, "nts_own_ensure"), ["60", "3600", "3600", "60", "3600"])
+
+    def test_stop_right_after_a_start_does_not_hang(self):
+        """SIGTERM zwischen Start und Eintrag des Dienstes: Er wird trotzdem beendet, statt ewig zu warten."""
+        body = """
+stop_services() { return 0; }; write_services() { :; }; stop_pid() { :; }; WEB_PID=""; declare -A SVC_STATE
+sleep 60 & SECONDS=0
+trap '(( SECONDS < 20 )) && echo schnell; rm -rf "${RUN_DIR:?}"' EXIT
+shutdown 0
+"""
+        self.assertEqual(self.bash(body, "shutdown"), ["[main] beende Dienste …", "schnell"])
+
+    def test_check_interval(self):
+        body = """
+timeout() { echo "ensure:$T"; }
+printf() { if [[ "$1" == -v ]]; then builtin printf -v "$2" '%s' "$(( T + SKEW ))"; else builtin printf "$@"; fi; }
+SKEW=5000; NTPGUI_NTS_OWN=0; T=1000; check_nts_own "$T"; echo aus
+NTPGUI_NTS_OWN=1; NTS_OWN_FAST_UNTIL=4600; NTS_OWN_SKEW=5000
+for ((T = 1000; T < 1200; T += 20)); do check_nts_own "$T"; done
+echo '{"v": 1, "state": "ok"}' > "$RUN_DIR/nts-own.json"
+for ((; T < 9000; T += 20)); do check_nts_own "$T"; done
+echo Sprung; SKEW=900000; check_nts_own "$T"; T=$((T + 20)); check_nts_own "$T"
+echo '{"v": 1, "state": "error"}' > "$RUN_DIR/nts-own.json"
+echo Fehler spät; for ((; T < 20000; T += 20)); do check_nts_own "$T"; done
+"""
+        out = self.bash(body, "nts_own_ensure", "check_nts_own")
+        self.assertEqual(out, ["aus", "ensure:1000", "ensure:1060", "ensure:1120", "ensure:1180", "ensure:1240", "ensure:4840",
+                               "ensure:8440", "Sprung", "ensure:9000", "Fehler spät", "ensure:12600", "ensure:16200", "ensure:19800"])
+
+    def test_failing_check_never_stops_the_supervisor(self):
+        self.assertEqual(self.bash("timeout() { return 124; }\nnts_own_ensure; echo weiter", "nts_own_ensure"), ["weiter"])
+
+    def test_protected_data_dir_is_left_alone(self):
+        body = """
+DATA_DIR="$RUN_DIR/ntp-gui"; mkdir "$DATA_DIR"
+python3() { echo "$2" >&2; echo "$2" >> "$RUN_DIR/rufe"; [[ "$2" == own ]] && return 3; return 0; }
+data_dir_to_app; cat "$RUN_DIR/rufe"
+"""
+        out = self.bash(body, "data_dir_to_app")
+        self.assertTrue(out[0].startswith("[main] WARNUNG"), out)
+        self.assertEqual(out[1:], ["own"])
+
+    def test_wiring(self):
+        text = ENTRYPOINT.read_text(encoding="utf-8")
+        self.assertIn('ntp-gui nts-ca', _functions("prepare_chrony_dirs"))
+        self.assertIn("nts-ca.request", _functions("prepare_request_dir"))
+        body = _functions("apply_config")
+        self.assertLess(body.index("NTS_OWN_ENSURE"), body.index("confgen.py"))
+        self.assertIn("process_nts_request\n", text[text.index("while true; do\n  process_reload_requests"):])
+        self.assertIn("openssl \\\n", (ROOT / "Dockerfile").read_text(encoding="utf-8"))
+
+
+@unittest.skipUnless(shutil.which("bash"), "bash fehlt")
 class StopServicesWithoutKillTest(unittest.TestCase):
     """Neuladen ohne CAP_KILL: Entweder alle Dienste lassen sich beenden, oder keiner wird angefasst."""
 
