@@ -6,6 +6,8 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.21.0] – 2026-12-28
+
 ### Hinzugefügt
 
 - **Autopilot:** Eine neue Seite zeigt, was ntp-gui von selbst tut, und schlägt Verbesserungen vor, etwa nachts zu sichern
@@ -3102,6 +3104,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.21.0]: https://github.com/mgc20/ntp-gui/compare/v1.20.0...v1.21.0
 [1.20.0]: https://github.com/mgc20/ntp-gui/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/mgc20/ntp-gui/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/mgc20/ntp-gui/compare/v1.17.0...v1.18.0
