@@ -2587,3 +2587,56 @@ details.notify-more > summary { flex-wrap: wrap; }
 .netgps-ask { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .netgps-ask p, .netgps-ask .ntscert-note { margin: 0 0 10px; }
 @media (max-width: 480px) { .netgps-buttons .button { flex: 1 1 100%; } }
+
+/* ---------- Umzug (1.22): Karte unter „Sichern“, Umzugsdatei einspielen, „Umzug fertig“ ---------- */
+.umzug-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.umzug-way, .umzug-box { min-width: 0; padding: 14px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface-2); }
+.umzug-way { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.umzug-way > .button { margin-top: auto; }
+.umzug :is(.umzug-way, .umzug-box, .umzug-part) > * { margin-top: 0; }
+.umzug :is(h3, h4) { margin: 0; font-size: 15px; }
+.umzug p:not(.card-sub) { margin: 0; overflow-wrap: anywhere; }
+.umzug .umzug-title { font-size: 17px; }
+.umzug-title:focus { outline: none; }
+.umzug-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.umzug-form, .umzug-field, .umzug-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.umzug-form { gap: 14px; max-width: 620px; }
+.card.umzug > * + *:not(.card-sub) { margin-top: 14px; }
+.card.umzug > :is(.card-head + *, .umzug-title + *, .umzug-label + *) { margin-top: 8px; }
+.umzug-more { margin-top: 14px; }
+.umzug .umzug-label { font-weight: 600; font-size: 14px; }
+.umzug-field label { font-weight: 600; font-size: 14px; }
+.umzug-field input { width: 100%; max-width: 420px; min-width: 0; min-height: 40px; }
+.umzug-field input[aria-invalid="true"] { border-color: var(--crit); }
+.umzug input.umzug-secret { font-family: var(--mono, ui-monospace, monospace); text-transform: uppercase; }
+.umzug-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 620px; }
+.umzug-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.umzug-copy code { min-width: 0; overflow-wrap: anywhere; }
+.umzug .umzug-password { font-size: 18px; font-weight: 600; letter-spacing: .02em; }
+.umzug-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.umzug-name { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.umzug-note { padding-left: 10px; border-left: 3px solid var(--border); font-size: 14px; color: var(--ink-2); }
+.umzug-note[data-tone="warn"] { border-left-color: var(--warn); }
+.umzug-note[data-tone="info"] { border-left-color: var(--accent); }
+.umzug-note[data-tone="crit"] { border-left-color: var(--crit); color: var(--crit-ink); font-weight: 500; }
+.umzug .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; }
+.umzug-steps { margin: 0; padding-left: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 720px; }
+.umzug-steps > li > * + .umzug-copy { margin: 6px 0; }
+.umzug-steps a { display: inline-block; min-height: 24px; }
+.umzug-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.umzug-list li::before { content: "✓ "; color: var(--good-ink); font-weight: 600; }
+.umzug-notes { margin: 0; padding-left: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.umzug-notes .umzug-copy, .umzug-notes .button { margin-top: 6px; }
+.umzug-check { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.umzug-check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.umzug-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 420px; }
+.umzug-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.umzug-progress progress[hidden] { display: none; }
+.umzug-more > * + * { margin-top: 8px; }
+.umzug-clock { font-weight: 600; }
+.umzug-clock[data-ok="true"] { color: var(--good-ink); }
+@media (max-width: 760px) {
+  .umzug-ways { grid-template-columns: minmax(0, 1fr); }
+  .umzug-field input { font-size: 16px; max-width: none; }   /* kleiner zoomt iOS beim Antippen hinein */
+  .umzug-buttons .button { flex: 1 1 auto; }
+}

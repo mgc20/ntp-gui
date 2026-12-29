@@ -60,7 +60,7 @@ import os
 import threading
 import time
 from collections import deque
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
 try:
@@ -183,6 +183,7 @@ class History:
                  db_path: str | None = None) -> None:
         self.size = effective_size(size)
         self.days = float(days) if days else retention_days()
+        self.keep_days: Callable[[], float] = lambda: 0.0   # Umzug: mitgebrachte Tage vorerst behalten (umzug.history_days)
         self.path = path
         self._lock = threading.RLock()
         self._last_save = time.monotonic()  # nur Abstände – nicht die Wanduhr
@@ -268,12 +269,13 @@ class History:
                 newest = conn.execute("SELECT max(t) FROM samples").fetchone()[0]
                 if newest is not None:
                     newest = min(newest, latest)
-                    cutoff = newest - self.days * 86400
+                    days = max(self.days, self.keep_days())
+                    cutoff = newest - days * 86400
                     due, older = conn.execute("SELECT sum(t < ?), sum(t < ?) FROM samples",
                                               (cutoff, newest - _recent())).fetchone()
                     # Nach Alter nur bei plausibler Systemzeit: Geht die Uhr weit vor, wären sonst alle
                     # bisherigen Punkte „zu alt“ und der ganze Verlauf weg (wie events.prune).
-                    if due and _jumped(conn, cutoff, self.days):
+                    if due and _jumped(conn, cutoff, days):
                         paused = True
                     elif due and _clock_ok(due, older or 0):
                         conn.execute("DELETE FROM samples WHERE t < ?", (cutoff,))

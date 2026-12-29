@@ -433,6 +433,7 @@ export function apiFailure(message, { status = 0, data = null, method = "GET", p
   failure.status = status;
   if (data && typeof data.code === "string") failure.code = data.code;
   if (data && typeof data.reason === "string") failure.reason = data.reason;   // fester Grund, z. B. stale_scan (NTS-Zertifikat)
+  if (data && data.values && typeof data.values === "object") failure.values = data.values;   // Angaben für den eigenen Text zum Grund
   failure.code = errorCode(failure);
   failure.method = method;
   failure.endpoint = String(path || "").split("?")[0];
@@ -534,6 +535,34 @@ export async function apiUpload(path, file, type = "application/gzip") {
   }
   if (data === null || typeof data !== "object") throw annotate(unexpected(response.status), "POST", path);
   return data;
+}
+
+/**
+ * Große Datei senden oder holen, mit Fortschritt (fetch kennt beim Senden keinen). Gleicher Schutz und gleiche Fehler wie apiPost.
+ * opts: { body, type, download: Antwort ist eine Datei, onProgress(Prozent) – nur mit bekannter Gesamtgröße }.
+ * Ergebnis: das JSON der Antwort, mit download { blob, header(name) }.
+ */
+export function apiTransfer(path, { body, type = "application/json", download = false, onProgress = () => {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const progress = (event) => { if (event.lengthComputable && event.total > 0) onProgress(Math.floor((event.loaded / event.total) * 100)); };
+    xhr.open("POST", path);
+    xhr.setRequestHeader("Content-Type", type);
+    xhr.setRequestHeader("X-NTP-GUI", "1");
+    if (download) xhr.responseType = "blob";
+    if (download) xhr.onprogress = progress; else xhr.upload.onprogress = progress;
+    xhr.onerror = () => reject(annotate(new Error("NETWORK"), "POST", path));
+    xhr.onload = async () => {
+      const ok = xhr.status >= 200 && xhr.status < 300;
+      if (ok && download) { resolve({ blob: xhr.response, header: (name) => xhr.getResponseHeader(name) }); return; }
+      let data = null;
+      try { data = JSON.parse(download ? await xhr.response.text() : xhr.responseText); } catch (error) { /* kein JSON */ }
+      if (ok && data && typeof data === "object") { resolve(data); return; }
+      reject(ok ? annotate(unexpected(xhr.status), "POST", path)
+        : apiFailure(data?.error || `HTTP ${xhr.status}`, { status: xhr.status, data, method: "POST", path, date: xhr.getResponseHeader("Date") }));
+    };
+    xhr.send(body);
+  });
 }
 
 // 1.5.3: Läuft ein Holdover-Test, bricht jeder Neustart von chronyd ihn ab – Zusatz für Rückfragen.

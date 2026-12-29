@@ -378,8 +378,19 @@ def _same(a: os.stat_result, b: os.stat_result) -> bool:
 
 
 def _install(name: str, now: float, drop_keys: bool) -> None:
-    """Neue Stelle samt Server-Zertifikat in einem neuen Ordner ausstellen, prüfen und an die Stelle des alten
-    setzen. Nie in einen vorgefundenen Ordner schreiben. Scheitert etwas vorher, bleibt der alte Stand."""
+    """Neue Stelle samt Server-Zertifikat ausstellen und einsetzen."""
+    def build() -> dict[str, bytes]:
+        key = new_key()
+        cert = _issue(f"ntp-gui Zertifikatsstelle {secrets.token_hex(4)}", key, name,
+                      now - BACKDATE_DAYS * DAY, now + CA_DAYS * DAY)
+        return {CA_FILE: key + cert, SERVER_FILE: _new_server((cert, key), name, now),
+                **({DROP_FILE: b""} if drop_keys else {})}
+    _swap_in(build)
+
+
+def _swap_in(build: Callable[[], dict[str, bytes]]) -> None:
+    """Dateien aus build() in einen neuen Ordner schreiben, prüfen und an die Stelle des alten setzen (auch für
+    ntsumzug.py). Nie in einen vorgefundenen Ordner schreiben. Scheitert etwas vorher, bleibt der alte Stand."""
     parent_fd, base = _open_parent()
     fresh, old = f"{base}.neu-{secrets.token_hex(4)}", f"{base}.alt-{secrets.token_hex(4)}"
     try:
@@ -392,15 +403,11 @@ def _install(name: str, now: float, drop_keys: bool) -> None:
             st = os.fstat(fd)
             if st.st_uid != OWNER or stat.S_IMODE(st.st_mode) != 0o700 or os.listdir(fd):
                 raise Untrusted("neuer Ordner wurde ausgetauscht")
-            key = new_key()
-            cert = _issue(f"ntp-gui Zertifikatsstelle {secrets.token_hex(4)}", key, name,
-                          now - BACKDATE_DAYS * DAY, now + CA_DAYS * DAY)
-            _write_file(fd, CA_FILE, key + cert)
-            _write_file(fd, SERVER_FILE, _new_server((cert, key), name, now))
-            if drop_keys:
-                _write_file(fd, DROP_FILE, b"")
-            for entry in (CA_FILE, SERVER_FILE):
-                if _pair(read_file(fd, entry)) is None:
+            files = build()
+            for entry, data in files.items():
+                _write_file(fd, entry, data)
+            for entry in files:
+                if entry != DROP_FILE and _pair(read_file(fd, entry)) is None:
                     raise Failed("Prüfung nach dem Schreiben")
             with contextlib.suppress(FileNotFoundError):
                 os.rename(base, old, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)

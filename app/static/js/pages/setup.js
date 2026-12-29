@@ -17,6 +17,7 @@ import { confirmRestart } from "../restartwarn.js";
 import { PRESETS, withPreset, previewFile } from "./settings.js";
 import { serverAddress, usableAddress, usableHostname, clientSnippets, snippet, IP_PLACEHOLDER } from "./clients.js";
 import { blankDraft, channelCard, editorCard } from "./notify.js";
+import { IMPORT_SUB, importHref, importView, welcomeCard, leaveMessage as leaveMove } from "./umzug.js";
 
 export const live = false; // Entwürfe und offene Vorschau bleiben stehen; neu gezeichnet wird gezielt
 
@@ -54,7 +55,7 @@ function setupState(ctx) {
 // Verlassen mit ungespeichertem Entwurf (Zeitquellen oder GPS): wie bei den Einstellungen nachfragen.
 export function leaveMessage(uiState) {
   const st = uiState?.setup;
-  return st && (st.sources || st.gps !== undefined) ? t("setup.leave") : null;
+  return st && (st.sources || st.gps !== undefined) ? t("setup.leave") : leaveMove(uiState);
 }
 
 export function leave(uiState) {
@@ -335,6 +336,7 @@ function stepNav(ctx, data, index) {
 }
 
 export function render(ctx) {
+  if (ctx.subpath === IMPORT_SUB) return importView(ctx);   // 1.22: Umzugsdatei einspielen, eigene Seite ohne Schritte
   const data = ctx.data("setup", "/api/setup", 30);
   const schema = ctx.data("settings", "/api/settings", 0);
   const st = setupState(ctx);
@@ -345,6 +347,12 @@ export function render(ctx) {
     return [card(t("setup.title"), {}, failed ? errorState(failed, t("setup.what")) : emptyState(t("setup.loading")))];
   }
   const canWrite = Boolean(data.can_write) && !ctx.readonly;
+  // 1.22: Auf einem frischen Gerät steht vor Schritt 1 die Frage „neu einrichten oder umziehen“.
+  const fresh = data.install === "fresh" && !data.done && canWrite;
+  if (fresh && !ctx.subpath && !st.started) {
+    return [welcomeCard(() => { st.started = true; st.rendered = true; ctx.rerender(); })];
+  }
+  st.started = true;
   // Fokus auf die Überschrift, sobald sich der Schritt ändert (Tastatur und Screenreader landen beim neuen Inhalt).
   if (st.shownStep !== step.id) {
     st.shownStep = step.id;
@@ -372,6 +380,7 @@ export function render(ctx) {
       el("span", { class: "setup-count", text: `${t("setup.count", { n: index + 1, total: STEPS.length })} · ` }),
       t(`setup.steps.${step.key}`)),
     el("p", { class: "card-sub", text: t(`setup.lead.${step.key}`) }),
+    fresh && index === 0 ? el("p", { class: "field-help setup-more" }, el("a", { href: importHref(), text: t("umzug.welcome.move_button") })) : null,
     canWrite ? null : el("p", { class: "empty-note", role: "note", text: t("setup.readonly") }));
   let body;
   if (step.key === "check") body = stepCheck(ctx, data);

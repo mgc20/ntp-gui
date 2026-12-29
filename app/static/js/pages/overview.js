@@ -3,6 +3,7 @@ import { card, kv, badge, toast, insightLink, insightAction, insightFixes, infoB
 import { sparkline } from "../charts.js";
 import { t as tr } from "../i18n.js";
 import { route, setupHref } from "../routes.js";
+import { doneCard } from "./umzug.js";
 import { timelineCard, dailyReportCard } from "../timeline.js";
 import { groupLine } from "../servermap.js";
 import { recentRate, isIsland } from "../clockhistory.js";
@@ -578,6 +579,7 @@ export function render(ctx) {
   const note = versionNote(ctx, status.ui?.version_change);
   const noteFirst = note?.getAttribute("data-level") === "warn";
   const info = infoButton("overview_verdict", tr("overview.band_label"));
+  const moved = doneCard(ctx, isSynced(status));
   const day = dayView(ctx, { verdict: v, synced: isSynced(status),
     facts: [
       v.text || !facts ? el("p", { class: "verdict-sub" }, v.text ? el("span", { text: v.text }) : null, " ", info) : null,
@@ -587,7 +589,8 @@ export function render(ctx) {
     now: { offset: status.chrony_running ? t.system_time_offset : null, snr: gps.has_fix ? gps.snr_avg : null,
       fix: gps.enabled ? Boolean(gps.has_fix) : null, rate: status.chrony_running && fresh ? lastRate : null, temp: lastTemp, freq: status.chrony_running ? t.frequency_ppm : null },
     // Einrichtung und „Was ist neu“ unter dem Zeitfluss: Die Uhr steht beim Öffnen im Bild. Warnungen bleiben oben.
-    afterFlow: [noteFirst ? null : note, setupCard(ctx, status.ui?.setup)].filter(Boolean) });
+    // Nach einem Umzug zuerst dessen Karte (oben), die Checkliste erst danach.
+    afterFlow: [noteFirst ? null : note, moved ? null : setupCard(ctx, status.ui?.setup)].filter(Boolean) });
 
   // --- Teilsysteme ------------------------------------------------------------
   const own = (id) => issuesFor(insights, id);
@@ -608,6 +611,7 @@ export function render(ctx) {
   return [
     hintsBlock(ctx, insights),
     noteFirst ? note : null,
+    moved,
     ...day,
     // 1.6 (T7): „Was war um 03:12?“ – Zustandsband der letzten 24 h mit Ereignismarkern, darunter der Tagesbericht.
     timelineCard(ctx),

@@ -567,6 +567,26 @@ class BrokerTest(unittest.TestCase):
             # Nur gesendet: nie ein SUBSCRIBE
             self.assertNotIn(b"ntp-gui/#", bytes(broker.raw_bytes))
 
+    def test_online_again_when_the_old_device_ends_later(self):
+        # Umzug: Beide Geräte senden an dasselbe Thema. Geht das alte nach dem neuen aus, darf „offline“ nicht bleiben.
+        clock = FakeClock()
+        with TestBroker() as broker:
+            def last() -> bytes:
+                return [p for p in broker.publishes if p["topic"] == "ntp-gui/availability" and p["retain"]][-1]["payload"]
+            old, new = make_publisher(base_cfg(broker, interval=10)), make_publisher(base_cfg(broker, interval=10), clock=clock)
+            old.tick()
+            new.tick()
+            self.assertTrue(broker.wait_for(lambda b: b.topics().count("ntp-gui/state") == 2))
+            self.assertEqual(broker.topics().count("ntp-gui/availability"), 2)   # beim Verbinden je einmal
+            old.shutdown()
+            self.assertTrue(broker.wait_for(lambda _b: last() == b"offline"))
+            clock.now += 11
+            new.tick()
+            self.assertTrue(broker.wait_for(lambda b: b.topics().count("ntp-gui/state") == 3))
+            self.assertEqual(last(), b"online")
+            new.shutdown()
+            self.assertTrue(broker.wait_for(lambda _b: last() == b"offline"))
+
     def test_interval_and_ping(self):
         clock = FakeClock()
         with TestBroker() as broker:

@@ -26,7 +26,7 @@ const PAGE_WORDS = {
   ptp: "ptp grandmaster hardware zeitstempel", displays: "vollbild uhr wandmonitor studiouhr anzeige clock",
   diagnose: "log protokoll ereignisse diagnosepaket fehler", notify: "benachrichtigungen ntfy mail mqtt lebenszeichen alarm",
   instances: "instanzen verbund peers eigene server", report: "bericht woche monat kalender csv export druck",
-  settings: "konfiguration optionen passwort sicherung", setup: "assistent einrichten erste schritte",
+  settings: "konfiguration optionen passwort sicherung", setup: "assistent einrichten erste schritte umzugsdatei einspielen",
   help: "erklärung glossar api",
 };
 // Bereiche einer Seite mit eigener Adresse.
@@ -58,8 +58,10 @@ export const TASKS = [
     words: "email mail mails smtp problem benachrichtigung meldung alarm schicken alert" },
   { key: "peer", href: route("instances", "", "neu"), icon: "instances",
     words: "zweiter weiterer weiteren anderen eigenen server zeitserver instanz verbund hinzufügen vergleichen meine second add connect" },
+  { key: "move", href: route("settings", "", "s=sichern&f=umzug"), icon: "settings",
+    words: "umzug umziehen neues gerät neuer raspberry pi sd-karte umzugsdatei einspielen mitnehmen wechseln new device migrate transfer" },
   { key: "backup", href: route("settings", "", "s=sichern&f=backup"), icon: "settings",
-    words: "backup datensicherung sichern speichern export wiederherstellen umzug sd-karte download" },
+    words: "backup datensicherung sichern speichern export wiederherstellen download" },
   { key: "password", href: route("settings", "", "s=zugang&f=auth"), icon: "settings",
     words: "kennwort zugang schutz schützen login anmeldung ändern sperren set access" },
   { key: "gps", href: route("settings", "", "s=gps&f=gps_enable"), icon: "gps",

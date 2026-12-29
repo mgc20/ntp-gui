@@ -301,6 +301,29 @@ endpoint("POST", "/apikeys/keep", "/api/apikeys/keep", "session",
 endpoint("POST", "/instance/rotate", "/api/instance/rotate", "session",
          "Neue zufällige Kennung für diesen Server erzeugen.", ["instance_id", "since", "note"])
 
+# Umzug auf ein neues Gerät: nie per API-Schlüssel, denn die Datei enthält alle Geheimnisse.
+endpoint("GET", "/move", "/api/move", "session",
+         "Umzug: ob eine Umzugsdatei möglich ist (export), ob dafür ein NTS-Code nötig ist (nts) und der Stand nach einem "
+         "Umzug (done, nts_open).", ["export", "reason", "nts", "readonly", "done", "nts_open"])
+endpoint("POST", "/move/export", "/api/move/export", "session",
+         "Umzugsdatei erstellen und herunterladen. Body: {\"password\": …, \"current_password\": …}. password schützt die "
+         "Datei: 20 Zeichen aus A–Z ohne I und O sowie 2–9. Geht nur mit gesetztem Zugang.", [])
+endpoint("POST", "/move/upload", "/api/move/upload", "session",
+         "Umzugsdatei hochladen (Content-Type application/octet-stream). Merker „token“, 15 min gültig.",
+         ["token", "expires_in"])
+endpoint("POST", "/move/open", "/api/move/open", "session",
+         "Hochgeladene Datei prüfen. Body: {\"token\": …, \"password\": …}. Liefert die Vorschau, ändert nichts.",
+         ["token", "expires_in", "preview"])
+endpoint("POST", "/move/apply", "/api/move/apply", "session",
+         "Umzug übernehmen. Body: {\"token\": …}, mit NTS-Zertifikat zusätzlich \"code\" oder \"without_nts\": true. "
+         "Ersetzt alles auf diesem Gerät.", ["ok", "changed", "restart", "notes", "login", "nts"])
+endpoint("POST", "/move/nts", "/api/move/nts", "session",
+         "NTS-Zertifikat noch einmal übernehmen. Body: {\"code\": …}.", ["ok", "nts"])
+endpoint("POST", "/move/cancel", "/api/move/cancel", "session",
+         "Hochgeladene Umzugsdatei verwerfen. Body: {\"token\": …}.", ["ok"])
+endpoint("POST", "/move/close", "/api/move/close", "session",
+         "Hinweis „Umzug fertig“ schließen.", ["ok"])
+
 # --- Öffentlich ---------------------------------------------------------------
 endpoint("GET", "/healthz", "/healthz", "public",
          "Lebenszeichen für Docker/Monitoring: läuft chronyd?", ["status", "chrony"])
@@ -338,7 +361,7 @@ def required_scope(method: str, path: str) -> str:
     """Nötiges Recht für Methode + Pfad (v1- oder bisheriger Pfad).
 
     Unbekannte Pfade: GET/HEAD → read, alles andere → admin. Pfade, die mit
-    /api/apikeys oder /api/auth beginnen, sind immer „session“ – auch künftige.
+    /api/apikeys, /api/auth oder /api/move beginnen, sind immer „session“ – auch künftige.
     """
     method = "GET" if str(method).upper() == "HEAD" else str(method).upper()
     path = _normalise(path)
@@ -351,7 +374,7 @@ def required_scope(method: str, path: str) -> str:
             continue
         if (sub is not None and entry["path"] == sub) or entry["legacy"] == legacy:
             return entry["scope"]
-    if any(legacy == p or legacy.startswith(p + "/") for p in ("/api/apikeys", "/api/auth")):
+    if any(legacy == p or legacy.startswith(p + "/") for p in ("/api/apikeys", "/api/auth", "/api/move")):
         return "session"
     return "read" if method == "GET" else "admin"
 

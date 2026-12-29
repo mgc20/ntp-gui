@@ -65,6 +65,7 @@ export const CORE_DE = {
         "phone": "Meldung aufs Handy",
         "email": "E-Mail bei Problemen",
         "peer": "Zweiten Server verbinden",
+        "move": "Auf ein neues Gerät umziehen",
         "backup": "Sicherung herunterladen",
         "password": "Passwort setzen",
         "gps": "GPS einschalten",

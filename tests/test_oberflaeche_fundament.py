@@ -311,7 +311,7 @@ console.log(JSON.stringify({{
         self.assertEqual(out["device"], ["devices", "#/clients/192.0.2.34"])
         self.assertEqual(out["gps"][0], "pages")
         self.assertEqual((out["filler"], out["strict"]), (0, 0))   # nur Füllwörter: keine Aufgabe; anderswo zählt jedes Wort
-        self.assertEqual((out["start"], out["count"]), (4, 13))
+        self.assertEqual((out["start"], out["count"]), (4, 14))
         self.assertEqual((out["names"], out["badHref"], out["badField"]), ([], [], []))
 
     def test_geraetename_steht_vor_seite_mit_stichwort(self):

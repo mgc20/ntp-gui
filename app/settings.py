@@ -2282,18 +2282,19 @@ def replace_values(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]
     return commit_replace(stage_replace(new_values, keep))
 
 
-def stage_replace(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]:
+def stage_replace(new_values: dict[str, Any], keep: Any = (), auth: dict | None = None) -> dict[str, Any]:
     """Erster Schritt von replace_values: prüfen und als temporäre Datei schreiben – settings.json bleibt,
     wie sie ist. commit_replace() übernimmt die Werte, discard_staged() verwirft sie. So kann
     backup.py erst alles vorbereiten und dann in einem Zug tauschen (alles oder nichts). Die temporäre Datei
-    zeigt früh, ob der Platz reicht, und hält ihn bis commit_replace() frei."""
+    zeigt früh, ob der Platz reicht, und hält ihn bis commit_replace() frei.
+    auth: Zugang (user, hash) aus einer Umzugsdatei. Er gilt nur, wenn hier noch keiner gespeichert ist."""
     clean = validate(new_values)
     keep = tuple(keep)
     with _LOCK:
-        return {"tmp": _write_tmp(_replaced_data(clean, keep)), "values": clean, "keep": keep}
+        return {"tmp": _write_tmp(_replaced_data(clean, keep, auth)), "values": clean, "keep": keep, "auth": auth}
 
 
-def _replaced_data(clean: dict[str, Any], keep: tuple) -> dict[str, Any]:
+def _replaced_data(clean: dict[str, Any], keep: tuple, auth: dict | None = None) -> dict[str, Any]:
     """Inhalt von settings.json mit genau den Werten clean (unter _LOCK). Alles andere – Passwort, Hinweise und
     die Werte unter keep – kommt aus der jetzigen Datei."""
     data = dict(_load_file())
@@ -2301,6 +2302,10 @@ def _replaced_data(clean: dict[str, Any], keep: tuple) -> dict[str, Any]:
     kept = {key: stored[key] for key in keep if key in stored and key not in clean}
     data["values"] = {**kept, **clean}
     _secrets_for_new_target(stored, data["values"], clean)
+    if data["values"].get("netgps_devices"):
+        _drop_netgps_orphans(data["values"], dict(os.environ))
+    if auth and not data.get("auth"):
+        data["auth"] = {"user": auth["user"], "hash": auth["hash"]}
     return data
 
 
@@ -2309,7 +2314,7 @@ def commit_replace(staged: dict[str, Any]) -> dict[str, Any]:
     seit stage_replace() gesetzt oder entfernt wurde, gilt weiter. Scheitert das Schreiben, bleibt die Datei."""
     with _LOCK:
         before = values()
-        data = _replaced_data(staged["values"], staged["keep"])
+        data = _replaced_data(staged["values"], staged["keep"], staged.get("auth"))
         discard_staged(staged)  # gibt den reservierten Platz frei
         _write_file(data)
     after = values()
@@ -2324,6 +2329,16 @@ def put_back(copy: str) -> None:
         os.replace(copy, SETTINGS_FILE)
         _CACHE.update(mtime=None, data=None, error=None)
         _keep_good_copy()
+
+
+def forget_file() -> None:
+    """Rücknahme eines Umzugs auf ein Gerät ohne settings.json: Datei und Kopie wieder entfernen (beide enthielten
+    sonst weiter die Geheimnisse aus der Umzugsdatei)."""
+    with _LOCK:
+        for path in (SETTINGS_FILE, good_copy_file()):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+        _CACHE.update(mtime=None, data=None, error=None)
 
 
 def discard_staged(staged: dict[str, Any]) -> None:
@@ -2557,6 +2572,32 @@ def stored_credentials() -> dict | None:
     return None
 
 
+def check_credentials(user: str, password: str) -> str:
+    """Darf das ein Zugang werden? Gibt den bereinigten Benutzernamen zurück, sonst ValidationError."""
+    user = str(user or "").strip()
+    if not re.match(r"^[A-Za-z0-9._@-]{1,64}\Z", user):
+        raise ValidationError("Benutzername: 1–64 Zeichen, nur Buchstaben, Ziffern und ._@-")
+    if len(password) < 8:
+        raise ValidationError("Passwort: mindestens 8 Zeichen")
+    weak = password_weakness(password, user)
+    if weak and not weak.startswith("kürzer"):
+        raise ValidationError(f"Passwort zu einfach ({weak}). Bitte ein anderes wählen")
+    return user
+
+
+def clean_hash(encoded: Any) -> str | None:
+    """Gespeicherter Hash in genau der Form von hash_password() – sonst None."""
+    try:
+        scheme, rounds, salt, digest = str(encoded).split("$")
+        ok = (scheme == "pbkdf2_sha256" and re.fullmatch(r"[1-9][0-9]{0,8}", rounds)
+              and _PBKDF2_MIN_ROUNDS <= int(rounds) <= _PBKDF2_MAX_ROUNDS
+              and 8 <= len(base64.b64decode(salt, validate=True)) <= 64
+              and len(base64.b64decode(digest, validate=True)) == 32)
+    except (ValueError, TypeError):
+        return None
+    return str(encoded) if ok else None
+
+
 def set_credentials(user: str, password: str | None) -> None:
     """Setzt (oder mit password=None: entfernt) den Dashboard-Zugang."""
     with _LOCK:
@@ -2564,14 +2605,7 @@ def set_credentials(user: str, password: str | None) -> None:
         if password is None:
             data.pop("auth", None)
         else:
-            user = str(user or "").strip()
-            if not re.match(r"^[A-Za-z0-9._@-]{1,64}$", user):
-                raise ValidationError("Benutzername: 1–64 Zeichen, nur Buchstaben, Ziffern und ._@-")
-            if len(password) < 8:
-                raise ValidationError("Passwort: mindestens 8 Zeichen")
-            weak = password_weakness(password, user)
-            if weak and not weak.startswith("kürzer"):
-                raise ValidationError(f"Passwort zu einfach ({weak}). Bitte ein anderes wählen")
+            user = check_credentials(user, password)
             data["auth"] = {"user": user, "hash": hash_password(password)}
         _write_file(data)
 

@@ -11,11 +11,23 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 - **GPS im Netz:** Steckt der GPS-Empfänger an einem anderen Gerät, etwa einem Raspberry Pi am Fenster, bindest du es auf der GPS-Seite in
   drei Schritten ein. ntp-gui prüft es, beobachtet es zuerst nur und sagt, wenn ihm das GPS fehlt. Mitzählen lässt du es selbst, jeder
   Schritt lässt sich zurücknehmen ([Anleitung](docs/integrationen/gps-im-netz.md)).
-- **API:** `/api/netgps` ([API](docs/handbuch/api.md)).
+- **Umzug auf ein neues Gerät:** Eine verschlüsselte Datei nimmt alles mit, auch Passwörter und Schlüssel. Dein Standort ist
+  nie dabei. Du findest es unter **Einstellungen → Sichern** und auf einem frischen Gerät gleich beim ersten Öffnen. Die
+  normale Sicherung bleibt ohne Geheimnisse ([Umziehen](docs/handbuch/sichern.md#umziehen)).
+- **Umzug fertig:** Nach dem Umzug nennt die Übersicht die letzten Schritte, etwa altes Gerät aus und Adresse im Router.
+- **Umzug mit eigenem NTS-Zertifikat:** Die Zertifizierungsstelle zieht mit um, deine Geräte brauchen keine neue Datei. Den Code
+  dafür zeigt nur das Container-Log des alten Geräts.
+- **API:** `/api/move` und `/api/netgps` ([API](docs/handbuch/api.md)).
 
 ### Geändert
 
 - **Handbuch:** Klarer, was `GPSD_HOST` kann und wie sich gpsd mit einem simulierten Empfänger verhält.
+
+### Behoben
+
+- **Wiederherstellen:** Fällt mittendrin der Strom aus, gilt nach dem Start wieder der Stand davor.
+- **Sicherung:** Auch Orte in Schreibweisen wie `lat=…&lon=…` stehen nicht mehr in Namen und Notizen.
+- **MQTT:** Teilen sich zwei Geräte ein Thema und das alte geht aus, bleibt in Home Assistant nicht mehr „offline“ stehen.
 
 ## [1.21.0] – 2026-12-28
 

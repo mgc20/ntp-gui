@@ -113,6 +113,7 @@ Lehnt ntp-gui ab, steht der Grund in `reason`: `name_missing`, `source_fixed`, `
 | `/api/reload` | letzter Neustart der Zeitdienste, `POST` löst einen aus |
 | `/api/backup`, `/api/backup/list` | [Sicherung](sichern.md), Recht `backup` oder `admin` |
 | `POST /api/restore/preview`, `/apply`, `/cancel` | Wiederherstellen |
+| `/api/move` | Umzug auf ein neues Gerät, nur mit Benutzer und Passwort. `POST` auf `/export` lädt die verschlüsselte Datei, `/upload`, `/open` und `/apply` spielen sie ein. Dazu `/nts`, `/cancel` und `/close`. Mit `"without_nts": true` bleibt beim Export das NTS-Zertifikat weg. |
 | `/api/diagnostics/preview`, `/bundle` | Diagnosepaket |
 | `/api/recording` | Aufzeichnung: `POST {"seconds": 300}` startet, `{"action": "stop"}` stoppt |
 | `/api/notify/status` | Zustellung je Kanal, ohne Namen und Adressen |

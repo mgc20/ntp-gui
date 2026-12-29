@@ -113,6 +113,8 @@ import pistate
 import thermal
 import timeline
 import troubleshoot
+import umzug
+import umzugbox
 import outputcheck
 import updatecheck
 import versionwatch
@@ -1437,6 +1439,7 @@ def build_status() -> dict:
             "setup": onboarding.brief(env_flag("WEB_READONLY")),
             # 1.13: einmaliger Hinweis „Was ist neu“ nach einem Versionswechsel (Downgrade: Warnung).
             "version_change": versionwatch.brief(env_flag("WEB_READONLY")),
+            "move_done": umzug.finished(),   # Karte „Umzug fertig“ (Einzelheiten: GET /api/move)
         },
     }
     # GPS-Seite: wirklich aktiver PPS-Refclock und der Delay, den chrony nutzt (gemessen/Standard).
@@ -3740,6 +3743,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"schema": settings.schema_version(), "notes": settings.migration_notes()})
         elif path == "/api/backup":
             self._send_backup(query)
+        elif path == "/api/move":
+            self._send_json(self._move_state())
         elif path == "/api/backup/list":
             self._send_json({"backups": backup.stored(), "nightly": bool(settings.values().get("backup_nightly")),
                              "keep_nightly": backup.KEEP_NIGHTLY, "keep_auto": backup.KEEP_AUTO,
@@ -4122,6 +4127,166 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send_json(result)
 
+    # --- Umzug auf ein neues Gerät (umzug.py) ----------------------------------
+    def _move_state(self) -> dict:
+        """GET /api/move."""
+        login = (getattr(self, "_ident", None) or {}).get("kind") == "basic"
+        return {"export": login, "reason": None if login else "password_required",
+                "nts": umzug.nts_active(settings.values()), "readonly": env_flag("WEB_READONLY"), **umzug.state()}
+
+    def _move_error(self, exc: umzug.MoveError) -> None:
+        status = HTTPStatus.CONFLICT if exc.code in ("busy", "expired", "apply", "nts") else (
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE if exc.code == "size" else HTTPStatus.UNPROCESSABLE_ENTITY)
+        self._error(status, str(exc), reason=exc.code, **({"values": exc.values} if exc.values else {}))
+
+    def _move_upload(self) -> None:
+        """POST /api/move/upload: verschlüsselte Datei ablegen. Geprüft wird sie erst mit dem Passwort."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        self.close_connection = True   # wie _restore_preview
+        if length <= 0:
+            self._error(HTTPStatus.BAD_REQUEST, "Keine Datei hochgeladen.")
+            return
+        REAPER.arm(self.connection, UPLOAD_READ_DEADLINE)
+        try:
+            result = umzug.upload(self.rfile, length)
+        except umzug.MoveError as exc:
+            if not REAPER.disarm(self.connection):
+                self._move_error(exc)
+            return
+        if REAPER.disarm(self.connection):
+            umzug.cancel(result["token"])
+            return
+        self._send_json(result)
+
+    def _password_confirmed(self, password: str) -> bool:
+        """Dashboard-Passwort noch einmal prüfen, mit derselben Bremse wie die Anmeldung. Antwortet selbst, wenn es nicht passt."""
+        info, key = auth_info(), self._client_key()
+        self._auth_retry = authguard.GUARD.reserve(key)
+        if self._auth_retry > 0:
+            self._deny_auth()
+            return False
+        try:
+            with authguard.GUARD.slot() as got:
+                if not got:
+                    self._auth_retry = 2.0
+                ok = got and bool(password) and self._check_password(info, str(info["user"] or ""), password)
+            if got and not ok:
+                self._auth_failed(key)
+        finally:
+            authguard.GUARD.release(key)
+        if self._auth_retry > 0:
+            self._deny_auth()
+        elif not ok:
+            self._error(HTTPStatus.FORBIDDEN, "Das Passwort für das Dashboard stimmt nicht.", code="AUTH",
+                        reason="current_password",
+                        fields={"current_password": "Gib das Passwort ein, mit dem du dich hier anmeldest"})
+        return bool(ok)
+
+    def _move(self, action: str, data: dict, ident: dict) -> None:
+        """POST /api/move/… – Passwort und Code nur im Body, nie in Log, Ereignis oder Fehlertext."""
+        def nts(word: str) -> bool:
+            return request_nts(word, 0.0)[0]
+        try:
+            if action == "export":
+                self._move_export(data, ident, nts)
+            elif action == "open":
+                self._send_json(umzug.open_file(data.get("token"), data.get("password"), VERSION, auth_info()["enabled"]))
+            elif action == "apply":
+                result = umzug.apply(data.get("token"), VERSION, auth_info()["enabled"], code=data.get("code"),
+                                     without_nts=data.get("without_nts") is True, request=nts)
+                AUTH_CACHE.clear()
+                autopilot.note_manual()
+                events.emit("settings", "warn", "Umzug übernommen", {"rows": result.pop("rows", None)}, source="web")
+                for module in (sourcereport, report, dayview):   # wie nach dem Wiederherstellen
+                    module.reset()
+                self._send_json(self._after_change(result))
+            elif action == "nts":
+                state = umzug.nts_again(data.get("code"), nts)
+                if state != "done":
+                    raise umzug.MoveError("nts", "Das NTS-Zertifikat ließ sich nicht übernehmen. Versuch es noch einmal.")
+                self._send_json({"ok": True, "nts": state, "reload_triggered": trigger_reload()})
+            else:
+                if action == "cancel":
+                    umzug.cancel(data.get("token"))
+                else:
+                    umzug.close()
+                self._send_json({"ok": True})
+        except umzug.MoveError as exc:
+            self._move_error(exc)
+
+    def _move_export(self, data: dict, ident: dict, nts) -> None:
+        if ident.get("kind") != "basic":
+            self._error(HTTPStatus.FORBIDDEN, "Setz zuerst ein Passwort für das Dashboard. Sonst käme jeder im Netz an "
+                        "deine Schlüssel.", reason="password_required")
+            return
+        try:
+            password = umzugbox.clean_secret(data.get("password"))
+        except umzugbox.BoxError as exc:
+            raise umzug.MoveError(exc.code, str(exc)) from None
+        current = data.get("current_password")
+        if not self._password_confirmed(current if isinstance(current, str) else ""):
+            return
+        if not BACKUP_DOWNLOAD_SLOT.acquire(timeout=BACKUP_SLOT_WAIT):
+            self._send_json({"error": f"Gerade läuft schon eine Sicherung. Bitte in {BACKUP_BUSY_RETRY} s erneut versuchen.",
+                             "code": "RATE_LIMITED", "retry_after": BACKUP_BUSY_RETRY}, HTTPStatus.TOO_MANY_REQUESTS,
+                            {"Retry-After": str(BACKUP_BUSY_RETRY)})
+            return
+        try:
+            # Ohne Stelle nur auf ausdrücklichen Wunsch, etwa wenn sie sich nicht einpacken lässt.
+            wanted = data.get("without_nts") is not True and umzug.nts_active(settings.values())
+            box = umzug.nts_request_box(nts) if wanted else None
+            if box and umzug._looks_like_place(box["name"]):   # die Stelle gilt für einen Namen, der einen Ort verrät
+                box = None
+            env = env_credentials()
+            login = {"user": env["user"], "password": env["password"]} if env["password"] else settings.stored_credentials()
+            dest = backup.download_path()
+            try:
+                backup.create(dest, VERSION, moving=True)   # die normale Sicherung, ohne Geheimnisse
+                meta = umzug.build(VERSION, login, _host_name(self.headers.get("Host") or ""),
+                                   umzug.nts_public(box) if box else None)
+                with open(dest, "rb") as handle:
+                    self._send_move(password, meta, box, handle)
+            finally:
+                backup.drop_download(dest)
+        finally:
+            BACKUP_DOWNLOAD_SLOT.release()
+
+    def _send_move(self, password: str, meta: bytes, box: dict | None, handle) -> None:
+        size = os.fstat(handle.fileno()).st_size
+        if size > backup.MAX_UPLOAD:
+            raise umzug.MoveError("size", "Der Verlauf ist zu groß für eine Datei. Behalte weniger Tage.")
+        try:
+            length, chunks = umzugbox.seal_move(password, meta, box["box"] if box else b"", handle, size)
+            first = next(chunks)   # startet openssl: Fehlt es, kommt noch eine richtige Fehlerantwort
+        except umzugbox.BoxError as exc:
+            raise umzug.MoveError("invalid", str(exc)) from None
+        events.emit("access", "warn", "Umzugsdatei erstellt", {}, source="web")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", umzug.MEDIA_TYPE)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Content-Disposition", f'attachment; filename="{umzug.file_name()}"')
+        self.send_header("Cache-Control", "no-store")
+        if box:
+            self.send_header("X-NTPGUI-NTS", box["number"])
+        self.end_headers()
+        try:
+            self.wfile.write(first)
+            for chunk in chunks:
+                for start in range(0, len(chunk), WRITE_CHUNK):
+                    self.wfile.write(chunk[start:start + WRITE_CHUNK])
+        except Exception as exc:   # noqa: BLE001 – die Antwort läuft schon: abbrechen, nie eine Fehlerseite anhängen
+            self.close_connection = True
+            print(f"[umzug] Datei nicht fertig gesendet: {type(exc).__name__}", flush=True)
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        finally:
+            chunks.close()
+
     def _leak_error(self, exc: Exception) -> None:
         # Nur Art und Fundstelle – den gefundenen Text selbst nicht noch einmal ausgeben.
         leaks = [{"kind": f.get("kind"), "path": f.get("path")} for f in getattr(exc, "findings", [])]
@@ -4188,7 +4353,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self._deny_scope(ident, "POST", path)
             return
-        upload = path == "/api/restore/preview"
+        upload = path in ("/api/restore/preview", "/api/move/upload")
         if not (self._csrf_upload_ok(ident) if upload else self._csrf_ok(ident)):
             self.close_connection = True  # ein evtl. Body bleibt ungelesen
             self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)", code="CSRF")
@@ -4199,7 +4364,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if upload:
             try:
-                self._restore_preview()
+                if path == "/api/move/upload":
+                    self._move_upload()
+                else:
+                    self._restore_preview()
             except BrokenPipeError:
                 pass
             except Exception as exc:
@@ -4536,6 +4704,9 @@ class Handler(BaseHTTPRequestHandler):
             token = data.get("token")
             backup.discard(token if isinstance(token, str) and token else "-")
             self._send_json({"ok": True})
+        elif path in ("/api/move/export", "/api/move/open", "/api/move/apply", "/api/move/nts", "/api/move/cancel",
+                      "/api/move/close"):
+            self._move(path.rpartition("/")[2], data, ident)
         elif path == "/api/settings/notes/ack":
             self._send_json({"acknowledged": settings.ack_migration_notes()})
         elif path == "/api/gps/autocal/rollback":
@@ -5003,6 +5174,9 @@ def startup_auth_warnings(bind: str) -> list[str]:
 
 
 def main() -> None:
+    if backup.recover():    # ein Stromausfall mitten im Wiederherstellen: zuerst den alten Stand zurück
+        trigger_reload()
+    HISTORY.keep_days = umzug.history_days
     port = env_number("WEB_PORT", 8080, int, minimum=1)
     bind = os.environ.get("WEB_BIND", "0.0.0.0")
     for line in startup_auth_warnings(bind):
@@ -5050,6 +5224,7 @@ def main() -> None:
     threading.Thread(target=events_ingester, daemon=True, name="events").start()
     backup.cleanup_staging()  # Reste eines abgebrochenen Uploads vom letzten Lauf
     backup.cleanup_downloads(0.0)
+    umzug.cleanup(start=True)
     # 1.6: nächtliche Sicherung ins Datenverzeichnis (Schalter backup_nightly, Standard aus).
     threading.Thread(target=backup.nightly_runner, args=(settings.values, VERSION), daemon=True,
                      name="backup").start()
