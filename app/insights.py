@@ -571,6 +571,8 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
     elif tracking.get("synchronised"):
         ref = next((s for s in sources if s.get("state") == "*"), None)
         name = (ref or {}).get("hostname") or (ref or {}).get("name") or tracking.get("ref_name")
+        if (ref or {}).get("netgps"):
+            name = "GPS im Netz"        # Hinweise nennen die Adresse des Geräts nicht
         add("ok", f"Synchron mit {name}",
             f"Stratum {tracking.get('stratum')}: Die Systemuhr folgt {name}, aktuelle "
             f"Abweichung {_ms(tracking.get('system_time_offset'))}. "

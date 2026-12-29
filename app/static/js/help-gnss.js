@@ -118,7 +118,7 @@ export const HELP_GNSS = {
     title: "GPS im Netz",
     text: "Ein anderes Gerät hat den GPS-Empfänger und gibt die Zeit übers Netz weiter. Es wird zuerst **nur beobachtet**, "
       + "**mitzählen** lässt du es selbst. Für die GPS-Störungserkennung zählt es nicht: Ein Störsender trifft beide "
-      + "Empfänger. Gib dem Gerät im Router eine feste Adresse.",
+      + "Empfänger. Gib dem Gerät im Router eine feste Adresse. Mehr: `docs/integrationen/gps-im-netz.md`.",
   },
   gnss_guard: {
     title: "Störungserkennung (Jamming/Spoofing)",

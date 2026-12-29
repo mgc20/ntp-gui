@@ -68,7 +68,13 @@ async function flow(browser, mode, found) {
   await page.click("label[for='netgps-kind-other']");
   await look(page, mode, "1_anderes", found, { yes: ["noch nicht getestet"] });
   await page.click("label[for='netgps-kind-chrony']");
-  await look(page, mode, "1_chrony_ohne_adresse", found, { yes: ["Trag die IP-Adresse dieses Servers ein"], no: ["Kopieren"] });
+  await look(page, mode, "1_chrony_ohne_adresse", found, { yes: ["Trag die vollständige IP-Adresse dieses Servers ein"], no: ["Kopieren"] });
+  for (const wrong of ["cafe", "999.1.1.1", "192.168.1", "8.8.8.8", "...", "::"]) {
+    await page.fill("#netgps-server", wrong);
+    if ((await cardText(page)).includes("Kopieren")) found.push(`${STATE}: Block trotz Serveradresse „${wrong}“`);
+  }
+  await page.fill("#netgps-server", "fd00::10");
+  await see("allow fd00::10");
   await page.fill("#netgps-server", "192.168.1.10");
   await see("allow 192.168.1.10");
   if (await page.evaluate(() => document.activeElement?.id) !== "netgps-server") found.push(`${STATE}: Das Feld verliert beim Tippen den Fokus`);
@@ -83,6 +89,9 @@ async function flow(browser, mode, found) {
   await page.press("#netgps-address", "Enter");
   await see("Diese Adresse ist hier nicht erlaubt.");
   await look(page, mode, "2_abgelehnt", found, { yes: ["Schritt 2 von 3", "Noch einmal prüfen"], no: ["Übernehmen und beobachten"] });
+  await page.fill("#netgps-address", "192.168.1.300");
+  await page.press("#netgps-address", "Enter");
+  await see("Trag nur die IP-Adresse ein, zum Beispiel 192.168.1.30.");
   await page.fill("#netgps-address", ADDRESS);
   await click("Noch einmal prüfen");
   await see("Passt. Das Gerät liefert Zeit vom GPS.");
@@ -104,8 +113,13 @@ async function flow(browser, mode, found) {
   await see("zählt mit");
   if ((await stored()).find((s) => s.host === ADDRESS)?.noselect !== false) found.push(`${STATE}: zählt nicht mit`);
   await look(page, mode, "zaehlt", found, { primary: 0, yes: ["Nur beobachten", "Entfernen"] });
+  await click("Nur beobachten");
+  await see("Gerät nur noch beobachten?");
+  await look(page, mode, "beobachten", found, { yes: ["Ja, nur beobachten"] });
+  await click("Abbrechen");
   await click("Letzte Änderung rückgängig");
   await see("nur beobachtet");
+  if (await page.evaluate(() => document.activeElement === document.body)) found.push(`${STATE}: Der Fokus ist nach „Rückgängig“ weg`);
   await click("Entfernen");
   await see("Gerät entfernen?");
   await look(page, mode, "entfernen", found, { yes: ["Ja, entfernen"] });

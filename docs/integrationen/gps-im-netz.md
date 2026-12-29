@@ -13,10 +13,15 @@ Reicht auch ein längeres USB- oder Antennenkabel? Dann nimm das. Es ist einfach
 2. **Adresse prüfen.** Trag die IP-Adresse des Geräts ein und klick auf **Gerät prüfen**.
 3. **Übernehmen.** Das Gerät wird zuerst nur beobachtet. Es stellt die Uhr noch nicht mit.
 
+Hat dieser Server noch gar keine Zeit, etwa ohne Internet, geht das trotzdem. Er kann dann nur nicht sagen, welche Uhr stimmt.
+
 Bleibt der Zustand ein paar Tage grün, klick auf **Mitzählen lassen**. **Nur beobachten**, **Entfernen** und **Letzte Änderung
 rückgängig machen** gehen jederzeit. Bei jedem Schritt startet der Zeitdienst kurz neu.
 
 Gib dem Gerät im Router eine **feste Adresse**. ntp-gui merkt sich die IP-Adresse, nicht den Namen.
+
+Öffnest du ntp-gui über einen Namen, kennt es seine eigene Adresse im Netz oft nicht. Trag sie beim Prüfen mit ein. Nur dann fällt
+auf, wenn das Gerät seine Zeit von diesem Server holt.
 
 ## Welches Gerät?
 
@@ -29,6 +34,7 @@ Gib dem Gerät im Router eine **feste Adresse**. ntp-gui merkt sich die IP-Adres
 ### Raspberry Pi mit ntp-gui
 
 1. Starte ntp-gui auf dem Pi mit `docker-compose.pi-gps.yml`. Die Schritte davor stehen oben in der Datei.
+   Heißt der Empfänger nicht `/dev/ttyACM0`, ändere dort die Zeile unter `devices:`.
 2. Stell dort das GPS auf **bevorzugen** (`GPS_SELECT=prefer`). Sonst folgt der Pi ohne PPS meist seinen Internetquellen, und du
    bekommst Internetzeit über einen Umweg.
 3. Ohne PPS: Lass den Pi ein paar Stunden [kalibrieren](../handbuch/gps.md#automatisch-kalibrieren).
@@ -43,7 +49,8 @@ Die Karte zeigt einen fertigen Block mit der Adresse dieses Servers. Er installi
 
 - **USB-Empfänger:** Heißt er nicht `/dev/ttyACM0`, ändere die Zeile `DEVICES`.
 - **GPIO mit PPS:** Hak **hat PPS** an. Trag vorher in `/boot/firmware/config.txt` die Zeile `dtoverlay=pps-gpio,gpiopin=18` ein,
-  schalte mit `raspi-config` die serielle Schnittstelle ein (ohne Anmeldekonsole) und starte den Pi neu.
+  schalte mit `raspi-config` die serielle Schnittstelle ein (ohne Anmeldekonsole) und starte den Pi neu. Für Pi 3 und 4
+  gibt es unter [PPS nutzen](../handbuch/gps.md#pps-nutzen) einen Schritt mehr, sonst ist die Schnittstelle zu ungenau.
 - **Ohne PPS kalibrieren:** Zeigt die Karte dauerhaft etwa 80 ms Abweichung, geht der Empfänger um so viel nach. Schreib auf dem Pi
   `offset 0.080` statt `offset 0.0` in die Zeile `refclock SHM 0` und starte chrony neu. Wird es doppelt so viel, nimm `-0.080`.
 
@@ -69,6 +76,7 @@ im WLAN.
 | holt die Zeit aus dem Netz | Das Gerät nutzt gerade eine andere Quelle. GPS dort auf **bevorzugen** stellen. |
 | antwortet nicht | Läuft es? Hat es noch dieselbe Adresse? Darf es diesem Server antworten (UDP 123)? |
 | weicht ab | Empfänger ohne PPS am Gerät kalibrieren |
+| geht anders als dieser Server | Dieser Server ist selbst noch nicht synchron. Ohne andere Quelle: Gerät mitzählen lassen. |
 | chrony verwirft das Gerät | Es widerspricht den anderen Quellen. Am Gerät prüfen. |
 | holt seine Zeit von diesem Server | Diesen Server dort aus den Zeitquellen nehmen |
 
@@ -81,4 +89,6 @@ im WLAN.
 - **Kein Schutz im eigenen Netz:** Die Antworten des Geräts tragen keinen Schlüssel. Wer in deinem Netz ist, könnte sie fälschen.
 - **Kein gpsd übers Netz:** ntp-gui holt sich fertige Zeit, nie Rohdaten vom Empfänger. Die kämen zu ungenau an, und mit ihnen ginge
   die Position im Klartext durchs Netz.
-- **Daten:** Hinweise, Meldungen und Ereignisse nennen die Adresse des Geräts nicht.
+- **IP-Adresse behalten:** Ersetzt du sie unter **Zeitquellen** durch einen Namen, gilt das Gerät als gewöhnliche fremde Quelle.
+- **Gemeinsame Optionen:** `nts`, `prefer`, `trust`, `require` und `noselect` aus dem Feld für alle Quellen gelten für das Gerät nicht.
+- **Daten:** Hinweise, Meldungen und Ereignisse nennen die Adresse des Geräts nicht. In den Metriken heißt es `netgps`.

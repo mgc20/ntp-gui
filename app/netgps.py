@@ -13,12 +13,15 @@ GPS-Gerät ist. Fehlt die Zeitquelle, gibt es auch das Gerät nicht mehr (device
   nutzt (needs_require). Sonst schadet es: chrony verlangt dann, dass eine Quelle mit „require“ brauchbar ist, und zählt
   dafür auch eine mit „noselect“. Ohne NTS bliebe der Server also ohne Zeit, solange das Gerät nur beobachtet wird oder
   ausfällt (mit chronyd 4.6.1 gemessen: tests/lab/netgps/driver.py).
-* Adressen stehen nur in der Karte und in den Einstellungen, nie in Hinweisen, Ereignissen oder im Diagnosepaket.
+* Adressen stehen nur in der Karte, bei den Zeitquellen und in den Einstellungen, nie in Hinweisen, Ereignissen, Metriken
+  oder im Diagnosepaket.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import math
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -39,6 +42,11 @@ QUERIES = 3
 QUERY_PAUSE = 0.3
 CHECK_GAP = 1.0
 PROBLEMS = ("loop", "unsynced", "no_answer", "false", "no_gps", "lost", "off")
+COUNTABLE = ("ok", "server_off")    # so darf das Gerät mitzählen
+OLD_SECONDS = 30 * 86400.0          # ältere Referenzzeit: gilt als „kein GPS mehr“, die Dauer sagt aber nichts
+GPS_NAMES = {"GPS", "GNSS", "PPS", "GPPS", "NMEA", "GAL", "GLO", "BDS"}     # Referenz bei Stratum 1
+OWN_CLOCK_NAMES = {"LOCL", "LOCA", "LOC", "LCL", "FREE"}                    # freie eigene Uhr, trotz Stratum 1
+NOT_SHARED = {"nts", "prefer", "trust", "noselect", "require"}      # aus den gemeinsamen Optionen nie übernommen (confgen)
 
 
 class NetGpsError(ValueError):
@@ -70,14 +78,28 @@ def clean(value: Any) -> list[dict]:
         kind, link = raw.get("kind", "other"), raw.get("link", "lan")
         if kind not in KINDS or link not in LINKS:
             raise ValueError("Gerät: unbekannte Art oder Verbindung")
-        out[address] = {"address": address, "kind": kind, "link": link}
+        server = clean_server(raw.get("server"))
+        out[address] = {"address": address, "kind": kind, "link": link, **({"server": server} if server else {})}
     if len(out) > MAX_DEVICES:
         raise ValueError(f"Höchstens {MAX_DEVICES} Geräte")
     return list(out.values())
 
 
+def clean_server(value: Any) -> str:
+    """Adresse dieses Servers im eigenen Netz, leer = unbekannt. Hinter Docker kennt der Server sie nicht selbst; ohne sie
+    fällt nicht auf, wenn das Gerät seine Zeit von hier holt."""
+    import netguard
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return ""
+    ip = netguard.parse(text)
+    if ip is None or netguard.unwrap(ip).is_loopback or not netguard.local_address(ip):
+        raise NetGpsError("server", "Adresse dieses Servers: IP-Adresse im eigenen Netz erwartet, z. B. 192.168.1.10")
+    return str(netguard.unwrap(ip))
+
+
 def _entry(cfg: dict, address: str) -> dict | None:
-    return next((s for s in cfg.get("ntp_sources") or [] if isinstance(s, dict) and s.get("type") == "server"
+    return next((s for s in cfg.get("ntp_sources") or [] if isinstance(s, dict) and s.get("type") in ("server", "peer")
                  and sharedtime.address(s.get("host")) == address), None)
 
 
@@ -94,7 +116,7 @@ def addresses(cfg: dict | None) -> frozenset[str]:
 def needs_require(entry: dict, cfg: dict, options: list[str], nts: Callable[[dict], bool]) -> bool:
     """Braucht dieser Eintrag „require“? Nur ein mitzählendes Gerät neben einer mitzählenden Quelle mit NTS: Ohne nutzte
     chrony es nicht, wenn chronyd ohne Internet neu startet. nts: gilt der andere Eintrag als mitzählende Quelle mit NTS?"""
-    if entry.get("type") != "server" or "noselect" in options or sharedtime.address(entry.get("host")) not in addresses(cfg):
+    if entry.get("type") == "pool" or "noselect" in options or sharedtime.address(entry.get("host")) not in addresses(cfg):
         return False
     return any(nts(other) for other in cfg.get("ntp_sources") or [] if other is not entry)
 
@@ -104,9 +126,9 @@ def source_entry(address: str, kind: str, counting: bool = False) -> dict:
             "options": "minpoll 2 maxpoll 4" + ("" if kind == "other" else " xleave")}
 
 
-def adopt(cfg: dict, address: str, kind: str, link: str, names: Any = ()) -> dict:
+def adopt(cfg: dict, address: str, kind: str, link: str, names: Any = (), server: str = "") -> dict:
     """Änderung an den Einstellungen: Gerät eintragen, zuerst nur beobachten. names: weitere Namen dieser Adresse in der
-    Quellenliste; so ein Eintrag wird ersetzt, statt dieselbe Uhr zweimal zu zählen."""
+    Quellenliste; so ein Eintrag wird ersetzt, statt dieselbe Uhr zweimal zu zählen. server: Adresse dieses Servers."""
     same = {str(n).lower().rstrip(".") for n in names if n}
     sources, new = [], source_entry(address, kind)
     for source in cfg.get("ntp_sources") or []:
@@ -121,13 +143,17 @@ def adopt(cfg: dict, address: str, kind: str, link: str, names: Any = ()) -> dic
     known = [d for d in devices(cfg) if d["address"] != address]
     if len(known) >= MAX_DEVICES:
         raise NetGpsError("full", f"Höchstens {MAX_DEVICES} Geräte. Entfern zuerst eines.")
-    return {"ntp_sources": sources, KEY: [*known, {"address": address, "kind": kind, "link": link}]}
+    return {"ntp_sources": sources, KEY: [*known, {"address": address, "kind": kind, "link": link,
+                                                      **({"server": server} if server else {})}]}
 
 
 def set_counting(cfg: dict, address: str, counting: bool) -> dict:
     _known(cfg, address)
-    return {"ntp_sources": [{**s, "noselect": not counting, **({"prefer": False} if not counting else {})}
-                            if s is _entry(cfg, address) else dict(s) for s in cfg["ntp_sources"]]}
+    entry = _entry(cfg, address)
+    # „noselect“ kann auch von Hand im Optionsfeld stehen, dann bliebe der Klick ohne Wirkung.
+    new = {**entry, "noselect": not counting, "prefer": counting and entry.get("prefer", False),
+           "options": " ".join(w for w in str(entry.get("options") or "").split() if w != "noselect")}
+    return {"ntp_sources": [new if s is entry else dict(s) for s in cfg["ntp_sources"]]}
 
 
 def remove(cfg: dict, address: str) -> dict:
@@ -142,6 +168,45 @@ def _known(cfg: dict, address: str) -> dict:
     if found is None:
         raise NetGpsError("gone", "Dieses Gerät ist nicht mehr eingetragen. Lade die Seite neu.")
     return found
+
+
+def without_orphans(rows: Any, sources: list[dict]) -> list[dict]:
+    """Beim Speichern (settings.py): nur Geräte, deren Zeitquelle es noch gibt. Sonst lebte ein von Hand gelöschtes Gerät
+    wieder auf, sobald seine Adresse später als gewöhnliche Quelle eingetragen wird."""
+    return devices({KEY: rows, "ntp_sources": sources})
+
+
+def renamed(before: dict, after: dict) -> bool:
+    """Ist die Adresse eines Geräts aus den Zeitquellen verschwunden und zugleich ein neuer Name dazugekommen? Dann gilt es
+    vermutlich unbemerkt als unabhängige Quelle."""
+    def names(cfg: dict) -> set[str]:
+        return {str(s.get("host")).lower() for s in cfg.get("ntp_sources") or [] if sharedtime.address(s.get("host")) is None}
+    return bool(addresses(before) - {sharedtime.address(s.get("host")) for s in after.get("ntp_sources") or []}
+                and names(after) - names(before))
+
+
+def _usable(cfg: dict) -> int:
+    """Quellen, denen chrony folgen darf: Netz, eigene Server und die Uhren an diesem Gerät."""
+    import confgen
+    return (sum("noselect" not in confgen.source_options(s, cfg) for s in cfg.get("ntp_sources") or [])
+            + len(sharedtime.servers(cfg)) + bool(cfg.get("gps_enable") and cfg.get("gps_select") != "noselect")
+            + bool(cfg.get("phc_refclock")))
+
+
+def effects(before: dict, after: dict, adopted: bool = False) -> list[str]:
+    """Folgen einer Änderung, vor denen die Karte eigens warnt (feste Kennungen).
+
+    replaced: Beim Übernehmen weicht ein vorhandener Eintrag, der mitzählt · nts_lost: Er nutzte NTS ·
+    none_left: Danach zählt keine Quelle mehr mit."""
+    import confgen
+    out = []
+    if adopted:
+        gone = [s for s in before.get("ntp_sources") or [] if s not in (after.get("ntp_sources") or [])
+                and "noselect" not in confgen.source_options(s, before)]
+        out += ["replaced"] * bool(gone) + ["nts_lost"] * any(confgen.counts_with_nts(s, before) for s in gone)
+    if _usable(before) and not _usable(after):
+        out.append("none_left")
+    return out
 
 
 def others(cfg: dict) -> int:
@@ -184,10 +249,10 @@ def host_address(host_header: str | None) -> str:
     if not host_header or len(host_header) > 300:
         return ""
     try:
-        ip = netguard.parse(urlsplit("//" + host_header).hostname or "")
+        text = urlsplit("//" + host_header).hostname or ""
+        return clean_server(text) if netguard.parse(text) is not None else ""
     except ValueError:
         return ""
-    return str(netguard.unwrap(ip)) if ip is not None and not ip.is_loopback and netguard.local_address(ip) else ""
 
 
 def own_addresses(extra: Any = ()) -> frozenset[str]:
@@ -199,6 +264,24 @@ def own_addresses(extra: Any = ()) -> frozenset[str]:
     except Exception:  # noqa: BLE001 – dann zählen nur die übergebenen Adressen
         found = set(extra)
     return frozenset(a for a in map(sharedtime.address, found) if a and not a.startswith("127.") and a != "::1")
+
+
+def _loop_checked(address: str, own: Any, server: Any) -> bool:
+    """Fiele eine Schleife auf? Nur mit der Adresse, unter der das Gerät diesen Server kennt: angegeben (server) oder am
+    Interface im selben Netz. Im Docker-Bridge-Netz kennt der Container nur seine eigene, z. B. 172.18.0.2."""
+    ip = ipaddress.ip_address(address)
+    net = ipaddress.ip_network(f"{address}/{24 if ip.version == 4 else 64}", strict=False)
+    return bool(server) or any(ipaddress.ip_address(a) in net for a in own)
+
+
+def _synced(tracking: dict | None) -> bool:
+    """Folgt dieser Server gerade einer Quelle? Der Inselbetrieb zählt nicht: Dann hat er nur seine eigene Uhr."""
+    return bool((tracking or {}).get("synchronised")) and not (tracking or {}).get("local_reference")
+
+
+def _server_ip() -> str:
+    import owndevices
+    return owndevices.server_ip()
 
 
 def _is_self(reply: dict, tracking: dict | None) -> bool:
@@ -225,16 +308,18 @@ def _measure(ip: Any, query: Callable, pause: float) -> dict:
     return min(replies, key=lambda r: math.inf if r["rtt_s"] is None else r["rtt_s"])
 
 
-def check(address: Any, kind: Any, link: Any, cfg: dict, tracking: dict | None = None, own: Any = (),
+def check(address: Any, kind: Any, link: Any, cfg: dict, tracking: dict | None = None, own: Any = (), server: str = "",
           query: Callable | None = None, resolver: Callable | None = None, pause: float = QUERY_PAUSE) -> dict:
-    """Gerät fragen. ok: darf übernommen werden. code: Ergebnis (Text im Katalog der Oberfläche)."""
+    """Gerät fragen. ok: darf übernommen werden. code: Ergebnis (Text im Katalog der Oberfläche). own: Adressen dieses
+    Servers; server: die, unter der ihn das Gerät kennt, leer = unbekannt (dann loop_checked = False)."""
     import clientinfo
     import netguard
     import owndevices
     if kind not in KINDS or link not in LINKS:
         raise NetGpsError("input", "kind: ntpgui, chrony oder other; link: lan oder wlan")
     out: dict[str, Any] = {"address": None, "kind": kind, "link": link, "ok": False, "code": "", "stratum": None, "offset_s": None,
-                           "rtt_s": None, "refid": None, "ref_age_s": None, "message": None}
+                           "rtt_s": None, "refid": None, "ref_age_s": None, "gps": None, "limit_ms": LIMIT_SECONDS[link] * 1000, "loop_checked": None,
+                           "message": None}
     try:
         text = owndevices.clean_address(address)
     except owndevices.DeviceError as exc:
@@ -242,6 +327,8 @@ def check(address: Any, kind: Any, link: Any, cfg: dict, tracking: dict | None =
         if literal is not None and netguard.unwrap(literal).is_loopback:
             return {**out, "code": "self"}
         return {**out, "code": "blocked" if exc.code == "NETGUARD_BLOCKED" else "address", "message": str(exc)}
+    if netguard.literal(text) is None and re.fullmatch(r"[0-9.]+", text):   # Tippfehler wie 192.168.1.300, kein Name
+        return {**out, "code": "address"}
     with _CHECK_LOCK:
         time.sleep(min(CHECK_GAP, max(0.0, _LAST_CHECK[0] + CHECK_GAP - time.monotonic())))
         try:
@@ -264,33 +351,54 @@ def check(address: Any, kind: Any, link: Any, cfg: dict, tracking: dict | None =
             _LAST_CHECK[0] = time.monotonic()
     stratum, offset = reply["stratum"], reply["offset_s"]
     age = _age(reply.get("ref_time"), time.time() + offset)
-    out.update(stratum=stratum, offset_s=offset, rtt_s=reply["rtt_s"], ref_age_s=age,
-               refid=owndevices.refid_view(reply["refid_raw"], stratum)["refid"] if stratum == 1 else None)
+    name = _clock_name(reply["refid_raw"], stratum)
+    out.update(stratum=stratum, offset_s=offset, rtt_s=reply["rtt_s"], ref_age_s=_shown_age(reply["refid_raw"], stratum, age),
+               refid=name, gps=name in GPS_NAMES if stratum == 1 else None, loop_checked=_loop_checked(plain, own, server))
     if _is_self(reply, tracking):
         return {**out, "code": "self"}
     if owndevices.follows_ntp(reply["refid_raw"], stratum, frozenset(own)):
         return {**out, "code": "loop"}
-    if abs(offset) > MAX_OFFSET_SECONDS:
-        return {**out, "code": "far" if (tracking or {}).get("synchronised") else "far_self"}
-    return {**out, "ok": True, "code": _state(reply["refid_raw"], stratum, age)}
+    if abs(offset) > MAX_OFFSET_SECONDS and _synced(tracking):
+        return {**out, "code": "far"}
+    return {**out, "ok": True, "code": _judge(_state(reply["refid_raw"], stratum, age), offset, link, _synced(tracking))}
 
 
-def _free_running(refid: Any) -> bool:
-    """„local“ bei chrony (127.127.1.1): Das Gerät hat keine Quelle mehr und gibt nur noch seine eigene Uhr weiter."""
-    return str(refid or "").upper() == "7F7F0101"
+def _judge(state: str, offset: float | None, link: str, synced: bool) -> str:
+    """„ok“ mit zu großer Abweichung: „off“. Ist dieser Server selbst nicht synchron, sagt sie nichts über das Gerät
+    („server_off“). Dann darf es trotzdem mitzählen: Ohne Internet ist es vielleicht seine einzige Quelle."""
+    if state != "ok" or offset is None or abs(offset) <= LIMIT_SECONDS[link]:
+        return state
+    return "off" if synced else "server_off"
+
+
+def _clock_name(refid: Any, stratum: Any) -> str | None:
+    """Kürzel der Quelle bei Stratum 1, z. B. „GPS“ oder „DCF“."""
+    import owndevices
+    name = owndevices.refid_view(refid, stratum)["refid"] if stratum == 1 else None
+    return name.upper() if name else None
+
+
+def _free_running(refid: Any, stratum: Any) -> bool:
+    """Das Gerät gibt nur seine eigene Uhr weiter: „local“ bei chrony (127.127.1.1) oder „LOCL“ mit Stratum 1."""
+    return str(refid or "").upper() == "7F7F0101" or _clock_name(refid, stratum) in OWN_CLOCK_NAMES
 
 
 def _state(refid: Any, stratum: Any, age: float | None) -> str:
-    if _free_running(refid) or (stratum == 1 and age is not None and age >= LOST_SECONDS):
+    if _free_running(refid, stratum) or (stratum == 1 and age is not None and age >= LOST_SECONDS):
         return "lost"
     return "no_gps" if stratum and stratum > 1 else "ok"
 
 
 def _age(then: Any, now: float) -> float | None:
-    """Alter der Referenzzeit; None, wenn das Gerät keine brauchbare nennt (fehlt, Zukunft, Jahre her)."""
-    if isinstance(then, bool) or not isinstance(then, (int, float)) or not -5.0 <= now - then <= 30 * 86400:
+    """Alter der Referenzzeit; None, wenn das Gerät keine nennt (fehlt, 0) oder sie in der Zukunft liegt."""
+    if isinstance(then, bool) or not isinstance(then, (int, float)) or then <= 0 or now - then < -5.0:
         return None
     return max(0.0, now - then)
+
+
+def _shown_age(refid: Any, stratum: Any, age: float | None) -> float | None:
+    """Alter für die Anzeige „seit … kein GPS“. Bei freier Uhr ist die Referenzzeit immer frisch, nach Wochen beliebig."""
+    return None if age is None or age > OLD_SECONDS or _free_running(refid, stratum) else age
 
 
 # ---------------------------------------------------------------------------
@@ -336,37 +444,44 @@ def state_of(device: dict, source: dict | None, synced: bool, own: frozenset, no
     stratum = next((v for v in (ntp.get("stratum"), source.get("stratum")) if isinstance(v, (int, float)) and v), None)
     offset = source.get("offset")
     offset = offset if isinstance(offset, (int, float)) and not isinstance(offset, bool) else None
-    age = _age(loopguard.parse_reftime(ntp.get("reference_time")), now)
-    out.update(stratum=int(stratum) if stratum else None, offset_s=offset, age_s=age)
+    # Nach der Uhr des Geräts gerechnet: Geht dieser Server falsch, sähe sonst jede Referenzzeit alt aus. chrony meldet die
+    # Abweichung positiv, wenn dieser Server vorgeht.
+    age = _age(loopguard.parse_reftime(ntp.get("reference_time")), now - (offset or 0.0))
+    stratum = int(stratum) if stratum else None
+    out.update(stratum=stratum, offset_s=offset, age_s=_shown_age(ntp.get("reference_id"), stratum, age))
     if owndevices.follows_ntp(ntp.get("reference_id"), out["stratum"], own):
         state = "loop"
     elif source.get("state") == "x":
         state = "false"
     else:
-        state = _state(ntp.get("reference_id"), out["stratum"], age)
-        if state == "ok" and synced and offset is not None and abs(offset) > LIMIT_SECONDS[device["link"]]:
-            state = "off"
+        state = _judge(_state(ntp.get("reference_id"), stratum, age), offset, device["link"], synced)
     return {**out, "state": state}
 
 
-def status(cfg: dict, sources: Any, tracking: dict | None, now: float | None = None, own: frozenset | None = None) -> list[dict]:
-    """Je Gerät Eintrag und Zustand. Fragt weder das Netz noch chronyd; sources: chrony.detailed_sources()."""
+def status(cfg: dict, sources: Any, tracking: dict | None, now: float | None = None, own: frozenset | None = None,
+           host: str = "") -> list[dict]:
+    """Je Gerät Eintrag und Zustand. Fragt weder das Netz noch chronyd; sources: chrony.detailed_sources(). host: Adresse
+    dieses Servers aus der Anfrage (host_address)."""
     rows = devices(cfg)
     if not rows:
         return []
     import confgen
     now = time.time() if now is None else now
-    own = own_addresses() if own is None else own
-    tracking = tracking or {}
-    synced = bool(tracking.get("synchronised")) and not tracking.get("local_reference")
+    own = own_addresses([host]) if own is None else own
+    synced, server = _synced(tracking), host or _server_ip()
+    shift = (tracking or {}).get("system_time_offset")      # noch nicht an der Systemuhr (ohne SYS_TIME bleibt es dabei)
+    now += shift if isinstance(shift, (int, float)) else 0.0
     found = {sharedtime.address(s.get("name")): s for s in sources or [] if isinstance(s, dict)}
     out = []
     for device in rows:
         entry = _entry(cfg, device["address"])
-        state = state_of(device, found.get(device["address"]), synced, own, now)
+        known = device.get("server")
+        mine = own | {known} if known else own
+        state = state_of(device, found.get(device["address"]), synced, mine, now)
         counting = "noselect" not in confgen.source_options(entry, cfg)
         out.append({**device, "counting": counting, "limit_ms": LIMIT_SECONDS[device["link"]] * 1000, **state,
-                    "can_count": not counting and state["state"] == "ok"})
+                    "loop_checked": _loop_checked(device["address"], mine, known or server),
+                    "can_count": not counting and state["state"] in COUNTABLE})
     return out
 
 
@@ -422,11 +537,32 @@ def undo_changes(cfg: dict) -> tuple[dict, list[str]]:
     return before, [k for k in KEYS if k not in before]
 
 
+def undo_safely(cfg: dict, rows: list[dict], after_of: Callable[[dict, list[str]], dict]) -> tuple[dict, list[str], list[str]]:
+    """Wie undo_changes, aber kein Umweg ums Prüfen: Zählte ein Gerät dadurch wieder mit, muss es jetzt gute Zeit liefern.
+    Ein entferntes misst chronyd nicht mehr, das kommt deshalb nur beobachtet zurück („held“).
+    rows: status(); after_of(Werte, Standardschlüssel): alle Einstellungen danach. Rückgabe zusätzlich: Folgen."""
+    import confgen
+    changes, defaults = undo_changes(cfg)
+    after, found, held = after_of(changes, defaults), {r["address"]: r for r in rows}, []
+    for address in sorted(addresses(after)):
+        if "noselect" in confgen.source_options(_entry(after, address), after):
+            continue
+        row = found.get(address)
+        if row is None:
+            after = {**after, **set_counting(after, address, False)}
+            changes["ntp_sources"], held = after["ntp_sources"], ["held"]
+            defaults = [k for k in defaults if k != "ntp_sources"]
+        elif not (row["counting"] or row["can_count"]):
+            raise NetGpsError("not_ready", "Das Gerät liefert gerade keine brauchbare Zeit vom GPS.")
+    return changes, defaults, held
+
+
 # ---------------------------------------------------------------------------
 # Schnipsel für den Raspberry Pi
 # ---------------------------------------------------------------------------
 
 SERVER_PLACEHOLDER = "<IP-dieses-Servers>"
+COMMENT = "# Zeit nur vom GPS. Trag hier nie den Server ein, der dieses Gerät als Quelle nutzt."    # die Karte übersetzt ihn
 
 
 def chrony_conf(server: str, pps: bool) -> str:
@@ -434,8 +570,7 @@ def chrony_conf(server: str, pps: bool) -> str:
     clock = ("refclock SHM 0 refid GPS precision 1e-1 offset 0.0 delay 0.2 poll 3 noselect\n"
              "refclock PPS /dev/pps0 lock GPS refid PPS poll 3\n" if pps else
              "refclock SHM 0 refid GPS precision 1e-1 offset 0.0 delay 0.2 poll 3\n")
-    return ("# Zeit nur vom GPS. Trag hier nie den Server ein, der dieses Gerät als Quelle nutzt.\n"
-            f"{clock}allow {server}\ndriftfile /var/lib/chrony/chrony.drift\nmakestep 1 3\nrtcsync\n")
+    return (f"{COMMENT}\n{clock}allow {server}\ndriftfile /var/lib/chrony/chrony.drift\nmakestep 1 3\nrtcsync\n")
 
 
 def snippet(server: str, pps: bool) -> str:
@@ -453,4 +588,4 @@ def snippet(server: str, pps: bool) -> str:
 
 def snippets(server: str) -> dict:
     text = server or SERVER_PLACEHOLDER
-    return {"usb": snippet(text, False), "pps": snippet(text, True), "placeholder": SERVER_PLACEHOLDER}
+    return {"usb": snippet(text, False), "pps": snippet(text, True), "placeholder": SERVER_PLACEHOLDER, "comment": COMMENT}

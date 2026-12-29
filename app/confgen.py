@@ -356,7 +356,11 @@ def source_options(entry: dict, cfg: dict) -> list[str]:
 
 
 def _plain_options(entry: dict, cfg: dict) -> list[str]:
-    parts = [cfg.get("ntp_source_options") or "", entry.get("options") or ""]
+    shared = cfg.get("ntp_source_options") or ""
+    if netgps.NOT_SHARED.intersection(shared.split()) and sharedtime.address(entry["host"]) in netgps.addresses(cfg):
+        # Ein GPS im eigenen Netz kann kein NTS, und mitzählen oder bevorzugen lässt es nur der Mensch auf seiner Karte.
+        shared = " ".join(word for word in shared.split() if word not in netgps.NOT_SHARED)
+    parts = [shared, entry.get("options") or ""]
     if entry["type"] == "pool":
         parts.append(f"maxsources {cfg['ntp_pool_maxsources']}")
     parts += [name for name in ("nts", "prefer", "noselect") if entry.get(name)]

@@ -1237,7 +1237,7 @@ SCHEMA: list[dict] = [
            help="„Automatisch“ nimmt die genaueste Quelle. Ohne PPS ist das GPS dann Ersatz, wenn das "
                 "Internet ausfällt oder schlecht wird. „Bevorzugen“ macht das GPS zur Hauptquelle, "
                 "solange es plausibel ist. „Nur beobachten“ misst, nutzt das GPS aber nie."),
-    _field("netgps_devices", "gps", "GPS im Netz", "netgps", [], _as_netgps, restart=RESTART_NONE, advanced=True,
+    _field("netgps_devices", "gps", "GPS im Netz", "netgps", [], _as_netgps, restart=RESTART_SERVICES, advanced=True,
            help="Geräte im eigenen Netz, die Zeit vom GPS liefern. Du richtest sie auf der GPS-Seite ein, höchstens vier."),
     _field("gps_pps_device", "gps", "PPS-Gerät", "device", "", _as_device(optional=True),
            env="GPS_PPS_DEVICE", placeholder="kein PPS",
@@ -2135,7 +2135,20 @@ def _stored_after(stored: dict[str, Any], clean: dict[str, Any], defaults: list[
             entry = eff[key]
             if entry["value"] != entry["default"]:
                 out[key] = entry["default"]
+    if out.get("netgps_devices") and {"ntp_sources", "netgps_devices"} & {*clean, *keys}:
+        _drop_netgps_orphans(out, env)
     return out
+
+
+def _drop_netgps_orphans(stored: dict[str, Any], env: dict[str, str]) -> None:
+    """GPS-Geräte im Netz ohne Zeitquelle entfernen (ändert stored)."""
+    import netgps
+    eff = effective(env, stored)
+    left = netgps.without_orphans(eff["netgps_devices"]["value"], eff["ntp_sources"]["value"])
+    if left:
+        stored["netgps_devices"] = left
+    else:
+        stored.pop("netgps_devices", None)
 
 
 def saved_values() -> dict[str, Any]:
@@ -2174,12 +2187,16 @@ def save(changes: dict[str, Any], defaults: Any = None) -> dict[str, Any]:
         dropped = _secrets_for_new_target(stored, data["values"], clean)
         _write_file(data)
     after = values()
-    changed = [key for key in [*clean, *(k for k in keys if k not in clean), *dropped]
+    changed = [key for key in [*clean, *(k for k in keys if k not in clean), *dropped, "netgps_devices"]
                if before.get(key) != after.get(key)]
     changed = list(dict.fromkeys(changed))
     restart = any(FIELDS[key]["restart"] == RESTART_SERVICES for key in changed)
     result: dict[str, Any] = {"changed": changed, "restart": restart}
     warnings = save_warnings(clean)
+    if "ntp_sources" in changed:
+        import netgps
+        if netgps.renamed(before, after):
+            warnings.append(_NETGPS_RENAMED)
     if dropped:
         warnings.append(_DROPPED_WARNING)
     if warnings:
@@ -2203,6 +2220,8 @@ def set_noselect(kind: str, host: str, value: bool, expected: list[dict]) -> str
         return "ok"
 
 
+_NETGPS_RENAMED = ("Das GPS-Gerät im Netz steht nicht mehr mit seiner IP-Adresse in den Zeitquellen. Hast du es mit einem Namen "
+                   "eingetragen, zählt es jetzt als fremde Quelle, auch bei der GPS-Störungserkennung. Nimm besser die IP-Adresse.")
 _DROPPED_WARNING = ("MQTT: Der Broker hat sich geändert. Das gespeicherte Passwort wurde deshalb entfernt. "
                     "Bitte neu eingeben.")
 
@@ -2243,11 +2262,13 @@ def reset(keys: list[str]) -> dict[str, Any]:
         previous = dict(stored)
         for key in keys:
             stored.pop(key, None)
+        if stored.get("netgps_devices") and "ntp_sources" in keys:
+            _drop_netgps_orphans(stored, dict(os.environ))
         dropped = _secrets_for_new_target(previous, stored, {})
         data["values"] = stored
         _write_file(data)
     after = values()
-    changed = [key for key in dict.fromkeys([*keys, *dropped]) if before.get(key) != after.get(key)]
+    changed = [key for key in dict.fromkeys([*keys, *dropped, "netgps_devices"]) if before.get(key) != after.get(key)]
     restart = any(FIELDS[key]["restart"] == RESTART_SERVICES for key in changed)
     result: dict[str, Any] = {"changed": changed, "restart": restart}
     if dropped:

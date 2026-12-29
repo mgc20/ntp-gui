@@ -1998,7 +1998,7 @@
         "other_hint": "Zum Beispiel ein fertiger Zeitserver oder ein ESP32."
       },
       "ntpgui": {
-        "1": "Steck den GPS-Empfänger an den Pi und installiere dort ntp-gui. Es braucht ein 64-Bit-System, der Pi Zero W geht also nicht.",
+        "1": "Steck den GPS-Empfänger an den Pi und starte dort ntp-gui mit der Datei docker-compose.pi-gps.yml. Es braucht ein 64-Bit-System, der Pi Zero W geht also nicht.",
         "2": "Schalte dort in den Einstellungen das GPS ein und stell es auf „bevorzugen“.",
         "3": "Warte, bis die Übersicht dort „synchron“ zeigt.",
         "4": "Trag diesen Server dort nie als Zeitquelle ein.",
@@ -2008,7 +2008,9 @@
       "chrony": {
         "1": "Steck den GPS-Empfänger an den Pi. Darauf läuft Raspberry Pi OS.",
         "2": "Öffne auf dem Pi ein Terminal und füge diesen Block ein.",
-        "note": "Der Block ersetzt die chrony.conf auf dem Pi und hebt die alte als chrony.conf.vorher auf. Danach nutzt der Pi nur noch GPS."
+        "note": "Der Block ersetzt die chrony.conf auf dem Pi und hebt die alte als chrony.conf.vorher auf. Danach nutzt der Pi nur noch GPS.",
+        "comment": "Zeit nur vom GPS. Trag hier nie den Server ein, der dieses Gerät als Quelle nutzt.",
+        "device": "Heißt dein Empfänger anders als /dev/ttyACM0, etwa /dev/ttyUSB0, ändere die Zeile DEVICES."
       },
       "other": {
         "1": "Das Gerät muss Zeit per NTP ausgeben und selbst GPS-Empfang haben.",
@@ -2017,10 +2019,10 @@
       },
       "untested": "Mit solchen Geräten haben wir das noch nicht getestet, auch nicht mit einem ESP32. Lass es ein paar Tage nur beobachten.",
       "server": "Adresse dieses Servers im Netz",
-      "server_missing": "Trag die IP-Adresse dieses Servers ein. Dann erscheint hier der fertige Block.",
+      "server_missing": "Trag die vollständige IP-Adresse dieses Servers ein, zum Beispiel 192.168.1.10. Dann erscheint hier der fertige Block.",
       "terminal": "Terminal auf dem Pi",
       "pps": "Mein Empfänger ist an GPIO angeschlossen und hat PPS",
-      "pps_hint": "Vorher in /boot/firmware/config.txt die Zeile dtoverlay=pps-gpio,gpiopin=18 eintragen, die serielle Schnittstelle einschalten und den Pi neu starten.",
+      "pps_hint": "Vorher in /boot/firmware/config.txt die Zeile dtoverlay=pps-gpio,gpiopin=18 eintragen, mit raspi-config die serielle Schnittstelle einschalten (ohne Anmeldekonsole) und den Pi neu starten.",
       "next": "Weiter",
       "back": "Zurück",
       "cancel": "Abbrechen",
@@ -2047,10 +2049,12 @@
         "self": "Das ist dieser Server selbst. Trag die Adresse des anderen Geräts ein.",
         "partner": "Dieses Gerät steht schon unter „Gemeinsame Zeit“ (Meine Server). Nimm es zuerst dort heraus.",
         "far": "Das Gerät geht um {offset} anders. Mehr als 1 s ist zu viel. Prüfe das GPS am Gerät.",
-        "far_self": "Das Gerät geht um {offset} anders als dieser Server. Der ist selbst noch nicht synchron. Warte, bis er es ist, und prüfe noch einmal.",
-        "address": "Diese Adresse geht nicht.",
-        "name": "Dieses Gerät ist so nicht erreichbar.",
-        "blocked": "Diese Adresse ist hier nicht erlaubt."
+        "address": "Diese Adresse geht nicht. Trag nur die IP-Adresse ein, zum Beispiel 192.168.1.30.",
+        "name": "Diesen Namen findet ntp-gui nicht im eigenen Netz. Trag die IP-Adresse ein, zum Beispiel 192.168.1.30.",
+        "blocked": "Diese Adresse ist hier nicht erlaubt. Das Gerät muss im eigenen Netz stehen, zum Beispiel 192.168.1.30.",
+        "ok_other": "Passt. Das Gerät hat eine eigene genaue Quelle ({ref}).",
+        "off": "Das Gerät antwortet, weicht aber um {offset} ab. Üblich sind höchstens {limit} ms. Ein USB-Empfänger ohne PPS muss am Gerät kalibriert werden. Du kannst es schon beobachten.",
+        "server_off": "Das Gerät geht um {offset} anders als dieser Server. Der ist selbst noch nicht synchron, darum lässt sich nicht sagen, welche Uhr stimmt. Du kannst es schon beobachten."
       },
       "fact": {
         "address": "Adresse",
@@ -2079,7 +2083,8 @@
         "no_answer": "Das Gerät antwortet nicht. Läuft es, und hat es noch dieselbe Adresse?",
         "false": "chrony verwirft das Gerät, denn es widerspricht den anderen Quellen. Abweichung {offset}.",
         "off": "Das Gerät weicht um {offset} ab. Üblich sind höchstens {limit} ms. Ein USB-Empfänger ohne PPS muss am Gerät kalibriert werden.",
-        "loop": "Das Gerät holt seine Zeit von diesem Server. So prüft sich der Server selbst. Nimm ihn dort aus den Zeitquellen."
+        "loop": "Das Gerät holt seine Zeit von diesem Server. So prüft sich der Server selbst. Nimm ihn dort aus den Zeitquellen.",
+        "server_off": "Das Gerät geht um {offset} anders als dieser Server. Der ist selbst noch nicht synchron."
       },
       "ready": "Bleibt das ein paar Tage so, lass es mitzählen.",
       "not_ready": "Mitzählen geht, sobald das Gerät gute Zeit vom GPS liefert.",
@@ -2093,7 +2098,10 @@
         "count_yes": "Ja, mitzählen lassen",
         "remove": "Gerät entfernen?",
         "remove_text": "Es verschwindet auch aus den Zeitquellen. Am Gerät selbst ändert sich nichts.",
-        "remove_yes": "Ja, entfernen"
+        "remove_yes": "Ja, entfernen",
+        "observe": "Gerät nur noch beobachten?",
+        "observe_text": "Es stellt die Uhr dann nicht mehr mit. Gemessen wird es weiter.",
+        "observe_yes": "Ja, nur beobachten"
       },
       "counted": "Das Gerät zählt jetzt mit.",
       "observed": "Das Gerät wird nur noch beobachtet.",
@@ -2115,7 +2123,20 @@
         "gone": "Dieses Gerät ist nicht mehr eingetragen. Lade die Seite neu.",
         "not_ready": "Das Gerät liefert gerade keine gute Zeit vom GPS. Warte, bis der Zustand grün ist.",
         "undo_gone": "Die Zeitquellen wurden inzwischen geändert. Rückgängig geht nicht mehr.",
-        "unknown": "Das hat nicht geklappt. Versuch es noch einmal."
+        "unknown": "Das hat nicht geklappt. Versuch es noch einmal.",
+        "offline": "ntp-gui antwortet gerade nicht. Versuch es gleich noch einmal.",
+        "server": "Trag die Adresse dieses Servers als IP-Adresse im eigenen Netz ein, zum Beispiel 192.168.1.10."
+      },
+      "doc": "Zur Anleitung",
+      "server_optional": "Adresse dieses Servers im Netz (freiwillig)",
+      "server_why": "Damit fällt auf, wenn das Gerät seine Zeit von diesem Server holt.",
+      "loop_unknown": "Ob es seine Zeit von diesem Server holt, lässt sich nicht erkennen. Öffne ntp-gui einmal über die IP-Adresse dieses Servers, dann wird das geprüft.",
+      "ready_now": "Hat dieser Server sonst keine Zeitquelle, lass das Gerät mitzählen. Dann stellt es die Uhr.",
+      "effect": {
+        "replaced": "Das Gerät steht schon in den Zeitquellen. Der Eintrag wird ersetzt und zählt vorerst nicht mehr mit.",
+        "nts_lost": "Der alte Eintrag nutzte NTS. Dieser Schutz entfällt.",
+        "none_left": "Danach zählt keine Zeitquelle mehr mit. Dieser Server stellt seine Uhr dann nicht mehr.",
+        "held": "Das entfernte Gerät ist wieder da, wird aber zuerst nur beobachtet."
       }
     },
     "compare": {

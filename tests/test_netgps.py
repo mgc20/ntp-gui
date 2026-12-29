@@ -102,7 +102,46 @@ class CheckTest(unittest.TestCase):
             with self.subTest(code=code):
                 out = self.check(answer)
                 self.assertEqual((out["ok"], out["code"]), (False, code))
-        self.assertEqual(self.check(reply(offset=1.2), tracking={"synchronised": False})["code"], "far_self")
+
+    def test_server_ohne_zeit_darf_uebernehmen(self):
+        """Ohne andere Quelle ist das Gerät die einzige: Die Abweichung sagt dann nichts über das Gerät."""
+        for tracking in ({"synchronised": False}, {}, {"synchronised": True, "local_reference": True}):
+            out = self.check(reply(offset=7200), tracking=tracking)
+            self.assertEqual((out["ok"], out["code"]), (True, "server_off"))
+        self.assertEqual(self.check(reply(offset=7200, age=400), tracking={"synchronised": False})["code"], "lost")
+
+    def test_abweichung_schon_beim_pruefen(self):
+        for offset, link, code in ((0.082, "lan", "off"), (-0.9, "wlan", "off"), (0.03, "wlan", "ok"), (0.009, "lan", "ok")):
+            with self.subTest(offset=offset, link=link):
+                out = self.check(reply(offset=offset), link=link)
+                self.assertEqual((out["ok"], out["code"]), (True, code))
+
+    def test_alter_der_referenzzeit(self):
+        """Uralt bleibt „kein GPS mehr“, nur ohne Dauer; bei freier Uhr sagt das Alter nichts."""
+        day = 86400
+        for age, code, shown in ((29 * day, "lost", True), (31 * day, "lost", False), (4000 * day, "lost", False), (-3600, "ok", False)):
+            with self.subTest(age=age):
+                out = self.check(reply(age=age))
+                self.assertEqual((out["code"], out["ref_age_s"] is not None), (code, shown))
+        self.assertEqual(self.check({**reply(), "ref_time": None})["code"], "ok")
+        self.assertIsNone(self.check(reply(10, refid="7F7F0101"))["ref_age_s"])
+
+    def test_nicht_jedes_stratum_1_ist_gps(self):
+        for name, code, gps in (("GPS", "ok", True), ("PPS", "ok", True), ("DCF", "ok", False), ("LOCL", "lost", False)):
+            with self.subTest(name=name):
+                out = self.check(reply(refid=name.encode().ljust(4, b"\0").hex().upper()))
+                self.assertEqual((out["code"], out["gps"], out["refid"]), (code, gps, name))
+
+    def test_tippfehler_wird_nicht_aufgeloest(self):
+        out = self.check(reply(), address="192.168.1.300", resolver=lambda _h: self.fail("Namensauflösung"))
+        self.assertEqual((out["code"], self.asked), ("address", []))
+
+    def test_schleife_nur_mit_bekannter_adresse_ausgeschlossen(self):
+        follows = reply(2, refid="C0A8010A")
+        out = self.check(follows, own=("172.18.0.2",))
+        self.assertEqual((out["code"], out["loop_checked"]), ("no_gps", False))
+        self.assertEqual(self.check(follows)["code"], "loop")
+        self.assertTrue(self.check(reply())["loop_checked"])
 
     def test_keine_antwort_nach_zwei_versuchen(self):
         self.check(None)
@@ -148,9 +187,9 @@ class CheckTest(unittest.TestCase):
                 self.check(reply(), kind=kind, link=link)
 
     def test_echtes_paket(self):
-        with FakeNtp(offset=0.02, stratum=1) as ntp, mock.patch.dict(os.environ, {owndevices.NTP_PORT_ENV: str(ntp.port),
+        with FakeNtp(offset=0.02, stratum=1, refid=b"GPS\0") as ntp, mock.patch.dict(os.environ, {owndevices.NTP_PORT_ENV: str(ntp.port),
                                                                                 "OUTBOUND_TARGETS": "loopback"}):
-            out = netgps.check("127.0.0.1", "other", "lan", cfg(device=False), {"synchronised": True}, pause=0)
+            out = netgps.check("127.0.0.1", "other", "wlan", cfg(device=False), {"synchronised": True}, pause=0)
         self.assertEqual((out["code"], ntp.hits), ("ok", netgps.QUERIES))
         self.assertAlmostEqual(out["offset_s"], 0.02, delta=0.01)
         self.assertLess(out["ref_age_s"], 5)
@@ -158,10 +197,11 @@ class CheckTest(unittest.TestCase):
 
 class SettingsTest(unittest.TestCase):
     def test_feld(self):
-        good = [{"address": IP, "kind": "chrony", "link": "wlan"}]
-        self.assertEqual(settings.validate({netgps.KEY: good})[netgps.KEY], good)
+        for good in ([{"address": IP, "kind": "chrony", "link": "wlan"}], [{"address": IP, "kind": "chrony", "link": "wlan", "server": OWN}]):
+            self.assertEqual(settings.validate({netgps.KEY: good})[netgps.KEY], good)
         self.assertEqual(settings.FIELDS[netgps.KEY]["default"], [])
         for bad in ("x", [IP], [{"address": "8.8.8.8"}], [{"address": "pi.example.net"}], [{"address": IP, "kind": "gpsd"}],
+                    [{"address": IP, "server": "8.8.8.8"}], [{"address": IP, "server": "127.0.0.1"}], [{"address": IP, "server": "pi"}],
                     [{"address": f"192.168.1.{n}"} for n in range(5)]):
             with self.subTest(bad=bad), self.assertRaises(settings.ValidationError):
                 settings.validate({netgps.KEY: bad})
@@ -217,6 +257,35 @@ class SettingsTest(unittest.TestCase):
         lines = confgen.render_chrony(cfg(NTS, counting=True), {}, warn=lambda *_a: None)
         self.assertRegex(lines, rf"(?m)^server {IP} .*minpoll 2 maxpoll 4 xleave require$")
 
+    def test_gemeinsame_optionen_gelten_nicht(self):
+        conf = cfg(PLAIN, counting=True, ntp_source_options="iburst nts prefer trust noselect require")
+        self.assertEqual(confgen.source_options(conf["ntp_sources"][-1], conf), "iburst minpoll 2 maxpoll 4 xleave".split())
+        self.assertIn("noselect", confgen.source_options(conf["ntp_sources"][0], conf))
+
+    def test_mitzaehlen_trotz_noselect_im_optionsfeld(self):
+        conf = cfg(PLAIN)
+        conf["ntp_sources"][-1]["options"] += " noselect"
+        conf.update(netgps.set_counting(conf, IP, True))
+        self.assertNotIn("noselect", confgen.source_options(conf["ntp_sources"][-1], conf))
+
+    def test_als_peer_bleibt_es_das_geraet(self):
+        conf = cfg(PLAIN, counting=True)
+        conf["ntp_sources"][-1]["type"] = "peer"
+        self.assertEqual(netgps.addresses(conf), {IP})
+        self.assertTrue(sharedtime.is_own(sharedtime.mark([{**live(), "mode": "="}], conf)[0]))
+
+    def test_folgen(self):
+        def found(before, address=IP):
+            return netgps.effects(before, {**before, **netgps.adopt(before, address, "ntpgui", "lan")}, True)
+        self.assertEqual(found(cfg(source(IP, nts=True), device=False)), ["replaced", "nts_lost", "none_left"])
+        self.assertEqual(found(cfg(source(IP), PLAIN, device=False)), ["replaced"])
+        self.assertEqual(found(cfg(PLAIN, device=False)), [])
+        self.assertEqual(found(cfg(device=False)), [])
+        for sources, extra, want in (((), {}, ["none_left"]), ((PLAIN,), {}, []), ((), {"gps_enable": True}, []),
+                                     ((), {"gps_enable": True, "gps_select": "noselect"}, ["none_left"])):
+            conf = cfg(*sources, counting=True, **extra)
+            self.assertEqual(netgps.effects(conf, {**conf, **netgps.set_counting(conf, IP, False)}), want)
+
     def test_hinweise_zur_lage(self):
         self.assertEqual(netgps.hints(cfg(PLAIN, source("192.0.2.2"))), [])
         self.assertEqual(netgps.hints(cfg(PLAIN, {**NTS, "noselect": True})), ["few"])
@@ -247,8 +316,47 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(self.state(live(offset=0.06), link="wlan")["state"], "off")
 
     def test_unsynchroner_server_urteilt_nicht(self):
-        self.assertEqual(self.state(live(offset=0.4), synced=False)["state"], "ok")
+        for offset in (0.4, 7200, -7200):       # die Referenzzeit zählt nach der Uhr des Geräts
+            out = self.state(live(offset=offset, age=1 + offset), synced=False)
+            self.assertEqual((out["state"], out["can_count"]), ("server_off", True), offset)
+        self.assertEqual(self.state(live(offset=0.001), synced=False)["state"], "ok")
         self.assertEqual(round(self.state(live(age=360))["age_s"]), 360)
+
+    def test_uhr_ohne_stellrecht(self):
+        """chronyd misst gegen seine eigene, schon berichtigte Zeit. Um den Rest geht die Systemuhr nach."""
+        row = netgps.status(cfg(PLAIN), [live(age=-3599)], {"synchronised": True, "system_time_offset": 3600.0}, NOW, frozenset())[0]
+        self.assertEqual((row["state"], round(row["age_s"], 2)), ("ok", 1.0))
+
+    def test_sehr_alte_referenzzeit(self):
+        for days, shown in ((29, True), (31, False), (400, False)):
+            out = self.state(live(age=days * 86400))
+            self.assertEqual((out["state"], out["can_count"], out["age_s"] is not None), ("lost", False, shown))
+        self.assertIsNone(self.state(live(stratum=10, refid="7F7F0101"))["age_s"])
+
+    def test_schleife_im_docker_netz(self):
+        """Der Container kennt nur 172.x: Es zählt die beim Einrichten gemerkte Adresse oder die der Anfrage."""
+        row, conf = live(state="*", stratum=2, refid="C0A8010A"), cfg(PLAIN, counting=True)
+        bridge = {"return_value": ["172.18.0.2"]}
+        with mock.patch.object(loopguard, "interface_addresses", **bridge), mock.patch.object(owndevices, "server_ip", return_value=""):
+            def state(host=""):
+                return [(d["state"], d["loop_checked"]) for d in netgps.status(conf, [row], {"synchronised": True}, NOW, host=host)]
+            self.assertEqual(state(), [("no_gps", False)])
+            self.assertEqual(state(OWN), [("loop", True)])
+            conf[netgps.KEY][0]["server"] = OWN
+            self.assertEqual(state(), [("loop", True)])
+            self.assertEqual([h["key"] for h in netgps.insights(conf, [row], {"synchronised": True})], ["netgps:loop"])
+
+    def test_synchron_und_metriken_ohne_adresse(self):
+        conf = cfg(PLAIN, counting=True)
+        rows = sharedtime.mark([live(state="*"), live(state="-", name="192.0.2.1")], conf)
+        out = insights.build({"chrony_running": True, "sources": rows, "tracking": {"synchronised": True, "stratum": 2, "ref_name": IP}}, conf)
+        self.assertEqual([r["title"] for r in out if r["key"] == "synced"], ["Synchron mit GPS im Netz"])
+        self.assertNotIn(IP, json.dumps(out))
+        with mock.patch.object(chrony, "detailed_sources", return_value=rows):
+            text = server.build_metrics()
+        self.assertIn('ntpgui_source_selected{source="netgps"', text)
+        self.assertIn('source="192.0.2.1"', text)
+        self.assertNotIn(IP, text)
 
     def test_ausfall_nach_zwei_anfragen(self):
         states = [self.state(live(tx=tx, rx=rx))["state"] for tx, rx in ((40, 40), (41, 40), (42, 40), (43, 41), (1, 1), (3, 1))]
@@ -311,6 +419,24 @@ class WitnessTest(unittest.TestCase):
         self.assertIs(sharedtime.without_partners(same, cfg(device=False)), same)
         gps, other = self.rows(conf)
         self.assertEqual(autocal.summarize_sources([gps, other], "GPS"), autocal.summarize_sources([other], "GPS"))
+
+    def test_kalibrierung_wenn_das_geraet_gewaehlt_ist(self):
+        """chrony führt fremde Quellen dann als „-“, weil sie weiter weg sind. Zum Vergleich taugen sie trotzdem."""
+        conf = cfg(PLAIN, counting=True)
+        def row(state, name, error, **extra):
+            return {**live(state=state, name=name), "error": error, **extra}
+        rows = sharedtime.mark([row("*", IP, 0.0002), row("-", "192.0.2.1", 0.01), row("-", "192.0.2.2", 0.02), row("-", "192.0.2.3", 0.2),
+                                row("x", "192.0.2.4", 0.01)], conf)
+        self.assertEqual([sharedtime.is_used(r) and not sharedtime.is_own(r) for r in rows], [False, True, True, False, False])
+        self.assertEqual(autocal.summarize_sources(rows, "GPS")["current_network"], 2)
+        plain = sharedtime.mark([row("+", IP, 0.0002), row("*", "192.0.2.1", 0.01), row("-", "192.0.2.2", 0.02)], conf)
+        self.assertFalse(any("alternate" in r for r in plain))
+        def values(state):
+            return {IP: {"k": "^", "s": state, "o": 0.0}, "192.0.2.1": {"k": "^", "s": "-", "o": 0.0}, "192.0.2.4": {"k": "^", "s": "x", "o": 9.0},
+                    "GPS": {"k": "#", "s": "-", "o": 0.1}}
+        for state, want in (("*", "+"), ("+", "-")):
+            out = sharedtime.without_partners([{"t": 1, "sources": values(state)}], conf)[0]["sources"]
+            self.assertEqual({n: v["s"] for n, v in out.items()}, {"192.0.2.1": want, "192.0.2.4": "x", "GPS": "-"})
 
     def test_autopilot(self):
         conf = cfg(PLAIN, counting=True)
@@ -421,6 +547,60 @@ class ApiTest(unittest.TestCase):
         self.call(want=409, action="undo")
         self.assertIn(PLAIN, settings.values()["ntp_sources"])
 
+    def test_rueckgaengig_umgeht_die_pruefung_nicht(self):
+        for action in ("apply", "count", "observe"):
+            self.send(action)
+        self.row = live(state="x", offset=0.4)
+        self.assertEqual(self.call(want=409, action="undo")["reason"], "not_ready")
+        self.assertFalse(self.call("GET")["devices"][0]["counting"])
+        self.row = live()
+        self.assertEqual(self.call(action="undo")["effects"], [])
+        self.assertTrue(self.call("GET")["devices"][0]["counting"])
+
+    def test_entferntes_geraet_kommt_nur_beobachtet_zurueck(self):
+        for action in ("apply", "count", "remove"):
+            self.send(action)
+        self.assertEqual(self.call(action="undo")["effects"], ["held"])
+        self.assertFalse(self.call("GET")["devices"][0]["counting"])
+
+    def test_warnung_vor_der_letzten_quelle(self):
+        settings.save({"ntp_sources": [source(IP, nts=True)]})
+        self.assertEqual(self.send("check")["effects"], ["replaced", "nts_lost", "none_left"])
+        self.send("apply")
+        self.send("count")
+        self.assertEqual(self.send("observe", preview=True)["effects"], ["none_left"])
+        self.assertEqual(self.send("remove", preview=True)["effects"], ["none_left"])
+
+    def test_adresse_dieses_servers_wird_gemerkt(self):
+        self.assertEqual(self.call(want=409, action="check", address=IP, kind="ntpgui", link="lan", server="pi")["reason"], "server")
+        self.send("apply", server=OWN)
+        self.assertEqual(settings.values()[netgps.KEY][0]["server"], OWN)
+        self.assertEqual(self.call("GET")["server_ip"], OWN)
+
+    def test_von_hand_geloeschtes_geraet_ist_vergessen(self):
+        self.send("apply")
+        before = settings.values()["ntp_sources"]
+        result = settings.save({"ntp_sources": [PLAIN]})
+        self.assertEqual((settings.saved_values().get(netgps.KEY), result["changed"], "warnings" in result),
+                         (None, ["ntp_sources", netgps.KEY], False))
+        settings.save({"ntp_sources": [PLAIN, source(IP)]})
+        self.assertEqual(self.call("GET")["devices"], [])
+        settings.save({"ntp_sources": before, netgps.KEY: [{"address": IP}]})
+        settings.reset(["ntp_sources"])
+        self.assertNotIn(netgps.KEY, settings.saved_values())
+
+    def test_name_statt_adresse_wird_gemeldet(self):
+        self.send("apply")
+        rows = settings.values()["ntp_sources"]
+        out = settings.save({"ntp_sources": [{**s, "host": "gps-pi.example.net"} if s["host"] == IP else s for s in rows]})
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertNotIn(IP, out["warnings"][0])
+
+    def test_nur_die_geraeteliste_startet_auch_neu(self):
+        """Von ihr hängt „require“ in der chrony.conf ab."""
+        self.send("apply")
+        self.assertTrue(settings.save({}, [netgps.KEY])["restart"])
+
     def test_nicht_uebernommen(self):
         before = settings.saved_values()
         self.good.update(ok=False, code="unsynced")
@@ -459,10 +639,11 @@ def flat(node, prefix=""):
 
 class TextTest(unittest.TestCase):
     def test_jede_kennung_in_beiden_sprachen(self):
-        want = [f"state.{s}" for s in (*netgps.PROBLEMS, "ok", "waiting", "lost_plain")]
-        want += [f"result.{c}" for c in ("address", "blocked", "name", "self", "partner", "unsynced", "no_answer", "loop", "far", "far_self",
+        want = [f"state.{s}" for s in (*netgps.PROBLEMS, "ok", "waiting", "lost_plain", "server_off")]
+        want += [f"result.{c}" for c in ("address", "blocked", "name", "self", "partner", "unsynced", "no_answer", "loop", "far", "server_off", "off", "ok_other",
                                          "no_gps", "lost", "lost_plain", "ok")]
-        want += [f"error.{r}" for r in ("custom", "changed", "full", "gone", "not_ready", "undo_gone", "unknown")]
+        want += [f"error.{r}" for r in ("custom", "changed", "full", "gone", "not_ready", "undo_gone", "unknown", "offline", "server")]
+        want += [f"effect.{e}" for e in ("replaced", "nts_lost", "none_left", "held")]
         want += [f"hint.{h}" for h in ("few", "minsources", "nts")] + [f"kind.{k}" for k in netgps.KINDS] + [f"link.{k}" for k in netgps.LINKS]
         catalogs = [dict(flat(json.loads((STATIC / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))["pages"]["netgps"])) for lang in ("de", "en")]
         for texts in catalogs:
