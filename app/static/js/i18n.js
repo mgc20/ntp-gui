@@ -55,6 +55,7 @@ export const CORE_DE = {
       "place_enforce": "Zeitserver erzwingen",
       "place_owndevices": "Eigene Geräte",
       "place_clock": "Vollbild-Uhr",
+      "place_netgps": "GPS im Netz",
       "task": {
         "source": "Quelle hinzufügen oder entfernen",
         "device": "Gerät einrichten",
@@ -67,6 +68,7 @@ export const CORE_DE = {
         "backup": "Sicherung herunterladen",
         "password": "Passwort setzen",
         "gps": "GPS einschalten",
+        "netgps": "GPS-Gerät im Netz einbinden",
         "homeassistant": "Home Assistant verbinden"
       },
       "group": {

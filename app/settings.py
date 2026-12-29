@@ -885,6 +885,15 @@ def _as_temp_sensor(value: Any) -> str:
 SOURCE_TYPES = ("server", "pool", "peer")
 
 
+def _as_netgps(value: Any) -> list[dict]:
+    """GPS im eigenen Netz (netgps.py): Adresse, Art und Verbindung der Geräte."""
+    import netgps
+    try:
+        return netgps.clean(value)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+
+
 def _as_sources(value: Any) -> list[dict]:
     if not isinstance(value, list):
         raise ValidationError("Liste von Zeitquellen erwartet")
@@ -1228,6 +1237,8 @@ SCHEMA: list[dict] = [
            help="„Automatisch“ nimmt die genaueste Quelle. Ohne PPS ist das GPS dann Ersatz, wenn das "
                 "Internet ausfällt oder schlecht wird. „Bevorzugen“ macht das GPS zur Hauptquelle, "
                 "solange es plausibel ist. „Nur beobachten“ misst, nutzt das GPS aber nie."),
+    _field("netgps_devices", "gps", "GPS im Netz", "netgps", [], _as_netgps, restart=RESTART_NONE, advanced=True,
+           help="Geräte im eigenen Netz, die Zeit vom GPS liefern. Du richtest sie auf der GPS-Seite ein, höchstens vier."),
     _field("gps_pps_device", "gps", "PPS-Gerät", "device", "", _as_device(optional=True),
            env="GPS_PPS_DEVICE", placeholder="kein PPS",
            help="Sekundenimpuls des Empfängers, z. B. /dev/pps0 über GPIO am Raspberry Pi. Macht die "

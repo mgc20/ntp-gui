@@ -731,6 +731,7 @@ def check_ntp(ip, query: Callable[..., dict | None] | None = None) -> dict:
     refid = reply.get("refid") if isinstance(reply.get("refid"), str) and _HEX8.match(reply["refid"]) else None
     return {"offset_s": float(offset), "stratum": stratum, "refid_raw": refid,
             "rtt_s": float(rtt) if isinstance(rtt, (int, float)) and math.isfinite(rtt) else None,
+            "ref_time": reply.get("ref_time"),
             "leap": reply.get("leap") if reply.get("leap") in (0, 1, 2) else None}
 
 

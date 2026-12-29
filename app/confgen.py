@@ -30,6 +30,7 @@ import devices  # noqa: E402
 import dnsfwd  # noqa: E402
 import numfmt  # noqa: E402
 import settings  # noqa: E402
+import netgps  # noqa: E402
 import sharedtime  # noqa: E402
 
 CHRONY_CONF = os.environ.get("CHRONY_CONF", "/etc/chrony/chrony.conf")
@@ -339,9 +340,22 @@ def _guard_lines(lines: list[str], what: str) -> None:
             raise UnsafeConfig(f"{what}: Steuerzeichen in einer erzeugten Zeile – Konfiguration abgelehnt")
 
 
+def counts_with_nts(entry: dict, cfg: dict) -> bool:
+    """Zählt diese Netzquelle mit und nutzt sie NTS?"""
+    options = _plain_options(entry, cfg)
+    return "nts" in options and "noselect" not in options
+
+
 def source_options(entry: dict, cfg: dict) -> list[str]:
     """Die wirksamen chrony-Optionen eines Eintrags aus ntp_sources, wie sie in der chrony.conf stehen: gemeinsame Optionen,
-    eigene Optionen und Schalter, ohne Doppelte."""
+    eigene Optionen und Schalter, ohne Doppelte. Ein GPS im eigenen Netz bekommt bei Bedarf „require“ dazu."""
+    options = _plain_options(entry, cfg)
+    if "require" not in options and netgps.needs_require(entry, cfg, options, lambda other: counts_with_nts(other, cfg)):
+        options.append("require")
+    return options
+
+
+def _plain_options(entry: dict, cfg: dict) -> list[str]:
     parts = [cfg.get("ntp_source_options") or "", entry.get("options") or ""]
     if entry["type"] == "pool":
         parts.append(f"maxsources {cfg['ntp_pool_maxsources']}")

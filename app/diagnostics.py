@@ -496,6 +496,8 @@ def _collect_settings(cfg: dict, options: dict) -> dict:
     if "clock_profiles" in values:
         # Namen, Titel und Beschriftungen der Uhr-Profile nennen oft einen Ort – nur die Anzahl.
         values["clock_profiles"] = {"anzahl": len(values["clock_profiles"] or {})}
+    if "netgps_devices" in values:
+        values["netgps_devices"] = {"anzahl": len(values["netgps_devices"] or [])}
     try:
         import peers
         own = peers.diagnostics_info()

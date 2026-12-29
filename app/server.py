@@ -65,6 +65,7 @@ import gnssguard
 import gpsquality
 import holdover
 import loopguard
+import netgps
 import chrony
 import clientinfo
 import clockprofiles
@@ -485,6 +486,17 @@ apiv1.endpoint("POST", "/gnss", "/api/gnss", "admin",
                "GPS-Sperre von Hand: {\"action\": \"lock\"} bzw. {\"action\": \"unlock\"} (chronyc selectopts), "
                "{\"action\": \"relearn\"} lernt Referenzposition und Zeitabstand neu. Jede Aktion steht im "
                "Ereignisprotokoll.", ["stage", "lock"])
+apiv1.endpoint("GET", "/netgps", "/api/netgps", "read",
+               "GPS im Netz: Geräte im eigenen Netz, die Zeit vom GPS per NTP liefern, mit Zustand (state: ok, waiting, loop, "
+               "unsynced, no_answer, false, no_gps, lost, off), Abweichung und counting (zählt mit). hints: few, minsources, nts. "
+               "Dazu Schnipsel für den Raspberry Pi. Schickt nichts ins Netz.",
+               ["devices", "hints", "blocked", "undo", "server_ip", "snippets", "limits"])
+apiv1.endpoint("POST", "/netgps", "/api/netgps", "admin",
+               "Gerät prüfen und eintragen. Body: {\"action\": \"check\"|\"apply\", \"address\": …, \"kind\": \"ntpgui\"|\"chrony\"|"
+               "\"other\", \"link\": \"lan\"|\"wlan\"}. apply prüft noch einmal und trägt das Gerät als „nur beobachten“ ein. "
+               "{\"action\": \"count\"|\"observe\"|\"remove\", \"address\": …} ändert es, mit \"preview\": true nur als Vorschau. "
+               "{\"action\": \"undo\"} nimmt die letzte Änderung zurück. Geht es nicht, kommt 409 mit reason.",
+               ["device", "preview", "changed", "restart", "reload_triggered"])
 apiv1.endpoint("GET", "/autopilot", "/api/autopilot", "read",
                "Autopilot: Stufe, was ntp-gui von selbst tut (automations), offene und geplante Vorschläge und Protokoll. "
                "Texte stehen als Kennungen darin. Fragt weder chronyd noch das Netz.",
@@ -1464,6 +1476,7 @@ def build_status() -> dict:
                                           updatecheck.insights(status["update"]),
                                           gpsquality.insights(status.get("gps_summary")),
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
+                                          _netgps_insights(cfg, status["sources"], status["tracking"]),
                                           holdover.insights(holdover.TEST.status()),
                                           webtransport.WATCH.insights(cfg.get("trusted_proxies")),
                                           _shared_time_insights(cfg),
@@ -1471,6 +1484,25 @@ def build_status() -> dict:
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
+
+
+def _netgps_insights(cfg: dict, sources: list, tracking: dict) -> list[dict]:
+    try:
+        return netgps.insights(cfg, sources, tracking)
+    except Exception:  # noqa: BLE001 – ein Fehler hier darf den Status nicht kosten
+        return []
+
+
+def netgps_payload(host_header: str | None) -> dict:
+    """GET /api/netgps: Geräte mit Zustand (aus chronyd), Hinweise und die Schnipsel für den Pi. Schickt kein Paket."""
+    cfg = settings.values()
+    rows = netgps.devices(cfg)
+    sources, tracking = (chrony.detailed_sources(), chrony.tracking()) if rows else ([], {})
+    server_ip = owndevices.server_ip() or netgps.host_address(host_header)
+    blocked = "readonly" if env_flag("WEB_READONLY") else "custom" if os.path.isfile(confgen.CUSTOM_CHRONY) else None
+    return {"devices": netgps.status(cfg, sources, tracking), "hints": netgps.hints(cfg), "blocked": blocked,
+            "undo": netgps.undo_ready(cfg), "server_ip": server_ip, "snippets": netgps.snippets(server_ip),
+            "limits": {"devices": netgps.MAX_DEVICES}}
 
 
 def _shared_time_insights(cfg: dict) -> list[dict]:
@@ -3750,6 +3782,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(gpsquality.antenna_status(query.get("a"), query.get("b")))
         elif path == "/api/gnss":
             self._send_json(gnssguard.GUARD.status(settings.values()))
+        elif path == "/api/netgps":
+            self._send_json(netgps_payload(self.headers.get("Host")))
         elif path == "/api/autopilot":
             self._send_json(autopilot.PILOT.payload())
         elif path == "/api/holdover":
@@ -4261,6 +4295,55 @@ class Handler(BaseHTTPRequestHandler):
         self._settings_event("Einstellungen geändert", result, ident)
         self._send_json(self._after_change(result))
 
+    def _netgps(self, data: dict, ident: dict) -> None:
+        """POST /api/netgps: prüfen, eintragen, mitzählen lassen, zurücknehmen."""
+        action, cfg = data.get("action"), settings.values()
+        if action not in ("check", "apply", "count", "observe", "remove", "undo"):
+            raise netgps.NetGpsError("input", "action muss check, apply, count, observe, remove oder undo sein")
+        if os.path.isfile(confgen.CUSTOM_CHRONY):
+            raise netgps.NetGpsError("custom", "Eine eigene chrony.conf ist eingehängt. Trag das Gerät dort ein.")
+        device, defaults = None, []
+        if action in ("check", "apply"):
+            own = netgps.own_addresses([netgps.host_address(self.headers.get("Host"))])
+            tracking = chrony.tracking()
+            device = netgps.check(data.get("address"), data.get("kind"), data.get("link"), cfg, tracking, own)
+            if not device["ok"]:
+                if action == "apply":
+                    self._error(HTTPStatus.CONFLICT, "Das Gerät lässt sich so nicht übernehmen. Prüfe es noch einmal.",
+                                reason=device["code"])
+                else:
+                    self._send_json({"device": device, "preview": None})
+                return
+            names = [s.get("hostname") for s in chrony.detailed_sources() if sharedtime.address(s.get("name")) == device["address"]]
+            changes = netgps.adopt(cfg, device["address"], device["kind"], device["link"], names)
+        elif action == "undo":
+            changes, defaults = netgps.undo_changes(cfg)
+        else:
+            address = sharedtime.address(data.get("address")) or ""
+            changes = netgps.remove(cfg, address) if action == "remove" else netgps.set_counting(cfg, address, action == "count")
+            row = next(iter(d for d in netgps.status(cfg, chrony.detailed_sources(), chrony.tracking()) if d["address"] == address))
+            if action == "count" and not (row["can_count"] or row["counting"]):
+                raise netgps.NetGpsError("not_ready", "Das Gerät liefert gerade keine brauchbare Zeit vom GPS.")
+        if action == "check" or data.get("preview") is True:
+            self._check_shared_time(changes, defaults)
+            self._send_json({"device": device, "preview": confgen.preview(changes, defaults)})
+            return
+        warnings = self._check_shared_time(changes, defaults)
+        self._chrony_accepts(changes, defaults)
+        with settings._LOCK:    # Prüfen dauert: Gespeichert wird nur auf den Stand, der geprüft wurde.
+            if any(settings.values()[key] != cfg[key] for key in netgps.KEYS):
+                raise netgps.NetGpsError("changed", "Die Zeitquellen wurden gerade geändert. Versuch es noch einmal.")
+            before = settings.saved_values()
+            result = settings.save(changes, defaults)
+            if action == "undo":
+                netgps.forget()
+            else:
+                netgps.remember(before, settings.values())
+        if warnings:
+            result["warnings"] = [*result.get("warnings", []), *warnings]
+        self._settings_event("GPS im Netz geändert", result, ident)
+        self._send_json({"device": device, **self._after_change(result)})
+
     def _nts_request(self, action: str, seconds: float) -> None:
         done, wait = request_nts(action, seconds)
         if done:
@@ -4469,6 +4552,11 @@ class Handler(BaseHTTPRequestHandler):
             except gnssguard.GuardError as exc:
                 self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc),
                             code=chrony.error_code(getattr(exc, "kind", None)))
+        elif path == "/api/netgps":
+            try:
+                self._netgps(data, ident)
+            except netgps.NetGpsError as exc:
+                self._error(HTTPStatus.BAD_REQUEST if exc.reason == "input" else HTTPStatus.CONFLICT, str(exc), reason=exc.reason)
         elif path == "/api/autopilot":
             try:
                 self._send_json(autopilot.PILOT.action(data.get("action"), data.get("id")))

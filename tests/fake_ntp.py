@@ -1,7 +1,8 @@
 """Kleiner NTP-Server für Tests und Rundgänge: antwortet im Server-Modus mit einstellbarem Versatz.
 
 Als Modul: ``with FakeNtp(offset=0.005) as ntp: ntp.port`` (UDP auf 127.0.0.1, freier Port).
-Als Skript: ``python3 tests/fake_ntp.py <Port> <Versatz in ms> [Referenz-ID als IPv4]`` – läuft, bis es beendet wird.
+Als Skript: ``python3 tests/fake_ntp.py <Port> <Versatz in ms> [Referenz-ID als IPv4 oder - für GPS]
+[Stratum]`` – läuft, bis es beendet wird.
 Die Antwort trägt die Sendezeit der Anfrage als Origin (wie ein echter Server), Stratum 2; Referenz-ID einstellbar
 (refid=…, 4 Byte, z. B. eine IPv4-Adresse als ``socket.inet_aton("192.168.1.10")``).
 """
@@ -72,6 +73,7 @@ class FakeNtp:
 
 
 if __name__ == "__main__":
-    refid = socket.inet_aton(sys.argv[3]) if len(sys.argv) > 3 else b"GPS\x00"
-    server = FakeNtp(offset=float(sys.argv[2]) / 1000.0, port=int(sys.argv[1]), refid=refid)
+    refid = socket.inet_aton(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != "-" else b"GPS\x00"
+    server = FakeNtp(offset=float(sys.argv[2]) / 1000.0, port=int(sys.argv[1]), refid=refid,
+                     stratum=int(sys.argv[4]) if len(sys.argv) > 4 else 2)
     server.serve()

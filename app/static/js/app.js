@@ -733,7 +733,7 @@ function openSearch() {
 async function loadSearch() {
   const [settingsData, known] = await Promise.all(["/api/settings", "/api/clients/devices"]
     .map((url) => apiGet(url).catch(() => null)));
-  return { fields: (settingsData?.fields || []).filter((f) => f.type !== "clockprofiles"),
+  return { fields: (settingsData?.fields || []).filter((f) => f.type !== "clockprofiles" && f.type !== "netgps"),
     devices: { clients: state.status?.clients || [], devices: known?.devices || [] } };
 }
 

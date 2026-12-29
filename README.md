@@ -431,7 +431,7 @@ Log, Ereignisse und Diagnosepaket findest du unter **Diagnose**. Einen Fehler me
 | Smart Home und Startseiten | [Home Assistant](docs/integrationen/home-assistant.md) · [MQTT](docs/integrationen/mqtt.md) · [Homepage und Glance](docs/integrationen/homepage-glance.md) |
 | Nachrichten | [E-Mail](docs/integrationen/e-mail.md) · [Lebenszeichen](docs/integrationen/zeitwaechter.md) · [Lebenszeichen empfangen](docs/integrationen/lebenszeichen-empfangen.md) |
 | Betrieb | [HTTPS](docs/integrationen/https.md) · [VPS](docs/integrationen/vps.md) · [keepalived und Load-Balancer](docs/integrationen/bereitschaft.md) · [Sicherung abholen](docs/integrationen/sicherung-abholen.md) |
-| Geräte | [Clients einrichten](docs/integrationen/clients-einrichten.md) · [Ausgabe prüfen](docs/integrationen/ausgabe-pruefen.md) · [Eigene Geräte](docs/integrationen/eigene-geraete.md) |
+| Geräte | [Clients einrichten](docs/integrationen/clients-einrichten.md) · [Ausgabe prüfen](docs/integrationen/ausgabe-pruefen.md) · [Eigene Geräte](docs/integrationen/eigene-geraete.md) · [GPS im Netz](docs/integrationen/gps-im-netz.md) |
 | Studio | [Studiouhr in OBS, vMix, CasparCG](docs/integrationen/studiouhr.md) |
 
 ## Mitmachen

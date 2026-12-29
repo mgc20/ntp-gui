@@ -871,8 +871,8 @@ export function render(ctx) {
   st.showAdvanced = st.showAdvanced || {};
   st.fieldErrors = st.fieldErrors || {};
   const readonly = schema.readonly;
-  // Uhr-Profile (Typ clockprofiles) haben ihre eigene Seite: Uhr & Hardware → Anzeigen.
-  const shownFields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles");
+  // Uhr-Profile (Uhr & Hardware → Anzeigen) und GPS im Netz (GPS-Seite) haben ihren eigenen Platz.
+  const shownFields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles" && f.type !== "netgps");
   const fields = shownFields.filter((f) => f.key !== CERT_FIELD);
   const certField = fields.length !== shownFields.length;   // fehlt auf einem älteren Server: dann auch kein Block
   const byKey = Object.fromEntries(fields.map((f) => [f.key, f]));

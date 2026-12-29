@@ -999,8 +999,8 @@ def observation(now: float, gps_state: dict | None, sources: list[dict] | None, 
     select = select or {}
     refs_auth, refs_all = [], []
     for src in sources or []:
-        if not isinstance(src, dict) or sharedtime.is_partner(src):
-            continue   # ein eigener Server ist keine unabhängige Referenz
+        if not isinstance(src, dict) or sharedtime.is_own(src):
+            continue   # ein eigener Server oder ein GPS im eigenen Netz ist keine unabhängige Referenz
         name = src.get("name")
         # chrony 4.6 zeigt abgewählte Quellen (noselect: GPS-Sperre, Holdover-Test) in „sources“
         # mit Zustand „?“, misst sie aber weiter. Gemessen heißt darum: Erreichbarkeitsregister ≠ 0.
@@ -1150,7 +1150,7 @@ class Guard:
         etwas, woran sich chrony halten kann?"""
         count = 0
         for src in sources or []:
-            if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or sharedtime.is_partner(src):
+            if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or sharedtime.is_own(src):
                 continue
             name = src.get("name")
             if name in exclude or not src.get("reach") or src.get("state") in {"x", "~"}:

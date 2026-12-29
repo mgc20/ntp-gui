@@ -6,6 +6,17 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **GPS im Netz:** Steckt der GPS-Empfänger an einem anderen Gerät, etwa einem Raspberry Pi am Fenster, bindest du es auf der GPS-Seite in
+  drei Schritten ein. ntp-gui prüft es, beobachtet es zuerst nur und sagt, wenn ihm das GPS fehlt. Mitzählen lässt du es selbst, jeder
+  Schritt lässt sich zurücknehmen ([Anleitung](docs/integrationen/gps-im-netz.md)).
+- **API:** `/api/netgps` ([API](docs/handbuch/api.md)).
+
+### Geändert
+
+- **Handbuch:** Klarer, was `GPSD_HOST` kann und wie sich gpsd mit einem simulierten Empfänger verhält.
+
 ## [1.21.0] – 2026-12-28
 
 ### Hinzugefügt

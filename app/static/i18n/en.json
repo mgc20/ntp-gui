@@ -31,6 +31,7 @@
       "place_enforce": "Enforce the time server",
       "place_owndevices": "My own devices",
       "place_clock": "Full-screen clock",
+      "place_netgps": "GPS on the network",
       "task": {
         "source": "Add or remove a source",
         "device": "Set up a device",
@@ -43,6 +44,7 @@
         "backup": "Download a backup",
         "password": "Set a password",
         "gps": "Turn on GPS",
+        "netgps": "Use a GPS device on the network",
         "homeassistant": "Connect Home Assistant"
       },
       "group": {
@@ -1972,6 +1974,149 @@
       "changed": "Changed elsewhere in the meantime. Check the new state.",
       "applied": "Order applied.",
       "undo": "Undo"
+    },
+    "netgps": {
+      "title": "GPS on the network",
+      "what": "GPS on the network",
+      "lead": "Is the GPS receiver plugged into another device by the window? Then this server gets the time from there, over your own network.",
+      "begin": "Set up a GPS device",
+      "more": "Set up another device",
+      "steps": {
+        "label": "Steps",
+        "head": "Step {n} of 3: {name}",
+        "1": "Choose device",
+        "2": "Check address",
+        "3": "Apply"
+      },
+      "cable": "Would a longer USB or antenna cable do? Then use that. It is simpler and more accurate.",
+      "kind": {
+        "ntpgui": "Raspberry Pi with ntp-gui",
+        "ntpgui_hint": "Recommended. You can see the reception there too.",
+        "chrony": "Raspberry Pi with chrony",
+        "chrony_hint": "Lean, without an interface. One block for the terminal.",
+        "other": "Other device with NTP",
+        "other_hint": "For example a ready-made time server or an ESP32."
+      },
+      "ntpgui": {
+        "1": "Plug the GPS receiver into the Pi and install ntp-gui there. It needs a 64-bit system, so the Pi Zero W does not work.",
+        "2": "Turn on GPS in the settings there and set it to “prefer”.",
+        "3": "Wait until the overview there shows “synchronised”.",
+        "4": "Never add this server as a time source there.",
+        "peer": "Tip: Under “My servers” you can later also see whether the Pi has GPS reception.",
+        "peer_link": "Add the Pi"
+      },
+      "chrony": {
+        "1": "Plug the GPS receiver into the Pi. It runs Raspberry Pi OS.",
+        "2": "Open a terminal on the Pi and paste this block.",
+        "note": "The block replaces chrony.conf on the Pi and keeps the old one as chrony.conf.vorher. After that the Pi uses GPS only."
+      },
+      "other": {
+        "1": "The device must serve time over NTP and have GPS reception itself.",
+        "2": "It must not get its time from this server.",
+        "3": "Give it a fixed address in your router."
+      },
+      "untested": "We have not tested this with such devices yet, not with an ESP32 either. Only watch it for a few days.",
+      "server": "Address of this server on the network",
+      "server_missing": "Enter the IP address of this server. The finished block then appears here.",
+      "terminal": "Terminal on the Pi",
+      "pps": "My receiver is connected to GPIO and has PPS",
+      "pps_hint": "First add the line dtoverlay=pps-gpio,gpiopin=18 to /boot/firmware/config.txt, turn on the serial port and restart the Pi.",
+      "next": "Next",
+      "back": "Back",
+      "cancel": "Cancel",
+      "address": "IP address of the device",
+      "address_missing": "Enter the IP address of the device first.",
+      "fixed": "You find it in your router. Give the device a fixed address there, otherwise it is gone after a restart.",
+      "link": {
+        "label": "How is the device connected?",
+        "lan": "Cable",
+        "wlan": "Wi-Fi",
+        "wlan_hint": "Turn off Wi-Fi power saving on the device. A cable is more accurate."
+      },
+      "check": "Check device",
+      "checking": "Checking …",
+      "again": "Check again",
+      "result": {
+        "ok": "All good. The device delivers time from GPS.",
+        "no_gps": "The device is right, but it currently gets the time from the network, not from GPS. You can already watch it.",
+        "lost": "The device answers but has had no GPS for {ago}. You can already watch it.",
+        "lost_plain": "The device answers but has no GPS right now. You can already watch it.",
+        "unsynced": "The device answers but has no valid time. GPS reception is probably missing. Put the antenna by the window and wait a few minutes.",
+        "no_answer": "No answer. Check that the device is running, that the address is right and that it may answer this server.",
+        "loop": "The device gets its time from this server. The server would be checking itself. Remove it from the time sources there.",
+        "self": "That is this server itself. Enter the address of the other device.",
+        "partner": "This device is already listed under “Shared time” (My servers). Remove it there first.",
+        "far": "The device is off by {offset}. More than 1 s is too much. Check the GPS on the device.",
+        "far_self": "The device differs from this server by {offset}. This server is not synchronised itself yet. Wait until it is, then check again.",
+        "address": "This address does not work.",
+        "name": "This device cannot be reached like that.",
+        "blocked": "This address is not allowed here."
+      },
+      "fact": {
+        "address": "Address",
+        "offset": "Deviation",
+        "source": "Time comes",
+        "gps": "from GPS",
+        "net": "from the network",
+        "free": "from its own clock",
+        "stratum": "Stratum",
+        "link": "Connection"
+      },
+      "start": "After applying, the device is only watched. It does not set the clock yet.",
+      "preview": "What changes in chrony.conf?",
+      "restart": "The time service restarts briefly.",
+      "apply": "Apply and watch",
+      "applied": "Applied. The device is now being watched.",
+      "counting": "counts",
+      "observing": "only watched",
+      "state": {
+        "ok": "All good. Deviation {offset}.",
+        "waiting": "Waiting for the first measurements. This takes about a minute.",
+        "no_gps": "The device currently gets the time from the network, not from GPS. Check the GPS reception there.",
+        "lost": "The device has had no GPS for {ago}. Its clock keeps running freely.",
+        "lost_plain": "The device has no GPS right now. Its clock keeps running freely.",
+        "unsynced": "The device answers but has no valid time. GPS reception is probably missing.",
+        "no_answer": "The device does not answer. Is it running, and does it still have the same address?",
+        "false": "chrony rejects the device because it contradicts the other sources. Deviation {offset}.",
+        "off": "The device is off by {offset}. Up to {limit} ms is usual. A USB receiver without PPS must be calibrated on the device.",
+        "loop": "The device gets its time from this server. The server would be checking itself. Remove it from the time sources there."
+      },
+      "ready": "If it stays like this for a few days, let it count.",
+      "not_ready": "It can count as soon as the device delivers good time from GPS.",
+      "count": "Let it count",
+      "observe": "Only watch",
+      "remove": "Remove",
+      "undo": "Undo last change",
+      "ask": {
+        "count": "Let the device count?",
+        "count_text": "The time from the device then helps set this clock. You can go back at any time.",
+        "count_yes": "Yes, let it count",
+        "remove": "Remove the device?",
+        "remove_text": "It also disappears from the time sources. Nothing changes on the device itself.",
+        "remove_yes": "Yes, remove"
+      },
+      "counted": "The device now counts.",
+      "observed": "The device is only watched now.",
+      "removed": "Device removed.",
+      "undone": "Undone.",
+      "hint": {
+        "few": "This server has fewer than two other time sources. A wrong time may then go unnoticed. If two sources disagree, chrony uses neither.",
+        "minsources": "In the settings you require more than one source. Without internet, GPS alone is then not enough.",
+        "nts": "If all protected time sources (NTS) fail, this server follows the GPS device. Its answers are not protected, anyone on your network could forge them."
+      },
+      "blocked": {
+        "readonly": "View only: Nothing can be changed here.",
+        "custom": "This server uses its own chrony.conf. Add the device there by hand."
+      },
+      "error": {
+        "custom": "This server uses its own chrony.conf. Add the device there by hand.",
+        "changed": "The time sources were just changed elsewhere. Try again.",
+        "full": "No more than four devices. Remove one first.",
+        "gone": "This device is no longer listed. Reload the page.",
+        "not_ready": "The device does not deliver good time from GPS right now. Wait until its state is green.",
+        "undo_gone": "The time sources have been changed since. Undo is no longer possible.",
+        "unknown": "That did not work. Try again."
+      }
     },
     "compare": {
       "button": "Compare settings",

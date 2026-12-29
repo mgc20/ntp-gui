@@ -3,10 +3,10 @@
 #   tests/ui/ci.sh [Port] [Ausgabeordner]          (Standard 18300 und ${TMPDIR:-/tmp}/ntpgui-ui-ci)
 #
 # Führt nacheinander die Varianten aus TOUR_CI_VARIANTS aus (Standard: alle aus CI_VARIANTS unten). Jede
-# Variante startet über rundgang.sh (geraete, autopilot und ntszertifikat: eigenes Skript) einen eigenen Testserver mit frischem Datenverzeichnis. Fehlendes
+# Variante startet über rundgang.sh (geraete, autopilot, ntszertifikat und netgps: eigenes Skript) einen eigenen Testserver mit frischem Datenverzeichnis. Fehlendes
 # Playwright ist ein Fehler, kein stilles Überspringen. Je Variante landen im Ausgabeordner:
 #   <variante>.json (Ausgabe von tour.js), <variante>.err (Fehlerausgabe), <variante>-server.log und,
-#   Bildschirmfotos unter <variante>-fotos/ – nur bei routen, kontrast, statusband, hilfe, geraete, autopilot und ntszertifikat; die übrigen Varianten
+#   Bildschirmfotos unter <variante>-fotos/ – nur bei routen, kontrast, statusband, hilfe, geraete, autopilot, ntszertifikat und netgps; die übrigen Varianten
 #   haben keine Fotofunktion und liefern nur JSON und Protokolle.
 # Rückgabecode 0, wenn alle Varianten ohne Befund durchliefen, sonst 1.
 set -uo pipefail
@@ -19,7 +19,7 @@ LIMIT="${TOUR_CI_LIMIT:-900}"
 
 # Variante → Umgebung für tour.js. Die Studiouhr-Prüfungen in Echtzeit (Long Tasks, Bildschleife) und die
 # großen Flächenmatrizen der Uhr bleiben lokal: Sie dauern lange und hängen von der Rechenleistung ab.
-CI_VARIANTS="routen seiten zeitleiste kontrast statusband hilfe korrekturen uhr geraete autopilot ntszertifikat"
+CI_VARIANTS="routen seiten zeitleiste kontrast statusband hilfe korrekturen uhr geraete autopilot ntszertifikat netgps"
 env_for() {
   case "$1" in
     routen) echo "TOUR_ROUTES_ONLY=1 TOUR_SHOTS=$OUT/routen-fotos" ;;   # Assistent, Navigation, Einstellungen, Routen
@@ -32,6 +32,7 @@ env_for() {
     geraete) echo "TOUR_SHOTS=$OUT/geraete-fotos" ;;   # eigener Rundgang geraete.sh: Dialog, Detailseite, regelmäßige Prüfung
     autopilot) echo "TOUR_SHOTS=$OUT/autopilot-fotos" ;;   # eigener Rundgang autopilot.sh: sechs Zustände, je eigener Server
     ntszertifikat) echo "TOUR_SHOTS=$OUT/ntszertifikat-fotos" ;;   # eigener Rundgang ntszertifikat.sh: Karte und Konfigurator
+    netgps) echo "TOUR_SHOTS=$OUT/netgps-fotos" ;;   # eigener Rundgang netgps.sh: drei Schritte und alle Zustände
     uhr) echo "TOUR_CLOCK_BASIC_ONLY=1" ;;   # Designs, Kiosk, E-Ink, Allowlist – ohne Studiouhr-Matrizen
     *) return 1 ;;
   esac
@@ -51,7 +52,7 @@ for variant in ${TOUR_CI_VARIANTS:-$CI_VARIANTS}; do
   tour=("$HERE/rundgang.sh" "$PORT")
   case "$variant" in
     geraete) tour=("$HERE/geraete.sh" "$PORT" "$((PORT + 1))") ;;
-    autopilot|ntszertifikat) tour=("$HERE/$variant.sh" "$PORT") ;;
+    autopilot|ntszertifikat|netgps) tour=("$HERE/$variant.sh" "$PORT") ;;
   esac
   start=$SECONDS
   # shellcheck disable=SC2086 – $settings ist eine Liste NAME=WERT ohne Leerzeichen in den Werten

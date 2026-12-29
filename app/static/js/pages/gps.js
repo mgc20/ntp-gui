@@ -8,6 +8,7 @@ import { axisSeconds } from "../clockhistory.js";
 import { hardwareData, hardwareError, pickReceiver, accuracyLadder, PPS_PATH } from "./hardware.js";
 import { receptionCard, roleCard, antennaCard } from "./gpsquality.js";
 import { gnssCard } from "./gnss.js";
+import { netGpsCard } from "./netgps.js";
 
 // 1.5.4: kein „gesamter Verlauf“ mehr – über 30 Tage dauerte das auf einem Pi Sekunden, alle 15 s.
 // Der Server begrenzt ohnehin auf 7 Tage (CALIBRATION_MAX_WINDOW).
@@ -85,6 +86,7 @@ function disabledView(ctx) {
             el("li", {}, rich("Nötig für einen sinnvollen **PTP-Grandmaster**.")),
             el("li", {}, rich("Am Raspberry Pi über GPIO (`dtoverlay=pps-gpio`)."))))),
       el("p", {}, el("a", { href: "#/system/einstellungen?s=gps", class: "button", text: "GPS in den Einstellungen einschalten" }))),
+    netGpsCard(ctx),
   ];
 }
 
@@ -540,6 +542,7 @@ export function render(ctx) {
     first ? null : receiver,
     calibrationCard(ctx, gpsSource),
     antennaCard(ctx),
+    netGpsCard(ctx),
     card("Was bringt GPS hier?", { class: "explain", help: "gps_value" }, el("p", {}, rich(
       "Ohne PPS ist GPS auf Millisekunden genau, etwa wie NTP über gutes Festnetz. "
       + "Der Vorteil ist die **Unabhängigkeit**: Die Zeit stimmt auch ohne Internet, und falsche Internetzeit fällt auf. "

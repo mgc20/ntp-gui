@@ -9,6 +9,9 @@ nicht) oder „warn“ bzw. ohne Datei wie bisher (eine unerreichbare Quelle).
 NTPGUI_FAKE_CHRONYC_POOL=1 (Rundgang „Quellen-Zeugnis“, zeugnis.sh): zwei Pool-Mitglieder 192.0.2.21 und 192.0.2.22
 dazu, „sourcename“ nennt für sie pool.example.org und für alle anderen die Adresse selbst.
 
+NTPGUI_FAKE_CHRONYC_NETGPS=<Datei> (Rundgang „GPS im Netz“, netgps.sh): dazu das Gerät 127.0.0.1, solange es in der Datei
+steht. Aufbau: „<Zustand> <Adresse>“, Zustände ok, lost, no_gps, unsynced, no_answer, off, false.
+
 Mit „-h <Adresse>“ (Eigene Geräte, Art „Linux mit chrony“) antworten nur „tracking“ und „sources“ – als Gerät, das
 NTPGUI_FAKE_CHRONYC_REMOTE_REF (Standard 192.0.2.1) folgt."""
 import math
@@ -56,6 +59,12 @@ if remote is not None:
         print("501 Not authorised", file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
+netgps = None      # (Zustand, Adresse)
+try:
+    with open(os.environ["NTPGUI_FAKE_CHRONYC_NETGPS"], encoding="utf-8") as handle:
+        netgps = handle.read().split()[:2]
+except (KeyError, OSError):
+    pass
 pool = os.environ.get("NTPGUI_FAKE_CHRONYC_POOL") == "1"
 if cmd == "tracking":
     print(f"C0000201,192.0.2.1,2,{now:.6f},{0.000012 * w:.9f},{0.000010 * w:.9f},0.000020,1.457,-0.001,0.029,"
@@ -69,6 +78,12 @@ elif cmd == "sources":
     if pool:
         print(f"^,+,192.0.2.21,2,6,377,30,{0.000180 * w:.9f},0.000170,0.012")
         print(f"^,-,192.0.2.22,2,6,377,31,{-0.000210 * w:.9f},-0.000200,0.015")
+    if netgps:
+        state, address = netgps
+        offset = {"off": 0.082, "false": 0.41}.get(state, 0.0002)
+        dead = state in ("no_answer", "unsynced")
+        print(f"^,{'x' if state == 'false' else '?'},{address},{0 if dead else 3 if state == 'no_gps' else 1},2,{0 if dead else 377},"
+              f"3,{offset:.9f},{offset:.9f},0.000200")
 elif cmd == "sourcename" and len(args) > 1:
     print("pool.example.org" if pool and args[1] in ("192.0.2.21", "192.0.2.22") else args[1])
 elif cmd == "sourcestats":
@@ -84,6 +99,16 @@ elif cmd == "activity":
     print("200 OK\n3 sources online\n0 sources offline\n0 sources doing burst (return to online)\n"
           "0 sources doing burst (return to offline)\n1 sources with unknown address")
 elif cmd == "ntpdata":
-    sys.exit(1)
+    if not netgps:
+        sys.exit(1)
+    state, address = netgps
+    age, dead = (400 if state == "lost" else 1), state == "unsynced"
+    ref = time.strftime("%a %b %d %H:%M:%S %Y", time.gmtime(now - age))
+    sent = 40 + int(now) % 100000 // 4
+    print(f"Remote address  : {address} (00000000)\nRemote port     : 123\nLocal address   : 192.0.2.1 (C0000201)\n"
+          f"Leap status     : {'Not synchronised' if dead else 'Normal'}\nVersion         : 4\nMode            : Server\n"
+          f"Stratum         : {0 if dead else 3 if state == 'no_gps' else 1}\nPoll interval   : 2 (4 seconds)\n"
+          f"Reference ID    : {'C6336407 ()' if state == 'no_gps' else '47505300 (GPS)'}\nReference time  : {ref}\n"
+          f"Total TX        : {sent}\nTotal RX        : {0 if state == 'no_answer' else sent}\nTotal valid RX  : {0 if dead else sent}")
 else:
     print("200 OK")

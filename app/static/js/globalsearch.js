@@ -36,6 +36,7 @@ const PLACES = [
   { titleKey: "app.search.place_output", href: "#/clients/probleme?s=ausgabe", nav: "clients", words: "w32tm timedatectl chronyc ntpq befehl" },
   { titleKey: "app.search.place_enforce", href: "#/clients/einrichten/umleiten", nav: "clients", words: "dns nat umschreibung firewall erzwingen fernseher kamera" },
   { titleKey: "app.search.place_owndevices", href: "#/clients?s=eigene-geraete", nav: "clients", words: "nas router prüfen überwachen" },
+  { titleKey: "app.search.place_netgps", href: "#/gps?s=netgps", nav: "gps", words: "raspberry pi zero esp32 fenster entfernt remote gpsd" },
   { titleKey: "app.search.place_clock", href: "/clock", nav: "uhr", words: "studiouhr wandmonitor tablet clock" },
 ];
 
@@ -63,6 +64,8 @@ export const TASKS = [
     words: "kennwort zugang schutz schützen login anmeldung ändern sperren set access" },
   { key: "gps", href: route("settings", "", "s=gps&f=gps_enable"), icon: "gps",
     words: "gnss empfänger maus usb antenne satellit aktivieren anschließen einrichten enable turn on receiver" },
+  { key: "netgps", href: "#/gps?s=netgps", icon: "gps",
+    words: "gnss empfänger netzwerk entfernt raspberry pi zero esp32 fenster dachboden anderes gerät stratum add remote receiver" },
   { key: "homeassistant", href: route("settings", "", "s=zugang&f=mqtt_enable"), icon: "settings",
     words: "homeassistant home-assistant hass mqtt mosquitto broker smarthome smart einrichten anbinden connect" },
 ];

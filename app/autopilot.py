@@ -179,6 +179,7 @@ def judge_sources(cfg: dict, week: Any, day: Any, live: Any, own: set[str] | Non
     unbekannt, dann gibt es keinen Vorschlag."""
     if not isinstance(week, dict) or week.get("status") != "ok":
         return None
+    import netgps
     entries = list(cfg.get("ntp_sources") or [])
     options = [_options(e, cfg) for e in entries]
     weekly, daily = _by_entry(week.get("sources"), entries), _by_entry((day or {}).get("sources"), entries)
@@ -206,10 +207,11 @@ def judge_sources(cfg: dict, week: Any, day: Any, live: Any, own: set[str] | Non
             left += left_here
     need = max(WITNESSES, int(cfg.get("ntp_minsources") or 1) + 1)
     nts = {i for i in range(len(entries)) if "nts" in options[i] and "noselect" not in options[i]}
+    gps = netgps.addresses(cfg)     # über ein GPS im Netz entscheidet der Mensch auf seiner Karte
     out = {}
     for i, entry in enumerate(entries):
         subject = subject_of(entry)
-        if entry["type"] != "server" or {"noselect", "prefer", "trust", "require"} & set(options[i]):
+        if entry["type"] != "server" or {"noselect", "prefer", "trust", "require"} & set(options[i]) or _norm(entry["host"]) in gps:
             out[subject] = {"propose": False, "expire": True}
             continue
         rows, today = weekly.get(i, []), daily.get(i, [])
@@ -232,11 +234,13 @@ def judge_sources(cfg: dict, week: Any, day: Any, live: Any, own: set[str] | Non
 
 
 def own_servers(cfg: dict) -> set[str] | None:
-    """Namen und Adressen der eigenen Server („Meine Server“, „Gemeinsame Zeit“); None, wenn sie nicht lesbar sind."""
+    """Namen und Adressen der eigenen Server („Meine Server“, „Gemeinsame Zeit“, GPS im Netz); None, wenn sie nicht lesbar
+    sind."""
     try:
+        import netgps
         import peers
         rows = peers.list_raw()
-        found = {_norm(a) for a in cfg.get("shared_time_servers") or []}
+        found = {_norm(a) for a in cfg.get("shared_time_servers") or []} | netgps.addresses(cfg)
         for row in rows:
             found |= {_norm(row.get("ntp_address")), _norm(urlsplit(str(row.get("url") or "")).hostname)}
         if rows:

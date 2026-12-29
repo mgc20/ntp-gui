@@ -592,7 +592,7 @@ def build(status: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
             "wenige Minuten.", key="syncing")
 
     network = [s for s in sources if s.get("mode") in {"^", "="}]
-    unreachable = [s for s in network if not s.get("reach")]
+    unreachable = [s for s in network if not s.get("reach") and not s.get("netgps")]   # dazu: netgps.insights
     for source in unreachable:
         name = source.get("hostname") or source.get("name")
         add("warn", f"{name} antwortet nicht",

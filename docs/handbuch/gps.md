@@ -206,5 +206,10 @@ keine Zeitprüfung.
 | Offset konstant 20 bis 150 ms | Normal bei USB, siehe [Automatisch kalibrieren](#automatisch-kalibrieren) |
 | Quelle „geht falsch (x)“ | Offset falsch, angenommener Fehler schon klein. Erst kalibrieren. |
 
-Zum Testen: gpsd nimmt keine PTY- oder TCP-Quellen als Zeitreferenz. Ein simulierter Empfänger liefert also Position und
-Satelliten, aber keine Zeit.
+Zum Testen mit einem simulierten Empfänger (gpsd 3.25): Über UDP liefert er auch Zeit. Über TCP nur, wenn der Sender beim Start von gpsd
+schon läuft, und nur bis zum ersten Abbruch. Über ein PTY kommen Position und Satelliten, aber keine Zeit.
+
+## GPS an einem anderen Gerät
+
+Steckt der Empfänger an einem anderen Gerät im Haus, richtest du es auf der GPS-Seite unter **GPS im Netz** ein: Gerät wählen, Adresse
+prüfen, übernehmen. Es wird zuerst nur beobachtet. Mehr steht in [GPS im Netz](../integrationen/gps-im-netz.md).

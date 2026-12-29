@@ -31,6 +31,7 @@
       "place_enforce": "Zeitserver erzwingen",
       "place_owndevices": "Eigene Geräte",
       "place_clock": "Vollbild-Uhr",
+      "place_netgps": "GPS im Netz",
       "task": {
         "source": "Quelle hinzufügen oder entfernen",
         "device": "Gerät einrichten",
@@ -43,6 +44,7 @@
         "backup": "Sicherung herunterladen",
         "password": "Passwort setzen",
         "gps": "GPS einschalten",
+        "netgps": "GPS-Gerät im Netz einbinden",
         "homeassistant": "Home Assistant verbinden"
       },
       "group": {
@@ -1972,6 +1974,149 @@
       "changed": "Inzwischen anderswo geändert. Prüf den neuen Stand.",
       "applied": "Reihenfolge übernommen.",
       "undo": "Rückgängig"
+    },
+    "netgps": {
+      "title": "GPS im Netz",
+      "what": "GPS im Netz",
+      "lead": "Der GPS-Empfänger steckt an einem anderen Gerät am Fenster? Dann holt sich dieser Server die Zeit von dort, übers eigene Netz.",
+      "begin": "GPS-Gerät einrichten",
+      "more": "Weiteres Gerät einrichten",
+      "steps": {
+        "label": "Schritte",
+        "head": "Schritt {n} von 3: {name}",
+        "1": "Gerät wählen",
+        "2": "Adresse prüfen",
+        "3": "Übernehmen"
+      },
+      "cable": "Reicht auch ein längeres USB- oder Antennenkabel? Dann nimm das. Es ist einfacher und genauer.",
+      "kind": {
+        "ntpgui": "Raspberry Pi mit ntp-gui",
+        "ntpgui_hint": "Empfohlen. Du siehst dort auch den Empfang.",
+        "chrony": "Raspberry Pi mit chrony",
+        "chrony_hint": "Schlank, ohne Oberfläche. Ein Block fürs Terminal.",
+        "other": "Anderes Gerät mit NTP",
+        "other_hint": "Zum Beispiel ein fertiger Zeitserver oder ein ESP32."
+      },
+      "ntpgui": {
+        "1": "Steck den GPS-Empfänger an den Pi und installiere dort ntp-gui. Es braucht ein 64-Bit-System, der Pi Zero W geht also nicht.",
+        "2": "Schalte dort in den Einstellungen das GPS ein und stell es auf „bevorzugen“.",
+        "3": "Warte, bis die Übersicht dort „synchron“ zeigt.",
+        "4": "Trag diesen Server dort nie als Zeitquelle ein.",
+        "peer": "Tipp: Unter „Meine Server“ siehst du später auch, ob der Pi GPS-Empfang hat.",
+        "peer_link": "Pi eintragen"
+      },
+      "chrony": {
+        "1": "Steck den GPS-Empfänger an den Pi. Darauf läuft Raspberry Pi OS.",
+        "2": "Öffne auf dem Pi ein Terminal und füge diesen Block ein.",
+        "note": "Der Block ersetzt die chrony.conf auf dem Pi und hebt die alte als chrony.conf.vorher auf. Danach nutzt der Pi nur noch GPS."
+      },
+      "other": {
+        "1": "Das Gerät muss Zeit per NTP ausgeben und selbst GPS-Empfang haben.",
+        "2": "Es darf seine Zeit nicht von diesem Server holen.",
+        "3": "Gib ihm im Router eine feste Adresse."
+      },
+      "untested": "Mit solchen Geräten haben wir das noch nicht getestet, auch nicht mit einem ESP32. Lass es ein paar Tage nur beobachten.",
+      "server": "Adresse dieses Servers im Netz",
+      "server_missing": "Trag die IP-Adresse dieses Servers ein. Dann erscheint hier der fertige Block.",
+      "terminal": "Terminal auf dem Pi",
+      "pps": "Mein Empfänger ist an GPIO angeschlossen und hat PPS",
+      "pps_hint": "Vorher in /boot/firmware/config.txt die Zeile dtoverlay=pps-gpio,gpiopin=18 eintragen, die serielle Schnittstelle einschalten und den Pi neu starten.",
+      "next": "Weiter",
+      "back": "Zurück",
+      "cancel": "Abbrechen",
+      "address": "IP-Adresse des Geräts",
+      "address_missing": "Trag zuerst die IP-Adresse des Geräts ein.",
+      "fixed": "Du findest sie im Router. Gib dem Gerät dort eine feste Adresse, sonst ist es nach einem Neustart weg.",
+      "link": {
+        "label": "Wie hängt das Gerät am Netz?",
+        "lan": "Kabel",
+        "wlan": "WLAN",
+        "wlan_hint": "Schalte am Gerät das WLAN-Stromsparen aus. Per Kabel wird es genauer."
+      },
+      "check": "Gerät prüfen",
+      "checking": "Wird geprüft …",
+      "again": "Noch einmal prüfen",
+      "result": {
+        "ok": "Passt. Das Gerät liefert Zeit vom GPS.",
+        "no_gps": "Das Gerät geht richtig, holt die Zeit aber gerade aus dem Netz, nicht vom GPS. Du kannst es trotzdem schon beobachten.",
+        "lost": "Das Gerät antwortet, hat aber seit {ago} kein GPS mehr. Du kannst es trotzdem schon beobachten.",
+        "lost_plain": "Das Gerät antwortet, hat aber gerade kein GPS. Du kannst es trotzdem schon beobachten.",
+        "unsynced": "Das Gerät antwortet, hat aber keine gültige Zeit. Vermutlich fehlt der GPS-Empfang. Stell die Antenne ans Fenster und warte ein paar Minuten.",
+        "no_answer": "Keine Antwort. Prüfe, ob das Gerät läuft, ob die Adresse stimmt und ob es diesem Server antworten darf.",
+        "loop": "Das Gerät holt seine Zeit von diesem Server. So prüft sich der Server selbst. Nimm ihn dort aus den Zeitquellen.",
+        "self": "Das ist dieser Server selbst. Trag die Adresse des anderen Geräts ein.",
+        "partner": "Dieses Gerät steht schon unter „Gemeinsame Zeit“ (Meine Server). Nimm es zuerst dort heraus.",
+        "far": "Das Gerät geht um {offset} anders. Mehr als 1 s ist zu viel. Prüfe das GPS am Gerät.",
+        "far_self": "Das Gerät geht um {offset} anders als dieser Server. Der ist selbst noch nicht synchron. Warte, bis er es ist, und prüfe noch einmal.",
+        "address": "Diese Adresse geht nicht.",
+        "name": "Dieses Gerät ist so nicht erreichbar.",
+        "blocked": "Diese Adresse ist hier nicht erlaubt."
+      },
+      "fact": {
+        "address": "Adresse",
+        "offset": "Abweichung",
+        "source": "Zeit kommt",
+        "gps": "vom GPS",
+        "net": "aus dem Netz",
+        "free": "von der eigenen Uhr",
+        "stratum": "Stratum",
+        "link": "Verbindung"
+      },
+      "start": "Nach dem Übernehmen wird das Gerät nur beobachtet. Es stellt die Uhr noch nicht mit.",
+      "preview": "Was ändert sich in der chrony.conf?",
+      "restart": "Der Zeitdienst startet dabei kurz neu.",
+      "apply": "Übernehmen und beobachten",
+      "applied": "Übernommen. Das Gerät wird jetzt beobachtet.",
+      "counting": "zählt mit",
+      "observing": "nur beobachtet",
+      "state": {
+        "ok": "Alles gut. Abweichung {offset}.",
+        "waiting": "Wartet auf die ersten Messungen. Das dauert etwa eine Minute.",
+        "no_gps": "Das Gerät holt die Zeit gerade aus dem Netz, nicht vom GPS. Prüfe dort den GPS-Empfang.",
+        "lost": "Das Gerät hat seit {ago} kein GPS mehr. Seine Uhr läuft frei weiter.",
+        "lost_plain": "Das Gerät hat gerade kein GPS. Seine Uhr läuft frei weiter.",
+        "unsynced": "Das Gerät antwortet, hat aber keine gültige Zeit. Vermutlich fehlt der GPS-Empfang.",
+        "no_answer": "Das Gerät antwortet nicht. Läuft es, und hat es noch dieselbe Adresse?",
+        "false": "chrony verwirft das Gerät, denn es widerspricht den anderen Quellen. Abweichung {offset}.",
+        "off": "Das Gerät weicht um {offset} ab. Üblich sind höchstens {limit} ms. Ein USB-Empfänger ohne PPS muss am Gerät kalibriert werden.",
+        "loop": "Das Gerät holt seine Zeit von diesem Server. So prüft sich der Server selbst. Nimm ihn dort aus den Zeitquellen."
+      },
+      "ready": "Bleibt das ein paar Tage so, lass es mitzählen.",
+      "not_ready": "Mitzählen geht, sobald das Gerät gute Zeit vom GPS liefert.",
+      "count": "Mitzählen lassen",
+      "observe": "Nur beobachten",
+      "remove": "Entfernen",
+      "undo": "Letzte Änderung rückgängig machen",
+      "ask": {
+        "count": "Gerät mitzählen lassen?",
+        "count_text": "Die Zeit vom Gerät stellt dann diese Uhr mit. Das geht jederzeit zurück.",
+        "count_yes": "Ja, mitzählen lassen",
+        "remove": "Gerät entfernen?",
+        "remove_text": "Es verschwindet auch aus den Zeitquellen. Am Gerät selbst ändert sich nichts.",
+        "remove_yes": "Ja, entfernen"
+      },
+      "counted": "Das Gerät zählt jetzt mit.",
+      "observed": "Das Gerät wird nur noch beobachtet.",
+      "removed": "Gerät entfernt.",
+      "undone": "Rückgängig gemacht.",
+      "hint": {
+        "few": "Dieser Server hat weniger als zwei weitere Zeitquellen. Eine falsche Zeit fällt dann nicht sicher auf. Widersprechen sich zwei Quellen, nutzt chrony keine davon.",
+        "minsources": "In den Einstellungen verlangst du mehr als eine Quelle. Ohne Internet reicht das GPS allein dann nicht.",
+        "nts": "Fallen alle geschützten Zeitquellen (NTS) aus, folgt dieser Server dem GPS-Gerät. Dessen Antworten sind nicht geschützt, wer in deinem Netz ist, könnte sie fälschen."
+      },
+      "blocked": {
+        "readonly": "Nur Ansicht: Hier lässt sich nichts ändern.",
+        "custom": "Dieser Server nutzt eine eigene chrony.conf. Trag das Gerät dort von Hand ein."
+      },
+      "error": {
+        "custom": "Dieser Server nutzt eine eigene chrony.conf. Trag das Gerät dort von Hand ein.",
+        "changed": "Die Zeitquellen wurden gerade anderswo geändert. Versuch es noch einmal.",
+        "full": "Mehr als vier Geräte gehen nicht. Entfern zuerst eines.",
+        "gone": "Dieses Gerät ist nicht mehr eingetragen. Lade die Seite neu.",
+        "not_ready": "Das Gerät liefert gerade keine gute Zeit vom GPS. Warte, bis der Zustand grün ist.",
+        "undo_gone": "Die Zeitquellen wurden inzwischen geändert. Rückgängig geht nicht mehr.",
+        "unknown": "Das hat nicht geklappt. Versuch es noch einmal."
+      }
     },
     "compare": {
       "button": "Einstellungen vergleichen",
