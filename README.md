@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mgc20/ntp-gui/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.21.0-0969da"></a>
+  <a href="https://github.com/mgc20/ntp-gui/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.22.0-0969da"></a>
   <img alt="Plattformen" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-1a7f37">
   <img alt="Image" src="https://img.shields.io/badge/image-ghcr.io-8250df">
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-59636e"></a>
@@ -292,7 +292,7 @@ herunter oder lass sie von deinem NAS abholen. Mehr: [Sichern](docs/handbuch/sic
 docker compose pull && docker compose up -d
 ```
 
-- **Version festhalten:** `:1.21` statt `:latest` bringt nur Fehlerbehebungen, `:1.21.0` bleibt genau auf dieser Version.
+- **Version festhalten:** `:1.22` statt `:latest` bringt nur Fehlerbehebungen, `:1.22.0` bleibt genau auf dieser Version.
 - **Adresse des Images:** `ghcr.io/mgc20/ntp-gui`. Steht bei dir noch eine ältere, ändere sie. Am alten Ort erscheinen keine neuen
   Versionen mehr.
 - **Vorher sichern musst du nicht:** ntp-gui kopiert vor dem ersten Start einer neuen Version Einstellungen und Datenbank. So kommst du
@@ -431,7 +431,7 @@ Log, Ereignisse und Diagnosepaket findest du unter **Diagnose**. Einen Fehler me
 | Smart Home und Startseiten | [Home Assistant](docs/integrationen/home-assistant.md) · [MQTT](docs/integrationen/mqtt.md) · [Homepage und Glance](docs/integrationen/homepage-glance.md) |
 | Nachrichten | [E-Mail](docs/integrationen/e-mail.md) · [Lebenszeichen](docs/integrationen/zeitwaechter.md) · [Lebenszeichen empfangen](docs/integrationen/lebenszeichen-empfangen.md) |
 | Betrieb | [HTTPS](docs/integrationen/https.md) · [VPS](docs/integrationen/vps.md) · [keepalived und Load-Balancer](docs/integrationen/bereitschaft.md) · [Sicherung abholen](docs/integrationen/sicherung-abholen.md) |
-| Geräte | [Clients einrichten](docs/integrationen/clients-einrichten.md) · [Ausgabe prüfen](docs/integrationen/ausgabe-pruefen.md) · [Eigene Geräte](docs/integrationen/eigene-geraete.md) |
+| Geräte | [Clients einrichten](docs/integrationen/clients-einrichten.md) · [Ausgabe prüfen](docs/integrationen/ausgabe-pruefen.md) · [Eigene Geräte](docs/integrationen/eigene-geraete.md) · [GPS im Netz](docs/integrationen/gps-im-netz.md) |
 | Studio | [Studiouhr in OBS, vMix, CasparCG](docs/integrationen/studiouhr.md) |
 
 ## Mitmachen

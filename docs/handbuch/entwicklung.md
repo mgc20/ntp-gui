@@ -10,6 +10,7 @@ docker build -t ntp-gui:test .
 tests/container-test.sh ntp-gui:test         # Integrationstest gegen das gebaute Image
 tests/ui/ci.sh                               # Browser-Rundgang (braucht Node mit Playwright)
 tests/lab/sharedtime/run.sh ntp-gui:test     # „Gemeinsame Zeit“ mit bis zu drei Containern, etwa 25 Minuten
+sudo tests/lab/netgps/driver.py              # „GPS im Netz“ mit echtem chronyd, etwa eine Minute
 ```
 
 Die CI führt die ersten drei aus. Dort scheitern Tests, denen Playwright oder `ptp4l` fehlt, statt übersprungen zu werden. Mehr zum
@@ -61,5 +62,5 @@ Scheitert ein Schritt, erscheint nichts Halbes. Punkte unter „Achtung beim Upd
 **Herkunft prüfen:**
 
 ```bash
-gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.21.0 -R mgc20/ntp-gui
+gh attestation verify oci://ghcr.io/mgc20/ntp-gui:1.22.0 -R mgc20/ntp-gui
 ```

@@ -885,6 +885,15 @@ def _as_temp_sensor(value: Any) -> str:
 SOURCE_TYPES = ("server", "pool", "peer")
 
 
+def _as_netgps(value: Any) -> list[dict]:
+    """GPS im eigenen Netz (netgps.py): Adresse, Art und Verbindung der Geräte."""
+    import netgps
+    try:
+        return netgps.clean(value)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+
+
 def _as_sources(value: Any) -> list[dict]:
     if not isinstance(value, list):
         raise ValidationError("Liste von Zeitquellen erwartet")
@@ -1228,6 +1237,8 @@ SCHEMA: list[dict] = [
            help="„Automatisch“ nimmt die genaueste Quelle. Ohne PPS ist das GPS dann Ersatz, wenn das "
                 "Internet ausfällt oder schlecht wird. „Bevorzugen“ macht das GPS zur Hauptquelle, "
                 "solange es plausibel ist. „Nur beobachten“ misst, nutzt das GPS aber nie."),
+    _field("netgps_devices", "gps", "GPS im Netz", "netgps", [], _as_netgps, restart=RESTART_SERVICES, advanced=True,
+           help="Geräte im eigenen Netz, die Zeit vom GPS liefern. Du richtest sie auf der GPS-Seite ein, höchstens vier."),
     _field("gps_pps_device", "gps", "PPS-Gerät", "device", "", _as_device(optional=True),
            env="GPS_PPS_DEVICE", placeholder="kein PPS",
            help="Sekundenimpuls des Empfängers, z. B. /dev/pps0 über GPIO am Raspberry Pi. Macht die "
@@ -2124,7 +2135,20 @@ def _stored_after(stored: dict[str, Any], clean: dict[str, Any], defaults: list[
             entry = eff[key]
             if entry["value"] != entry["default"]:
                 out[key] = entry["default"]
+    if out.get("netgps_devices") and {"ntp_sources", "netgps_devices"} & {*clean, *keys}:
+        _drop_netgps_orphans(out, env)
     return out
+
+
+def _drop_netgps_orphans(stored: dict[str, Any], env: dict[str, str]) -> None:
+    """GPS-Geräte im Netz ohne Zeitquelle entfernen (ändert stored)."""
+    import netgps
+    eff = effective(env, stored)
+    left = netgps.without_orphans(eff["netgps_devices"]["value"], eff["ntp_sources"]["value"])
+    if left:
+        stored["netgps_devices"] = left
+    else:
+        stored.pop("netgps_devices", None)
 
 
 def saved_values() -> dict[str, Any]:
@@ -2163,12 +2187,16 @@ def save(changes: dict[str, Any], defaults: Any = None) -> dict[str, Any]:
         dropped = _secrets_for_new_target(stored, data["values"], clean)
         _write_file(data)
     after = values()
-    changed = [key for key in [*clean, *(k for k in keys if k not in clean), *dropped]
+    changed = [key for key in [*clean, *(k for k in keys if k not in clean), *dropped, "netgps_devices"]
                if before.get(key) != after.get(key)]
     changed = list(dict.fromkeys(changed))
     restart = any(FIELDS[key]["restart"] == RESTART_SERVICES for key in changed)
     result: dict[str, Any] = {"changed": changed, "restart": restart}
     warnings = save_warnings(clean)
+    if "ntp_sources" in changed:
+        import netgps
+        if netgps.renamed(before, after):
+            warnings.append(_NETGPS_RENAMED)
     if dropped:
         warnings.append(_DROPPED_WARNING)
     if warnings:
@@ -2192,6 +2220,8 @@ def set_noselect(kind: str, host: str, value: bool, expected: list[dict]) -> str
         return "ok"
 
 
+_NETGPS_RENAMED = ("Das GPS-Gerät im Netz steht nicht mehr mit seiner IP-Adresse in den Zeitquellen. Hast du es mit einem Namen "
+                   "eingetragen, zählt es jetzt als fremde Quelle, auch bei der GPS-Störungserkennung. Nimm besser die IP-Adresse.")
 _DROPPED_WARNING = ("MQTT: Der Broker hat sich geändert. Das gespeicherte Passwort wurde deshalb entfernt. "
                     "Bitte neu eingeben.")
 
@@ -2232,11 +2262,13 @@ def reset(keys: list[str]) -> dict[str, Any]:
         previous = dict(stored)
         for key in keys:
             stored.pop(key, None)
+        if stored.get("netgps_devices") and "ntp_sources" in keys:
+            _drop_netgps_orphans(stored, dict(os.environ))
         dropped = _secrets_for_new_target(previous, stored, {})
         data["values"] = stored
         _write_file(data)
     after = values()
-    changed = [key for key in dict.fromkeys([*keys, *dropped]) if before.get(key) != after.get(key)]
+    changed = [key for key in dict.fromkeys([*keys, *dropped, "netgps_devices"]) if before.get(key) != after.get(key)]
     restart = any(FIELDS[key]["restart"] == RESTART_SERVICES for key in changed)
     result: dict[str, Any] = {"changed": changed, "restart": restart}
     if dropped:
@@ -2250,18 +2282,19 @@ def replace_values(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]
     return commit_replace(stage_replace(new_values, keep))
 
 
-def stage_replace(new_values: dict[str, Any], keep: Any = ()) -> dict[str, Any]:
+def stage_replace(new_values: dict[str, Any], keep: Any = (), auth: dict | None = None) -> dict[str, Any]:
     """Erster Schritt von replace_values: prüfen und als temporäre Datei schreiben – settings.json bleibt,
     wie sie ist. commit_replace() übernimmt die Werte, discard_staged() verwirft sie. So kann
     backup.py erst alles vorbereiten und dann in einem Zug tauschen (alles oder nichts). Die temporäre Datei
-    zeigt früh, ob der Platz reicht, und hält ihn bis commit_replace() frei."""
+    zeigt früh, ob der Platz reicht, und hält ihn bis commit_replace() frei.
+    auth: Zugang (user, hash) aus einer Umzugsdatei. Er gilt nur, wenn hier noch keiner gespeichert ist."""
     clean = validate(new_values)
     keep = tuple(keep)
     with _LOCK:
-        return {"tmp": _write_tmp(_replaced_data(clean, keep)), "values": clean, "keep": keep}
+        return {"tmp": _write_tmp(_replaced_data(clean, keep, auth)), "values": clean, "keep": keep, "auth": auth}
 
 
-def _replaced_data(clean: dict[str, Any], keep: tuple) -> dict[str, Any]:
+def _replaced_data(clean: dict[str, Any], keep: tuple, auth: dict | None = None) -> dict[str, Any]:
     """Inhalt von settings.json mit genau den Werten clean (unter _LOCK). Alles andere – Passwort, Hinweise und
     die Werte unter keep – kommt aus der jetzigen Datei."""
     data = dict(_load_file())
@@ -2269,6 +2302,10 @@ def _replaced_data(clean: dict[str, Any], keep: tuple) -> dict[str, Any]:
     kept = {key: stored[key] for key in keep if key in stored and key not in clean}
     data["values"] = {**kept, **clean}
     _secrets_for_new_target(stored, data["values"], clean)
+    if data["values"].get("netgps_devices"):
+        _drop_netgps_orphans(data["values"], dict(os.environ))
+    if auth and not data.get("auth"):
+        data["auth"] = {"user": auth["user"], "hash": auth["hash"]}
     return data
 
 
@@ -2277,7 +2314,7 @@ def commit_replace(staged: dict[str, Any]) -> dict[str, Any]:
     seit stage_replace() gesetzt oder entfernt wurde, gilt weiter. Scheitert das Schreiben, bleibt die Datei."""
     with _LOCK:
         before = values()
-        data = _replaced_data(staged["values"], staged["keep"])
+        data = _replaced_data(staged["values"], staged["keep"], staged.get("auth"))
         discard_staged(staged)  # gibt den reservierten Platz frei
         _write_file(data)
     after = values()
@@ -2292,6 +2329,16 @@ def put_back(copy: str) -> None:
         os.replace(copy, SETTINGS_FILE)
         _CACHE.update(mtime=None, data=None, error=None)
         _keep_good_copy()
+
+
+def forget_file() -> None:
+    """Rücknahme eines Umzugs auf ein Gerät ohne settings.json: Datei und Kopie wieder entfernen (beide enthielten
+    sonst weiter die Geheimnisse aus der Umzugsdatei)."""
+    with _LOCK:
+        for path in (SETTINGS_FILE, good_copy_file()):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+        _CACHE.update(mtime=None, data=None, error=None)
 
 
 def discard_staged(staged: dict[str, Any]) -> None:
@@ -2525,6 +2572,32 @@ def stored_credentials() -> dict | None:
     return None
 
 
+def check_credentials(user: str, password: str) -> str:
+    """Darf das ein Zugang werden? Gibt den bereinigten Benutzernamen zurück, sonst ValidationError."""
+    user = str(user or "").strip()
+    if not re.match(r"^[A-Za-z0-9._@-]{1,64}\Z", user):
+        raise ValidationError("Benutzername: 1–64 Zeichen, nur Buchstaben, Ziffern und ._@-")
+    if len(password) < 8:
+        raise ValidationError("Passwort: mindestens 8 Zeichen")
+    weak = password_weakness(password, user)
+    if weak and not weak.startswith("kürzer"):
+        raise ValidationError(f"Passwort zu einfach ({weak}). Bitte ein anderes wählen")
+    return user
+
+
+def clean_hash(encoded: Any) -> str | None:
+    """Gespeicherter Hash in genau der Form von hash_password() – sonst None."""
+    try:
+        scheme, rounds, salt, digest = str(encoded).split("$")
+        ok = (scheme == "pbkdf2_sha256" and re.fullmatch(r"[1-9][0-9]{0,8}", rounds)
+              and _PBKDF2_MIN_ROUNDS <= int(rounds) <= _PBKDF2_MAX_ROUNDS
+              and 8 <= len(base64.b64decode(salt, validate=True)) <= 64
+              and len(base64.b64decode(digest, validate=True)) == 32)
+    except (ValueError, TypeError):
+        return None
+    return str(encoded) if ok else None
+
+
 def set_credentials(user: str, password: str | None) -> None:
     """Setzt (oder mit password=None: entfernt) den Dashboard-Zugang."""
     with _LOCK:
@@ -2532,14 +2605,7 @@ def set_credentials(user: str, password: str | None) -> None:
         if password is None:
             data.pop("auth", None)
         else:
-            user = str(user or "").strip()
-            if not re.match(r"^[A-Za-z0-9._@-]{1,64}$", user):
-                raise ValidationError("Benutzername: 1–64 Zeichen, nur Buchstaben, Ziffern und ._@-")
-            if len(password) < 8:
-                raise ValidationError("Passwort: mindestens 8 Zeichen")
-            weak = password_weakness(password, user)
-            if weak and not weak.startswith("kürzer"):
-                raise ValidationError(f"Passwort zu einfach ({weak}). Bitte ein anderes wählen")
+            user = check_credentials(user, password)
             data["auth"] = {"user": user, "hash": hash_password(password)}
         _write_file(data)
 

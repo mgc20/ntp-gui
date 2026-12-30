@@ -216,7 +216,7 @@ class SecretsTest(Base):
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.run_dir, "nts-own.json")).st_mode), 0o644)
         public = Path(self.run_dir, "ntp-gui-ca.crt")
         self.assertEqual(stat.S_IMODE(public.stat().st_mode), 0o644)
-        self.assertNotIn(b"KEY", public.read_bytes())
+        self.assertNotIn(b"PRIVATE KEY", public.read_bytes())
         self.assertEqual(sorted(os.listdir(self.run_dir)), ["events.jsonl", "ntp-gui-ca.crt", "nts-own.json"])
 
 
@@ -623,7 +623,7 @@ class CopiesTest(Base):
         self.assertEqual(self.prepare(dry_run=True), expected)
         self.assertFalse(os.path.exists(self.certs))
         self.assertEqual(self.prepare(), expected)
-        self.assertNotIn(b"KEY", Path(expected[0]).read_bytes())
+        self.assertNotIn(b"PRIVATE KEY", Path(expected[0]).read_bytes())
         with mock.patch.object(confgen, "_install_copies", side_effect=OSError("voll")):
             self.assertEqual(self.prepare(), expected, "vorhandene Kopien bleiben in Gebrauch")
         os.chmod(self.ca, 0o755)

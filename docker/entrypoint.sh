@@ -78,6 +78,7 @@ NTS_OWN_SKEW=0          # Wanduhr minus monotone Uhr bei der letzten Prüfung (S
 # Neues Zertifikat ließ sich nicht laden (RUN_DIR/nts-cert-pending): stündlich erneut, höchstens 4-mal in 24 h.
 CHRONYD_RELOADED=0
 NTS_RETRY_AT=0
+NTS_MOVE_AFTER=0         # vorher zählt keine weitere Übergabe beim Umzug (mono)
 NTS_RETRY_COUNT=0
 NTS_RETRY_SINCE=0
 NTS_CERT_DEFERRED=0     # erneuertes Zertifikat wartet auf das Ende eines Holdover-Tests
@@ -891,9 +892,10 @@ check_cert_retry() {  # check_cert_retry <jetzt, monoton> -> 0 = jetzt erneut ve
 }
 
 # „Neu ausstellen“ und „Zertifikate suchen“ aus dem Dashboard. Das Verzeichnis gehört dem Dashboard: Inhalt nur
-# über rootsafe.py lesen und nur die beiden festen Wörter annehmen.
+# über rootsafe.py lesen und nur die festen Wörter annehmen.
+# „umzug-aus“ und „umzug-ein“ (ntsumzug.py) nehmen die eigene Stelle auf ein neues Gerät mit.
 process_nts_request() {
-  local file="${REQUEST_DIR:-$RUN_DIR}/nts-ca.request" action=""
+  local file="${REQUEST_DIR:-$RUN_DIR}/nts-ca.request" action="" start=0
   [[ -e "$file" || -L "$file" ]] || return 0
   [[ -L "$file" || ! -d "$file" ]] || return 0   # ein Ordner ist keine Anforderung, rm scheiterte daran (set -e)
   action="$(python3 "${APP_DIR}/rootsafe.py" hold "$file" 2>/dev/null)" || action=""
@@ -910,6 +912,19 @@ process_nts_request() {
     scan)
       # Im Hintergrund: Die Suche darf den Watchdog nicht aufhalten.
       timeout -k 5 30 python3 "${APP_DIR}/ntsca.py" scan & ;;
+    umzug-aus)
+      # stdout trägt den Code: am Mitschnitt vorbei (start_logtee), denn ntp-gui.log liest das Dashboard.
+      timeout -k 5 30 python3 "${APP_DIR}/ntsumzug.py" aus >&"${LOG_OUT_FD:-1}" || true ;;
+    umzug-ein)
+      # Bremse: So lange ruht hier auch der Watchdog. Nach einer langsamen Übergabe zählt darum eine Weile keine neue.
+      start="$(mono)"
+      (( start >= NTS_MOVE_AFTER )) || return 0
+      # Das Dashboard wartet am Socket und lädt danach die Dienste neu; dabei entsteht das Server-Zertifikat.
+      if timeout -k 5 30 python3 "${APP_DIR}/ntsumzug.py" ein; then
+        log nts "Zertifizierungsstelle vom alten Gerät übernommen"
+        NEXT_NTS_OWN=0
+      fi
+      if (( $(mono) - start >= 3 )); then NTS_MOVE_AFTER=$(( $(mono) + 10 * ($(mono) - start) )); fi ;;
   esac
   return 0
 }
@@ -1287,7 +1302,7 @@ else
   chmod 770 /var/run/chrony
 fi
 
-rm -f "${RUN_DIR}/config-error"
+rm -f "${RUN_DIR}/config-error" "${RUN_DIR}/nts-umzug.json" "${RUN_DIR}/nts-umzug.sock"
 apply_config --start || { log main "Ohne gültige Konfiguration kein Start."; exit 1; }
 START_CONFIG_ERROR="$CONFIG_ERROR"   # gesetzt: gespeicherte Einstellungen abgelehnt, Start ohne sie
 start_services

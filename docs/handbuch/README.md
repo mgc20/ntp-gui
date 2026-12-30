@@ -16,7 +16,7 @@ das Dashboard selbst: über das ⓘ und unter **Hilfe**.
 | [Vollbild-Uhr](uhr.md) | Designs, Countdown, Weltzeit, Timecode, On-Air-Signal |
 | [Benachrichtigungen](benachrichtigungen.md) | Kanäle, Lebenszeichen, MQTT |
 | [Zugang](zugang.md) | Passwort, HTTPS, erlaubte Namen |
-| [Sichern](sichern.md) | Sicherung, Wiederherstellen, zurück auf eine ältere Version |
+| [Sichern](sichern.md) | Umziehen, Sicherung, Wiederherstellen, zurück auf eine ältere Version |
 | [Diagnose](diagnose.md) | Log, Ereignisse, Diagnosepaket, Datenschutzfilter |
 | [API](api.md) | Schlüssel, Endpunkte, Fehlercodes, Status für meine Server, Metriken |
 | [Betrieb](betrieb.md) | Dienste, Neustarts, Rechte im Container, `/readyz`, Grenzen |

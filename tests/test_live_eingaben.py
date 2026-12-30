@@ -255,11 +255,14 @@ class KlickNachZahlenfeldBrowserTest(unittest.TestCase):
         from _support import JoiningHTTPServer  # noqa: PLC0415
 
         import onboarding  # noqa: PLC0415
+        import settings  # noqa: PLC0415
 
         os.makedirs(os.environ["NTPGUI_DATA_DIR"], exist_ok=True)
         # Einrichtung als erledigt markieren: Sonst öffnet die Startseite beim Erststart den Assistenten,
         # und der Test liefe auf der falschen Seite.
         onboarding.action("never")
+        # Der Test wartet 7 s auf ein Neuzeichnen. Ein anderes Modul kann im selben Lauf 12 s hinterlassen haben.
+        settings.save({"web_refresh_seconds": 5})
         cls.httpd = JoiningHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()

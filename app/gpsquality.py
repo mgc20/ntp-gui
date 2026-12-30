@@ -805,7 +805,7 @@ def nts_distance(sources: Any) -> float | None:
     for src in sources or []:
         if not isinstance(src, dict) or src.get("mode") not in {"^", "="} or not sharedtime.is_used(src):
             continue
-        if sharedtime.is_partner(src):
+        if sharedtime.is_own(src):
             continue
         auth = src.get("auth")
         if not (src.get("authenticated") is True

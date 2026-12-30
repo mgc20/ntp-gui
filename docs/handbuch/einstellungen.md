@@ -166,7 +166,7 @@ Reverse Proxy, ein Beispiel steht in der [VPS-Anleitung](../integrationen/vps.md
 | `GPS_OPTIONS` | – | Weitere Argumente für gpsd, etwa `-b` für nur lesen |
 | `GPS_WAIT_SECONDS` | `10` | So lange beim Start auf das Gerät warten |
 | `GPS_SHOW_POSITION` | `false` | Koordinaten im Dashboard anzeigen |
-| `GPSD_HOST` / `GPSD_PORT` | `127.0.0.1` / `2947` | Wo das Dashboard gpsd abfragt |
+| `GPSD_HOST` / `GPSD_PORT` | `127.0.0.1` / `2947` | Wo das Dashboard gpsd abfragt. Dient nur der Anzeige, Zeit kommt so nicht an. Von einem anderen Rechner käme die Position im Klartext durchs Netz. Dafür gibt es [GPS im Netz](../integrationen/gps-im-netz.md). |
 | `GNSS_GUARD` | `report` | [Störungserkennung](gps.md#störungen-erkennen): `off`, `report` (melden) oder `lock` (automatisch sperren) |
 | `GNSS_NOTIFY` | `stoerung` | Benachrichtigen ab: `stoerung`, `warnung` oder `hinweis` |
 

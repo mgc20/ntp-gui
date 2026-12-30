@@ -250,8 +250,8 @@ def assess(source: dict, own: set[str], tracking: dict | None,
     False = ein fremder, None/fehlt = nicht geprüft oder nicht vergleichbar).
     ntp_port: eigener NTP-Port. Eine eigene Adresse mit anderem Port (laut chronyc ntpdata) ist
     ein anderer Server auf demselben Rechner, keine Schleife – dann zählen nur Antwort/Gegenprobe.
-    Bei einem Partner (sharedtime.mark) zählt nur die Adresse: Zwei eigene Server mit gleicher Quelle (GPS+PPS)
-    oder beide ohne Quelle antworten gleich, ohne dass es eine Schleife gibt."""
+    Bei einem Partner oder GPS im eigenen Netz (sharedtime.mark) zählt nur die Adresse: Zwei eigene Server mit
+    gleicher Quelle (GPS+PPS) oder beide ohne Quelle antworten gleich, ohne dass es eine Schleife gibt."""
     if not isinstance(source, dict) or source.get("mode") not in ("^", "="):
         return None
     ip = _ip(source.get("name"))
@@ -271,7 +271,7 @@ def assess(source: dict, own: set[str], tracking: dict | None,
         remote, local = _ip(ntp.get("remote")), _ip(ntp.get("local"))
         if remote is not None and remote == local:
             evidence.append("address")
-    partner = sharedtime.is_partner(source)
+    partner = sharedtime.is_own(source)
     probes = {} if partner else probes or {}
     probe = probes.get(addr)
     # Gegenprobe gelaufen, aber nicht vergleichbar: bei öffentlichen Adressen reicht die passive
@@ -483,7 +483,7 @@ class LoopGuard:
             suspects = []
             for src in ntp_sources:
                 ip = _ip(src.get("name"))
-                if ip is None or str(ip) in own or ip.is_loopback or sharedtime.is_partner(src):
+                if ip is None or str(ip) in own or ip.is_loopback or sharedtime.is_own(src):
                     continue
                 pattern = reply_pattern(src.get("ntp"), tracking)
                 ntp = src.get("ntp") or {}

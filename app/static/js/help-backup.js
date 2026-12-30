@@ -4,7 +4,7 @@ export const HELP_BACKUP = {
   backup: {
     title: "Sichern und wiederherstellen",
     text: "Eine Datei zum Herunterladen mit Einstellungen, Verlauf, Ereignissen, Geräten, Kalibrierung und "
-      + "Benachrichtigungskanälen. Damit ziehst du auf eine neue SD-Karte oder einen neuen Container um. "
+      + "Benachrichtigungskanälen, für den Notfall. Für ein neues Gerät nimm **Umziehen**: Das nimmt alles mit. "
       + "**Nicht enthalten** sind GPS-Position, Passwort, API-Schlüssel, Tokens sowie NTS-Schlüssel und "
       + "-Zertifikate. ntp-gui lädt die Datei nirgendwohin hoch.",
   },

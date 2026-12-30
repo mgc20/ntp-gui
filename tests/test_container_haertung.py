@@ -113,7 +113,7 @@ class OwnNtsCertificateTest(unittest.TestCase):
     SETUP = """
 RUN_DIR=$(mktemp -d); REQUEST_DIR="$RUN_DIR/req"; APP_DIR="$RUN_DIR/app"; mkdir -p "$REQUEST_DIR" "$APP_DIR"
 NTS_RETRY_AT=0; NTS_RETRY_COUNT=0; NTS_RETRY_SINCE=0; CHRONYD_RELOADED=0
-NEXT_NTS_OWN=0; NTS_OWN_FAILED=0; NTS_OWN_FAST_UNTIL=0; NTS_OWN_SKEW=0; T=1000; OK=0
+NEXT_NTS_OWN=0; NTS_OWN_FAILED=0; NTS_OWN_FAST_UNTIL=0; NTS_OWN_SKEW=0; NTS_MOVE_AFTER=0; T=1000; OK=0
 mono() { echo "$T"; }
 reload_chronyd() { echo "reload:$1"; CHRONYD_RELOADED=$OK; }
 """
@@ -170,6 +170,25 @@ x' 0
         out = self.bash(body, "process_nts_request", "reload_chronyd_cert")
         self.assertEqual(out, ["leer", "ordner", "py:ntsca.py:replace", "[nts] Eigene Zertifizierungsstelle ersetzt – chronyd lädt neu",
                                "reload:cert", "--", "py:ntsca.py:replace", "--", "py:ntsca.py:scan", "--", "--", "--", "--"])
+
+    def test_move_requests(self):
+        """Umzug der Stelle: stdout von „aus“ trägt den Code und geht nur nach LOG_OUT_FD. Kein Fehler hält etwas auf."""
+        body = """
+python3() { case "$1" in *rootsafe.py) cat "$3" ;; *) echo "py:${1##*/}:$2"; echo "err:$2" >&2; return "$RC" ;; esac; }
+timeout() { shift 3; "$@"; }
+exec {LOG_OUT_FD}>"$RUN_DIR/container"
+for word in umzug-aus umzug-ein; do for RC in 0 4; do
+  NEXT_NTS_OWN=4600; printf '%s' "$word" > "$REQUEST_DIR/nts-ca.request"
+  process_nts_request 2>&1; echo "$word:$RC:$NEXT_NTS_OWN"
+done; done
+LOG_OUT_FD=""; printf umzug-aus > "$REQUEST_DIR/nts-ca.request"; process_nts_request 2>/dev/null
+echo Container; cat "$RUN_DIR/container"
+"""
+        self.assertEqual(self.bash(body, "process_nts_request"), [
+            "err:aus", "umzug-aus:0:4600", "err:aus", "umzug-aus:4:4600", "py:ntsumzug.py:ein", "err:ein",
+            "[nts] Zertifizierungsstelle vom alten Gerät übernommen", "umzug-ein:0:0",
+            "py:ntsumzug.py:ein", "err:ein", "umzug-ein:4:4600", "py:ntsumzug.py:aus", "Container",
+            "py:ntsumzug.py:aus", "py:ntsumzug.py:aus"])
 
     def test_refused_replace_is_checked_again_after_a_minute(self):
         """Die Ablehnung ändert nichts: Der Fehler steht nicht bis zur nächsten stündlichen Prüfung da."""
@@ -239,6 +258,11 @@ data_dir_to_app; cat "$RUN_DIR/rufe"
         body = _functions("apply_config")
         self.assertLess(body.index("NTS_OWN_ENSURE"), body.index("confgen.py"))
         self.assertIn("process_nts_request\n", text[text.index("while true; do\n  process_reload_requests"):])
+        # Kasten und Socket eines früheren Laufs gelten nach dem Start nicht mehr; das Dashboard kennt dieselben Wörter.
+        self.assertRegex(text, r'(?m)^rm -f .*nts-umzug\.json" "\$\{RUN_DIR\}/nts-umzug\.sock"$')
+        import umzug
+        for word in (umzug.NTS_OUT, umzug.NTS_IN):
+            self.assertIn(f"    {word})\n", _functions("process_nts_request"))
         self.assertIn("openssl \\\n", (ROOT / "Dockerfile").read_text(encoding="utf-8"))
 
 

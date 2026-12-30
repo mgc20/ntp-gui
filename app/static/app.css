@@ -2548,3 +2548,95 @@ details.notify-more > summary { flex-wrap: wrap; }
 .autopilot-undo:disabled { opacity: .5; cursor: default; }
 @media (min-width: 700px) { .autopilot-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .autopilot-buttons .button { flex: 1 1 100%; } }
+
+/* GPS im Netz: drei Schritte, in jedem ein hervorgehobener Knopf. */
+.netgps > p { max-width: 70ch; }
+.netgps > p, .netgps > .ntscert-note, .netgps-flow p { margin: 0 0 12px; }
+.netgps-flow { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--border-soft); max-width: 900px; }
+.netgps-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 14px; padding: 0; color: var(--ink-muted); font-size: 14px; }
+.netgps-steps li { display: flex; align-items: center; gap: 8px; }
+.netgps-steps li[data-on="1"] { color: var(--ink); font-weight: 600; }
+.netgps-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; font-size: 13px; border: 1px solid var(--border); border-radius: 50%; }
+.netgps-steps li[data-on="1"] .netgps-num { color: var(--accent); border-color: var(--accent); }
+.netgps-steps li[data-on="done"] .netgps-num { color: var(--good-ink); border-color: var(--good); }
+#netgps-head { margin: 0 0 10px; font-size: 16px; }
+#netgps-head:focus { outline: none; }
+.netgps-guide { margin: 14px 0 4px; }
+.netgps-guide .steps { margin: 0 0 12px; font-size: 14px; }
+.netgps-guide .snippet { margin-bottom: 12px; }
+.netgps .copy { min-height: 44px; padding: 0 14px; }
+.netgps-form .autopilot-mode { min-height: 48px; align-items: center; }
+.netgps-form .autopilot-mode input { margin: 0; }
+.netgps-field { display: grid; gap: 6px; max-width: 420px; margin-bottom: 8px; }
+.netgps-field input { min-height: 44px; font-size: 16px; }   /* kleiner zoomt iOS beim Antippen hinein */
+.netgps-form > .field-label { display: block; margin-bottom: 6px; }
+.netgps-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 6px; cursor: pointer; }
+.netgps-check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.netgps .netgps-buttons { margin-top: 14px; gap: 10px; }
+.netgps-buttons .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }
+.netgps .explain-more { margin: 0 0 12px; }
+.netgps .explain-more > summary { min-height: 44px; display: flex; align-items: center; }
+.netgps-facts { display: grid; gap: 6px 24px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); max-width: 620px; margin: 0 0 12px; }
+.netgps-facts dt { font-size: 13px; color: var(--ink-muted); }
+.netgps-facts dd { margin: 0; overflow-wrap: anywhere; }
+.netgps-devices { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 16px; }
+.netgps-device { padding: 14px; background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: 12px; }
+.netgps-device-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.netgps-device-head h3 { margin: 0; font-size: 16px; }
+.netgps-device > .ntscert-note { margin-bottom: 12px; }
+.netgps-ask { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.netgps-ask p, .netgps-ask .ntscert-note { margin: 0 0 10px; }
+@media (max-width: 480px) { .netgps-buttons .button { flex: 1 1 100%; } }
+
+/* ---------- Umzug (1.22): Karte unter „Sichern“, Umzugsdatei einspielen, „Umzug fertig“ ---------- */
+.umzug-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.umzug-way, .umzug-box { min-width: 0; padding: 14px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface-2); }
+.umzug-way { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.umzug-way > .button { margin-top: auto; }
+.umzug :is(.umzug-way, .umzug-box, .umzug-part) > * { margin-top: 0; }
+.umzug :is(h3, h4) { margin: 0; font-size: 15px; }
+.umzug p:not(.card-sub) { margin: 0; overflow-wrap: anywhere; }
+.umzug .umzug-title { font-size: 17px; }
+.umzug-title:focus { outline: none; }
+.umzug-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.umzug-form, .umzug-field, .umzug-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.umzug-form { gap: 14px; max-width: 620px; }
+.card.umzug > * + *:not(.card-sub) { margin-top: 14px; }
+.card.umzug > :is(.card-head + *, .umzug-title + *, .umzug-label + *) { margin-top: 8px; }
+.umzug-more { margin-top: 14px; }
+.umzug .umzug-label { font-weight: 600; font-size: 14px; }
+.umzug-field label { font-weight: 600; font-size: 14px; }
+.umzug-field input { width: 100%; max-width: 420px; min-width: 0; min-height: 40px; }
+.umzug-field input[aria-invalid="true"] { border-color: var(--crit); }
+.umzug input.umzug-secret { font-family: var(--mono, ui-monospace, monospace); text-transform: uppercase; }
+.umzug-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 620px; }
+.umzug-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.umzug-copy code { min-width: 0; overflow-wrap: anywhere; }
+.umzug .umzug-password { font-size: 18px; font-weight: 600; letter-spacing: .02em; }
+.umzug-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.umzug-name { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.umzug-note { padding-left: 10px; border-left: 3px solid var(--border); font-size: 14px; color: var(--ink-2); }
+.umzug-note[data-tone="warn"] { border-left-color: var(--warn); }
+.umzug-note[data-tone="info"] { border-left-color: var(--accent); }
+.umzug-note[data-tone="crit"] { border-left-color: var(--crit); color: var(--crit-ink); font-weight: 500; }
+.umzug .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; }
+.umzug-steps { margin: 0; padding-left: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 720px; }
+.umzug-steps > li > * + .umzug-copy { margin: 6px 0; }
+.umzug-steps a { display: inline-block; min-height: 24px; }
+.umzug-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.umzug-list li::before { content: "✓ "; color: var(--good-ink); font-weight: 600; }
+.umzug-notes { margin: 0; padding-left: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.umzug-notes .umzug-copy, .umzug-notes .button { margin-top: 6px; }
+.umzug-check { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.umzug-check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.umzug-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 420px; }
+.umzug-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.umzug-progress progress[hidden] { display: none; }
+.umzug-more > * + * { margin-top: 8px; }
+.umzug-clock { font-weight: 600; }
+.umzug-clock[data-ok="true"] { color: var(--good-ink); }
+@media (max-width: 760px) {
+  .umzug-ways { grid-template-columns: minmax(0, 1fr); }
+  .umzug-field input { font-size: 16px; max-width: none; }   /* kleiner zoomt iOS beim Antippen hinein */
+  .umzug-buttons .button { flex: 1 1 auto; }
+}

@@ -7,6 +7,7 @@ import { HELP } from "../help.js";
 import { route } from "../routes.js";
 import { heartbeatRows, heartbeatError, mqttRows, mqttError } from "./notify.js";
 import { certBlock, forget as forgetCert } from "./ntscert.js";
+import { exportCard } from "./umzug.js";
 import { enabledFrom, STORAGE_KEY as TAB_STATE_KEY, CHANGE_EVENT as TAB_STATE_EVENT } from "../tabstate.js";
 
 export const live = false; // nicht bei jedem Refresh neu aufbauen – Eingaben bleiben stehen
@@ -643,7 +644,7 @@ function backupCard(ctx, readonly, rows = []) {
     : emptyState(stored?.nightly ? "Noch keine. Die erste nächtliche Sicherung entsteht gegen 3 Uhr."
       : "Keine. Schalte oben **Nächtliche Sicherung** ein."));
   return card("Sichern", { id: "s-backup", help: "backup",
-    sub: "Eine Datei für den Umzug auf eine neue SD-Karte oder in einen neuen Container. Ohne Position und Geheimnisse." }, body);
+    sub: "Eine Datei für den Notfall. Ohne Position, Passwörter und Schlüssel." }, body);
 }
 
 
@@ -746,6 +747,8 @@ const EXTRA_ENTRIES = [
   { id: "api", tab: "zugang", target: "s-api", label: "API-Schlüssel und Kennung",
     words: "API Schlüssel Token Bearer Instanz-Kennung Server-Kennung Skripte" },
   { id: "env", tab: "zugang", target: "s-env", label: "Nur per Umgebungsvariable", words: "Compose Umgebungsvariable" },
+  { id: "umzug", tab: "sichern", target: "s-umzug", labelKey: "umzug.export.title",
+    words: "Umzug umziehen neues Gerät neuer Raspberry Pi neue SD-Karte Umzugsdatei einspielen Passwörter Schlüssel mitnehmen" },
   { id: "backup", tab: "sichern", target: "s-backup", label: "Sichern",
     words: "Sicherung herunterladen wiederherstellen nächtliche Sicherung Backup" },
   { id: "export", tab: "sichern", target: "s-export", label: "Nur Einstellungen übertragen",
@@ -871,8 +874,8 @@ export function render(ctx) {
   st.showAdvanced = st.showAdvanced || {};
   st.fieldErrors = st.fieldErrors || {};
   const readonly = schema.readonly;
-  // Uhr-Profile (Typ clockprofiles) haben ihre eigene Seite: Uhr & Hardware → Anzeigen.
-  const shownFields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles");
+  // Uhr-Profile (Uhr & Hardware → Anzeigen) und GPS im Netz (GPS-Seite) haben ihren eigenen Platz.
+  const shownFields = (Array.isArray(schema.fields) ? schema.fields : []).filter((f) => f.type !== "clockprofiles" && f.type !== "netgps");
   const fields = shownFields.filter((f) => f.key !== CERT_FIELD);
   const certField = fields.length !== shownFields.length;   // fehlt auf einem älteren Server: dann auch kein Block
   const byKey = Object.fromEntries(fields.map((f) => [f.key, f]));
@@ -1572,7 +1575,7 @@ function backupCards(ctx, readonly, askRestart, rows = []) {
     } catch (error) { toast(`Import fehlgeschlagen: ${error.message}`, "crit"); }
     fileInput.value = "";
   });
-  return [backupCard(ctx, readonly, rows),
+  return [exportCard(ctx, readonly), backupCard(ctx, readonly, rows),
     card("Nur Einstellungen übertragen", { id: "s-export" },
       el("p", { text: "Sichere die Werte aus dem Dashboard als Datei oder übertrage sie auf einen anderen Server. Ohne Passwort." }),
       el("div", { class: "button-row" },

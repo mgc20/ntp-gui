@@ -826,7 +826,7 @@ class Publisher:
         now = self.clock()
         if self.last_state_mono is not None and now - self.last_state_mono < cfg["interval"]:
             return
-        self.last_state_mono = now
+        first, self.last_state_mono = self.last_state_mono is None, now
         if self.summary is None:
             return
         try:
@@ -844,6 +844,9 @@ class Publisher:
         if new and self.discovery_prefix is not None:
             self._announce(self.discovery_prefix, new)
         self._drop_missing(state)
+        if not first:   # direkt nach dem Verbinden steht „online“ schon da
+            # Teilen sich zwei Geräte ein Thema (Umzug), bliebe sonst das „offline“ des alten dauerhaft stehen.
+            self._publish(f"{cfg['prefix']}/availability", AVAILABILITY_ONLINE.encode(), retain=True)
         self._publish(f"{cfg['prefix']}/state", data, retain=True)
         with self.lock:
             if self.result["error"] == "leak":

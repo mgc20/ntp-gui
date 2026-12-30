@@ -5973,6 +5973,11 @@ async function setupChecks(browser) {
     await page.waitForTimeout(2500);
     let st = await page.evaluate(setupStepState);
     if (st.hash !== "#/system/einrichtung") found.push(`${width} Assistent erscheint beim Erststart nicht von selbst (${st.hash})`);
+    // 1.22: Davor die Frage „neu einrichten oder umziehen“ (den Umzug prüft umzug.sh).
+    if (st.title || st.overflow > 0 || st.small.length) found.push(`${width} Willkommen: ${JSON.stringify(st)}`);
+    await page.focus(".umzug-welcome button.primary").catch(() => found.push(`${width} Willkommen: „Neu einrichten“ fehlt`));
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(500);
     for (let i = 0; i < 5; i += 1) {
       st = await page.evaluate(setupStepState);
       const want = `Schritt ${i + 1} von 5`;

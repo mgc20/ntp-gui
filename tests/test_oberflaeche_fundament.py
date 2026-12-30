@@ -278,7 +278,7 @@ console.log(JSON.stringify({{ password: names(find("passwort")), nts: names(find
             "quelle hinzufügen": "source", "server löschen": "source", "fritzbox": "router", "fritz!box": "router", "dhcp": "router",
             "handy benachrichtigung": "phone", "gerät geht falsch": "wrong", "ich möchte eine neue Quelle hinzufügen": "source",
             "gerät bekommt keine zeit": "no_time", "email bei problemen": "email", "zweiten server verbinden": "peer",
-            "backup": "backup", "passwort setzen": "password", "gps einschalten": "gps", "home assistant": "homeassistant",
+            "backup": "backup", "passwort setzen": "password", "gps einschalten": "gps", "gps am raspberry pi": "netgps", "home assistant": "homeassistant",
             "gerät einrichten": "device",
             "fritz-box": "router", "home-assistant": "homeassistant", "zweiter server": "peer", "datensicherung": "backup",
             "pc geht nach": "wrong", "mein gerät hat keine zeit": "no_time"}
@@ -311,7 +311,7 @@ console.log(JSON.stringify({{
         self.assertEqual(out["device"], ["devices", "#/clients/192.0.2.34"])
         self.assertEqual(out["gps"][0], "pages")
         self.assertEqual((out["filler"], out["strict"]), (0, 0))   # nur Füllwörter: keine Aufgabe; anderswo zählt jedes Wort
-        self.assertEqual((out["start"], out["count"]), (4, 12))
+        self.assertEqual((out["start"], out["count"]), (4, 14))
         self.assertEqual((out["names"], out["badHref"], out["badField"]), ([], [], []))
 
     def test_geraetename_steht_vor_seite_mit_stichwort(self):

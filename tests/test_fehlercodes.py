@@ -256,7 +256,7 @@ class RoutesTest(unittest.TestCase):
 
     def test_post_kaputter_rumpf_validation(self):
         for method, path, _scope in self.routes("POST"):
-            if path.endswith("/restore/preview"):
+            if path.endswith(("/restore/preview", "/move/upload")):
                 continue   # Hochladen einer Datei, kein JSON
             with self.subTest(path=path):
                 status, payload = self.request("POST", path, b"[1, 2]", {"Authorization": BASIC, "X-NTP-GUI": "1"})

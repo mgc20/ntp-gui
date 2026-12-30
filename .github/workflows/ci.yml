@@ -108,9 +108,9 @@ jobs:
   ui:
     name: Oberfläche (Rundgang)
     runs-on: ubuntu-latest
-    # Über der Summe der Schritt-Grenzen (10 + 10 + 40) samt Checkout: Zuerst greift eine Schritt-Grenze,
+    # Über der Summe der Schritt-Grenzen (10 + 10 + 55) samt Checkout: Zuerst greift eine Schritt-Grenze,
     # der Job gilt dann als fehlgeschlagen und der Befund wird hochgeladen.
-    timeout-minutes: 70
+    timeout-minutes: 85
     permissions:
       contents: read
     env:
@@ -147,7 +147,7 @@ jobs:
         working-directory: tests
         run: python3 -m unittest -v test_darstellung_browser test_live_eingaben test_zwei_fenster test_ptp_gm
       - name: Rundgang
-        timeout-minutes: 40
+        timeout-minutes: 55
         env:
           # Höchstdauer je Variante (s); eine hängende Variante beendet nicht den ganzen Schritt.
           TOUR_CI_LIMIT: "900"

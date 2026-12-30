@@ -114,6 +114,12 @@ export const HELP_GNSS = {
     title: "Starke Satelliten",
     text: "Satelliten mit mindestens 30 dB-Hz. Für einen stabilen Fix sollten es vier oder mehr sein.",
   },
+  netgps: {
+    title: "GPS im Netz",
+    text: "Ein anderes Gerät hat den GPS-Empfänger und gibt die Zeit übers Netz weiter. Es wird zuerst **nur beobachtet**, "
+      + "**mitzählen** lässt du es selbst. Für die GPS-Störungserkennung zählt es nicht: Ein Störsender trifft beide "
+      + "Empfänger. Gib dem Gerät im Router eine feste Adresse. Mehr: `docs/integrationen/gps-im-netz.md`.",
+  },
   gnss_guard: {
     title: "Störungserkennung (Jamming/Spoofing)",
     text: "Erkennt, ob jemand GPS stört (**Jamming**) oder mit falschen Signalen täuscht (**Spoofing**). ntp-gui "
@@ -207,5 +213,5 @@ export const HELP_GROUP_GNSS = {
     "gpsq_basis", "gpsq_tips", "gpsq_role", "gpsq_bound", "gpsq_bound_mode", "gpsq_spread", "gpsq_bound_check",
     "gpsq_antenna", "gpsq_antenna_label", "gpsq_antenna_compare", "gpsq_antenna_list", "gpsq_tracked", "gpsq_strong",
     "gnss_guard", "gnss_stage", "gnss_cn0_drop", "gnss_uniform", "gnss_falseticker", "gnss_time", "gnss_position",
-    "gnss_mode", "gnss_lock", "gnss_freerun", "gnss_lock_reason", "gnss_relearn", "gnss_moved"],
+    "gnss_mode", "gnss_lock", "gnss_freerun", "gnss_lock_reason", "gnss_relearn", "gnss_moved", "netgps"],
 };

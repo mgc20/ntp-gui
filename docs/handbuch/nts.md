@@ -57,7 +57,10 @@ sie da ist, vertraut das Gerät auch der alten Stelle. Eine Sperrliste gibt es b
 einen anderen Server mit eigener Stelle nicht als NTS-Quelle nutzen, und **Meine Server** zeigt dort „eigene Stelle, von hier
 nicht prüfbar“.
 
-**Umzug, Sicherung und ältere Version:** siehe [Sichern](sichern.md#eigene-nts-zertifizierungsstelle).
+**Neues Gerät:** Beim [Umziehen](sichern.md#umziehen) kommt die Zertifizierungsstelle mit, deine Geräte brauchen keine neue Datei. Der Code
+dafür steht nur im Container-Log des alten Geräts.
+
+**Sicherung und ältere Version:** siehe [Sichern](sichern.md#eigene-nts-zertifizierungsstelle).
 
 ### Vorhandenes Zertifikat nutzen
 

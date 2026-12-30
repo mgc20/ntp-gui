@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import functools
 import gzip
 import hashlib
 import io
@@ -90,7 +91,7 @@ import threading
 import time
 import urllib.parse
 import zlib
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
 
 import clockprofiles
@@ -185,7 +186,7 @@ SECRET_SETTINGS = ((frozenset(settings.MASKED_FOR_READ) - frozenset(settings.MAS
 # Archiv soll nichts still ändern). Alle übrigen Änderungen stehen darunter („changes“).
 SECURITY_SETTINGS = ("bind_address", "allow_networks", "deny_networks", "trusted_proxies", "web_allowed_hosts",
                      "clock_public", "federation_title", "notify_lan_addresses", "notify_dashboard_url", "update_check",
-                     "mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file", "clients_rdns", "nts_server_enable", "ntp_sources", "dns_mode", "dns_servers",
+                     "mqtt_enable", "mqtt_url", "mqtt_events", "mqtt_discovery", "mqtt_ca_file", "clients_rdns", "nts_server_enable", "ntp_sources", "netgps_devices", "dns_mode", "dns_servers",
                      "ntp_port", "nts_server_port", "nts_server_cert", "nts_server_key", "nts_own_ca", "serve_unsynced",
                      "local_stratum", "local_orphan", "shared_time_place", "shared_time_servers", "ntp_ratelimit", "makestep", "ntp_minsources",
                      "ntp_source_options", "gps_refclock_options", "gps_pps_options")
@@ -200,7 +201,13 @@ FUTURE_TOL = 600.0
 
 
 class RestoreError(ValueError):
-    """Sicherung abgelehnt (Text für die Oberfläche). Es wurde nichts geschrieben."""
+    """Sicherung abgelehnt (Text für die Oberfläche). Es wurde nichts geschrieben – außer nach apply(): Dort sagt state,
+    was gilt („unchanged“, „restored“ = zurückgespielt, „partial“), und before nennt die Sicherung von davor."""
+    state, before = "unchanged", ""
+
+    def after(self, state: str, before: str) -> "RestoreError":
+        self.state, self.before = state, before
+        return self
 
 
 class BackupError(RuntimeError):
@@ -358,7 +365,16 @@ def scrub(value: Any) -> Any:
 # davor), NMEA, „48.137154° N“. Die Muster stammen aus egress; das letzte erfasst jede Angabe mit Grad und
 # Minuten (48°08', 11° 34' 34.0") – in Ereignistexten ist das immer ein Ort.
 _TEXT_COORD_RES = (egress._COORD_NMEA_RE, egress._COORD_HEMI_RE, egress._COORD_DMS_RE, egress._COORD_DEG_RE,
-                   re.compile(r"\d{1,3}\s*°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*(?:\"|″|''))?"))
+                   re.compile(r"\d{1,3}\s*°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*(?:\"|″|''))?"),
+                   # Zwei lange Kommazahlen, nur durch Zeichen wie _ - @ & : oder „und“ getrennt
+                   re.compile(r"(?<![\d.])[-+]?\d{1,3}\.\d{4,}(?:\s*[_@&:~+-]{1,3}\s*|\s+(?:und|and|x)\s+)[-+]?\d{1,3}\.\d{4,}"),
+                   re.compile(r"(?<![\d.])\d{1,3}\.\d{5,}\.\d{1,3}\.\d{5,}(?![\d.])"),
+                   # lat=48.1…, /lon/11.5…, breite: 48,1…
+                   re.compile(r"(?i)(?<![a-zäöü])(?:lat|lon|lng|long|latitude|longitude|breite|länge|laenge|(?:breiten|längen|laengen)grad)"
+                              r"[\"']?\s*[=:/ ]\s*[\"']?[-+]?\d{1,3}[.,]\d{3,}"),
+                   # N48-08-13.75 E11-34-34.0, auch mit _ : oder Leerzeichen und mit der Halbkugel dahinter
+                   re.compile(r"(?i)(?<![a-z])[NS][ _]?\d{1,2}(?:[-_: ]\d{1,2}){2}(?:\.\d+)?[^\w]{0,4}_?[EWO][ _]?\d{1,3}(?:[-_: ]\d{1,2}){2}(?:\.\d+)?"),
+                   re.compile(r"(?i)\d{1,2}(?:[-_: ]\d{1,2}){2}(?:\.\d+)?[ _]?[NS][^\w]{0,4}_?\d{1,3}(?:[-_: ]\d{1,2}){2}(?:\.\d+)?[ _]?[EWO](?![a-z])"))
 
 
 def scrub_text(text: Any) -> Any:
@@ -371,6 +387,41 @@ def scrub_text(text: Any) -> Any:
         for pattern in _TEXT_COORD_RES:
             text = pattern.sub("[Position entfernt]", text)
     return text
+
+
+# --- Funktionswerte (Adresse, Thema, Benutzername): strenger als Freitext, denn dort lässt sich nichts ersetzen ---
+_IPV4_RE = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)")
+_DECIMAL_RE = re.compile(r"(?<!\d)\d{1,3}(?:\.\d{3,}|,\d{4,})")
+_PLACE_PARAM_RE = re.compile(r"(?i)(?<![a-z0-9])(?:lat|lon|lng|latitude|longitude|(?:breiten|längen|laengen)grad)[\"']?\s*[=:/]\s*"
+                             r"[\"']?[-+]?\d")
+
+
+def _drop_ipv4(match: re.Match) -> str:
+    return " " if all(int(part) < 256 for part in match.group(0).split(".")) else match.group(0)
+
+
+def looks_like_place(value: Any) -> bool:
+    """Steckt in einem Funktionswert eine Koordinate? Zwei Kommazahlen im Bereich ±90/±180 genügen, egal was dazwischen
+    steht, ebenso ein Parameter oder Pfadteil „lat“/„lon“ mit Zahl – auch mit %-Zeichen verschlüsselt."""
+    if isinstance(value, str):
+        for _ in range(3):
+            if scrub_text(value) != value or _PLACE_PARAM_RE.search(value):
+                return True
+            numbers = [float(n.replace(",", ".")) for n in _DECIMAL_RE.findall(_IPV4_RE.sub(_drop_ipv4, value))]
+            numbers = [n for n in numbers if n <= 180]
+            if len(numbers) > 1 and min(numbers) <= 90 and max(numbers) >= 1:
+                return True
+            plain = urllib.parse.unquote(value)
+            if plain == value:
+                break
+            value = plain
+        return False
+    if isinstance(value, dict):
+        return any(str(key).lower() in egress.POSITION_KEYS or looks_like_place(item) for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        words = [item for item in value if isinstance(item, str)]
+        return _coord_list(list(value)) or any(map(looks_like_place, value)) or looks_like_place(" ".join(words))
+    return False
 
 
 def _scrub_label(text: Any, limit: int) -> Any:
@@ -413,7 +464,8 @@ def _url_origin(url: Any) -> str:
         if ":" in host:
             host = f"[{host}]"
         port = f":{parts.port}" if parts.port else ""
-        return f"{parts.scheme}://{host}{port}" if parts.scheme and host else ""
+        origin = f"{parts.scheme}://{host}{port}" if parts.scheme and host else ""
+        return "" if looks_like_place(origin) else origin
     except ValueError:
         return ""
 
@@ -742,14 +794,17 @@ def _scrub_settings(values: dict) -> dict:
     return out
 
 
-def settings_part() -> dict:
+def settings_part(moving: bool = False) -> dict:
+    """moving: für eine Umzugsdatei. Funktionswerte mit einem Ort fehlen dann ganz (umzug.py nennt sie)."""
     exported = settings.export_values(secrets=True)
     values = dict(exported.get("values") or {})
     omitted = sorted(k for k in values if k in SECRET_SETTINGS)
     for key in omitted:
         values.pop(key, None)
-    return {"schema": exported.get("schema", settings.SCHEMA_VERSION), "values": _scrub_settings(values),
-            "omitted": omitted}
+    values = _scrub_settings(values)
+    if moving:
+        values = {key: value for key, value in values.items() if not looks_like_place(value)}
+    return {"schema": exported.get("schema", settings.SCHEMA_VERSION), "values": values, "omitted": omitted}
 
 
 def autocal_part() -> dict:
@@ -791,8 +846,8 @@ def _write_archive(tmp: str, manifest: dict, files: dict[str, str], created: flo
                     _add(tar, name, handle, os.path.getsize(path), created)
 
 
-def create(dest: str, version: str = "") -> dict:
-    """Schreibt eine Sicherung nach dest (.tar.gz). Gibt das Manifest zurück.
+def create(dest: str, version: str = "", moving: bool = False) -> dict:
+    """Schreibt eine Sicherung nach dest (.tar.gz). Gibt das Manifest zurück. moving: siehe settings_part.
 
     Die Sicherung muss sich mit diesem Aufbau wiederherstellen lassen: daten.sqlite höchstens
     PART_LIMITS[DB_PART], die Datei höchstens MAX_UPLOAD. Wird sie größer (kleines Messintervall), wird der
@@ -814,7 +869,7 @@ def create(dest: str, version: str = "") -> dict:
             files = {DB_PART: os.path.join(work, DB_PART), SETTINGS_PART: os.path.join(work, SETTINGS_PART),
                      AUTOCAL_PART: os.path.join(work, AUTOCAL_PART)}
             counts = write_dump(files[DB_PART])
-            for name, content in ((SETTINGS_PART, settings_part()), (AUTOCAL_PART, autocal_part())):
+            for name, content in ((SETTINGS_PART, settings_part(moving)), (AUTOCAL_PART, autocal_part())):
                 with open(files[name], "w", encoding="utf-8") as handle:
                     json.dump(content, handle, indent=2, ensure_ascii=False, sort_keys=True)
                     handle.write("\n")
@@ -1402,6 +1457,15 @@ def nightly_metrics(enabled: bool, now: float | None = None) -> dict:
             "failed": NIGHTLY_RESULT.get("ok") is False}
 
 
+def _cleanup_move() -> None:
+    """Abgelaufenen Umzug verwerfen, auch wenn niemand mehr die Seite aufruft: Er hält Geheimnisse im Speicher."""
+    try:
+        import umzug
+        umzug.cleanup()
+    except Exception as exc:  # noqa: BLE001 – die nächtliche Sicherung hängt nicht daran
+        print(f"[backup] Umzug nicht aufgeräumt: {type(exc).__name__}", flush=True)
+
+
 def nightly_runner(cfg: Callable[[], dict], version: str = "", stop: threading.Event | None = None,
                    interval: float = 600.0) -> None:
     """Thread: einmal je Nacht (gegen NIGHTLY_HOUR) sichern, wenn backup_nightly an ist."""
@@ -1410,6 +1474,7 @@ def nightly_runner(cfg: Callable[[], dict], version: str = "", stop: threading.E
         try:
             cleanup_staging()
             cleanup_downloads()
+            _cleanup_move()
             enabled = bool(cfg().get("backup_nightly"))
             note_enabled(enabled)
             if nightly_due(enabled):
@@ -1934,6 +1999,30 @@ def _fmt_setting(value: Any) -> str:
     return text if len(text) <= 120 else text[:117] + "…"
 
 
+_SOURCE_FLAGS = (("nts", "NTS"), ("prefer", "bevorzugt"), ("noselect", "nur beobachten"))
+
+
+def _fmt_value(key: str, value: Any) -> str:
+    """Wie _fmt_setting, dazu lesbar: Zeitquellen mit Namen und Zusatz, Auswahlfelder mit ihrer Beschriftung."""
+    if key == "ntp_sources" and isinstance(value, list) and value and all(isinstance(item, dict) for item in value):
+        out = []
+        for item in value:
+            more = [{"pool": "Pool", "peer": "Partner"}.get(str(item.get("type")), "")]
+            more += [word for flag, word in _SOURCE_FLAGS if item.get(flag)] + [str(item.get("options") or "")]
+            more = [word for word in more if word]
+            out.append(_show(str(item.get("host"))) + (f" ({', '.join(more)})" if more else ""))
+        text = "".join(c if c.isprintable() else "?" for c in ", ".join(out))
+        return text if len(text) <= 1000 else text[:999] + "…"
+    if key == "netgps_devices" and isinstance(value, list) and value and all(isinstance(item, dict) for item in value):
+        return ", ".join(_show(str(item.get("address"))) for item in value)
+    if key == "shared_time_place" and value == 0:
+        return "aus"
+    for choice, label in settings.FIELDS[key]["options"] or ():
+        if choice == value:
+            return str(label)
+    return _fmt_setting(value)
+
+
 def _security_changes(clean: dict, current: dict) -> list[dict]:
     """Sicherheitsrelevante Einstellungen, die sich beim Übernehmen ändern (alt → neu)."""
     return _changes(SECURITY_SETTINGS, clean, current)
@@ -1958,8 +2047,8 @@ def _changes(keys, clean: dict, current: dict) -> list[dict]:
         before = current.get(key, effective.get(key))
         if key in clean and clean[key] == before:
             continue
-        after = _fmt_setting(clean[key]) if key in clean else "Standard bzw. Wert aus der Compose-Datei"
-        out.append({"key": key, "label": _label(key), "before": _fmt_setting(before), "after": after})
+        after = _fmt_value(key, clean[key]) if key in clean else "Standard bzw. Wert aus der Compose-Datei"
+        out.append({"key": key, "label": _label(key), "before": _fmt_value(key, before), "after": after})
     return out
 
 
@@ -2268,6 +2357,9 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
         ruled = _count(conn, "SELECT count(*) FROM client_devices WHERE silent_h IS NOT NULL OR offset_ms IS NOT NULL "
                              "OR mute OR expect <> ''") or 0
         calendar_days = len(_calendar_rows(conn, "main", info["created"])[1])
+        # Alle Geräte, die mitkommen: benannte und gemessene, jedes einmal (für die Vorschau des Umzugs).
+        known = rows["client_devices"] + (_count(
+            conn, "SELECT count(*) FROM clientmon_clients WHERE ip NOT IN (SELECT ip FROM client_addresses WHERE ip IS NOT NULL)") or 0)
     finally:
         conn.close()
     numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (first, last))
@@ -2289,7 +2381,7 @@ def _summary(workdir: str, info: dict, settings_plan: dict, autocal_plan: dict) 
                     "calendar_days": calendar_days,
                     "warning": (f"{skipped} Messpunkte sind neuer als die Sicherung oder liegen in der "
                                 "Zukunft. Sie werden nicht übernommen." if skipped else "")},
-        "devices": devices, "names": named, "groups": rows["client_groups"], "rules": rows["client_rules"] + ruled,
+        "devices": devices, "known": known, "names": named, "groups": rows["client_groups"], "rules": rows["client_rules"] + ruled,
         "client_samples": rows["clientmon_samples"], "events": rows["events"],
         "calibration": {"last_change": autocal_plan["last_change"], "changes": autocal_plan["changes"],
                         "dropped": autocal_plan["dropped"],
@@ -2595,13 +2687,16 @@ def _detach_leftover(conn: sqlite3.Connection) -> None:
 def restore_database(dump: str, created: float, after_commit: Callable[[int], None] | None = None,
                      before_commit: Callable[[], Callable[[], None]] | None = None,
                      keep: dict | None = None, channels: list[dict] | None = None,
-                     exact: bool = False) -> dict[str, int]:
+                     exact: bool = False,
+                     tables: Callable[[sqlite3.Connection], None] | None = None) -> dict[str, int]:
     """Ersetzt die Tabellen der Allowlist in der laufenden Datenbank durch die aus dump. Atomar.
 
     keep: bekommt unter „channels“ die vollständigen Kanalzeilen von vor dem Austausch (in derselben
     Transaktion gelesen) – damit lässt sich der Stand nach einem Fehler samt Tokens zurückspielen.
     channels: statt der Kanäle aus dump genau diese Zeilen einsetzen (Zurückspielen).
     exact: den Jahreskalender auch dann ersetzen, wenn dump keine Tageswerte hat (Zurückspielen).
+    tables(conn): tauscht in derselben Transaktion weitere Tabellen (Umzug) – vor dem Aufräumen der Geräte,
+    denn eigene Geräte halten ihr verknüpftes Gerät am Leben.
     before_commit() läuft in der Transaktion direkt vor dem COMMIT (Dateien einsetzen) und gibt eine
     Rücknahme zurück; scheitert danach noch etwas vor dem COMMIT, wird sie aufgerufen.
     after_commit(max_event_id) läuft direkt nach dem COMMIT noch unter store.lock – bevor irgendein anderer
@@ -2663,6 +2758,8 @@ def restore_database(dump: str, created: float, after_commit: Callable[[int], No
                         marks = ", ".join("?" * len(target.split(",")))
                         conn.executemany(f'INSERT OR IGNORE INTO main."{table}" ({target}) VALUES ({marks})', clean)
                         counts[table] = len(clean)
+                if tables is not None:
+                    tables(conn)
                 clientdev.tidy_restored(conn)
                 max_event = int(conn.execute("SELECT coalesce(max(id), 0) FROM main.events").fetchone()[0])
                 if before_commit is not None:
@@ -2767,14 +2864,31 @@ def _autocal_tmp() -> str:
     return os.path.join(settings.DATA_DIR, ".autocal-wiederherstellen.json")
 
 
+OLD_PREFIX = ".alt-wiederherstellen-"          # Kopien des alten Stands, nur während des Austauschs
+SWAP_FILE = ".austausch.json"                  # Merker während des Austauschs: siehe recover()
+_LEFTOVERS = (OLD_PREFIX, ".umzug-", ".settings-", ".autocal-wiederherstellen")
+
+
+def _sync_dir(path: str) -> None:
+    """Umbenennungen im Ordner auf den Datenträger bringen (für einen Stromausfall gleich danach)."""
+    with contextlib.suppress(OSError):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def _keep_old(dest: str) -> str | None:
     """Kopie der jetzigen Datei neben ihr (für die Rücknahme); None, wenn es sie nicht gibt."""
     if not os.path.exists(dest):
         return None
-    fd, copy = tempfile.mkstemp(dir=os.path.dirname(dest) or ".", prefix=".alt-wiederherstellen-")
+    fd, copy = tempfile.mkstemp(dir=os.path.dirname(dest) or ".", prefix=OLD_PREFIX)
     os.close(fd)
     try:
         shutil.copy2(dest, copy)
+        with open(copy, "rb") as handle:
+            os.fsync(handle.fileno())
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(copy)
@@ -2783,28 +2897,46 @@ def _keep_old(dest: str) -> str | None:
 
 
 class _FileSwap:
-    """Kalibrierung und Einstellungen einsetzen – noch in der Datenbank-Transaktion, vor dem COMMIT. Scheitert
-    das (oder danach das COMMIT), setzt undo() die alten Dateien zurück: Kein Fehler beim Einsetzen der
-    Dateien führt so mehr zu einem Stand nach dem COMMIT, der zurückgespielt werden müsste."""
+    """Kalibrierung, Einstellungen und weitere Dateien einsetzen – noch in der Datenbank-Transaktion, vor dem COMMIT.
+    Scheitert das (oder danach das COMMIT), setzt undo() die alten Dateien zurück: Kein Fehler beim Einsetzen der
+    Dateien führt so mehr zu einem Stand nach dem COMMIT, der zurückgespielt werden müsste.
 
-    def __init__(self, cal_tmp: str, staged: dict, exact: bool = False) -> None:
-        self.cal_tmp, self.staged, self.exact = cal_tmp, staged, exact
+    Endet der Prozess dazwischen (Stromausfall), räumt recover() beim nächsten Start auf: SWAP_FILE nennt die Kopien und
+    eine Kennung, die dieselbe Transaktion in der Datenbank ablegt (PRAGMA user_version). Fehlt sie dort, kam das
+    COMMIT nicht an, und die Kopien gelten."""
+
+    def __init__(self, cal_tmp: str, staged: dict, exact: bool = False, settings_file: str | None = None,
+                 files: Iterable[tuple[str, Callable[[], None]]] = ()) -> None:
+        """settings_file: settings.json genau durch diese Datei ersetzen statt durch staged (Zurückspielen).
+        files: weitere Dateien im Datenverzeichnis als (Ziel, Funktion, die sie in einem Zug einsetzt)."""
+        self.cal_tmp, self.staged, self.exact, self.settings_file = cal_tmp, staged, exact, settings_file
+        self.files = list(files)
+        self.ident = 1 + secrets.randbelow(2 ** 31 - 1)
         self.done: list[tuple[str, str | None]] = []   # (Ziel, Kopie des alten Stands)
         self.copies: list[str] = []
         self.result: dict = {}
 
     def __call__(self) -> Callable[[], None]:
         import autocal
+        # settings.json zuletzt, samt ihrer Kopie .bak: Zurück geht es in umgekehrter Reihenfolge, also mit Zugang und
+        # Geheimnissen zuerst.
+        steps = [*((dest, install, settings._LOCK) for dest, install in self.files),
+                 (autocal.path(), self._autocal, autocal._LOCK),
+                 (settings.good_copy_file(), lambda: None, settings._LOCK),
+                 (settings.SETTINGS_FILE, self._settings, settings._LOCK)]
         try:
-            for dest, install, lock in ((autocal.path(), self._autocal, autocal._LOCK),
-                                        (settings.SETTINGS_FILE, self._settings, settings._LOCK)):
-                # Kopie und Austausch in einem Sperrbereich: Eine Änderung dazwischen fehlte sonst nach undo().
-                with lock:
-                    old = _keep_old(dest)
-                    if old:
-                        self.copies.append(old)
-                    install()
-                    self.done.append((dest, old))
+            store.connect().execute(f"PRAGMA user_version = {self.ident}")
+            with settings._LOCK:
+                for dest, install, lock in steps:
+                    # Kopie und Austausch in einem Sperrbereich: Eine Änderung dazwischen fehlte sonst nach undo().
+                    with lock:
+                        old = _keep_old(dest)
+                        if old:
+                            self.copies.append(old)
+                        self.done.append((dest, old))   # vor dem Einsetzen: Es kann auch danach noch scheitern
+                        self._note()
+                        install()
+            _sync_dir(settings.DATA_DIR)
         except BaseException:
             try:
                 self.undo()
@@ -2813,6 +2945,11 @@ class _FileSwap:
             raise
         return self.undo
 
+    def _note(self) -> None:
+        rows = [[os.path.basename(dest), os.path.basename(old) if old else None] for dest, old in self.done]
+        settings._write_private(_swap_path(), json.dumps({"id": self.ident, "files": rows}).encode("utf-8"), OLD_PREFIX)
+        _sync_dir(settings.DATA_DIR)
+
     def _autocal(self) -> None:
         import autocal
         with autocal._LOCK:
@@ -2820,50 +2957,194 @@ class _FileSwap:
 
     def _settings(self) -> None:
         # Seit der Vorschau kann jemand die Stufe des Autopiloten geändert haben (hier unter settings._LOCK).
+        if self.settings_file is not None:
+            settings.put_back(self.settings_file)
+            return
         notes = [] if self.exact else cap_autopilot(self.staged["values"])
         self.result = {**settings.commit_replace(self.staged), "notes": notes}
 
     def undo(self) -> None:
+        """Alte Dateien zurück, nur durch Umbenennen und Löschen (braucht keinen Platz). Scheitert eine, kommen die
+        übrigen trotzdem zurück; der erste Fehler folgt am Ende."""
         import autocal
+        failed: Exception | None = None
         while self.done:
             dest, old = self.done.pop()
-            lock = autocal._LOCK if dest == autocal.path() else settings._LOCK
-            with lock:
-                if old is None:
-                    with contextlib.suppress(FileNotFoundError):
-                        os.unlink(dest)
-                elif dest == settings.SETTINGS_FILE:
-                    settings.put_back(old)
-                else:
-                    os.replace(old, dest)
+            try:
+                with autocal._LOCK if dest == autocal.path() else settings._LOCK:
+                    if dest == settings.SETTINGS_FILE:
+                        settings.put_back(old) if old else settings.forget_file()
+                    elif old is None:
+                        with contextlib.suppress(FileNotFoundError):
+                            os.unlink(dest)
+                    else:
+                        os.replace(old, dest)
+            except Exception as exc:  # noqa: BLE001
+                failed = failed or exc
+        _sync_dir(settings.DATA_DIR)
+        if failed is not None:
+            raise failed
 
     def cleanup(self) -> None:
-        for copy in self.copies:
+        for path in (_swap_path(), *self.copies):
             with contextlib.suppress(OSError):
-                os.unlink(copy)
+                os.unlink(path)
+        _sync_dir(settings.DATA_DIR)
+
+
+def _swap_path() -> str:
+    return os.path.join(settings.DATA_DIR, SWAP_FILE)
+
+
+def recover() -> bool:
+    """Beim Start, bevor jemand Einstellungen liest: einen abgebrochenen Austausch zu Ende bringen und Reste löschen.
+    True, wenn alte Dateien zurückkamen (dann müssen die Dienste neu laden)."""
+    back = False
+    try:
+        try:
+            with open(_swap_path(), encoding="utf-8") as handle:
+                note = json.loads(handle.read(MIB))
+        except FileNotFoundError:
+            note = None
+        try:
+            arrived = not note or store.query("PRAGMA user_version")[0][0] == note["id"]
+        except sqlite3.Error as exc:
+            # Jetzt entscheiden, nicht beim nächsten Start: Bis dahin Gespeichertes ginge sonst verloren.
+            print(f"[backup] Ein Wiederherstellen brach mitten im Austausch ab, die Datenbank ist nicht lesbar "
+                  f"({type(exc).__name__}). Die jetzigen Dateien bleiben.", flush=True)
+            arrived = True
+        if not arrived:
+            for name, copy in reversed(note["files"]):
+                path = os.path.join(settings.DATA_DIR, os.path.basename(name))
+                if copy is None:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(path)
+                else:
+                    with contextlib.suppress(FileNotFoundError):   # schon zurück
+                        os.replace(os.path.join(settings.DATA_DIR, os.path.basename(copy)), path)
+            settings._CACHE.update(mtime=None, data=None, error=None)
+            back = True
+            print("[backup] Ein Wiederherstellen brach mitten im Austausch ab. Es gilt wieder der Stand davor.", flush=True)
+        _sync_dir(settings.DATA_DIR)
+        for name in os.listdir(settings.DATA_DIR) if os.path.isdir(settings.DATA_DIR) else ():
+            path = os.path.join(settings.DATA_DIR, name)
+            if (name == SWAP_FILE or name.startswith(_LEFTOVERS)) and stat.S_ISREG(os.lstat(path).st_mode):
+                os.unlink(path)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+        print(f"[backup] Aufräumen nach einem abgebrochenen Austausch: {type(exc).__name__}", flush=True)
+    return back
+
+
+class Extra:
+    """Was ein Umzug zusätzlich mitbringt (umzug.py). Ohne extra bleibt jede Wiederherstellung, wie sie war.
+
+    values: alle zu speichernden Einstellungen samt Geheimnissen – die hier gespeicherten gelten dann nicht weiter.
+    auth: Zugang (user, hash) oder None. channels: vollständige Zeilen für notify_channels.
+    tables(conn): ersetzt weitere Tabellen in der Transaktion und gibt zurück, was genau die alten Zeilen
+    wieder einsetzt. files(): weitere Dateien im Datenverzeichnis als (Ziel, Funktion, die sie einsetzt)."""
+
+    values: dict[str, Any] = {}
+    auth: dict | None = None
+    channels: list[dict] = []
+
+    def tables(self, conn: sqlite3.Connection) -> Callable[[sqlite3.Connection], None]:
+        raise NotImplementedError
+
+    def files(self) -> list[tuple[str, Callable[[], None]]]:
+        raise NotImplementedError
+
+
+def _read_or_none(path: str) -> bytes | None:
+    try:
+        return Path(path).read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _put_file(path: str, data: bytes | None) -> None:
+    """Festgehaltenen Inhalt wieder einsetzen; None = es gab die Datei nicht."""
+    if data is None:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+    else:
+        settings._write_private(path, data, ".umzug-")
+
+
+def _install_extra(parts: str, created: float, autocal_state: dict, keep: dict, extra: Extra) -> tuple[dict, dict]:
+    """Wie _install, mit allem aus extra in derselben Transaktion. keep bekommt den alten Stand für _rollback_extra."""
+    import autocal
+    staged = settings.stage_replace(extra.values, auth=extra.auth)
+    cal_tmp = _autocal_tmp()
+    files = extra.files()
+    swap = _FileSwap(cal_tmp, staged, files=files)
+
+    def tables(conn: sqlite3.Connection) -> None:
+        keep["tables"] = extra.tables(conn)
+
+    def before_commit() -> Callable[[], None]:
+        with settings._LOCK:   # samt Geheimnissen und Zugang, in einem Sperrbereich mit dem Austausch
+            keep["settings"] = _read_or_none(settings.SETTINGS_FILE)
+            keep["files"] = [(dest, _read_or_none(dest)) for dest, _install in files]
+            return swap()
+
+    try:
+        autocal.save(autocal_state, cal_tmp)
+        with autocal._LOCK:   # Reihenfolge der Sperren: siehe _install
+            counts = restore_database(os.path.join(parts, DB_PART), created, _on_commit, before_commit=before_commit,
+                                      keep=keep, channels=extra.channels, tables=tables)
+    finally:
+        settings.discard_staged(staged)
+        with contextlib.suppress(OSError):
+            os.unlink(cal_tmp)
+        swap.cleanup()
+    return counts, swap.result
+
+
+def _old_settings_file(keep: dict) -> str | None:
+    """Die festgehaltene settings.json als Datei neben der echten – für den Austausch in einem Zug."""
+    if keep.get("settings") is None:
+        return None
+    fd, path = tempfile.mkstemp(dir=os.path.dirname(settings.SETTINGS_FILE) or ".", prefix=".alt-wiederherstellen-")
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(keep["settings"])
+    return path
 
 
 def _install(parts: str, created: float, settings_plan: dict, autocal_state: dict, keep: dict | None = None,
-             channels: list[dict] | None = None, exact: bool = False) -> tuple[dict, dict]:
+             channels: list[dict] | None = None, exact: bool = False, extra: Extra | None = None,
+             old: dict | None = None) -> tuple[dict, dict]:
     """Alles oder nichts: Einstellungen und Kalibrierung zuerst als geprüfte temporäre Dateien schreiben,
     dann in EINER Datenbank-Transaktion die Tabellen tauschen und direkt vor dem COMMIT die Dateien per
     os.replace einsetzen (bei einem Fehler davor oder beim COMMIT kommen die alten Dateien zurück).
-    Jeder Fehler vor dem COMMIT lässt alles, wie es war; ein Fehler danach wirft _AfterCommit."""
+    Jeder Fehler vor dem COMMIT lässt alles, wie es war; ein Fehler danach wirft _AfterCommit.
+    extra: Umzug (siehe Extra). old: beim Zurückspielen nach einem Umzug der dort festgehaltene Stand (keep)."""
     import autocal
+    if extra is not None:
+        return _install_extra(parts, created, autocal_state, keep if keep is not None else {}, extra)
+    old = old or {}
     staged = settings.stage_replace(settings_plan["values"], keep=SECRET_SETTINGS if exact else SECRET_SETTINGS | KEPT_SETTINGS)
     cal_tmp = _autocal_tmp()
-    swap = _FileSwap(cal_tmp, staged, exact)
+    old_file = None
+    try:
+        old_file = _old_settings_file(old)
+        swap = _FileSwap(cal_tmp, staged, exact, old_file,
+                         [(dest, functools.partial(_put_file, dest, data)) for dest, data in old.get("files", ())])
+    except BaseException:
+        settings.discard_staged(staged)
+        raise
     try:
         autocal.save(autocal_state, cal_tmp)
         # Sperren in derselben Reihenfolge wie autocal.tick (autocal._LOCK, darin store.lock über events.emit):
         # _FileSwap setzt autocal.json unter store.lock ein – ohne die äußere Sperre hier drohte ein Deadlock.
         with autocal._LOCK:
             counts = restore_database(os.path.join(parts, DB_PART), created, _on_commit, before_commit=swap,
-                                      keep=keep, channels=channels, exact=exact)
+                                      keep=keep, channels=channels, exact=exact, tables=old.get("tables"))
     finally:
         settings.discard_staged(staged)
-        with contextlib.suppress(OSError):
-            os.unlink(cal_tmp)
+        for path in (cal_tmp, old_file):
+            if path:
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
         swap.cleanup()
     return counts, swap.result
 
@@ -2876,10 +3157,11 @@ def _channels_now() -> list[dict] | None:
         return None
 
 
-def _rollback(before: str, channels: list[dict] | None) -> bool:
+def _rollback(before: str, channels: list[dict] | None, old: dict | None = None) -> bool:
     """Den eben automatisch gesicherten Stand zurückspielen (nach einem Fehler nach dem COMMIT). Die Kanäle
     kommen aus den vor dem Austausch festgehaltenen Zeilen (mit Tokens, Themen, Adressen, Ein/Aus) – die
-    automatische Sicherung enthält keine Geheimnisse. Gibt zurück, ob die Kanäle danach genau wie vorher sind."""
+    automatische Sicherung enthält keine Geheimnisse. Gibt zurück, ob die Kanäle danach genau wie vorher sind.
+    old: nach einem Umzug dazu die alte settings.json (Geheimnisse, Zugang), Zusatztabellen und Dateien."""
     path = stored_path(before)
     if path is None:
         raise RestoreError("automatische Sicherung fehlt")
@@ -2893,7 +3175,9 @@ def _rollback(before: str, channels: list[dict] | None) -> bool:
         check_dump(os.path.join(workdir, DB_PART), info["dump"])
         plan = _settings_plan(_read_json(os.path.join(workdir, SETTINGS_PART), "einstellungen.json"), own=True)
         cal = _autocal_plan(_read_json(os.path.join(workdir, AUTOCAL_PART), "kalibrierung.json"))
-        _install(workdir, info["created"], plan, cal["state"], channels=channels, exact=True)
+        _install(workdir, info["created"], plan, cal["state"], channels=channels, exact=True, old=old)
+        if old and "settings" in old and old["settings"] is None:   # vorher gab es keine settings.json
+            settings.forget_file()
     finally:
         with _PENDING_LOCK:
             _ACTIVE.discard(os.path.basename(workdir))
@@ -2902,8 +3186,17 @@ def _rollback(before: str, channels: list[dict] | None) -> bool:
     return channels is not None and _channels_now() == channels
 
 
-def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
+def pending_plan(token: str) -> dict | None:
+    """Geprüfte Einstellungen eines wartenden Uploads (umzug.py ergänzt sie) – None, wenn er abgelaufen ist."""
+    cleanup_staging()
+    with _PENDING_LOCK:
+        entry = _PENDING.get(token)
+        return entry["settings"] if entry else None
+
+
+def apply(token: Any, version: str = "", emit: Callable | None = None, extra: Extra | None = None) -> dict:
     """Übernimmt eine geprüfte Sicherung. Vorher: Sicherung des jetzigen Stands ins Datenverzeichnis.
+    extra: was ein Umzug zusätzlich mitbringt (dann ohne die Hinweise „neu eingeben“).
     Fehlertexte für die Oberfläche sind fest formuliert; Einzelheiten stehen nur im Log."""
     if not isinstance(token, str) or not _TOKEN_RE.match(token):
         raise RestoreError("Keine gültige Vorschau. Wähl die Sicherung noch einmal aus.")
@@ -2927,25 +3220,26 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
                                    "Details im Log.") from None
             keep: dict = {}
             try:
-                counts, result = _install(entry["parts"], created, plan, entry["autocal"]["state"], keep=keep)
+                counts, result = _install(entry["parts"], created, plan, entry["autocal"]["state"], keep=keep,
+                                          extra=extra)
             except _AfterCommit as exc:
                 _log("Fehler nach dem Austausch der Datenbank", exc.__cause__ or exc)
                 try:
-                    same = _rollback(before, keep.get("channels"))
+                    same = _rollback(before, keep.get("channels"), keep if extra is not None else None)
                 except Exception as again:  # noqa: BLE001
                     _log("Zurückspielen der automatischen Sicherung fehlgeschlagen", again)
                     raise RestoreError(
                         "Die Sicherung ließ sich nur teilweise übernehmen, der vorherige Stand nicht automatisch "
                         f"wiederherstellen. Er liegt als „{before}“ im Ordner „sicherungen“. Lade ihn "
-                        "unter „Gespeicherte Sicherungen“ herunter und spiele ihn wieder ein. Details im Log.") from None
+                        "unter „Gespeicherte Sicherungen“ herunter und spiele ihn wieder ein. Details im Log.").after("partial", before) from None
                 if not same:
                     raise RestoreError(
                         "Die Sicherung ließ sich nicht vollständig übernehmen (Details im Log). Es gilt wieder der "
                         "vorherige Stand, nur die Benachrichtigungskanäle sind "
-                        "nicht vollständig. Prüfe dort Tokens, Themen und Adressen.") from None
+                        "nicht vollständig. Prüfe dort Tokens, Themen und Adressen.").after("channels", before) from None
                 raise RestoreError("Die Sicherung ließ sich nicht vollständig übernehmen (Details im Log). "
                                    "Der vorherige Stand ist wiederhergestellt, es gilt "
-                                   "alles wie vorher.") from None
+                                   "alles wie vorher.").after("restored", before) from None
             except RestoreError:
                 raise
             except Exception as exc:
@@ -2963,6 +3257,10 @@ def apply(token: Any, version: str = "", emit: Callable | None = None) -> dict:
             emit("settings", "info", f"Wiederhergestellt aus Sicherung vom {when}",
                  {"created": created, "rows": counts, "before": before,
                   "settings_changed": len(result.get("changed") or []), "restart": bool(result.get("restart"))})
+        if extra is not None:
+            return {"ok": True, "created": created, "rows": counts, "before": before,
+                    "changed": result.get("changed") or [], "restart": bool(result.get("restart")),
+                    "notes": result.get("notes", [])}
         preview = entry["preview"]
         reenter = [f"Einstellung „{item['label']}“" for item in plan["reenter"]]
         reenter += [f"Kanal „{item['name']}“: {item['what']}" for item in preview["channels"]["reenter"]]

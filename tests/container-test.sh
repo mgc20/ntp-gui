@@ -19,6 +19,7 @@
 # HTTPS per Caddy-Beispiel aus docs/integrationen/https.md (eigener Stack): gültiges Compose,
 # Dashboard nur noch über HTTPS, X-Forwarded-For vom Proxy. Ab 1.5.1: /clock über jeden Namen.
 # Ab 1.13: Sicherung vor einem Update (zwei Versionen nacheinander auf demselben Volume).
+# Ab 1.22: Umzug auf ein neues Gerät samt eigener Zertifizierungsstelle, auch mit schreibgeschütztem Root.
 set -uo pipefail
 
 IMAGE="${1:-ntp-gui:test}"
@@ -36,9 +37,9 @@ cleanup() {
   docker rm -f "${PREFIX}-p" "${PREFIX}-q" "${PREFIX}-r" "${PREFIX}-s" "${PREFIX}-t" >/dev/null 2>&1
   docker rm -f "${PREFIX}-u" "${PREFIX}-w" "${PREFIX}-x" "${PREFIX}-pw" "${PREFIX}-cm" "${PREFIX}-ntp" >/dev/null 2>&1
   docker rm -f "${PREFIX}-st" "${PREFIX}-v" >/dev/null 2>&1
-  docker rm -f "${PREFIX}-ownca" "${PREFIX}-owntime" "${PREFIX}-ownclient" >/dev/null 2>&1
+  docker rm -f "${PREFIX}-ownca" "${PREFIX}-owntime" "${PREFIX}-ownclient" "${PREFIX}-ownneu" >/dev/null 2>&1
   docker network rm "${PREFIX}-net" "${PREFIX}-net2" "${PREFIX}-ownnet" >/dev/null 2>&1
-  docker volume rm "${PREFIX}-data" "${PREFIX}-hist" "${PREFIX}-upd" "${PREFIX}-ownvol" >/dev/null 2>&1
+  docker volume rm "${PREFIX}-data" "${PREFIX}-hist" "${PREFIX}-upd" "${PREFIX}-ownvol" "${PREFIX}-ownneuvol" >/dev/null 2>&1
   if [[ -n "${VPS_DIR:-}" ]]; then
     docker compose -p "${PREFIX}-vps" -f "${VPS_DIR}/vps.yml" -f "${VPS_DIR}/override.yml" down -v >/dev/null 2>&1
     rm -rf "$VPS_DIR"
@@ -1115,7 +1116,69 @@ check "Client mit der alten Datei bekommt keine Zeit mehr" "kein NTS" "$(own_cli
 curl -s --max-time 10 "${OWN_AUTH[@]}" "$OWN_URL/api/nts/ca.crt" > "$NTS_DIR/own-ca.crt"
 check "Client mit der neuen Datei bekommt Zeit" NTS "$(own_client "$NTS_DIR/own-ca.crt")"
 if grep -q "PRIVATE KEY" <<<"$(docker logs "$OWN" 2>&1)"; then bad "Schlüssel im Container-Log"; else ok "Kein Schlüssel im Container-Log"; fi
-docker rm -f "$OWN" "$OWNTIME" "$OWNCLIENT" >/dev/null 2>&1
+
+echo
+echo "12a-2) Umzug auf ein neues Gerät, samt eigener Stelle"
+MOVE_PASSWORD=ABCDEFGHJKLMNPQRSTUV MOVE_FILE="$NTS_DIR/umzug.ntpumzug"
+field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev/null; }   # field <python-Ausdruck über d>
+move_post() { curl -s --max-time 90 "${OWN_AUTH[@]}" -H 'Content-Type: application/json' -d "$2" "$OWN_URL/api/move/$1"; }
+own_source() { curl -s --max-time 10 "${OWN_AUTH[@]}" "$OWN_URL/api/nts/certificate" | field 'd["source"]'; }
+own_wait 'd["state"] == "ok"' 60 || true
+CA_SUM=$(own_sum nts-ca/ca.pem)
+check "Export ohne Anmeldung" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-NTP-GUI: 1' -H 'Content-Type: application/json' \
+  -d "{\"password\":\"$MOVE_PASSWORD\",\"current_password\":\"geheim123\"}" "$OWN_URL/api/move/export")"
+check "Umzugsdatei herunterladen" 200 "$(curl -s --max-time 60 "${OWN_AUTH[@]}" -H 'Content-Type: application/json' \
+  -d "{\"password\":\"$MOVE_PASSWORD\",\"current_password\":\"geheim123\"}" -D "$NTS_DIR/umzug.kopf" -o "$MOVE_FILE" -w '%{http_code}' \
+  "$OWN_URL/api/move/export")"
+MOVE_NUMBER=$(tr -d '\r' < "$NTS_DIR/umzug.kopf" | sed -n 's/^X-NTPGUI-NTS: //Ip')
+sleep 1
+MOVE_CODE=$(docker logs "$OWN" 2>&1 | sed -n "s/^\[nts\] Umzugscode ${MOVE_NUMBER:-fehlt}: //p" | tail -1)
+if [[ "$MOVE_CODE" =~ ^([A-Z2-9]{5}-){3}[A-Z2-9]{5}$ ]]; then ok "Umzugscode steht in docker logs"
+else bad "Umzugscode fehlt in docker logs (Nummer: ${MOVE_NUMBER:-keine})"; docker logs "$OWN" 2>&1 | grep -F "[nts]" | tail -5; fi
+# Alles, was das Dashboard lesen darf: Mitschnitt, Ereignisse, Kasten, Datenordner.
+check "Umzugscode nirgends für das Dashboard lesbar" keiner "$(docker exec -u ntpgui "$OWN" sh -c \
+  'cat /run/ntp-gui/ntp-gui.log >/dev/null || { echo Mitschnitt nicht lesbar; exit; }; grep -rlaE "$1|$2" /run/ntp-gui /var/lib/chrony/ntp-gui 2>/dev/null | grep . || echo keiner' \
+  _ "${MOVE_CODE:-fehlt}" "$(tr -d - <<<"${MOVE_CODE:-fehlt}")")"
+if grep -qaE "PRIVATE KEY|$(tr -d - <<<"${MOVE_CODE:-fehlt}")" "$MOVE_FILE"; then bad "Umzugsdatei enthält Offenes"; else ok "Umzugsdatei ist verschlüsselt"; fi
+docker rm -f "$OWN" >/dev/null 2>&1
+
+# Das neue Gerät startet leer: einmal normal, einmal mit schreibgeschütztem Root wie in docker-compose.vps.yml.
+OWN="${PREFIX}-ownneu"
+for MOVE_KIND in normal schreibgeschützt; do
+  MOVE_OPTIONS=()
+  [[ "$MOVE_KIND" == normal ]] || MOVE_OPTIONS=(--read-only --tmpfs /run:rw,nosuid,nodev,noexec,mode=0755,size=64m
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --tmpfs /var/log:rw,nosuid,nodev,noexec,mode=0755,size=32m)
+  docker run -d --name "$OWN" --network "$OWNNET" --ip "$OWN_IP" --network-alias zeit.example.test -p 18199:8080 \
+    -v "${PREFIX}-ownneuvol:/var/lib/chrony" -e WEB_USER=admin -e WEB_PASSWORD=geheim123 -e NTP_POOLS="" -e NTP_SERVERS=172.31.78.10 \
+    -e NTP_MINSOURCES=1 -e NTP_SERVER_OPTIONS="iburst minpoll 4 maxpoll 4" "${MOVE_OPTIONS[@]}" "$IMAGE" >/dev/null
+  wait_for_health "$OWN_URL/healthz" 90 || true
+  check "Neues Gerät ($MOVE_KIND) hat noch keine Stelle" "" "$(own_sum nts-ca/ca.pem)"
+  TOKEN=$(curl -s --max-time 60 "${OWN_AUTH[@]}" -H 'Content-Type: application/octet-stream' --data-binary "@$MOVE_FILE" \
+    "$OWN_URL/api/move/upload" | field 'd["token"]')
+  check "Vorschau nennt die Stelle ($MOVE_KIND)" "$MOVE_NUMBER zeit.example.test" \
+    "$(move_post open "{\"token\":\"$TOKEN\",\"password\":\"$MOVE_PASSWORD\"}" | field 'd["preview"]["nts"]["number"] + " " + d["preview"]["nts"]["name"]')"
+  check "Falscher Code ändert nichts ($MOVE_KIND)" "code none" \
+    "$(move_post apply "{\"token\":\"$TOKEN\",\"code\":\"$MOVE_PASSWORD\"}" | field 'd["reason"]') $(own_source)"
+  check "Übernehmen samt Stelle ($MOVE_KIND)" "True done" \
+    "$(move_post apply "{\"token\":\"$TOKEN\",\"code\":\"$MOVE_CODE\"}" | field 'str(d["ok"]) + " " + d["nts"]')"
+  check "Dieselbe Stelle, nur für root ($MOVE_KIND)" "$CA_SUM root:root 600" \
+    "$(own_sum nts-ca/ca.pem) $(docker exec "$OWN" stat -c '%U:%G %a' /var/lib/chrony/nts-ca/ca.pem 2>/dev/null)"
+  if own_wait 'd["source"] == "own" and d["state"] == "ok"' 180; then ok "Server-Zertifikat ist da ($MOVE_KIND)"
+  else bad "Server-Zertifikat entsteht nicht ($MOVE_KIND)"; docker logs "$OWN" 2>&1 | tail -20; fi
+  for ((i = 0; i < 90; i++)); do
+    docker exec "$OWN" sh -c 'grep -qs "^ntsservercert" /etc/chrony/chrony.conf /run/ntp-gui-conf/chrony.conf' && [[ "$(svc "$OWN" chronyd state)" == running ]] && break
+    sleep 1
+  done
+  check "Client braucht nach dem Umzug keine neue Datei ($MOVE_KIND)" NTS "$(own_client "$NTS_DIR/own-ca.crt")"
+  check "Karte „Umzug fertig“ ($MOVE_KIND)" "done False" \
+    "$(curl -s --max-time 10 "${OWN_AUTH[@]}" "$OWN_URL/api/move" | field 'd["done"]["nts"] + " " + str(d["nts_open"])')"
+  LOGS=$(docker logs "$OWN" 2>&1)
+  if grep -qE "PRIVATE KEY|$MOVE_PASSWORD|${MOVE_CODE:-fehlt}|$(tr -d - <<<"${MOVE_CODE:-fehlt}")" <<<"$LOGS"; then bad "Geheimnis im Log des neuen Geräts ($MOVE_KIND)"
+  else ok "Kein Geheimnis im Log des neuen Geräts ($MOVE_KIND)"; fi
+  docker rm -f "$OWN" >/dev/null 2>&1
+  docker volume rm "${PREFIX}-ownneuvol" >/dev/null 2>&1
+done
+docker rm -f "$OWNTIME" "$OWNCLIENT" >/dev/null 2>&1
 docker network rm "$OWNNET" >/dev/null 2>&1
 
 echo

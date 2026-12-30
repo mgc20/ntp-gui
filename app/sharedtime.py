@@ -216,20 +216,27 @@ def conflicts(cfg: dict, entries: list[dict]) -> list[tuple[str, str]]:
 
 
 def mark(sources: list[dict], cfg: dict | None) -> list[dict]:
-    """Quellen, die Partner sind, mit partner=True kennzeichnen (an Ort und Stelle).
+    """Quellen, die Partner sind, mit partner=True kennzeichnen, ein GPS im eigenen Netz mit netgps=True (an Ort und Stelle).
 
-    alternate=True: eigene Netzquelle, die chrony nur wegen combinelimit 0 nicht mit der gewählten mittelt. Als
-    Vergleich für das GPS zählt sie weiter (is_used)."""
-    partners = partner_addresses(cfg)
-    if partners:
+    alternate=True: eigene Netzquelle, die chrony nur wegen combinelimit 0 nicht mit der gewählten mittelt oder weil sie
+    weiter weg ist als das gewählte GPS im eigenen Netz. Als Vergleich für das GPS zählt sie weiter (is_used)."""
+    import netgps
+    partners, gps = partner_addresses(cfg), netgps.addresses(cfg)
+    for source in sources if gps else []:
+        if source.get("mode") in ("^", "=") and address(source.get("name")) in gps:
+            source["netgps"] = True
+    gps_chosen = any(s.get("netgps") and s.get("state") == "*" for s in sources)
+    if partners or gps_chosen:
         own = []
         for source in sources:
             if source.get("mode") in ("^", "="):
                 if address(source.get("name")) in partners:
                     source["partner"] = True
-                else:
+                elif not source.get("netgps"):
                     own.append(source)
         limit = next((s.get("error") for s in own if s.get("state") == "*"), None)
+        if gps_chosen:      # keine fremde Quelle ist gewählt: Maßstab ist die beste, die chrony für richtig hält
+            limit = min((s["error"] for s in own if s.get("state") == "-" and isinstance(s.get("error"), (int, float))), default=None)
         for source in own:
             error = source.get("error")
             if source.get("state") == "-" and isinstance(limit, (int, float)) and isinstance(error, (int, float)) \
@@ -247,25 +254,37 @@ def is_partner(source: Any) -> bool:
     return isinstance(source, dict) and source.get("partner") is True
 
 
+def is_own(source: Any) -> bool:
+    """Partner oder GPS im eigenen Netz: kein unabhängiger Zeuge für das GPS. Ein Störsender trifft beide Empfänger."""
+    return is_partner(source) or (isinstance(source, dict) and source.get("netgps") is True)
+
+
 def _own_network(value: Any) -> bool:
     return isinstance(value, dict) and value.get("k") in ("^", "=")
 
 
 def without_partners(samples: list[dict], cfg: dict | None) -> list[dict]:
-    """Verlaufspunkte ohne die Werte der Partner – sie sind keine Messreferenz. Ohne Partner unverändert.
+    """Verlaufspunkte ohne die Werte der Partner und der GPS-Geräte im eigenen Netz – sie sind keine Messreferenz. Ohne
+    beides unverändert.
 
     Mit Partnern mittelt chrony nicht (combinelimit 0). Trägt eine eigene Netzquelle die Zeit, zählen die übrigen („-“)
-    hier deshalb als mitgenutzt („+“), sonst fehlte der GPS-Kalibrierung die zweite Quelle zum Vergleich."""
-    partners = partner_addresses(cfg)
-    if not partners:
+    hier deshalb als mitgenutzt („+“), sonst fehlte der GPS-Kalibrierung die zweite Quelle zum Vergleich. Ebenso, wenn ein
+    GPS im eigenen Netz gewählt ist: Fremde Quellen sind dann nur weiter weg."""
+    import netgps
+    partners, gps = partner_addresses(cfg), netgps.addresses(cfg)
+    own = partners | gps
+    if not own:
         return samples
     out = []
     for sample in samples:
         values = sample.get("sources") if isinstance(sample, dict) else None
-        if isinstance(values, dict) and any(address(name) in partners for name in values):
-            values = {n: v for n, v in values.items() if address(n) not in partners}
+        gps_chosen = isinstance(values, dict) and any(
+            address(n) in gps and _own_network(v) and v.get("s") == "*" for n, v in values.items())
+        if isinstance(values, dict) and any(address(name) in own for name in values):
+            values = {n: v for n, v in values.items() if address(n) not in own}
             sample = {**sample, "sources": values}
-        if isinstance(values, dict) and any(_own_network(v) and v.get("s") == "*" for v in values.values()):
+        if gps_chosen or partners and isinstance(values, dict) and any(
+                _own_network(v) and v.get("s") == "*" for v in values.values()):
             sample = {**sample, "sources": {n: {**v, "s": "+"} if _own_network(v) and v.get("s") == "-" else v
                                             for n, v in values.items()}}
         out.append(sample)

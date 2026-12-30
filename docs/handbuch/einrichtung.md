@@ -60,7 +60,7 @@ Desktop.
 
 ## Willkommens-Assistent
 
-Beim ersten Start führt er in fünf Schritten durch Prüfung, Zeitquellen, GPS, Clients und Benachrichtigung. Jeder Schritt
+Beim ersten Start fragt er, ob du neu einrichten oder [von einem alten Gerät umziehen](sichern.md#umziehen) willst. Sonst führt er in fünf Schritten durch Prüfung, Zeitquellen, GPS, Clients und Benachrichtigung. Jeder Schritt
 ist freiwillig, gespeichert wird nur mit **Übernehmen**. Danach zeigt die Übersicht eine Checkliste. Du findest den
 Assistenten jederzeit unter **Einstellungen → Einrichtung**. Nichts davon verlässt den Server.
 

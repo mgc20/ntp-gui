@@ -1,4 +1,39 @@
-# Sichern und wiederherstellen
+# Sichern und umziehen
+
+## Umziehen
+
+Mit einer Datei zieht alles auf ein neues Gerät um: Einstellungen, Verlauf, Login, Passwörter, Kanäle, API-Schlüssel, „Meine Server“,
+„Eigene Geräte“, Lebenszeichen und das selbst erzeugte NTS-Zertifikat. **Nie dabei** sind GPS-Position und Satellitenwinkel. Beide
+Geräte brauchen mindestens Version 1.22.
+
+1. **Altes Gerät:** **Einstellungen → Sichern → Umziehen**. Schreib das angezeigte Passwort auf und lade die Datei herunter. Dafür
+   muss das Dashboard ein Passwort haben.
+2. **Neues Gerät:** Starte ntp-gui, öffne es im Browser und wähl **Von altem Gerät umziehen**. Hast du dort schon etwas eingerichtet,
+   findest du den Weg unter **Einstellungen → Sichern → Umzugsdatei einspielen**.
+3. Wähl die Datei, gib ihr Passwort ein und sieh dir die Vorschau an. **Übernehmen** ersetzt alles auf dem neuen Gerät.
+4. Die Karte **Umzug fertig** auf der Übersicht führt durch den Rest: altes Gerät ausschalten, Adresse im Router, Test-Meldung.
+
+Bis **Übernehmen** ändert sich nichts. Schlägt dabei etwas fehl, bleibt alles, wie es war. Das alte Gerät verändert der Umzug nie.
+
+- **Passwort weg:** Lade auf dem alten Gerät eine neue Datei herunter.
+- **Altes Gerät kaputt:** Spiel deine letzte [Sicherung](#sichern) ein und gib Passwörter und Schlüssel neu ein.
+- **Eigenes NTS-Zertifikat:** Dafür brauchst du zusätzlich einen Code. Er steht nur im Container-Log des alten Geräts, die Seite
+  zeigt den Befehl dazu. Ohne Code brauchen deine Geräte die neue Zertifikatsdatei.
+- **Ohne Zertifikat umziehen:** Lässt es sich nicht einpacken, wähl **Ohne NTS-Zertifikat herunterladen**.
+- **Nur in der Compose-Datei:** Werte wie `WEB_PORT` und `EXTRA_CHRONY_CONF` überträgst du von Hand. Die Vorschau nennt sie.
+- **Mehr als 30 Tage Verlauf:** Trag `HISTORY_DAYS` in die neue Compose-Datei ein, bevor du die Karte **Umzug fertig** schließt.
+  Danach löscht ntp-gui, was älter als 30 Tage ist.
+- **Ohne HTTPS** kann jemand im selben Netz Datei und Passwort mitlesen. Sicher geht es über [HTTPS](../integrationen/https.md) oder
+  einen SSH-Tunnel. Danach öffnest du `http://localhost:8080`:
+
+  ```sh
+  ssh -L 8080:localhost:8080 benutzer@server
+  ```
+
+> **Wer Datei und Passwort hat, hat deine Schlüssel.** Lösch die Datei nach dem Umzug und nach einer Woche auch die Daten auf dem alten
+> Gerät. Die Datei ist verschlüsselt, ntp-gui lädt sie nirgendwohin hoch.
+
+## Sichern
 
 **Einstellungen → Sichern → Sicherung herunterladen** speichert alles in einer Datei: Einstellungen, Verlauf,
 Jahreskalender, Ereignisse, Geräte mit Namen und Notizen, Gruppen, Regeln, GPS-Kalibrierung und Benachrichtigungskanäle.
@@ -47,7 +82,7 @@ Sicherung, sonst könnte jeder mit der Datei gefälschte Zertifikate ausstellen.
 **Nach dem Wiederherstellen** auf einem neuen Gerät erzeugt ntp-gui von selbst eine neue Stelle. Deine Geräte brauchen dann die
 neue Datei, und die alte gehört dort gelöscht.
 
-**Umzug mit derselben Stelle:** Nimm das ganze Volume `chrony-data` mit. Oder kopiere bei gestopptem Container als root nur den
+**Umzug mit derselben Stelle:** Nimm [Umziehen](#umziehen). Startet ntp-gui auf dem alten Gerät nicht mehr, geht es von Hand: Nimm das ganze Volume `chrony-data` mit. Oder kopiere bei gestopptem Container als root nur den
 Ordner `nts-ca` aus dem Volume. Er muss auf dem neuen Gerät root gehören, der Ordner mit Rechten `0700`, die Dateien mit `0600`:
 
 ```sh

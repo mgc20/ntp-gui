@@ -65,6 +65,7 @@ import gnssguard
 import gpsquality
 import holdover
 import loopguard
+import netgps
 import chrony
 import clientinfo
 import clockprofiles
@@ -112,6 +113,8 @@ import pistate
 import thermal
 import timeline
 import troubleshoot
+import umzug
+import umzugbox
 import outputcheck
 import updatecheck
 import versionwatch
@@ -123,7 +126,7 @@ PTP4L_CONF = os.environ.get("PTP4L_CONF", "/etc/linuxptp/ptp4l.conf")
 RUN_DIR = os.environ.get("NTPGUI_RUN_DIR", "/run/ntp-gui")
 START_MONO = time.monotonic()  # Laufzeit nach monotoner Uhr – ein Uhrsprung verfälscht sie nicht
 MAX_BODY = 64 * 1024
-VERSION = os.environ.get("NTPGUI_VERSION", "1.21.0")
+VERSION = os.environ.get("NTPGUI_VERSION", "1.22.0")
 if __name__ == "__main__":
     # 1.13: Versionswechsel – Einstellungen und Datenbank sichern, bevor der Verlauf unten die Datenbank öffnet
     # und migriert (und bevor irgendetwas settings.json migriert). Wirft nie, blockiert den Start nie.
@@ -485,6 +488,18 @@ apiv1.endpoint("POST", "/gnss", "/api/gnss", "admin",
                "GPS-Sperre von Hand: {\"action\": \"lock\"} bzw. {\"action\": \"unlock\"} (chronyc selectopts), "
                "{\"action\": \"relearn\"} lernt Referenzposition und Zeitabstand neu. Jede Aktion steht im "
                "Ereignisprotokoll.", ["stage", "lock"])
+apiv1.endpoint("GET", "/netgps", "/api/netgps", "read",
+               "GPS im Netz: Geräte im eigenen Netz, die Zeit vom GPS per NTP liefern, mit Zustand (state: ok, waiting, loop, "
+               "unsynced, no_answer, false, no_gps, lost, off, server_off), Abweichung und counting (zählt mit). hints: few, minsources, nts. "
+               "Dazu Schnipsel für den Raspberry Pi. Schickt nichts ins Netz.",
+               ["devices", "hints", "blocked", "undo", "server_ip", "snippets", "limits"])
+apiv1.endpoint("POST", "/netgps", "/api/netgps", "admin",
+               "Gerät prüfen und eintragen. Body: {\"action\": \"check\"|\"apply\", \"address\": …, \"kind\": \"ntpgui\"|\"chrony\"|"
+               "\"other\", \"link\": \"lan\"|\"wlan\"}. apply prüft noch einmal und trägt das Gerät als „nur beobachten“ ein. "
+               "\"server\": Adresse dieses Servers, damit eine Schleife auffällt. "
+               "{\"action\": \"count\"|\"observe\"|\"remove\", \"address\": …} ändert es, mit \"preview\": true nur als Vorschau. "
+               "{\"action\": \"undo\"} nimmt die letzte Änderung zurück. Geht es nicht, kommt 409 mit reason.",
+               ["device", "preview", "effects", "changed", "restart", "reload_triggered"])
 apiv1.endpoint("GET", "/autopilot", "/api/autopilot", "read",
                "Autopilot: Stufe, was ntp-gui von selbst tut (automations), offene und geplante Vorschläge und Protokoll. "
                "Texte stehen als Kennungen darin. Fragt weder chronyd noch das Netz.",
@@ -1424,6 +1439,7 @@ def build_status() -> dict:
             "setup": onboarding.brief(env_flag("WEB_READONLY")),
             # 1.13: einmaliger Hinweis „Was ist neu“ nach einem Versionswechsel (Downgrade: Warnung).
             "version_change": versionwatch.brief(env_flag("WEB_READONLY")),
+            "move_done": umzug.finished(),   # Karte „Umzug fertig“ (Einzelheiten: GET /api/move)
         },
     }
     # GPS-Seite: wirklich aktiver PPS-Refclock und der Delay, den chrony nutzt (gemessen/Standard).
@@ -1464,6 +1480,7 @@ def build_status() -> dict:
                                           updatecheck.insights(status["update"]),
                                           gpsquality.insights(status.get("gps_summary")),
                                           gnssguard.insights(gnssguard.GUARD.status(cfg)),
+                                          _netgps_insights(cfg, status["sources"], status["tracking"]),
                                           holdover.insights(holdover.TEST.status()),
                                           webtransport.WATCH.insights(cfg.get("trusted_proxies")),
                                           _shared_time_insights(cfg),
@@ -1471,6 +1488,26 @@ def build_status() -> dict:
     global _last_insights
     _last_insights = (time.monotonic(), status["insights"])
     return status
+
+
+def _netgps_insights(cfg: dict, sources: list, tracking: dict) -> list[dict]:
+    try:
+        return netgps.insights(cfg, sources, tracking)
+    except Exception:  # noqa: BLE001 – ein Fehler hier darf den Status nicht kosten
+        return []
+
+
+def netgps_payload(host_header: str | None) -> dict:
+    """GET /api/netgps: Geräte mit Zustand (aus chronyd), Hinweise und die Schnipsel für den Pi. Schickt kein Paket."""
+    cfg = settings.values()
+    rows = netgps.devices(cfg)
+    sources, tracking = (chrony.detailed_sources(), chrony.tracking()) if rows else ([], {})
+    host = netgps.host_address(host_header)
+    server_ip = owndevices.server_ip() or host or next((d["server"] for d in rows if d.get("server")), "")
+    blocked = "readonly" if env_flag("WEB_READONLY") else "custom" if os.path.isfile(confgen.CUSTOM_CHRONY) else None
+    return {"devices": netgps.status(cfg, sources, tracking, host=host), "hints": netgps.hints(cfg), "blocked": blocked,
+            "undo": netgps.undo_ready(cfg), "server_ip": server_ip, "snippets": netgps.snippets(server_ip),
+            "limits": {"devices": netgps.MAX_DEVICES}}
 
 
 def _shared_time_insights(cfg: dict) -> list[dict]:
@@ -2258,7 +2295,9 @@ def build_metrics() -> str:
     _metric(lines, "ntpgui_sources", len(sources), "Configured time sources known to chronyd")
     _metric(lines, "ntpgui_sources_usable", sum(1 for s in sources if s.get("state") in {"*", "+"}),
             "Sources currently used by chronyd (selected or combined)")
-    labelled = [('{source="%s",mode="%s"}' % (_escape_label(source.get("name", "")),
+    gps_in_net = [s for s in sources if s.get("netgps")]     # ohne Adresse: „netgps“, das zweite Gerät „netgps-2“
+    names = {id(s): "netgps" if n == 1 else f"netgps-{n}" for n, s in enumerate(gps_in_net, 1)}
+    labelled = [('{source="%s",mode="%s"}' % (_escape_label(names.get(id(source)) or source.get("name", "")),
                                                _escape_label(source.get("mode_label", ""))), source)
                 for source in sources]
     # Je Metrik ein zusammenhängender Block über alle Quellen (Textformat: eine Familie am Stück).
@@ -3704,6 +3743,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"schema": settings.schema_version(), "notes": settings.migration_notes()})
         elif path == "/api/backup":
             self._send_backup(query)
+        elif path == "/api/move":
+            self._send_json(self._move_state())
         elif path == "/api/backup/list":
             self._send_json({"backups": backup.stored(), "nightly": bool(settings.values().get("backup_nightly")),
                              "keep_nightly": backup.KEEP_NIGHTLY, "keep_auto": backup.KEEP_AUTO,
@@ -3750,6 +3791,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(gpsquality.antenna_status(query.get("a"), query.get("b")))
         elif path == "/api/gnss":
             self._send_json(gnssguard.GUARD.status(settings.values()))
+        elif path == "/api/netgps":
+            self._send_json(netgps_payload(self.headers.get("Host")))
         elif path == "/api/autopilot":
             self._send_json(autopilot.PILOT.payload())
         elif path == "/api/holdover":
@@ -4084,6 +4127,166 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send_json(result)
 
+    # --- Umzug auf ein neues Gerät (umzug.py) ----------------------------------
+    def _move_state(self) -> dict:
+        """GET /api/move."""
+        login = (getattr(self, "_ident", None) or {}).get("kind") == "basic"
+        return {"export": login, "reason": None if login else "password_required",
+                "nts": umzug.nts_active(settings.values()), "readonly": env_flag("WEB_READONLY"), **umzug.state()}
+
+    def _move_error(self, exc: umzug.MoveError) -> None:
+        status = HTTPStatus.CONFLICT if exc.code in ("busy", "expired", "apply", "nts") else (
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE if exc.code == "size" else HTTPStatus.UNPROCESSABLE_ENTITY)
+        self._error(status, str(exc), reason=exc.code, **({"values": exc.values} if exc.values else {}))
+
+    def _move_upload(self) -> None:
+        """POST /api/move/upload: verschlüsselte Datei ablegen. Geprüft wird sie erst mit dem Passwort."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        self.close_connection = True   # wie _restore_preview
+        if length <= 0:
+            self._error(HTTPStatus.BAD_REQUEST, "Keine Datei hochgeladen.")
+            return
+        REAPER.arm(self.connection, UPLOAD_READ_DEADLINE)
+        try:
+            result = umzug.upload(self.rfile, length)
+        except umzug.MoveError as exc:
+            if not REAPER.disarm(self.connection):
+                self._move_error(exc)
+            return
+        if REAPER.disarm(self.connection):
+            umzug.cancel(result["token"])
+            return
+        self._send_json(result)
+
+    def _password_confirmed(self, password: str) -> bool:
+        """Dashboard-Passwort noch einmal prüfen, mit derselben Bremse wie die Anmeldung. Antwortet selbst, wenn es nicht passt."""
+        info, key = auth_info(), self._client_key()
+        self._auth_retry = authguard.GUARD.reserve(key)
+        if self._auth_retry > 0:
+            self._deny_auth()
+            return False
+        try:
+            with authguard.GUARD.slot() as got:
+                if not got:
+                    self._auth_retry = 2.0
+                ok = got and bool(password) and self._check_password(info, str(info["user"] or ""), password)
+            if got and not ok:
+                self._auth_failed(key)
+        finally:
+            authguard.GUARD.release(key)
+        if self._auth_retry > 0:
+            self._deny_auth()
+        elif not ok:
+            self._error(HTTPStatus.FORBIDDEN, "Das Passwort für das Dashboard stimmt nicht.", code="AUTH",
+                        reason="current_password",
+                        fields={"current_password": "Gib das Passwort ein, mit dem du dich hier anmeldest"})
+        return bool(ok)
+
+    def _move(self, action: str, data: dict, ident: dict) -> None:
+        """POST /api/move/… – Passwort und Code nur im Body, nie in Log, Ereignis oder Fehlertext."""
+        def nts(word: str) -> bool:
+            return request_nts(word, 0.0)[0]
+        try:
+            if action == "export":
+                self._move_export(data, ident, nts)
+            elif action == "open":
+                self._send_json(umzug.open_file(data.get("token"), data.get("password"), VERSION, auth_info()["enabled"]))
+            elif action == "apply":
+                result = umzug.apply(data.get("token"), VERSION, auth_info()["enabled"], code=data.get("code"),
+                                     without_nts=data.get("without_nts") is True, request=nts)
+                AUTH_CACHE.clear()
+                autopilot.note_manual()
+                events.emit("settings", "warn", "Umzug übernommen", {"rows": result.pop("rows", None)}, source="web")
+                for module in (sourcereport, report, dayview):   # wie nach dem Wiederherstellen
+                    module.reset()
+                self._send_json(self._after_change(result))
+            elif action == "nts":
+                state = umzug.nts_again(data.get("code"), nts)
+                if state != "done":
+                    raise umzug.MoveError("nts", "Das NTS-Zertifikat ließ sich nicht übernehmen. Versuch es noch einmal.")
+                self._send_json({"ok": True, "nts": state, "reload_triggered": trigger_reload()})
+            else:
+                if action == "cancel":
+                    umzug.cancel(data.get("token"))
+                else:
+                    umzug.close()
+                self._send_json({"ok": True})
+        except umzug.MoveError as exc:
+            self._move_error(exc)
+
+    def _move_export(self, data: dict, ident: dict, nts) -> None:
+        if ident.get("kind") != "basic":
+            self._error(HTTPStatus.FORBIDDEN, "Setz zuerst ein Passwort für das Dashboard. Sonst käme jeder im Netz an "
+                        "deine Schlüssel.", reason="password_required")
+            return
+        try:
+            password = umzugbox.clean_secret(data.get("password"))
+        except umzugbox.BoxError as exc:
+            raise umzug.MoveError(exc.code, str(exc)) from None
+        current = data.get("current_password")
+        if not self._password_confirmed(current if isinstance(current, str) else ""):
+            return
+        if not BACKUP_DOWNLOAD_SLOT.acquire(timeout=BACKUP_SLOT_WAIT):
+            self._send_json({"error": f"Gerade läuft schon eine Sicherung. Bitte in {BACKUP_BUSY_RETRY} s erneut versuchen.",
+                             "code": "RATE_LIMITED", "retry_after": BACKUP_BUSY_RETRY}, HTTPStatus.TOO_MANY_REQUESTS,
+                            {"Retry-After": str(BACKUP_BUSY_RETRY)})
+            return
+        try:
+            # Ohne Stelle nur auf ausdrücklichen Wunsch, etwa wenn sie sich nicht einpacken lässt.
+            wanted = data.get("without_nts") is not True and umzug.nts_active(settings.values())
+            box = umzug.nts_request_box(nts) if wanted else None
+            if box and umzug._looks_like_place(box["name"]):   # die Stelle gilt für einen Namen, der einen Ort verrät
+                box = None
+            env = env_credentials()
+            login = {"user": env["user"], "password": env["password"]} if env["password"] else settings.stored_credentials()
+            dest = backup.download_path()
+            try:
+                backup.create(dest, VERSION, moving=True)   # die normale Sicherung, ohne Geheimnisse
+                meta = umzug.build(VERSION, login, _host_name(self.headers.get("Host") or ""),
+                                   umzug.nts_public(box) if box else None)
+                with open(dest, "rb") as handle:
+                    self._send_move(password, meta, box, handle)
+            finally:
+                backup.drop_download(dest)
+        finally:
+            BACKUP_DOWNLOAD_SLOT.release()
+
+    def _send_move(self, password: str, meta: bytes, box: dict | None, handle) -> None:
+        size = os.fstat(handle.fileno()).st_size
+        if size > backup.MAX_UPLOAD:
+            raise umzug.MoveError("size", "Der Verlauf ist zu groß für eine Datei. Behalte weniger Tage.")
+        try:
+            length, chunks = umzugbox.seal_move(password, meta, box["box"] if box else b"", handle, size)
+            first = next(chunks)   # startet openssl: Fehlt es, kommt noch eine richtige Fehlerantwort
+        except umzugbox.BoxError as exc:
+            raise umzug.MoveError("invalid", str(exc)) from None
+        events.emit("access", "warn", "Umzugsdatei erstellt", {}, source="web")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", umzug.MEDIA_TYPE)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Content-Disposition", f'attachment; filename="{umzug.file_name()}"')
+        self.send_header("Cache-Control", "no-store")
+        if box:
+            self.send_header("X-NTPGUI-NTS", box["number"])
+        self.end_headers()
+        try:
+            self.wfile.write(first)
+            for chunk in chunks:
+                for start in range(0, len(chunk), WRITE_CHUNK):
+                    self.wfile.write(chunk[start:start + WRITE_CHUNK])
+        except Exception as exc:   # noqa: BLE001 – die Antwort läuft schon: abbrechen, nie eine Fehlerseite anhängen
+            self.close_connection = True
+            print(f"[umzug] Datei nicht fertig gesendet: {type(exc).__name__}", flush=True)
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        finally:
+            chunks.close()
+
     def _leak_error(self, exc: Exception) -> None:
         # Nur Art und Fundstelle – den gefundenen Text selbst nicht noch einmal ausgeben.
         leaks = [{"kind": f.get("kind"), "path": f.get("path")} for f in getattr(exc, "findings", [])]
@@ -4150,7 +4353,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self._deny_scope(ident, "POST", path)
             return
-        upload = path == "/api/restore/preview"
+        upload = path in ("/api/restore/preview", "/api/move/upload")
         if not (self._csrf_upload_ok(ident) if upload else self._csrf_ok(ident)):
             self.close_connection = True  # ein evtl. Body bleibt ungelesen
             self._error(HTTPStatus.FORBIDDEN, "Anfrage abgelehnt (nur aus dem Dashboard heraus)", code="CSRF")
@@ -4161,7 +4364,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if upload:
             try:
-                self._restore_preview()
+                if path == "/api/move/upload":
+                    self._move_upload()
+                else:
+                    self._restore_preview()
             except BrokenPipeError:
                 pass
             except Exception as exc:
@@ -4260,6 +4466,58 @@ class Handler(BaseHTTPRequestHandler):
             result["warnings"] = [*result.get("warnings", []), *warnings]
         self._settings_event("Einstellungen geändert", result, ident)
         self._send_json(self._after_change(result))
+
+    def _netgps(self, data: dict, ident: dict) -> None:
+        """POST /api/netgps: prüfen, eintragen, mitzählen lassen, zurücknehmen."""
+        action, cfg = data.get("action"), settings.values()
+        if action not in ("check", "apply", "count", "observe", "remove", "undo"):
+            raise netgps.NetGpsError("input", "action muss check, apply, count, observe, remove oder undo sein")
+        if os.path.isfile(confgen.CUSTOM_CHRONY):
+            raise netgps.NetGpsError("custom", "Eine eigene chrony.conf ist eingehängt. Trag das Gerät dort ein.")
+        device, defaults, effects, host = None, [], [], netgps.host_address(self.headers.get("Host"))
+        if action in ("check", "apply"):
+            server_ip = netgps.clean_server(data.get("server")) or owndevices.server_ip() or host
+            device = netgps.check(data.get("address"), data.get("kind"), data.get("link"), cfg, chrony.tracking(),
+                                  netgps.own_addresses([server_ip, host]), server_ip)
+            if not device["ok"]:
+                if action == "apply":
+                    self._error(HTTPStatus.CONFLICT, "Das Gerät lässt sich so nicht übernehmen. Prüfe es noch einmal.",
+                                reason=device["code"])
+                else:
+                    self._send_json({"device": device, "preview": None})
+                return
+            names = [s.get("hostname") for s in chrony.detailed_sources() if sharedtime.address(s.get("name")) == device["address"]]
+            changes = netgps.adopt(cfg, device["address"], device["kind"], device["link"], names, server_ip)
+        elif action == "undo":
+            netgps.undo_changes(cfg)
+            rows = netgps.status(cfg, chrony.detailed_sources(), chrony.tracking(), host=host)
+            changes, defaults, effects = netgps.undo_safely(cfg, rows, settings.preview_values)
+        else:
+            address = sharedtime.address(data.get("address")) or ""
+            changes = netgps.remove(cfg, address) if action == "remove" else netgps.set_counting(cfg, address, action == "count")
+            row = next(d for d in netgps.status(cfg, chrony.detailed_sources(), chrony.tracking(), host=host) if d["address"] == address)
+            if action == "count" and not (row["can_count"] or row["counting"]):
+                raise netgps.NetGpsError("not_ready", "Das Gerät liefert gerade keine brauchbare Zeit vom GPS.")
+        effects = [*effects, *netgps.effects(cfg, settings.preview_values(changes, defaults), action in ("check", "apply"))]
+        if action == "check" or data.get("preview") is True:
+            self._check_shared_time(changes, defaults)
+            self._send_json({"device": device, "preview": confgen.preview(changes, defaults), "effects": effects})
+            return
+        warnings = self._check_shared_time(changes, defaults)
+        self._chrony_accepts(changes, defaults)
+        with settings._LOCK:    # Prüfen dauert: Gespeichert wird nur auf den Stand, der geprüft wurde.
+            if any(settings.values()[key] != cfg[key] for key in netgps.KEYS):
+                raise netgps.NetGpsError("changed", "Die Zeitquellen wurden gerade geändert. Versuch es noch einmal.")
+            before = settings.saved_values()
+            result = settings.save(changes, defaults)
+            if action == "undo":
+                netgps.forget()
+            else:
+                netgps.remember(before, settings.values())
+        if warnings:
+            result["warnings"] = [*result.get("warnings", []), *warnings]
+        self._settings_event("GPS im Netz geändert", result, ident)
+        self._send_json({"device": device, "effects": effects, **self._after_change(result)})
 
     def _nts_request(self, action: str, seconds: float) -> None:
         done, wait = request_nts(action, seconds)
@@ -4446,6 +4704,9 @@ class Handler(BaseHTTPRequestHandler):
             token = data.get("token")
             backup.discard(token if isinstance(token, str) and token else "-")
             self._send_json({"ok": True})
+        elif path in ("/api/move/export", "/api/move/open", "/api/move/apply", "/api/move/nts", "/api/move/cancel",
+                      "/api/move/close"):
+            self._move(path.rpartition("/")[2], data, ident)
         elif path == "/api/settings/notes/ack":
             self._send_json({"acknowledged": settings.ack_migration_notes()})
         elif path == "/api/gps/autocal/rollback":
@@ -4469,6 +4730,11 @@ class Handler(BaseHTTPRequestHandler):
             except gnssguard.GuardError as exc:
                 self._error(HTTPStatus.CONFLICT if exc.conflict else HTTPStatus.BAD_REQUEST, str(exc),
                             code=chrony.error_code(getattr(exc, "kind", None)))
+        elif path == "/api/netgps":
+            try:
+                self._netgps(data, ident)
+            except netgps.NetGpsError as exc:
+                self._error(HTTPStatus.BAD_REQUEST if exc.reason == "input" else HTTPStatus.CONFLICT, str(exc), reason=exc.reason)
         elif path == "/api/autopilot":
             try:
                 self._send_json(autopilot.PILOT.action(data.get("action"), data.get("id")))
@@ -4908,6 +5174,9 @@ def startup_auth_warnings(bind: str) -> list[str]:
 
 
 def main() -> None:
+    if backup.recover():    # ein Stromausfall mitten im Wiederherstellen: zuerst den alten Stand zurück
+        trigger_reload()
+    HISTORY.keep_days = umzug.history_days
     port = env_number("WEB_PORT", 8080, int, minimum=1)
     bind = os.environ.get("WEB_BIND", "0.0.0.0")
     for line in startup_auth_warnings(bind):
@@ -4955,6 +5224,7 @@ def main() -> None:
     threading.Thread(target=events_ingester, daemon=True, name="events").start()
     backup.cleanup_staging()  # Reste eines abgebrochenen Uploads vom letzten Lauf
     backup.cleanup_downloads(0.0)
+    umzug.cleanup(start=True)
     # 1.6: nächtliche Sicherung ins Datenverzeichnis (Schalter backup_nightly, Standard aus).
     threading.Thread(target=backup.nightly_runner, args=(settings.values, VERSION), daemon=True,
                      name="backup").start()

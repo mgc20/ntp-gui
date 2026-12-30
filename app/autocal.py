@@ -255,11 +255,11 @@ def _is_nts(source: dict) -> bool:
 
 
 def summarize_sources(sources: list[dict] | None, gps_name: str) -> dict:
-    """Aktuelle Lage aus chrony.detailed_sources(): genutzte Netz- und NTS-Quellen, ohne Partner."""
+    """Aktuelle Lage aus chrony.detailed_sources(): genutzte Netz- und NTS-Quellen, ohne eigene Geräte (sharedtime.is_own)."""
     network = nts = 0
     gps_used = False
     for source in sources or []:
-        if not isinstance(source, dict) or sharedtime.is_partner(source):
+        if not isinstance(source, dict) or sharedtime.is_own(source):
             continue
         used = sharedtime.is_used(source)
         if source.get("mode") in _NETWORK_MODES:

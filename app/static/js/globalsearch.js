@@ -26,7 +26,7 @@ const PAGE_WORDS = {
   ptp: "ptp grandmaster hardware zeitstempel", displays: "vollbild uhr wandmonitor studiouhr anzeige clock",
   diagnose: "log protokoll ereignisse diagnosepaket fehler", notify: "benachrichtigungen ntfy mail mqtt lebenszeichen alarm",
   instances: "instanzen verbund peers eigene server", report: "bericht woche monat kalender csv export druck",
-  settings: "konfiguration optionen passwort sicherung", setup: "assistent einrichten erste schritte",
+  settings: "konfiguration optionen passwort sicherung", setup: "assistent einrichten erste schritte umzugsdatei einspielen",
   help: "erklärung glossar api",
 };
 // Bereiche einer Seite mit eigener Adresse.
@@ -36,6 +36,7 @@ const PLACES = [
   { titleKey: "app.search.place_output", href: "#/clients/probleme?s=ausgabe", nav: "clients", words: "w32tm timedatectl chronyc ntpq befehl" },
   { titleKey: "app.search.place_enforce", href: "#/clients/einrichten/umleiten", nav: "clients", words: "dns nat umschreibung firewall erzwingen fernseher kamera" },
   { titleKey: "app.search.place_owndevices", href: "#/clients?s=eigene-geraete", nav: "clients", words: "nas router prüfen überwachen" },
+  { titleKey: "app.search.place_netgps", href: "#/gps?s=netgps", nav: "gps", words: "raspberry pi zero esp32 fenster entfernt remote gpsd" },
   { titleKey: "app.search.place_clock", href: "/clock", nav: "uhr", words: "studiouhr wandmonitor tablet clock" },
 ];
 
@@ -57,12 +58,16 @@ export const TASKS = [
     words: "email mail mails smtp problem benachrichtigung meldung alarm schicken alert" },
   { key: "peer", href: route("instances", "", "neu"), icon: "instances",
     words: "zweiter weiterer weiteren anderen eigenen server zeitserver instanz verbund hinzufügen vergleichen meine second add connect" },
+  { key: "move", href: route("settings", "", "s=sichern&f=umzug"), icon: "settings",
+    words: "umzug umziehen neues gerät neuer raspberry pi sd-karte umzugsdatei einspielen mitnehmen wechseln new device migrate transfer" },
   { key: "backup", href: route("settings", "", "s=sichern&f=backup"), icon: "settings",
-    words: "backup datensicherung sichern speichern export wiederherstellen umzug sd-karte download" },
+    words: "backup datensicherung sichern speichern export wiederherstellen download" },
   { key: "password", href: route("settings", "", "s=zugang&f=auth"), icon: "settings",
     words: "kennwort zugang schutz schützen login anmeldung ändern sperren set access" },
   { key: "gps", href: route("settings", "", "s=gps&f=gps_enable"), icon: "gps",
     words: "gnss empfänger maus usb antenne satellit aktivieren anschließen einrichten enable turn on receiver" },
+  { key: "netgps", href: "#/gps?s=netgps", icon: "gps",
+    words: "gnss empfänger netzwerk entfernt raspberry pi zero esp32 fenster dachboden anderes gerät stratum add remote receiver" },
   { key: "homeassistant", href: route("settings", "", "s=zugang&f=mqtt_enable"), icon: "settings",
     words: "homeassistant home-assistant hass mqtt mosquitto broker smarthome smart einrichten anbinden connect" },
 ];

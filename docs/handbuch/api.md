@@ -63,6 +63,7 @@ Alle Pfade gehen auch unter `/api/v1/…`. Ändern braucht `admin`, Lesen `read`
 | `/api/temperature`, `/api/leap`, `/api/clockquality/allan` | Temperatur, Schaltsekunden, Allan-Abweichung |
 | `/api/holdover` | Freilauf-Test. `POST` startet oder bricht ab. |
 | `/api/loops` | erkannte Schleifen |
+| `/api/netgps` | [GPS im Netz](../integrationen/gps-im-netz.md): Geräte, Zustand, Hinweise. `POST {"action": "check", "address": …, "kind": "ntpgui", "link": "lan"}`, auch `"apply"`, `"count"`, `"observe"`, `"remove"` und `"undo"`. Geht es nicht, kommt 409 mit `reason`. |
 | `/api/autopilot` | [Autopilot](betrieb.md#autopilot): Stufe, Bestand, Vorschläge, Protokoll. `POST {"action": "apply", "id": …}`, auch `"dismiss"` oder `"undo"`. |
 
 **GPS, Hardware und DNS**
@@ -112,6 +113,7 @@ Lehnt ntp-gui ab, steht der Grund in `reason`: `name_missing`, `source_fixed`, `
 | `/api/reload` | letzter Neustart der Zeitdienste, `POST` löst einen aus |
 | `/api/backup`, `/api/backup/list` | [Sicherung](sichern.md), Recht `backup` oder `admin` |
 | `POST /api/restore/preview`, `/apply`, `/cancel` | Wiederherstellen |
+| `/api/move` | Umzug auf ein neues Gerät, nur mit Benutzer und Passwort. `POST` auf `/export` lädt die verschlüsselte Datei, `/upload`, `/open` und `/apply` spielen sie ein. Dazu `/nts`, `/cancel` und `/close`. Mit `"without_nts": true` bleibt beim Export das NTS-Zertifikat weg. |
 | `/api/diagnostics/preview`, `/bundle` | Diagnosepaket |
 | `/api/recording` | Aufzeichnung: `POST {"seconds": 300}` startet, `{"action": "stop"}` stoppt |
 | `/api/notify/status` | Zustellung je Kanal, ohne Namen und Adressen |
@@ -231,7 +233,7 @@ Die Antwort selbst:
 curl -s -H "Authorization: Bearer $TOKEN" http://<host>:8080/api/v1/summary
 # {"schema_version": 1, "verdict": "good", "state": "good", "hints": 0, "stratum": 1,
 #  "offset_s": 2e-07, "error_bound_s": 1.2e-06, "reference": "PPS", "gps_fix": true,
-#  "holdover": false, "version": "1.21.0", "generated": 1790000000,
+#  "holdover": false, "version": "1.22.0", "generated": 1790000000,
 #  "ready": true, "own_source": true, "place": null,
 #  "nts_own_ca": false}
 ```
