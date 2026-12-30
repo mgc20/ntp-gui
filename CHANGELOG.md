@@ -6,6 +6,8 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+## [1.22.0] – 2026-12-30
+
 ### Hinzugefügt
 
 - **GPS im Netz:** Steckt der GPS-Empfänger an einem anderen Gerät, etwa einem Raspberry Pi am Fenster, bindest du es auf der GPS-Seite in
@@ -3127,6 +3129,7 @@ Erste Veröffentlichung.
 - CI mit Unittests und Integrationstest gegen das gebaute Image; Release-Workflow,
   der das Image für amd64 und arm64 nach ghcr.io veröffentlicht.
 
+[1.22.0]: https://github.com/mgc20/ntp-gui/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/mgc20/ntp-gui/compare/v1.20.0...v1.21.0
 [1.20.0]: https://github.com/mgc20/ntp-gui/compare/v1.19.0...v1.20.0
 [1.19.0]: https://github.com/mgc20/ntp-gui/compare/v1.18.0...v1.19.0
