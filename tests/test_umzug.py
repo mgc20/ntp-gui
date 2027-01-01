@@ -1187,9 +1187,10 @@ class HttpTest(MoveCase):
                           ("anna", LOGIN))
         partial = getattr(caught.exception, "partial", b"")
         self.assertNotIn(b'"error"', partial)
-        self.assertEqual(os.listdir(os.path.join(settings.DATA_DIR, backup.DOWNLOAD_DIR)), [])
+        # Der Server räumt erst nach dem Abbruch auf und gibt danach den Platz frei
         self.assertTrue(server.BACKUP_DOWNLOAD_SLOT.acquire(timeout=5))
         server.BACKUP_DOWNLOAD_SLOT.release()
+        self.assertEqual(os.listdir(os.path.join(settings.DATA_DIR, backup.DOWNLOAD_DIR)), [])
 
     def test_never_with_an_api_key(self):
         for scope in apikeys.SCOPES:

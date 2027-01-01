@@ -9,6 +9,7 @@ Abnahme aus docs/konzept/version-1.4.md, Thema 7:
 import json
 import os
 import random
+import re
 import shutil
 import socket
 import sys
@@ -223,6 +224,19 @@ class ReleaseListTest(unittest.TestCase):
                          [{"label": "Update-Hinweise", "url": updatecheck.README_UPDATE_URL}])
         self.assertEqual(updatecheck.readme_links("1.14.0", "2.0.0"),
                          [{"label": "Update-Hinweise", "url": updatecheck.README_UPDATE_URL}])
+
+    def test_every_linked_section_exists(self):
+        """Der Hinweis verlinkt je Nebenversion auf einen README-Abschnitt; auch die Roadmap nennt jede Version."""
+        root = Path(updatecheck.__file__).resolve().parents[1]
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        found = {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in re.findall(r"(?m)^### (.+)$", readme)}
+        found |= set(re.findall(r'<a id="([^"]+)"></a>', readme))
+        done = (root / "ROADMAP.md").read_text(encoding="utf-8").split("## Fertig")[1].split("\n## ")[0]
+        major, now = map(int, re.search(r'"NTPGUI_VERSION", "(\d+)\.(\d+)\.', (root / "app" / "server.py").read_text(encoding="utf-8")).groups())
+        for minor in range(updatecheck.README_FIRST_SECTION[1], now):
+            with self.subTest(version=f"{major}.{minor + 1}"):
+                self.assertIn(updatecheck._anchor(major, minor, minor + 1).split("#")[1], found)
+                self.assertRegex(done, rf"(?m)^\| {major}\.{minor + 1} \|")
 
     def test_only_prereleases_and_drafts(self):
         for raw in (release_list(entry("v2.0.0", prerelease=True), entry("v2.1.0", draft=True)),

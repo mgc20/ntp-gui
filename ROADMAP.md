@@ -33,6 +33,11 @@ Hier steht, was in ntp-gui schon fertig ist und was noch kommt. Was sich genau g
 | 1.15 | MQTT mit Home-Assistant-Discovery, Bericht, CSV-Export, PTP-Meldungen |
 | 1.16 | Eigene Geräte, Clients einrichten, E-Mail, Statusabfrage fürs Monitoring, Sicherung abholen lassen |
 | 1.17 | Meine Server mit gemeinsamer Zeit, Vollbild und Vergleich der Einstellungen, Lebenszeichen empfangen, Jahreskalender, Handbuch, kürzere Texte |
+| 1.18 | neue Oberfläche: Zeitfluss, „Tag abspielen“, Seitenleiste, Suche über alles, mehr Werte in Home Assistant |
+| 1.19 | falsche Geräte auf einen Blick, Warnung bei vollem oder nur lesbarem Datenträger, besser lesbarer Ring |
+| 1.20 | Geräteverwaltung: Der Name folgt dem Gerät, auch bei neuer Adresse |
+| 1.21 | Autopilot, Zertifikat für NTS per Knopf |
+| 1.22 | Umzug auf ein neues Gerät, GPS im Netz |
 
 Pläne und Begründungen von damals: [Konzept-Dokumente](docs/konzept/README.md).
 
