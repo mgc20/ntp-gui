@@ -304,7 +304,46 @@ Alle Änderungen stehen im [CHANGELOG](CHANGELOG.md).
 
 ## Update-Hinweise
 
-Lies vor dem Update den Abschnitt zu deiner Version.
+Lies vor dem Update den Abschnitt zu deiner Version. Überspringst du Versionen, lies auch die dazwischen.
+
+### Von 1.21 auf 1.22
+
+Umbauen musst du nichts. [Umzug](docs/handbuch/sichern.md#umziehen) und [GPS im Netz](docs/integrationen/gps-im-netz.md) nutzt du
+nur, wenn du sie brauchst.
+
+- **Umziehen:** Aktualisiere zuerst das alte Gerät. Die Umzugsdatei gibt es erst ab 1.22.
+
+### Von 1.20 auf 1.21
+
+Umbauen musst du nichts. Der [Autopilot](docs/handbuch/betrieb.md#autopilot) schlägt nur vor und ändert von sich aus nichts.
+
+- **Zertifikat für NTS selbst erzeugen:** Gib dafür in der Compose-Datei Port `4460/tcp` frei ([NTS](docs/handbuch/nts.md#zertifikat-selbst-erzeugen)).
+
+### Von 1.19 auf 1.20
+
+Umbauen musst du nichts. Namen, Notizen und Regeln hängen jetzt am Gerät statt an der IP-Adresse.
+
+- **Namen prüfen:** Geh die Geräteliste einmal durch. Stand ein Name schon vorher am falschen Gerät, merkt das Update das nicht.
+- **Sicherungen:** 1.19 und älter können eine Sicherung aus 1.20 nicht einspielen. Ältere Sicherungen gehen in 1.20 weiter.
+- **Zurück auf 1.19:** Namen und Regeln aus 1.20 fehlen dort. Nach dem nächsten Update sind sie wieder da.
+
+### Von 1.18 auf 1.19
+
+Umbauen musst du nichts.
+
+- **Home Assistant über MQTT:** Mit Discovery erscheinen neue Sensoren von selbst. Vorhandene behalten ihren Namen.
+- **Prometheus:** Es gibt neue Alarmregeln für Speicher und eigene Geräte. Hast du die Regeln kopiert, übernimm sie
+  [neu](docs/prometheus/alerts.yml).
+
+### Von 1.17 auf 1.18
+
+Umbauen musst du nichts. Die Oberfläche ist neu, alte Adressen und Lesezeichen gehen weiter.
+
+- **Sieht das Dashboard verschoben aus?** Lade es einmal mit Strg+F5 neu.
+- **Menü:** „System“ gibt es nicht mehr. Meldungen, Einstellungen, Diagnose und „Meine Server“ sind eigene Einträge.
+- **Kennzahlen und Verlauf** stehen jetzt unter **Uhr & Hardware → Uhrqualität**.
+- **Tastenkürzel:** `g y` öffnet jetzt die Diagnose.
+- **MQTT:** Ist es schon eingeschaltet, sendet ntp-gui mehr Werte an deinen Broker, etwa Gerätezahl und CPU-Temperatur.
 
 ### Von 1.16 auf 1.17
 

@@ -61,7 +61,8 @@ Im eigenen PR („Release x.y.z vorbereiten“):
 1. `VERSION` in `app/server.py` anpassen (nur die Zahl).
 2. In `CHANGELOG.md` `## [Unveröffentlicht]` umbenennen und neuen leeren Abschnitt darüber anlegen.
 3. Release-Badge in `README.md` anheben.
-4. `SECURITY.md` („Unterstützte Versionen“), `ROADMAP.md` („Fertig“) und `README.md` („Update-Hinweise“) mitprüfen — `tests/test_release_version.py` prüft nur `VERSION` gegen `CHANGELOG.md`.
+4. `SECURITY.md` („Unterstützte Versionen“), `ROADMAP.md` („Fertig“) und `README.md` („Update-Hinweise“) nachtragen. `tests/test_release_version.py` prüft `VERSION` gegen `CHANGELOG.md`, `tests/test_updatecheck.py` prüft, dass Update-Hinweise und Roadmap jede Version kennen. Der Update-Hinweis im Dashboard verlinkt auf diese Abschnitte.
+5. Versionsangaben in `docker-compose*.yml`, `docs/` und `tests/test_webtransport.py` mitziehen.
 
 Veröffentlicht wird ausschließlich über **Actions → Release → Run workflow** (Multi-Arch, SBOM, Schwachstellen-Gate, Herkunftsnachweis).
 
@@ -73,9 +74,8 @@ Veröffentlicht wird ausschließlich über **Actions → Release → Run workflo
 
 ## Offene Review-Hinweise (Stand 1.22.0)
 
-- `ROADMAP.md` endet aktuell bei `1.17` (Einträge für `1.18`–`1.22` nachtragen).
-- `README.md` („Update-Hinweise“) endet aktuell bei `Von 1.16 auf 1.17`.
 - GitHub-Repository-`description` und `topics` sind noch leer.
-- Branch `claude/ntp-gui-migration-m3ob8m` ist identisch zu `main` und kann entfernt werden.
+- Das Label `dependencies` fehlt im Repository, `dependabot.yml` verlangt es.
+- `release.yml` nutzt neue Hauptversionen der Actions und lief damit noch nicht. Beim nächsten Release alle drei Jobs beobachten.
 - Optional: rein entwicklungsseitiges Linting/Type-Checking (`ruff`/`mypy`) in CI ergänzen, ohne Laufzeit-Abhängigkeiten einzuführen.
 - Langfristig die größten Module (`app/server.py`, `app/egress.py`, `app/backup.py`, `app/settings.py`, `app/static/js/clock.js`) bei Gelegenheit weiter modularisieren.
