@@ -31,7 +31,7 @@ ntp-gui wird von einer Person in der Freizeit gepflegt. Ziel, aber kein Versprec
 
 ## Unterstützte Versionen
 
-Korrekturen gibt es für die **jeweils neueste Minor-Version** (aktuell 1.17.x). Aktualisiere
+Korrekturen gibt es für die **jeweils neueste Minor-Version** (aktuell 1.22.x). Aktualisiere
 bitte zuerst auf das neueste Image (`ghcr.io/mgc20/ntp-gui:latest`) und prüfe, ob die Lücke
 dort noch besteht.
 
