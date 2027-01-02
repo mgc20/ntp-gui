@@ -6,6 +6,15 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Installationsskript:** `scripts/install.sh` installiert Docker und ntp-gui, auf Wunsch mit USB-GPS, und aktualisiert es später
+  ([Schnellstart](README.md#schnellstart)).
+- **Skript für GPS-Geräte:** `scripts/gps-geraet.sh` macht aus einem Raspberry Pi, auch einem Zero 2 W, eine GPS-Zeitquelle im Netz. Es
+  findet den Empfänger, richtet PPS ein, kalibriert und lässt sich zurücknehmen ([GPS im Netz](docs/integrationen/gps-im-netz.md)).
+- **Anleitung für Proxmox:** VM aus einer Vorlage, die du wiederverwenden kannst, und USB durchreichen
+  ([Proxmox](docs/integrationen/proxmox.md)).
+
 ## [1.22.0] – 2026-12-30
 
 ### Hinzugefügt

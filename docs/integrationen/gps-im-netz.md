@@ -28,7 +28,7 @@ auf, wenn das Gerät seine Zeit von diesem Server holt.
 | Gerät | Aufwand | Hinweis |
 |---|---|---|
 | Raspberry Pi mit ntp-gui | ein Container | Empfohlen. Du siehst dort auch Satelliten und Empfang. Braucht ein 64-Bit-System. |
-| Raspberry Pi mit chrony | ein Block fürs Terminal | Schlank, geht auch auf einem Pi Zero W mit 32 Bit. |
+| Raspberry Pi mit chrony | ein Skript | Schlank, geht auch auf einem Pi Zero W mit 32 Bit und einem Zero 2 W. |
 | Anderes Gerät mit NTP | je nach Gerät | Noch nicht getestet, auch nicht mit einem ESP32. Lass es ein paar Tage nur beobachten. |
 
 ### Raspberry Pi mit ntp-gui
@@ -44,7 +44,24 @@ Trägst du den Pi auch unter **Meine Server** ein, siehst du dort, ob er GPS-Emp
 
 ### Raspberry Pi mit chrony
 
-Die Karte zeigt einen fertigen Block mit der Adresse dieses Servers. Er installiert gpsd und chrony, hebt die alte `chrony.conf` als
+**Mit Skript, auch für den Pi Zero W und Zero 2 W:**
+
+1. Schreib Raspberry Pi OS Lite mit dem Raspberry Pi Imager auf die Karte. Trag dort WLAN, Benutzer und SSH gleich mit ein.
+2. Steck den Empfänger an. Am Zero brauchst du einen Micro-USB-OTG-Adapter, und zwar an der Buchse „USB“, nicht „PWR“.
+3. Starte auf dem Pi, mit der Adresse deines Servers:
+
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/mgc20/ntp-gui/main/scripts/gps-geraet.sh && sudo bash gps-geraet.sh --server 192.168.1.10
+   ```
+
+4. Nach etwa einer Stunde mit Empfang, nur ohne PPS: `sudo bash gps-geraet.sh --kalibrieren`. Es vergleicht den Pi mit deinem Server.
+   Dessen Uhr muss dafür stimmen und darf nicht selbst von diesem Pi kommen.
+
+Für einen Empfänger mit PPS auf den GPIO-Pins nimm `--pps`. Das Skript richtet auch die Schnittstelle ein und bittet dich einmal um einen
+Neustart. `--status` zeigt den Empfang, `--zurueck` stellt alles wieder her, `--hilfe` nennt den Rest. Das WLAN-Stromsparen schaltet es aus.
+Ein Zero ohne W hat kein WLAN.
+
+**Von Hand:** Die Karte zeigt einen fertigen Block mit der Adresse dieses Servers. Er installiert gpsd und chrony, hebt die alte `chrony.conf` als
 `chrony.conf.vorher` auf und startet beide neu. Danach nutzt der Pi nur noch GPS. Er antwortet nur diesem Server.
 
 - **USB-Empfänger:** Heißt er nicht `/dev/ttyACM0`, ändere die Zeile `DEVICES`.
