@@ -207,7 +207,7 @@ korrigiert das selbst. Bis dahin steht es auf „nicht kombiniert“, das ist no
 **Lass die Internet-Quellen eingetragen.** ntp-gui braucht sie als Vergleich. Solange sie genauer sind, nutzt chrony sie. Fallen
 sie aus, übernimmt das GPS von selbst.
 
-Kalibrieren, PPS mit GPS-HAT, Empfang verbessern und Störungen: [GPS](docs/handbuch/gps.md).
+Kalibrieren, PPS mit GPS-HAT, Empfang verbessern und Störungen: [GPS](docs/handbuch/gps.md). Was du kaufen kannst: [Welche Hardware?](docs/handbuch/hardware.md).
 
 ### Server im Internet (VPS)
 
