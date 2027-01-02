@@ -5,7 +5,8 @@ Referenzuhr (Stratum 1).
 
 ## Anschließen
 
-Am einfachsten ist ein **VK-162** (u-blox 7, etwa 15 €). Er meldet sich als `/dev/ttyACM0` und braucht keinen Treiber.
+Am einfachsten ist ein **VK-162** (u-blox 7, etwa 15 €). Er meldet sich als `/dev/ttyACM0` und braucht keinen Treiber. Module mit PPS
+und passende Geräte stehen unter [Welche Hardware?](hardware.md).
 Stell ihn ans Fenster oder nach draußen, ohne Himmelssicht gibt es keinen Fix.
 
 ```bash

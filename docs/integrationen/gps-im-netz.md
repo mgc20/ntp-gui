@@ -31,6 +31,8 @@ auf, wenn das Gerät seine Zeit von diesem Server holt.
 | Raspberry Pi mit chrony | ein Skript | Schlank, geht auch auf einem Pi Zero W mit 32 Bit und einem Zero 2 W. |
 | Anderes Gerät mit NTP | je nach Gerät | Noch nicht getestet, auch nicht mit einem ESP32. Lass es ein paar Tage nur beobachten. |
 
+Welche Empfänger sich eignen: [Welche Hardware?](../handbuch/hardware.md)
+
 ### Raspberry Pi mit ntp-gui
 
 1. Starte ntp-gui auf dem Pi mit `docker-compose.pi-gps.yml`. Die Schritte davor stehen oben in der Datei.

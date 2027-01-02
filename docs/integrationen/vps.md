@@ -14,6 +14,18 @@ ist die Vorlage [`docker-compose.vps.yml`](../../docker-compose.vps.yml).
 | Client-Messung | `CLIENTMON: "false"`, kein `NET_RAW` | Fremde Uhren werden nicht beobachtet. |
 | Härtung | `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, Grenzen für Speicher, CPU und Log | Weniger Rechte, weniger Schaden bei einem Fehler. |
 
+## Am schnellsten: mit Skript
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/mgc20/ntp-gui/main/scripts/install.sh && sudo bash install.sh --vps
+```
+
+Das Skript installiert Docker, nimmt diese Vorlage, würfelt ein Passwort und sagt dir am Ende, wie du das Dashboard über SSH öffnest. An der
+Firewall ändert es nichts, das ist Schritt 1. HTTPS (Schritt 3) brauchst du nur, wenn du das Dashboard ohne SSH erreichen willst.
+
+Findet das Skript eine öffentliche IPv4-Adresse, fragt es auch ohne `--vps` nach. Bei manchen Anbietern hat der Server selbst nur eine
+private Adresse. Gib `--vps` deshalb immer mit an.
+
 ## 1. Firewall
 
 Öffne nur diese Ports:
@@ -88,7 +100,7 @@ ssh -L 8080:127.0.0.1:8080 du@dein-vps
 ```
 
 **Version festhalten:** Trag statt `:latest` besser `ghcr.io/mgc20/ntp-gui:1.22` ein. Dann kommen nur
-Fehlerbehebungen für 1.17.
+Fehlerbehebungen für 1.22.
 
 **DNS für ntp-gui:** Willst du im Dashboard eigene DNS-Server, DoT oder DoH nutzen, ergänze in der Vorlage
 `dns: [127.0.0.1]`.

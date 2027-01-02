@@ -9,6 +9,7 @@ das Dashboard selbst: über das ⓘ und unter **Hilfe**.
 | [Einstellungen](einstellungen.md) | Alle Umgebungsvariablen, Speichern, Schutzmodus, öffentlicher Zeitserver |
 | [Clients](clients.md) | DHCP, Uhren der Geräte, Fehlersuche, eigene Geräte |
 | [Zeitserver erzwingen](erzwingen.md) | DNS-Umschreibung, Firewall-Umleitung, DNS für ntp-gui, Schleifen |
+| [Welche Hardware?](hardware.md) | GPS-Empfänger, PPS-Module, Antenne, passende Geräte |
 | [GPS](gps.md) | Anschließen, kalibrieren, PPS, Empfang, Störungen |
 | [NTS](nts.md) | Geschützte Zeit nutzen und anbieten, Reverse Proxy |
 | [PTP](ptp.md) | Voraussetzungen, Rollen, Profile, Ereignisse |

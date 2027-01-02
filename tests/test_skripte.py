@@ -243,6 +243,7 @@ class InstallTest(ScriptCase):
         self.command("systemd-detect-virt", "exit 1")
         self.command("uname", "echo x86_64")
         self.command("ss", "exit 0")
+        self.command("hostname", "echo 192.168.1.20")
         self.command("systemctl", '[ "$1" != is-active ] || [ "$3" = systemd-timesyncd ]')
         self.command("curl", f'''while (($#)); do case $1 in -o) out=$2; shift;; *://*) url=$1;; esac; shift; done
 case $url in */docker-compose*.yml) cp "{ROOT}/${{url##*/}}" "$out";; esac''')
@@ -253,7 +254,7 @@ case $url in */docker-compose*.yml) cp "{ROOT}/${{url##*/}}" "$out";; esac''')
     def test_fresh_update_and_remove(self):
         code, out = self.run_install()
         self.assertEqual(code, 0, out)
-        self.assertIn(f"http://{OWN}:8080", out)
+        self.assertIn("http://192.168.1.20:8080", out)
         self.assertIn("Passwort", out)
         file = self.target / "docker-compose.yml"
         self.assertEqual(file.read_text(encoding="utf-8"), (ROOT / "docker-compose.all-in-one.yml").read_text(encoding="utf-8"))
@@ -270,6 +271,41 @@ case $url in */docker-compose*.yml) cp "{ROOT}/${{url##*/}}" "$out";; esac''')
         self.assertIn("systemctl enable --now systemd-timesyncd", self.commands())
         self.assertRegex(self.commands(), r"docker compose down\n")   # ohne -v: Die Daten bleiben
         self.assertTrue(file.exists())
+
+    def test_internet_server_never_opens_the_dashboard(self):
+        self.command("hostname", "echo 203.0.113.9 172.17.0.1")
+        code, out = self.run_install()
+        self.assertEqual(code, 1, out)   # ohne Terminal nie raten
+        self.assertIn("--vps", out)
+        self.assertFalse(self.target.exists())
+        code, out = self.run_install("--vps")
+        self.assertEqual(code, 0, out)
+        file, secret = self.target / "docker-compose.yml", self.target / "web_password.txt"
+        self.assertEqual(file.read_text(encoding="utf-8"), (ROOT / "docker-compose.vps.yml").read_text(encoding="utf-8"))
+        password = secret.read_text(encoding="utf-8").strip()
+        self.assertEqual(len(password), 24)
+        self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(password, out)
+        self.assertNotIn("http://203.0.113.9:8080", out)
+        self.assertIn("ssh -L 8080:127.0.0.1:8080", out)
+        self.command("docker", "echo ghcr.io/mgc20/ntp-gui:latest")
+        self.assertIn("ssh -L", self.run_install()[1])   # Aktualisieren: gleiches Passwort, gleiche Vorlage
+        self.assertEqual(secret.read_text(encoding="utf-8").strip(), password)
+        self.assertIn("nur beim ersten Mal", self.run_install("--heimnetz")[1])
+
+    def test_public_address_is_asked_and_warned(self):
+        for address, public in (("8.8.4.4", True), ("172.32.0.1", True), ("100.128.0.1", True), ("172.16.0.5", False),
+                                ("100.64.0.1", False), ("10.0.0.5", False), ("2001:db8::5", False)):
+            self.command("hostname", f"echo {address}")
+            self.assertEqual("öffentliche Adresse" in self.run_install("--ohne-gps")[1], public, address)
+            shutil.rmtree(self.target, ignore_errors=True)
+        self.command("hostname", "echo 203.0.113.9")
+        self.assertIn("ACHTUNG", self.run_install("--heimnetz")[1])
+        shutil.rmtree(self.target)
+        env = {"HOME": str(self.dir)}
+        code, out = self.dialog(INSTALL, ["j"], "--ordner", str(self.target), **env)
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.target / "web_password.txt").exists())
 
     def test_gps_device(self):
         self.assertIn("gibt es nicht", self.run_install("--empfaenger", "/dev/ttyGIBTESNICHT")[1])
