@@ -4,6 +4,7 @@
 #   sudo bash install.sh              # fragt nach, wenn ein USB-GPS steckt
 #   sudo bash install.sh --gps        # mit USB-GPS, auch nachträglich
 #   sudo bash install.sh --ohne-gps   # ohne GPS, auch nachträglich
+#   sudo bash install.sh --vps        # Server im Internet: Zeit für alle, Dashboard nur über SSH oder HTTPS
 #   sudo bash install.sh --hilfe      # alle Möglichkeiten
 #
 # Noch einmal starten aktualisiert ntp-gui. Deine docker-compose.yml und deine Daten bleiben dabei, wie sie sind. Das GPS steht in
@@ -17,7 +18,7 @@ MARK="# ntp-gui GPS, geschrieben von install.sh"
 TIME_SERVICES=(systemd-timesyncd chrony chronyd ntp ntpsec openntpd)
 GPS_SERVICES=(gpsd.socket gpsd)   # belegen den Empfänger
 
-dir=/opt/ntp-gui ; gps="" ; device="" ; pps=0 ; answer="" ; action=install
+dir=/opt/ntp-gui ; gps="" ; device="" ; pps=0 ; place="" ; answer="" ; action=install
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -33,6 +34,8 @@ ntp-gui installieren oder aktualisieren
   --ohne-gps        richtet ohne GPS ein oder schaltet es wieder ab
   --empfaenger PFAD anderer Anschluss, zum Beispiel /dev/ttyUSB0 oder /dev/serial0
   --pps             der Empfänger liefert PPS über /dev/pps0
+  --vps             Server im Internet: Zeit für alle, das Dashboard ist von außen nicht erreichbar und hat ein Passwort
+  --heimnetz        Server im eigenen Netz, auch wenn er eine öffentliche IP-Adresse hat
   --ordner PFAD     Ordner für die Compose-Datei (Standard /opt/ntp-gui)
   --entfernen       stoppt ntp-gui und schaltet den alten Zeitdienst wieder ein. Deine Daten bleiben.
   --hilfe           diese Hilfe
@@ -46,6 +49,8 @@ parse() {
     case $1 in
       --gps) gps=1 ;;
       --ohne-gps) gps=0 ;;
+      --vps) place=vps ;;
+      --heimnetz) place=lan ;;
       --pps) pps=1; gps=1 ;;
       --empfaenger) need "$@"; [[ $2 =~ ^/dev/(tty[A-Z][A-Za-z0-9]*|serial0|serial/by-id/[A-Za-z0-9_.:+-]+)$ ]] || die "„$2“ ist kein Anschluss wie /dev/ttyACM0."
                     device=$2; gps=1; shift ;;
@@ -82,6 +87,36 @@ ask() {   # ask <Frage> <Vorgabe>: Antwort in $answer
 receivers() {
   local path
   for path in /dev/ttyACM* /dev/ttyUSB*; do [[ ! -e $path ]] || printf '%s\n' "$path"; done
+}
+
+# Öffentliche IPv4-Adresse an diesem Rechner. IPv6 zählt nicht: Die hat auch ein Rechner hinter einem Router zu Hause.
+public_ip() {
+  local ip
+  for ip in $(hostname -I 2>/dev/null); do
+    [[ $ip =~ ^[0-9.]+$ ]] || continue
+    [[ $ip =~ ^(0|10|127)\. || $ip =~ ^192\.168\. || $ip =~ ^169\.254\. || $ip =~ ^172\.(1[6-9]|2[0-9]|3[01])\. \
+       || $ip =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]] && continue
+    printf '%s\n' "$ip"
+    return
+  done
+}
+
+# Die Vorlage fürs Heimnetz öffnet das Dashboard ohne Passwort. Im Internet darf das nie unbemerkt passieren.
+ask_place() {
+  local ip
+  ip=$(public_ip)
+  [[ -z $place ]] || return 0
+  place=lan
+  [[ -n $ip ]] || return 0
+  has_terminal || die "Dieser Rechner hat die öffentliche Adresse $ip. Steht er im Internet, nimm --vps, sonst --heimnetz."
+  say "Dieser Rechner hat die öffentliche Adresse $ip."
+  ask "Steht er im Internet, zum Beispiel als VPS? [J/n]: " j
+  [[ $answer != [jJyY]* ]] || place=vps
+}
+
+make_password() {
+  [[ ! -s $dir/web_password.txt ]] || return 0
+  ( umask 077 && head -c 18 /dev/urandom | base64 >"$dir/web_password.txt" )
 }
 
 # Steckt ein USB-Gerät mit einem Chip, wie ihn GPS-Empfänger haben? (u-blox, Prolific, Silicon Labs, CH340, FTDI)
@@ -233,11 +268,19 @@ wait_ready() {
 }
 
 install() {
-  local file="$dir/docker-compose.yml" fresh=0 ip
+  local file="$dir/docker-compose.yml" fresh=0 ip template=docker-compose.all-in-one.yml
   check_host
   if [[ ! -e $file ]]; then
     fresh=1
-    [[ -n $gps ]] || ask_gps
+    ask_place
+    if [[ $place == vps ]]; then
+      [[ $gps != 1 ]] || die "--vps und --gps gehen nicht zusammen."
+      template=docker-compose.vps.yml
+      gps=""
+    fi
+    [[ -n $gps || $place == vps ]] || ask_gps
+  elif [[ -n $place ]]; then
+    die "In $dir ist ntp-gui schon eingerichtet. --vps und --heimnetz gelten nur beim ersten Mal. Für einen Wechsel nimm einen neuen Ordner (--ordner) und entfern vorher das alte ntp-gui mit --entfernen."
   fi
   [[ $gps != 1 ]] || find_gps
   install_docker
@@ -251,7 +294,8 @@ install() {
     port_free -lnu 123 || die "Port 123 ist belegt. Welches Programm das ist, zeigt: ss -lunp 'sport = :123'"
     port_free -lnt 8080 || die "Port 8080 ist belegt. Welches Programm das ist, zeigt: ss -ltnp 'sport = :8080'"
     step "ntp-gui einrichten in $dir"
-    fetch "$SOURCE/docker-compose.all-in-one.yml" "$file.neu"
+    fetch "$SOURCE/$template" "$file.neu"
+    [[ $place != vps ]] || make_password
     mv "$file.neu" "$file"
   else
     step "ntp-gui aktualisieren in $dir"
@@ -266,8 +310,13 @@ install() {
     exit 1
   fi
   ip=$(hostname -I 2>/dev/null | awk '{ print $1 }')
+  if local_only; then next_steps_vps "$ip"; return; fi
   say ""
   say "ntp-gui läuft: http://${ip:-<IP dieses Geräts>}:8080"
+  ip=$(public_ip)
+  if [[ -n $ip ]] && curl -fsS -m 3 -o /dev/null "http://$ip:8080/healthz" 2>/dev/null; then
+    say "ACHTUNG: Das Dashboard antwortet auch unter der öffentlichen Adresse $ip. Sperr Port 8080 in der Firewall oder nimm --vps."
+  fi
   (( ! fresh )) || say "Setz dort gleich ein Passwort: Einstellungen → Dashboard & Zugang. Ohne kann jeder im Netz alles ändern."
   if [[ $gps == 1 ]]; then
     say "GPS: Der erste Empfang kann 15 Minuten dauern. Ob es läuft, zeigt die Seite GPS. Ist es im Dashboard ausgeschaltet, gilt das."
@@ -276,6 +325,19 @@ install() {
   fi
   say "Gib diesem Gerät im Router eine feste IP-Adresse."
   say "Aktualisieren: dieses Skript noch einmal starten."
+}
+
+local_only() { grep -qE '^ +WEB_BIND: "127\.0\.0\.1"' "$dir/docker-compose.yml"; }
+
+next_steps_vps() {
+  say ""
+  say "ntp-gui läuft und gibt jedem im Internet die Zeit. Das Dashboard ist von außen nicht erreichbar."
+  say "So öffnest du es, auf deinem eigenen Rechner:"
+  say "  ssh -L 8080:127.0.0.1:8080 <Benutzer>@${1:-<Adresse>}"
+  say "und dann im Browser http://127.0.0.1:8080"
+  say "Benutzer: admin. Das Passwort zeigt: sudo cat $dir/web_password.txt"
+  say "In der Firewall brauchst du von außen nur 123/udp und SSH, auch beim Anbieter. 8080 bleibt zu."
+  say "HTTPS, Firewall und NTS: https://github.com/mgc20/ntp-gui/blob/main/docs/integrationen/vps.md"
 }
 
 remove() {

@@ -8,6 +8,9 @@ Alle nennenswerten Änderungen an ntp-gui. Das Format folgt
 
 ### Hinzugefügt
 
+- **Server im Internet per Skript:** `scripts/install.sh --vps` richtet den öffentlichen Zeitserver ein. Das Dashboard bleibt von außen zu und
+  bekommt ein zufälliges Passwort ([VPS](docs/integrationen/vps.md)).
+- **Hardware-Empfehlungen:** GPS-Empfänger, PPS-Module und passende Geräte ([Welche Hardware?](docs/handbuch/hardware.md)).
 - **Installationsskript:** `scripts/install.sh` installiert Docker und ntp-gui und aktualisiert es später. Steckt ein USB-GPS, fragt es nach.
   Mit `--gps` und `--ohne-gps` schaltest du es jederzeit um ([Schnellstart](README.md#schnellstart)).
 - **Skript für GPS-Geräte:** `scripts/gps-geraet.sh` macht aus einem Raspberry Pi, auch einem Zero 2 W, eine GPS-Zeitquelle im Netz. Es fragt
