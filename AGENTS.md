@@ -34,6 +34,7 @@ Claude Code bindet sie über `CLAUDE.md` (`@AGENTS.md`) ein.
 - „Nie gehört“ erscheint als `4294967295`.
 - `pmc` antwortet nur bei passender PTP-Domain.
 - `gpsd` liefert die Satellitenliste nicht in jedem Zyklus.
+- `scripts/gps-geraet.sh` schreibt dieselbe `chrony.conf` wie der Block in `app/netgps.py`, `tests/test_skripte.py` vergleicht beide. Nutzer laden die Skripte direkt von `main`.
 - `tests/` setzt Python 3.13 in der CI ein; Docker-Image basiert auf `debian:trixie-slim` (Digest-gepinnt für Dependabot).
 - Tests zu `SECURITY.md` prüfen exakte Formulierungen (z. B. `ptp4l`, `SYS_TIME` + `NET_BIND_SERVICE` in `tests/test_container_haertung.py` und `tests/test_gesamtpruefung_19.py`).
 
@@ -41,7 +42,7 @@ Claude Code bindet sie über `CLAUDE.md` (`@AGENTS.md`) ein.
 
 ```bash
 python3 -m unittest discover -s tests -v
-bash -n docker/entrypoint.sh
+for f in docker/entrypoint.sh scripts/*.sh; do bash -n "$f"; done
 python3 tests/test_i18n.py --report
 python3 .github/scripts/datenschutz_waechter.py --commits origin/main..HEAD
 ```

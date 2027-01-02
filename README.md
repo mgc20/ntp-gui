@@ -82,6 +82,18 @@ Alles Weitere erklärt das Dashboard unter **Hilfe**.
 Du brauchst einen Rechner mit Docker, am besten nur für diese Aufgabe. **Der Container stellt die Uhr des ganzen Rechners.** Nimm
 also keinen Host, auf dem noch andere wichtige Dienste laufen.
 
+**Am schnellsten** geht es mit dem Skript, unter Debian, Ubuntu und Raspberry Pi OS (64 Bit):
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/mgc20/ntp-gui/main/scripts/install.sh && sudo bash install.sh
+```
+
+Es installiert Docker, falls es fehlt, schaltet den alten Zeitdienst aus und startet ntp-gui. Mit `--gps` nutzt es gleich deinen
+USB-Empfänger. Noch einmal gestartet, aktualisiert es ntp-gui. Mehr zeigt `--hilfe`. In Proxmox hilft die
+[Anleitung für die VM](docs/integrationen/proxmox.md).
+
+Danach geht es bei Schritt 3 weiter. Von Hand:
+
 **1. Port 123 freimachen.** Läuft auf dem Rechner schon ein Zeitdienst, schalte ihn ab. Er würde sonst den Port belegen oder
 ebenfalls an der Uhr drehen:
 
@@ -469,7 +481,7 @@ Log, Ereignisse und Diagnosepaket findest du unter **Diagnose**. Einen Fehler me
 | Monitoring | [Grafana und Prometheus](docs/integrationen/grafana-prometheus.md) · [Nagios, Icinga, Checkmk, Zabbix](docs/integrationen/monitoring.md) · [Uptime Kuma](docs/integrationen/uptime-kuma.md) · [Uhren im Haus](docs/integrationen/uhren-im-haus.md) |
 | Smart Home und Startseiten | [Home Assistant](docs/integrationen/home-assistant.md) · [MQTT](docs/integrationen/mqtt.md) · [Homepage und Glance](docs/integrationen/homepage-glance.md) |
 | Nachrichten | [E-Mail](docs/integrationen/e-mail.md) · [Lebenszeichen](docs/integrationen/zeitwaechter.md) · [Lebenszeichen empfangen](docs/integrationen/lebenszeichen-empfangen.md) |
-| Betrieb | [HTTPS](docs/integrationen/https.md) · [VPS](docs/integrationen/vps.md) · [keepalived und Load-Balancer](docs/integrationen/bereitschaft.md) · [Sicherung abholen](docs/integrationen/sicherung-abholen.md) |
+| Betrieb | [Proxmox](docs/integrationen/proxmox.md) · [HTTPS](docs/integrationen/https.md) · [VPS](docs/integrationen/vps.md) · [keepalived und Load-Balancer](docs/integrationen/bereitschaft.md) · [Sicherung abholen](docs/integrationen/sicherung-abholen.md) |
 | Geräte | [Clients einrichten](docs/integrationen/clients-einrichten.md) · [Ausgabe prüfen](docs/integrationen/ausgabe-pruefen.md) · [Eigene Geräte](docs/integrationen/eigene-geraete.md) · [GPS im Netz](docs/integrationen/gps-im-netz.md) |
 | Studio | [Studiouhr in OBS, vMix, CasparCG](docs/integrationen/studiouhr.md) |
 
