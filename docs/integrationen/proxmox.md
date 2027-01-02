@@ -53,15 +53,18 @@ In der VM:
 curl -fsSLO https://raw.githubusercontent.com/mgc20/ntp-gui/main/scripts/install.sh && sudo bash install.sh
 ```
 
-Das Skript installiert Docker und ntp-gui und schaltet den Zeitdienst der VM aus. Am Ende nennt es die Adresse des Dashboards.
+Das Skript installiert Docker und ntp-gui und schaltet den Zeitdienst der VM aus. Steckt schon ein USB-GPS, fragt es, ob du es nutzen willst.
+Am Ende nennt es die Adresse des Dashboards.
 
 ## USB-GPS durchreichen
 
 1. Empfänger am Proxmox-Rechner einstecken.
 2. VM → **Hardware** → **Hinzufügen** → **USB-Gerät** → **USB-Hersteller-/Geräte-ID verwenden** und den Empfänger wählen.
 3. VM herunterfahren und neu starten. Ein Neustart von innen reicht nicht.
-4. Nur Ubuntu: `sudo apt install linux-image-generic` und neu starten, sonst fehlt oft der Treiber.
-5. Das Skript mit GPS starten: `sudo bash install.sh --gps`
+4. In der VM: `sudo bash install.sh --gps`. Das geht auch, wenn ntp-gui schon läuft. Fehlt unter Ubuntu der USB-Treiber, installiert ihn das
+   Skript.
+
+Wieder abschalten: `sudo bash install.sh --ohne-gps`. Steckt der Empfänger einmal nicht, startet ntp-gui trotzdem.
 
 Mit durchgereichtem USB lässt sich die VM nicht im laufenden Betrieb auf einen anderen Knoten verschieben.
 

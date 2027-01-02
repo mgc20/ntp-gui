@@ -1,5 +1,6 @@
 """Installationsskripte unter scripts/: laufen mit nachgestellten Befehlen in einem Wegwerfordner."""
 import os
+import pty
 import re
 import shutil
 import subprocess
@@ -26,7 +27,7 @@ class ScriptCase(unittest.TestCase):
         self.command("id", "echo 0")
         self.command("hostname", f"echo {OWN}")
         self.command("sleep", "exit 0")
-        for name in ("apt-get", "systemctl", "iw"):
+        for name in ("apt-get", "systemctl", "iw", "udevadm", "modprobe"):
             self.command(name, "exit 0")
         self.command("docker", "exit 0")
 
@@ -39,6 +40,24 @@ class ScriptCase(unittest.TestCase):
         done = subprocess.run(["bash", str(script), *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
                               start_new_session=True, env={"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.dir), **env})
         return done.returncode, done.stdout + done.stderr
+
+    def dialog(self, script, answers, *args, **env):
+        """Mit Terminal: beantwortet die Nachfragen der Reihe nach."""
+        pid, fd = pty.fork()
+        if not pid:
+            os.execvpe("bash", ["bash", str(script), *args], {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.dir), **env})
+        os.write(fd, "".join(f"{x}\n" for x in answers).encode())
+        out = b""
+        while True:
+            try:
+                part = os.read(fd, 4096)
+            except OSError:
+                break
+            if not part:
+                break
+            out += part
+        os.close(fd)
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), out.decode("utf-8", "replace")
 
     def commands(self):
         return self.log.read_text(encoding="utf-8") if self.log.exists() else ""
@@ -84,6 +103,44 @@ class GpsTest(ScriptCase):
         self.assertNotRegex(self.gpsd.read_text(encoding="utf-8"), r"-G|0\.0\.0\.0")   # gpsd bleibt lokal
         self.assertIn("powersave = 2", (self.dir / "etc/NetworkManager/conf.d/ntp-gui-wlan.conf").read_text(encoding="utf-8"))
         self.assertIn(OWN, out)
+        command = self.dir / "usr/local/sbin/ntp-gui-gps"
+        self.assertEqual(command.read_bytes(), GPS.read_bytes())
+        self.assertTrue(os.access(command, os.X_OK))
+        self.assertIn("enable --now ntp-gui-gps-kalibrieren.timer", self.commands())
+        self.assertIn("restart gpsd.service", (self.dir / "etc/udev/rules.d/99-ntp-gui-gps.rules").read_text(encoding="utf-8"))
+
+    def test_guided(self):
+        (self.dir / "proc/device-tree/model").write_bytes(b"Raspberry Pi Zero 2 W Rev 1.0\0")
+        (self.dir / "dev/ttyACM0").touch()
+        env = {"GPS_GERAET_ROOT": str(self.dir)}
+        code, out = self.dialog(GPS, ["quatsch", SERVER, ""], **env)
+        self.assertEqual(code, 0, out)
+        self.assertIn("keine IP-Adresse", out)
+        self.assertIn("gefunden: /dev/ttyACM0", out)
+        self.assertNotIn("refclock PPS", self.conf.read_text(encoding="utf-8"))
+        self.assertEqual(self.run_gps("--zurueck")[0], 0)
+        code, out = self.dialog(GPS, [SERVER, "9", "4", "99", "4", "j"], **env)
+        self.assertEqual(code, 0, out)
+        text = self.config.read_text(encoding="utf-8")
+        self.assertIn("gpiopin=4\n", text)
+        self.assertNotIn("enable_uart", text)   # Daten kommen per USB, die serielle Schnittstelle bleibt, wie sie ist
+        self.assertIn("console=serial0", self.cmdline.read_text(encoding="utf-8"))
+        self.assertIn('DEVICES="/dev/ttyACM0 /dev/pps0"', self.gpsd.read_text(encoding="utf-8"))
+        self.assertIn("systemctl reboot", self.commands())
+
+    def test_more_devices_and_firewall(self):
+        (self.dir / "dev/ttyACM0").touch()
+        self.command("ufw", 'echo "Status: active"')
+        self.assertEqual(self.run_gps("--server", SERVER, "--netz", "198.51.100.0/24")[0], 0)
+        self.assertEqual([x for x in self.rules() if x.startswith("allow")], [f"allow {SERVER}", "allow 198.51.100.0/24"])
+        self.assertIn("ufw allow proto udp from 198.51.100.0/24 to any port 123", self.commands())
+        self.assertEqual(self.run_gps()[0], 0)   # bleibt beim zweiten Lauf
+        self.assertEqual(len([x for x in self.rules() if x.startswith("allow")]), 2)
+        self.assertEqual(self.run_gps("--zurueck")[0], 0)
+        self.assertIn(f"ufw delete allow proto udp from {SERVER} to any port 123", self.commands())
+        for name in ("usr/local/sbin/ntp-gui-gps", "etc/udev/rules.d/99-ntp-gui-gps.rules", "etc/systemd/system/chrony.service.d"):
+            self.assertFalse((self.dir / name).exists(), name)
+        self.assertEqual(list((self.dir / "etc/systemd/system").iterdir()), [])
 
     def test_by_id_name_survives_replugging(self):
         (self.dir / "dev/ttyACM0").touch()
@@ -106,7 +163,8 @@ class GpsTest(ScriptCase):
     def test_bad_input(self):
         for args in (("--server", "300.1.1.1"), ("--server", f"{SERVER}\nallow all"), ("--server", "zeit.example.org"), ("--server",),
                      ("--offset", "5"), ("--offset", "."), ("--offset", "0.1 trust"), ("--pin", "99"),
-                     ("--empfaenger", "/etc/passwd"), ("--empfaenger", '/dev/x" -G "'), ("--quatsch",)):
+                     ("--empfaenger", "/etc/passwd"), ("--empfaenger", '/dev/x" -G "'), ("--netz", "198.51.100.0"), ("--netz", "198.51.100.0/33"), ("--netz", "0/0"),
+                     ("--quatsch",)):
             code, out = self.run_gps(*args)
             self.assertEqual(code, 1, args)
             self.assertIn("Fehler:", out, args)
@@ -117,30 +175,39 @@ class GpsTest(ScriptCase):
         self.command("id", "echo 1000")
         self.assertIn("sudo", self.run_gps("--server", SERVER)[1])
 
-    def test_pps_needs_one_reboot_and_goes_back(self):
+    def test_pins_need_one_reboot_and_go_back(self):
         before = self.config.read_text(encoding="utf-8"), self.cmdline.read_text(encoding="utf-8")
         for model, bluetooth_off in (("Raspberry Pi Zero 2 W Rev 1.0", True), ("Raspberry Pi 5 Model B", False)):
             (self.dir / "proc/device-tree/model").write_bytes(model.encode() + b"\0")
-            code, out = self.run_gps("--pps", "--server", SERVER)
+            code, out = self.run_gps("--gpio", "--server", SERVER)
             self.assertEqual(code, 0, out)
-            self.assertIn(f"gps-geraet.sh --pps --pin 18 --server {SERVER}", out)
-            self.assertNotIn("apt-get", self.commands())
+            self.assertIn("sudo reboot", out)
+            # Alles steht schon vor dem Neustart bereit, danach ist nichts mehr zu tun
+            self.assertEqual(self.rules(), [x for x in netgps.chrony_conf(SERVER, True).splitlines() if not x.startswith("#")])
+            self.assertIn('DEVICES="/dev/serial0 /dev/pps0"', self.gpsd.read_text(encoding="utf-8"))
+            self.assertIn("/dev/pps0", (self.dir / "etc/systemd/system/chrony.service.d/ntp-gui-gps.conf").read_text(encoding="utf-8"))
             text = self.config.read_text(encoding="utf-8")
             self.assertIn("dtoverlay=pps-gpio,gpiopin=18\n", text)
             self.assertEqual("disable-bt" in text, bluetooth_off, model)
             self.assertEqual(self.cmdline.read_text(encoding="utf-8"), "console=tty1 rootwait\n")
-            self.assertIn("Schon neu gestartet?", self.run_gps("--pps", "--server", SERVER)[1])
-            self.assertEqual(self.run_gps("--pps", "--pin", "4", "--server", SERVER)[0], 0)
+            self.assertIn("sudo reboot", self.run_gps()[1])   # noch nicht neu gestartet
+            self.assertEqual(self.config.read_text(encoding="utf-8"), text)
+            self.assertEqual(self.run_gps("--pps", "--pin", "4")[0], 0)
             self.assertEqual(re.findall(r"gpiopin=(\d+)", self.config.read_text(encoding="utf-8")), ["4"])
+            self.assertEqual(self.run_gps("--gpio", "--ohne-pps")[0], 0)
+            self.assertNotIn("pps-gpio", self.config.read_text(encoding="utf-8"))
+            self.assertNotIn("refclock PPS", self.conf.read_text(encoding="utf-8"))
             self.assertEqual(self.run_gps("--zurueck")[0], 0)
-            self.assertEqual(self.config.read_text(encoding="utf-8").rstrip(), before[0].rstrip())
+            self.assertEqual(self.config.read_text(encoding="utf-8"), before[0])
             self.assertEqual(self.cmdline.read_text(encoding="utf-8"), before[1])
+        # Nach dem Neustart: Anschlüsse da, kein zweiter Neustart
+        self.assertEqual(self.run_gps("--gpio", "--server", SERVER)[0], 0)
         for name in ("serial0", "pps0"):
             (self.dir / "dev" / name).touch()
         self.source("PPS")
-        self.assertEqual(self.run_gps("--pps", "--server", SERVER)[0], 0)
-        self.assertEqual(self.rules(), [x for x in netgps.chrony_conf(SERVER, True).splitlines() if not x.startswith("#")])
-        self.assertIn('DEVICES="/dev/serial0 /dev/pps0"', self.gpsd.read_text(encoding="utf-8"))
+        code, out = self.run_gps()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("reboot", out)
         self.assertIn("Mit PPS", self.run_gps("--kalibrieren")[1])
 
     def test_calibrate_second_run_and_undo(self):
@@ -152,6 +219,7 @@ class GpsTest(ScriptCase):
         code, out = self.run_gps("--kalibrieren")
         self.assertEqual(code, 0, out)
         self.assertIn(" offset 0.0800 ", self.conf.read_text(encoding="utf-8"))
+        self.assertIn("disable --now ntp-gui-gps-kalibrieren.timer", self.commands())
         # Ein zweiter Lauf ohne Angaben behält Server und Ausgleich
         self.assertEqual(self.run_gps()[0], 0)
         self.assertIn(" offset 0.0800 ", self.conf.read_text(encoding="utf-8"))
@@ -162,6 +230,7 @@ class GpsTest(ScriptCase):
             self.assertIn(" offset 0.0800 ", self.conf.read_text(encoding="utf-8"))
         self.source("PTB")
         self.assertIn("noch nicht vom GPS", self.run_gps("--kalibrieren")[1])
+        self.assertEqual(self.run_gps("--kalibrieren", "--automatisch")[0], 0)   # der Timer versucht es wieder
         self.assertEqual(self.run_gps("--zurueck")[0], 0)
         self.assertEqual((self.conf.read_text(encoding="utf-8"), self.gpsd.read_text(encoding="utf-8")), before)
         self.assertIn("nichts eingerichtet", self.run_gps("--zurueck")[1])
@@ -197,23 +266,34 @@ case $url in */docker-compose*.yml) cp "{ROOT}/${{url##*/}}" "$out";; esac''')
         self.assertEqual(code, 0, out)
         self.assertIn("aktualisieren", out)
         self.assertTrue(file.read_text(encoding="utf-8").endswith("# meine Zeile\n"))
-        self.assertIn("schon eingerichtet", self.run_install("--gps")[1])
         self.assertEqual(self.run_install("--entfernen")[0], 0)
         self.assertIn("systemctl enable --now systemd-timesyncd", self.commands())
-        self.assertRegex(self.commands(), r"docker compose .* down\n")   # ohne -v: Die Daten bleiben
+        self.assertRegex(self.commands(), r"docker compose down\n")   # ohne -v: Die Daten bleiben
         self.assertTrue(file.exists())
 
     def test_gps_device(self):
         self.assertIn("gibt es nicht", self.run_install("--empfaenger", "/dev/ttyGIBTESNICHT")[1])
         self.assertFalse(self.target.exists())
-        device = next((str(x) for x in sorted(Path("/dev").glob("tty[A-Z0-9]*"))), None)
+        device = next((str(x) for x in sorted(Path("/dev").glob("tty[A-Z]*"))), None)
         if not device:
             self.skipTest("kein serieller Anschluss auf diesem Rechner")
         code, out = self.run_install("--empfaenger", device)
         self.assertEqual(code, 0, out)
-        text = (self.target / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertIn(f"- {device}:{device} ", text)
+        self.assertIn("systemctl is-active --quiet gpsd.socket", self.commands())   # sonst hielte es den Empfänger fest
+        extra = self.target / "docker-compose.override.yml"
+        text = extra.read_text(encoding="utf-8")
         self.assertIn(f'GPS_DEVICE: "{device}"', text)
+        self.assertIn(f'"c {os.major(os.stat(device).st_rdev)}:* rwm"', text)
+        self.assertNotIn("c *", text)
+        # Ein einfacher zweiter Lauf lässt das GPS, wie es ist; --ohne-gps nimmt es heraus
+        self.command("docker", "echo ghcr.io/mgc20/ntp-gui:latest")
+        self.assertEqual(self.run_install()[0], 0)
+        self.assertEqual(extra.read_text(encoding="utf-8"), text)
+        self.assertEqual(self.run_install("--ohne-gps")[0], 0)
+        self.assertFalse(extra.exists())
+        extra.write_text("services: {}\n", encoding="utf-8")   # eigene Datei bleibt unberührt
+        self.assertIn("ist von dir", self.run_install("--empfaenger", device)[1])
+        self.assertEqual(extra.read_text(encoding="utf-8"), "services: {}\n")
 
     def test_refuses_where_it_cannot_work(self):
         for name, body, words in (("systemd-detect-virt", "exit 0", "LXC"), ("pveversion", "exit 0", "Proxmox-Host"),

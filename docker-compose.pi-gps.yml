@@ -2,6 +2,10 @@
 #
 #   docker compose -f docker-compose.pi-gps.yml up -d
 #
+# Einfacher geht es mit scripts/install.sh --gps: Es erledigt die Schritte
+# unten und nimmt docker-compose.all-in-one.yml. Nur GPS-Zeit ohne Dashboard,
+# auch auf einem Pi Zero: scripts/gps-geraet.sh (docs/integrationen/gps-im-netz.md).
+#
 # Vorher auf dem Pi (64-bit-OS, Pi 3/4/5):
 #   1. Zeitdienst des Pi abschalten – er belegt Port 123 und würde sonst
 #      gleichzeitig mit dem Container an der Uhr drehen:
@@ -11,7 +15,6 @@
 #        sudo systemctl disable --now gpsd.socket gpsd
 #   3. Empfänger finden:
 #        ls -l /dev/ttyACM* /dev/serial/by-id/
-#   4. Ist das Image privat: docker login ghcr.io
 #
 # Dashboard danach unter http://<pi-ip>:8080. Der erste Fix nach einem
 # Kaltstart kann bis zu 15 Minuten dauern; bis dahin helfen die PTB-Server.
