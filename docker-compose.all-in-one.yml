@@ -3,7 +3,11 @@
 # Eine Datei für jeden Aufbau: NTP-Server fürs LAN, NTS, GPS/PPS, PTP und
 # NTS-Server hinter einem Reverse Proxy.
 #
-# So benutzt du sie:
+# Am einfachsten richtet scripts/install.sh sie ein: mit Docker, ohne den
+# alten Zeitdienst und auf Wunsch mit USB-GPS. Das GPS schreibt das Skript
+# in eine docker-compose.override.yml daneben, diese Datei bleibt, wie sie ist.
+#
+# So benutzt du sie von Hand:
 # 1. Datei kopieren (z. B. als docker-compose.yml in einen eigenen Ordner).
 # 2. So wie sie ist, läuft sie sofort: NTP aus dem Internet (mit NTS
 # abgesichert) und Zeitserver für alle privaten Netze. Starten mit
@@ -156,6 +160,7 @@ services:
       # [OPTION Hotplug] das /dev des Hosts (siehe oben):
       #  - /dev:/dev
       # [OPTION NTS-Server] Zertifikat für den NTS-Server, schreibgeschützt.
+      # Nicht nötig, wenn ntp-gui das Zertifikat selbst ausstellt.
       # Erlaubt sind nur Pfade unter /config, /certs oder /etc/letsencrypt.
       # Nginx Proxy Manager: dessen Ordner „letsencrypt“ einhängen (der ganze
       # Ordner, weil live/npm-N/*.pem auf ../../archive/ verweisen). Für

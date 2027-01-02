@@ -48,18 +48,36 @@ Trägst du den Pi auch unter **Meine Server** ein, siehst du dort, ob er GPS-Emp
 
 1. Schreib Raspberry Pi OS Lite mit dem Raspberry Pi Imager auf die Karte. Trag dort WLAN, Benutzer und SSH gleich mit ein.
 2. Steck den Empfänger an. Am Zero brauchst du einen Micro-USB-OTG-Adapter, und zwar an der Buchse „USB“, nicht „PWR“.
-3. Starte auf dem Pi, mit der Adresse deines Servers:
+3. Starte auf dem Pi:
 
    ```bash
-   curl -fsSLO https://raw.githubusercontent.com/mgc20/ntp-gui/main/scripts/gps-geraet.sh && sudo bash gps-geraet.sh --server 192.168.1.10
+   curl -fsSLO https://raw.githubusercontent.com/mgc20/ntp-gui/main/scripts/gps-geraet.sh && sudo bash gps-geraet.sh
    ```
 
-4. Nach etwa einer Stunde mit Empfang, nur ohne PPS: `sudo bash gps-geraet.sh --kalibrieren`. Es vergleicht den Pi mit deinem Server.
-   Dessen Uhr muss dafür stimmen und darf nicht selbst von diesem Pi kommen.
+Das Skript fragt nach der Adresse deines Servers und danach, wie der Empfänger angeschlossen ist. Ohne Nachfragen geht es mit Optionen:
 
-Für einen Empfänger mit PPS auf den GPIO-Pins nimm `--pps`. Das Skript richtet auch die Schnittstelle ein und bittet dich einmal um einen
-Neustart. `--status` zeigt den Empfang, `--zurueck` stellt alles wieder her, `--hilfe` nennt den Rest. Das WLAN-Stromsparen schaltet es aus.
-Ein Zero ohne W hat kein WLAN.
+| Aufbau | Option zu `--server 192.168.1.10` |
+|---|---|
+| USB-Empfänger | `--usb` |
+| GPS-Modul auf den GPIO-Pins, mit PPS | `--gpio` |
+| GPS-Modul auf den GPIO-Pins, ohne PPS | `--gpio --ohne-pps` |
+| USB-Empfänger und eine PPS-Leitung an GPIO 18 | `--usb --pps` |
+| PPS an einem anderen Pin | dazu `--pin 4` |
+| Auch andere Geräte dürfen den Pi fragen | dazu `--netz 192.168.1.0/24` |
+
+Für die GPIO-Pins braucht der Pi einmal einen Neustart, danach läuft alles von selbst weiter. Das Skript kümmert sich auch darum:
+
+- **Kalibrieren ohne PPS:** Nach einer Stunde vergleicht sich der Pi mit deinem Server und gleicht die Verzögerung des Empfängers aus. Dein
+  Server muss dafür die richtige Zeit haben und darf sie nicht von diesem Pi holen.
+- **Neu einstecken:** Ziehst du den USB-Empfänger ab und wieder an, läuft er weiter.
+- **WLAN:** Das Stromsparen wird ausgeschaltet, weil es die Zeit ungenau macht. Ein Zero ohne W hat kein WLAN.
+
+Auf dem Pi liegt danach der Befehl `ntp-gui-gps`:
+
+- `sudo ntp-gui-gps --status` zeigt Empfang und PPS.
+- `sudo ntp-gui-gps --kalibrieren` misst sofort neu.
+- `sudo ntp-gui-gps` mit anderen Optionen stellt um. Was du nicht angibst, bleibt.
+- `sudo ntp-gui-gps --zurueck` stellt die alten Einstellungen wieder her.
 
 **Von Hand:** Die Karte zeigt einen fertigen Block mit der Adresse dieses Servers. Er installiert gpsd und chrony, hebt die alte `chrony.conf` als
 `chrony.conf.vorher` auf und startet beide neu. Danach nutzt der Pi nur noch GPS. Er antwortet nur diesem Server.

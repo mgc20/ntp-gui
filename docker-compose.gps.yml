@@ -2,6 +2,9 @@
 #
 #   docker compose -f docker-compose.gps.yml up -d
 #
+# Einfacher geht es mit scripts/install.sh --gps: Es findet den Empfänger selbst
+# und nimmt docker-compose.all-in-one.yml.
+#
 # Vorher am Host prüfen, welches Gerät der Empfänger belegt:
 #   dmesg | grep -i -E "ttyACM|ttyUSB|u-blox"
 #   ls -l /dev/ttyACM0
